@@ -1,0 +1,62 @@
+/* Every panel (the bars, the selection panel, the map, the tool rail and what opens beside it)
+   slides to a new place alike: stuck to the edges or back, raised over another, put back as by
+   default. While one is dragged by an edge (see ui/panels/grip.ts), they all follow at once. */
+:is(.bar, .tools, .tools-more, .draw-panel) { transition: top .2s ease, bottom .2s ease, left .2s ease, right .2s ease, border-radius .2s ease; }
+:is(.tools, .panel) { transition-property: top, bottom, left, right, border-radius, transform; }
+/* The one being dragged follows the pointer at once; the others make way smoothly. */
+.gripped { transition: none !important; }
+/* While the window is being resized, panels keep to their edges at once instead of gliding after them. */
+:root[data-resizing] :is(.bar, .tools, .tools-more, .draw-panel, .panel) { transition: none !important; }
+
+/* Bars moved by hand to the other edge of the screen (see ui/panels/grip.ts): the top bar to the bottom, the
+   zoom bar to the top, the tool rail to the right; what opens from them opens the other way. */
+:root[data-topbar="low"] .topbar { top: calc(100% - 12px - var(--bar-h) - env(safe-area-inset-bottom, 0px)); }
+:root[data-topbar="low"] .topbar.docked { top: calc(100% - var(--bar-h)); border-radius: var(--panel-radius) var(--panel-radius) 0 0; }
+/* Only menus attached to the moved bar open upwards. Fixed canvas menus set their own top. */
+:root[data-topbar="low"] .topbar .board-menu:not(.sub) { top: auto; bottom: calc(100% + var(--s12)); }
+:root[data-topbar="low"] .topbar .board-menu.sub { top: auto; bottom: round(calc(-13px * var(--k)), 1px); }
+:root[data-topbar="low"] .confirm { top: auto; bottom: calc(18px + var(--bar) + env(safe-area-inset-bottom, 0px)); }
+:root[data-zoom="high"] .zoom { top: calc(12px + env(safe-area-inset-top, 0px)); }
+:root[data-zoom="high"] .zoom.docked { top: 0; border-radius: 0 0 var(--panel-radius) var(--panel-radius); }
+:root[data-zoom="high"] :is(.minimap, .help, .namepop) { bottom: auto; top: calc(20px + var(--bar) + env(safe-area-inset-top, 0px)); }
+:root[data-zoom="high"] .minimap.docked { top: calc(8px + var(--bar)); }
+/* From the left still (so it can slide across): as far as leaves 12px at the right. */
+:root[data-rail="right"] .tools:not(.labs-rail) { left: calc(100% - 12px - var(--rail-w) - env(safe-area-inset-right, 0px)); }
+:root[data-rail="right"] .tools.docked:not(.labs-rail) { left: calc(100% - var(--rail-w)); border-radius: var(--panel-radius) 0 0 var(--panel-radius); }
+:root[data-rail="right"] :is(.tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick) { left: auto; right: calc(24px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+:root[data-rail="right"] .tools.docked ~ :is(.tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick) { left: auto; right: calc(12px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+
+/* How far a popup slides as it comes in (two thirds of the 8px it was). */
+:root { --slide: 5.33px; }
+/* «Панели без сдвига» (src/labs), for now: no slide, only the fade. */
+:root[data-pops="still"] { --slide: 0px; }
+/* How every popup comes in (menus, the panels opening from others, popovers, notes, windows): out of
+   nothing, --slide on the way there, from where it opens: falling from the top, rising from the bottom and
+   in the middle of the screen, from the side beside a rail or a menu. (The slide is added to their own
+   place, so those centred by a transform keep it.) Anything new that pops up goes in this list. */
+:is(.pop, .board-menu, .more-pop, .op-pop, .color-picker, .tf-menu, .tools-more, .draw-panel, .tfmt:not(.leaving), .comment-menu, .tile-menu,
+  .minimap, .modal, .shelf-dialog, .peek, .comment-card, .labs-pill, .ink-style, .panel-over) {
+  --in-x: 0px; --in-y: calc(-1 * var(--slide));
+  animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
+@keyframes come-in { from { transform: translate(var(--in-x), var(--in-y)); } }
+/* Rising: from the bottom (or the bars there), and in the middle of the screen. */
+:is(.op-pop, .color-picker, .tfmt, .panel-over:not(.opens-down), .more-pop.above, .minimap, .help, .namepop, .toast.bottom, .shelf-toast, .modal, .shelf-dialog, .peek) { --in-y: var(--slide); }
+:root[data-topbar="low"] :is(.board-menu:not(.sub, .context-menu, .objects-menu, .shape-menu), .confirm) { --in-y: var(--slide); }
+:root[data-zoom="high"] :is(.minimap, .help, .namepop) { --in-y: calc(-1 * var(--slide)); }
+/* From the side. */
+:is(.board-menu.sub, .board-menu.shape-menu, .objects-menu, .tools-more, .draw-panel, .recorder, .icon-pick, .ink-style) { --in-x: calc(-1 * var(--slide)); --in-y: 0px; }
+:is(.board-menu.sub.leftward, .labs-more, .labs-pop) { --in-x: var(--slide); --in-y: 0px; }
+:root[data-rail="right"] :is(.objects-menu, .board-menu.shape-menu, .tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick, .ink-style) { --in-x: var(--slide); }
+:root[data-labs="left"] :is(.labs-more, .labs-pop) { --in-x: calc(-1 * var(--slide)); }
+/* Rail popups follow the rail that owns their moved icon, not the icon's original panel. */
+:root :is(.labs-pop, .discussion)[data-rail-side="left"] { --in-x: calc(-1 * var(--slide)); --in-y: 0px; }
+:root :is(.labs-pop, .discussion)[data-rail-side="right"] { --in-x: var(--slide); --in-y: 0px; }
+/* Dropdown menus only fade in. «Панели без сдвига» controls panels, not menus. */
+:is(.board-menu, .tf-menu, .comment-menu, .tile-menu) { --in-x: 0px !important; --in-y: 0px !important; }
+/* The text panel, coming in where the other's going, waits till it's gone (see App); the selection panel
+   over what's picked ("Панель над элементом", src/labs) comes a little after the click, always. */
+.tfmt:not(.leaving).after-gone { animation-delay: .08s; animation-fill-mode: backwards; }
+.panel-over:not(.gone) { animation-delay: .2s; animation-fill-mode: backwards; }
+/* And how it goes: a copy of it where it was fades out in half the time (see ui/leaving.ts). */
+.gone { animation: fade-out .08s ease-out forwards !important; animation-composition: replace !important; pointer-events: none !important; }
+@media (prefers-reduced-motion: reduce) { * { --in-x: 0px !important; --in-y: 0px !important; } }

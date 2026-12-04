@@ -1,0 +1,17 @@
+/* The app's styles, in the order they apply (later ones over earlier ones). */
+@import './styles/theme.css';
+@import './styles/sizes.css';
+@import './styles/base.css';
+@import './styles/panels.css';
+@import './styles/bars.css';
+@import './styles/format.css';
+@import './styles/popups.css';
+@import './styles/hints.css';
+@import './styles/menus.css';
+@import './styles/color-picker.css';
+@import './styles/peek.css';
+@import './styles/moves.css';
+@import './styles/clear.css';
+@import './styles/dialogs.css';
+
+@import './styles/controls.css';

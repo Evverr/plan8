@@ -1,0 +1,162 @@
+/* Popups, as the Figma "Clear the board" one: 20px in from every edge, a 16px corner, a soft
+   shadow, Inter 13 on 21px lines; buttons 28px under the text, 10px apart, at the right. */
+.pop { position: fixed; z-index: 6; background: var(--surface); box-shadow: 0 6px 12px rgba(0, 0, 0, .15); border-radius: var(--popup-radius); padding: var(--s20);
+  font: 400 var(--s13)/var(--s21) "Inter", var(--ui); color: var(--menu-ink); }
+.pop p { margin: 0 0 var(--s10); }
+.pop p:has(+ .row) { margin-bottom: 0; }
+.pop .row { display: flex; gap: var(--s10); justify-content: flex-end; margin-top: var(--s18); }
+.pop p + .row { margin-top: var(--s28); }
+/* Audio note recorder beside the tool rail. */
+.recorder { left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%); width: 303px; max-width: calc(100vw - var(--e96)); box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: var(--s20); text-align: center; padding: 12px 16px 17px; }
+/* As in Figma: the title at the top left in Inter Bold 14, the grey cross 11px in from the top right
+   corner, the microphone in its pale blue circle 7px under the title, the button 20px under it. */
+.recorder-head { align-self: stretch; display: flex; align-items: center; margin: 0; }
+.recorder-head h3 { margin: 0; font: 700 var(--s14)/var(--s21) "Inter", var(--ui); color: var(--menu-ink); }
+.rec-close { position: absolute; top: 12px; right: 12px; width: var(--e24); height: var(--e24); padding: 0; border: 0; background: none; cursor: pointer; }
+.rec-close img { display: block; opacity: .3; transition: opacity .12s ease-out; }
+.rec-close:hover img { opacity: .6; }
+.rec-mic { margin-top: -7px; width: 89px; height: 89px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform .15s ease; }
+.rec-mic img { display: block; border-radius: 50%; background: #EBF3FF; }
+.rec-mic:hover:not(:disabled) { transform: scale(1.04); }
+.recorder p { margin: 0; }
+.recorder.recording { display: block; height: 205px; padding: 12px 16px 17px; }
+.rec-live-mic { position: absolute; left: 107px; top: 46px; display: block; width: 89px; height: 89px; border-radius: 50%; background: #EBF3FF; pointer-events: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) :is(.rec-mic img, .rec-live-mic) { background: #293D5D; }
+}
+:root[data-theme="dark"] :is(.rec-mic img, .rec-live-mic) { background: #293D5D; }
+.rec-meter { position: absolute; top: 80px; display: flex; align-items: center; justify-content: space-between; width: 77px; height: 19px; }
+.rec-meter-left { left: 23px; }
+.rec-meter-right { right: 23px; }
+.rec-meter i { display: block; width: 2px; min-height: 3px; max-height: 19px; border-radius: 1px; background: #A6D4FF; }
+.rec-clock { position: absolute; left: 115px; top: 121px; display: grid; place-items: center; width: 74px; height: 25px; box-sizing: border-box;
+  border: 1px solid rgba(33, 122, 247, .11); border-radius: 40px; background: rgba(255, 255, 255, .7); color: #333;
+  font: 600 14px/21px "Inter", var(--ui); font-variant-numeric: tabular-nums; }
+.recorder.recording .rec-stop-btn { position: absolute; left: 102px; top: 155px; }
+.recorder.recorded { display: block; width: 303px; height: 205px; padding: 12px 16px 17px; }
+.recorder.recorded .row { position: absolute; left: 0; right: 0; bottom: 17px; margin-top: 0; justify-content: center; }
+.recorder.recorded .row .btn { flex: none; }
+.rec-preview-control { position: relative; width: 231px; height: 49px; box-sizing: border-box; flex: none; overflow: hidden;
+  border: 0; border-radius: 25px; background: var(--surface); }
+.recorder.recorded .rec-preview-control { position: absolute; left: 50%; top: 68px; transform: translateX(-50%); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.rec-preview-audio { display: none; }
+.rec-preview-play { position: absolute; left: 9px; top: 9px; display: grid; place-items: center; width: 31px; height: 31px; padding: 0;
+  border: 0; border-radius: 50%; background: #0080FF; color: #fff; cursor: pointer; }
+.rec-preview-play svg { width: 18px; height: 18px; }
+.rec-preview-wave { position: absolute; left: 49px; right: 48px; top: 12px; height: 25px; display: flex; align-items: center; gap: 1px; }
+.rec-preview-wave i { flex: 1 1 0; min-width: 0; min-height: 2px; max-height: 25px; border-radius: 2px; background: var(--muted); opacity: .45; }
+.rec-preview-wave i.played { background: #0080FF; opacity: 1; }
+.rec-preview-time { position: absolute; right: 18px; top: 0; display: flex; align-items: center; height: 49px; color: var(--muted);
+  font: 500 10px/1 "Inter", var(--ui); font-variant-numeric: tabular-nums; }
+.recorder .row { align-self: stretch; justify-content: space-between; }
+.recorder .row .btn { flex: 1; white-space: nowrap; }
+.confirm { left: var(--topbar-l, calc(12px + env(safe-area-inset-left, 0px))); top: calc(18px + var(--bar) + env(safe-area-inset-top, 0px)); width: var(--e286); box-sizing: border-box; }
+.confirm p { max-width: 207px; }
+.confirm-check { display: flex; align-items: center; gap: var(--s8); margin: 0 0 var(--s12); font-size: var(--s13); color: var(--muted); cursor: pointer; }
+.confirm-check input { margin: 0; accent-color: #007CFF; }
+.namepop { right: var(--zoom-r, calc(12px + env(safe-area-inset-right, 0px))); bottom: calc(20px + var(--bar) + env(safe-area-inset-bottom, 0px)); width: var(--e240); }
+.namepop input, .icon-pick input, .confirm .confirm-input { width: 100%; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s8); padding: var(--s8) var(--s10); font: inherit; margin-bottom: var(--s10); }
+.toast { left: 50%; transform: translateX(-50%); top: calc(18px + var(--bar) + env(safe-area-inset-top, 0px)); padding: var(--s10) var(--s14); }
+/* A note with a button, at the bottom (a mind map's layout about to start afresh) or at the top. */
+.toast.with-btn { display: flex; align-items: center; gap: var(--s12); padding-block: var(--s6); }
+.toast.bottom { top: auto; bottom: calc(24px + var(--bar) + env(safe-area-inset-bottom, 0px)); }
+
+.icon-pick { left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%); width: var(--e316); max-width: calc(100vw - var(--e84)); padding: var(--s12); }
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--s44), 1fr)); gap: var(--s4); max-height: min(var(--e340), 55vh); overflow-y: auto; }
+/* Icons: outline and, under them, filled, scrolled together. */
+.icon-scroll { max-height: min(var(--e340), 55vh); overflow-y: auto; }
+.icon-scroll .icon-grid { max-height: none; overflow: visible; }
+.icon-sub { margin: var(--s12) 0 var(--s6); padding-top: var(--s10); border-top: 1px solid var(--line); font-size: var(--s12); font-weight: 600; color: var(--muted); }
+.icon-grid button { aspect-ratio: 1; border: 0; background: transparent; border-radius: var(--s6); cursor: pointer; color: var(--fmt-ink); display: grid; place-items: center; padding: 0; transition: background-color .12s ease-out; }
+.icon-grid button:hover { background: var(--fmt-hover); }
+.icon-grid svg { width: var(--e26); height: var(--e26); }
+.emoji-grid { grid-template-columns: repeat(auto-fill, minmax(var(--s34), 1fr)); gap: var(--s6); }
+.emoji-grid .pick-emoji { width: 27px; height: 27px; }
+/* An emoji's square; its picture is placed in it as in the Figma set, and may stick out of it. */
+.pick-emoji { position: relative; display: block; pointer-events: none; }
+.pick-emoji img { position: absolute; display: block; }
+/* An emoji or icon being dragged out of the picker: twice its size in the picker, under the pointer. */
+.pick-ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); color: var(--ink); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .2)); }
+.pick-ghost .pick-emoji { width: 27px; height: 27px; }
+.pick-ghost .pick-glyph { display: block; width: 52px; height: 52px; }
+.pick-ghost .pick-glyph svg { display: block; width: 100%; height: 100%; }
+/* Outside the picker the ghost is a preview of the item at its board size. */
+.pick-ghost.preview { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .15)); opacity: .9; }
+/* The tile being dragged leaves a faint place-holder where it will land in the picker. */
+.icon-grid button.dragging { opacity: .25; }
+/* Previews of what a rail tool makes, while it's dragged onto the board (ui/ToolPreview.tsx). */
+.tp-sticky { display: block; box-shadow: 0 2px 4px rgba(0, 0, 0, .15); }
+.tp-mind { display: block; white-space: nowrap; background: #fff; color: var(--ink); font-weight: 600; box-shadow: inset 3px 0 0 var(--tp-mind-color), 0 1px 2px rgba(0, 0, 0, .07); }
+.tp-text { display: block; color: var(--ink); white-space: nowrap; }
+/* A task closed, as canvas/task.ts draws it: its ring, its title. */
+.tp-task { display: flex; align-items: center; box-sizing: border-box; border: 2px solid rgba(0, 60, 255, .3); background: #F2F5FF; color: #000; font: 500 16px Inter, var(--ui); }
+.tp-task i { flex: none; border-radius: 50%; border: 1.5px solid #D3D8DE; box-sizing: border-box; }
+.tp-code { display: block; box-sizing: border-box; background: #1F1F2A; border-top: 0 solid #191922; }
+.tp-frame { display: block; box-sizing: border-box; position: relative; background: var(--frame); border: 1px solid var(--line); border-radius: 8px; }
+.tp-frame b { position: absolute; left: 2px; bottom: 100%; margin-bottom: 4px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.tp-svg { display: block; overflow: visible; fill: var(--surface); stroke: var(--line); stroke-width: 1; }
+.tp-svg.shape { stroke: var(--shape-stroke); stroke-width: 2; stroke-linejoin: round; }
+.tp-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--fmt-bg); box-shadow: var(--fmt-shadow); }
+.sticky-grid { grid-template-columns: repeat(4, 1fr); gap: var(--s8); }
+.pick-sticky { display: block; width: 44px; height: 44px; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.pick-ghost .pick-sticky { width: 88px; height: 88px; }
+.pick-tabs { display: flex; gap: var(--s4); margin-bottom: var(--s10); }
+.pick-tabs button { flex: 1; border: 0; background: transparent; border-radius: var(--s8); padding: var(--s7) var(--s10); cursor: pointer; font-size: var(--s13); font-weight: 500; color: var(--muted); }
+.pick-tabs button:hover { background: var(--fmt-hover); color: var(--ink); }
+.pick-tabs button.on { background: var(--fmt-on); color: var(--ink); }
+.muted { color: var(--muted); }
+
+/* The controls: what's done on the left, the keys or moves for it on the right; 6px more room round
+   it than other popups and between its rows. */
+.help { right: var(--zoom-r, calc(12px + env(safe-area-inset-right, 0px))); bottom: calc(20px + var(--bar) + env(safe-area-inset-bottom, 0px));
+  width: 1040px; max-width: calc(100vw - var(--zoom-r, 12px) - 12px); max-height: calc(100vh - 40px - var(--bar)); box-sizing: border-box; padding: var(--s20) var(--s24) 0; display: flex; flex-direction: column; }
+/* What scrolls, when the window's too small: inside, not the popup, whose glass (labs.css) would scroll away. */
+.help-body { min-height: 0; overflow-y: auto; margin: 0 calc(var(--s24) * -1); padding: 0 var(--s24) var(--s20); border-radius: 0 0 var(--s12) var(--s12); }
+.keys-grid { columns: 3 260px; column-gap: var(--s32); }
+.keys-grid section { break-inside: avoid; margin-bottom: var(--s26); }
+.keys-grid h4 { margin: 0 0 var(--s6); font: 700 var(--s11) "Inter", var(--ui); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.keys-grid dl { margin: 0; }
+.keys-row { display: flex; justify-content: space-between; gap: var(--s12); padding: var(--s6) 0; border-bottom: 1px solid var(--fmt-line); }
+.keys-row dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 3px; white-space: nowrap; color: var(--muted); font-size: var(--s12); }
+.help kbd { min-width: 1.4em; text-align: center; font: 600 11px/18px "Inter", var(--ui); color: var(--menu-ink); background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
+kbd { font-family: var(--ui); font-size: 12px; background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
+
+.text-edit { position: fixed; z-index: 4; margin: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--ui); transform-origin: 0 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.text-edit.sticky, .text-edit.rect, .text-edit.ellipse, .text-edit.polygon, .text-edit.task { text-align: center; color: var(--sticky-ink); }
+.text-edit.text, .text-edit.table { color: var(--ink); }
+.text-edit.mind { text-align: center; color: var(--ink); }
+.text-edit.frame { color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--surface) 50%, transparent); border-radius: 4px; }
+.text-edit.frame.folded { color: var(--ink); background: transparent; }
+.text-edit.nofill { color: var(--ink); }
+
+@media (max-width: 640px) {
+  .title-fit { max-width: 120px; }
+  .tools { top: auto; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); transform: none; }
+}
+/* Game stickers: bigger tiles, the drawing whole in each. */
+.doodle-grid { grid-template-columns: repeat(auto-fill, minmax(var(--e64, 64px), 1fr)); gap: var(--s6); }
+.pick-doodle { width: 52px; height: 52px; object-fit: contain; pointer-events: none; }
+
+/* A task's popup for who set it, who does it, by when (ui/TaskPop.tsx), where it was pressed. */
+.board-menu.task-pop { position: fixed; min-width: var(--e220, 220px); }
+.task-pop .menu-row.on { color: var(--fmt-on-ink); }
+/* The task's menu, and choice menus that use its ticks at the right of a row. */
+:is(.task-pop, .check-menu) .menu-row.task-check { justify-content: space-between; gap: var(--s20); }
+/* (Its ticks at the right, 10 from its edge, not the room the other menus keep there for an arrow.) */
+.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu { --menu-pad-r: var(--s10); padding-left: var(--s16); padding-bottom: var(--s9); }
+/* (Its rows lit under the pointer from its very left edge, as its padding is.) */
+:is(.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu) .menu-row::before { left: calc(-1 * var(--s16)); }
+:is(.task-pop, .check-menu) .menu-row.task-check.on { color: var(--ink); }
+:is(.task-pop, .check-menu) .menu-row.task-check .pi { width: var(--e24); height: var(--e24); background: var(--fmt-on-ink); }
+.preset-menu-item.deletable .menu-row.task-check { padding-right: var(--s32); }
+.preset-delete { position: absolute; z-index: 1; right: var(--s28); top: 50%; translate: 0 -50%; width: var(--e24); height: var(--e24); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: transparent; cursor: pointer; }
+.preset-delete:hover { background: var(--fmt-hover); }
+.preset-delete .pi { width: var(--s16); height: var(--s16); background: var(--icon-faint); }
+.preset-delete:hover .pi { background: var(--menu-ink); }
+.task-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: 600 11px Inter, var(--ui); font-style: normal; }
+.task-pop :is(.task-name, .task-due) { display: block; width: 100%; box-sizing: border-box; margin: var(--s6) 0; padding: var(--s7) var(--s10); border: 1px solid var(--line); border-radius: var(--s8); background: transparent; color: var(--ink); font: 400 var(--s14) Inter, var(--ui); outline: none; }
+.task-pop :is(.task-name, .task-due):focus { border-color: var(--fmt-on-ink); }
+/* «Не сворачивать» on a task asked about by its box (ui/TaskPop.tsx): 1.6 times as wide, its text across all of it. */
+.confirm.task-keep { width: calc(var(--e286) * 1.6); }
+.confirm.task-keep p { max-width: none; }

@@ -1,0 +1,92 @@
+/* A bar's "more" button and the popover with what didn't fit, 8px outside the bar. */
+.more-wrap { position: relative; display: flex; flex: none; }
+.more-pop { position: absolute; right: calc(var(--s6) * -1); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); width: max-content;
+  max-width: calc(100vw - 24px); box-sizing: border-box; padding: var(--s6); white-space: nowrap; transform: translateX(var(--more-shift-x, 0px));
+  background: var(--panel-bg); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
+.more-pop.above { bottom: calc(100% + var(--s14)); }
+.more-pop.below { top: calc(100% + var(--s14)); }
+
+/* The board's menu, 1:1 with the Figma "Mol / Menu right": 286 wide, rows of a 24px icon and
+   Inter 13 text 11px apart, 14px between rows, a faint line between groups; under its button,
+   6px below the top bar. */
+.menu-wrap { position: relative; display: flex; }
+/* As wide as its longest row: as much room after its text as before it, the icon's included (--menu-pad-r). */
+.board-menu { position: absolute; left: round(calc(-6px * var(--k)), 1px); top: calc(100% + var(--s12)); z-index: 7; width: max-content; box-sizing: border-box;
+  --menu-pad-r: calc(var(--s14) + var(--e24) + var(--s11));
+  display: flex; flex-direction: column; gap: 0; padding: var(--s7) var(--menu-pad-r) var(--s11) var(--s14);
+  background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 6px rgba(0, 0, 0, .15); }
+.menu-item { position: relative; width: 100%; }
+.menu-row { position: relative; display: flex; align-items: center; gap: var(--s11); width: 100%; border: 0; background: none; padding: 0;
+  font: 400 var(--s13)/normal "Inter", var(--ui); color: var(--menu-ink); text-align: left; white-space: nowrap; cursor: pointer; }
+.menu-row.light { color: var(--fmt-ink); }
+.menu-row img { flex: none; display: block; }
+.menu-icon { flex: none; width: var(--e24); height: var(--e24); color: var(--icon-faint); }
+.pi.menu-icon { background: currentColor; }
+.menu-row { box-sizing: border-box; min-height: var(--e38); padding: var(--s7) 0; }
+/* A menu without icons sits 4px further in; in one with some, a row without lines its text up with
+   theirs (an icon's 24px and the 11px after it). */
+/* (Without icons: twice the room after its text as before it.) */
+.board-menu.plain { padding-left: var(--s18); --menu-pad-r: calc(var(--s18) * 2); }
+.menu-row.indent { padding-left: var(--s35); }
+/* Rows touch (the 14px between them is 7px of each), so the pointer lights them up edge to edge. */
+.menu-more { position: absolute; right: calc(var(--s13) - var(--menu-pad-r)); top: var(--s8); width: 24px; height: 24px; background: var(--fmt-ink);
+  -webkit-mask: url(../ui/menu/drop.svg) center / contain no-repeat; mask: url(../ui/menu/drop.svg) center / contain no-repeat; }
+/* As far in from either side of the menu (whose left padding is the less, but in a plain one). */
+/* A line between groups: a little further in from the menu's left side than its rows, the same from its right. */
+.menu-line { flex: none; height: 1px; margin: var(--s4) calc(var(--s14) + var(--s2) - var(--menu-pad-r)) var(--s4) var(--s2); background: #6E6E6E; opacity: .1; }
+.board-menu.plain .menu-line { margin-right: calc(var(--s18) + var(--s2) - var(--menu-pad-r)); }
+/* A menu with switches or dots at its rows' ends: those make its right edge, the usual room after them
+   (not as much as before the text), 20 between a switch and the longest row's text, 30 for dots. */
+.board-menu:has(> .menu-item > .menu-row > :is(.menu-switch, .size-dots)) { --menu-pad-r: var(--s18); }
+.menu-row > span:has(+ .menu-switch) { margin-right: calc(var(--s20) - var(--s11)); }
+.menu-row > span:has(+ .size-dots) { margin-right: calc(var(--s20) + var(--s10) - var(--s11)); }
+.menu-row.has-hint { gap: 0; }
+.menu-row.has-hint > span:first-child { margin-right: var(--s6); }
+.menu-row.has-hint > .menu-switch { margin-left: var(--s10); }
+/* The switch: a 24×14 track, grey with the knob at its left, blue with it at its right when on. */
+.menu-switch { position: relative; flex: none; margin-left: auto; width: var(--e24); height: var(--e24); }
+/* The panels' size: three dots at the row's end (a stand-in till they're drawn), the chosen one blue. */
+.size-dots { display: flex; gap: var(--s10); margin-left: auto; }
+.size-dot { width: var(--e10); height: var(--e10); border-radius: 50%; background: var(--menu-control-off); cursor: pointer; }
+.size-dot:hover { background: var(--menu-control-off-hover); }
+.size-dot.on { background: #4DA3FF; }
+.menu-switch::before { content: ""; position: absolute; left: 0; top: var(--s5); width: var(--e24); height: var(--e14); border-radius: var(--s220); background: var(--menu-control-off); transition: background-color .15s ease-out; }
+.menu-row:hover .menu-switch:not(.on)::before { background: var(--menu-control-off-hover); }
+.menu-switch.on::before { background: #007CFF; }
+.menu-switch i { position: absolute; top: 29.17%; bottom: 29.17%; left: 12.5%; right: 45.83%; border-radius: var(--s220); background: #fff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .07); transition: left .15s ease-out, right .15s ease-out; }
+.menu-switch.on i { left: 45.83%; right: 12.5%; box-shadow: 0 1px 1px rgba(0, 0, 0, .17); }
+.hint-button { position: relative; flex: none; }
+.hint-trigger { position: relative; display: grid; place-items: center; width: var(--s16); height: var(--s16); border: 0; padding: 0; border-radius: 50%; background: none; cursor: pointer; }
+.hint-trigger::after { content: ""; position: absolute; inset: calc(-1 * var(--s4)); border-radius: 50%; }
+.hint-trigger .pi { width: var(--s16); height: var(--s16); background: var(--menu-ink); opacity: .3; transition: opacity .12s ease-out; }
+.hint-trigger:hover .pi, .hint-trigger[aria-expanded="true"] .pi { opacity: 1; }
+.menu-setting-hint { z-index: 2; }
+.hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
+.hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
+.hint-pop p { margin: 0; font: 400 var(--s13)/1.45 "Inter", var(--ui); white-space: normal; overflow-wrap: anywhere; }
+/* A further level opens beside its row, 3px over the menu's edge, its first row level with it. */
+.board-menu.sub { left: calc(100% + var(--s15)); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
+/* Where the screen ends, it opens to the left instead, 3px over the menu's other edge. */
+.board-menu.sub.leftward { left: auto; right: calc(100% + var(--s11)); }
+.board-menu.plain > .menu-item > .board-menu.sub.leftward { right: calc(100% + var(--s15)); }
+/* A row lights up under the pointer, and while its further level is open. */
+.menu-row { isolation: isolate; }
+.menu-row::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--menu-pad-r)) 0 round(calc(-14px * var(--k)), 1px); z-index: -1; transition: background-color .12s ease-out; }
+.board-menu.plain > .menu-item > .menu-row::before { left: round(calc(-18px * var(--k)), 1px); }
+.menu-row:hover::before, .menu-row[aria-expanded="true"]::before { background: var(--fmt-hover); }
+/* A row under the pointer: its icon a little darker. */
+.menu-row:hover .menu-icon, .menu-row[aria-expanded="true"] .menu-icon { color: color-mix(in srgb, var(--icon-faint) 70%, var(--menu-ink)); }
+/* «Удалить»: under the pointer red, its text red, its icon as light as ever but reddish. */
+.menu-row.danger:hover::before { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.menu-row.danger:hover { color: var(--danger); }
+.menu-row.danger:hover .menu-icon { color: color-mix(in srgb, var(--danger) 55%, var(--surface)); }
+
+/* The shapes' gear menu: beside their panel, its foot level with the panel's. A row can end in a
+   number to type (the corners' rounding), in px. */
+.board-menu.shape-menu { top: auto; bottom: 0; left: calc(100% + var(--s12)); }
+.board-menu.shape-menu .menu-row { cursor: default; }
+.menu-input { margin-left: auto; display: flex; align-items: center; gap: var(--s4); color: var(--muted); }
+.menu-input input { width: var(--e40); padding: var(--s3) var(--s6); border: 1px solid var(--btn-line); border-radius: var(--s6); background: var(--surface);
+  color: var(--ink); font: inherit; text-align: right; }
+.menu-input i { font-style: normal; }

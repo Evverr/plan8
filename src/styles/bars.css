@@ -1,0 +1,126 @@
+.topbar { left: calc(12px + env(safe-area-inset-left, 0px)); top: calc(12px + env(safe-area-inset-top, 0px)); padding: var(--s6) var(--s12) var(--s6) var(--s20); gap: var(--s8); max-width: calc(100vw - var(--e24)); }
+/* With its menu open, the top bar (and so the menu) comes over every other panel. */
+.topbar:has(.board-menu) { z-index: 30; }
+/* 15px from the logo to its separator. */
+.topbar .logo + .sep { margin-left: var(--s7); }
+.logo { font-family: "Inter", var(--ui); font-weight: 700; font-size: var(--s18); letter-spacing: -0.01em; white-space: nowrap; }
+/* The title field and an invisible copy of its text share one grid cell, so the copy sets the width. */
+.title-fit { display: inline-grid; min-width: 0; flex: 0 1 auto; font-size: var(--s15); }
+.title-fit::after { content: attr(data-text) " "; visibility: hidden; white-space: pre; overflow: hidden; font-weight: 500; padding: var(--s6) var(--s8); grid-area: 1 / 1; }
+.title-input { grid-area: 1 / 1; width: 100%; min-width: 0; border: 0; background: transparent; font: inherit; font-weight: 500; color: var(--ink); padding: var(--s6) var(--s8); border-radius: var(--s6); transition: background-color .12s ease-out; }
+.title-input:focus { outline: none; }
+.tb { border: 0; background: transparent; border-radius: 6px; padding: 8px 10px; cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); white-space: nowrap; transition: background-color .12s ease-out; }
+.tb:hover { background: var(--fmt-hover); color: var(--ink); }
+
+
+.avatars { display: flex; align-items: center; padding: 0 var(--s4) 0 var(--s4); }
+.avatar { width: var(--e30); height: var(--e30); border-radius: 50%; display: grid; place-items: center; background: var(--avatar-bg); border: var(--s2) solid var(--surface); margin-left: 0; cursor: default; padding: 0; }
+.avatar img { width: var(--e22); height: var(--e22); display: block; pointer-events: none; opacity: var(--avatar-fade); }
+.avatar:first-child { margin-left: 0; }
+/* With the panels cleared away by your cat, only the cat stays, in the bottom right corner. */
+[data-ui="bare"] .bar, [data-ui="bare"] .tools, [data-ui="bare"] .tools-more, [data-ui="bare"] .draw-panel, [data-ui="bare"] .pop, [data-ui="bare"] .tfmt { display: none !important; }
+.cat-corner { position: fixed; z-index: 5; right: 0; bottom: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 12px 0 0 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--surface); box-shadow: var(--shadow); }
+.cat-corner img { width: 24px; height: 24px; display: block; pointer-events: none; opacity: var(--avatar-fade); }
+.avatar.me { cursor: pointer; }
+.more { font-size: var(--s12); color: var(--muted); padding: 0 var(--s4); }
+
+/* Down from the top (not up from the bottom), so it can slide to the top and back. */
+.zoom { right: calc(12px + env(safe-area-inset-right, 0px)); top: calc(100% - 12px - var(--bar-h) - env(safe-area-inset-bottom, 0px)); padding: var(--s6) var(--s16); }
+/* Panels stuck to their screen edge (the chevron button) lose the corners on that side. */
+.topbar.docked { top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+.zoom.docked, .panel.docked { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* The zoom bar stands down from the top (so only its top slides); the selection panel up from the bottom. */
+.zoom.docked { top: calc(100% - var(--bar-h)); }
+.panel.docked { bottom: 0; }
+/* Board map above the zoom panel: items as translucent blue blocks, the dark frame is the screen. */
+.minimap { right: var(--zoom-r, calc(12px + env(safe-area-inset-right, 0px))); bottom: calc(20px + var(--bar) + env(safe-area-inset-bottom, 0px)); padding: var(--s8); }
+.minimap.docked { bottom: calc(8px + var(--bar)); }
+.minimap svg { display: block; width: var(--e240); height: var(--e160); cursor: pointer; touch-action: none; }
+.minimap .mm-item { fill: rgba(75, 145, 255, .35); }
+.minimap .mm-frame { fill: rgba(75, 145, 255, .12); }
+.minimap .mm-view { fill: none; stroke: var(--ink); stroke-width: 2; stroke-opacity: .3; }
+.zpct { min-width: var(--s52); text-align: center; font-size: var(--s13); font-weight: 500; font-variant-numeric: tabular-nums; border: 0; background: transparent; cursor: pointer; padding: var(--s8) var(--s6); border-radius: var(--s6); transition: background-color .12s ease-out; }
+.zpct:hover { background: var(--fmt-hover); }
+
+.panel { left: 50%; transform: translateX(-50%); width: max-content; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: var(--s6) var(--s16) var(--s6) var(--s12); flex-wrap: nowrap; }
+/* Too wide to sit beside the zoom panel: one bar's height (52px) and a gap higher. */
+.panel.raised { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+.panel.docked.raised { bottom: var(--s60); border-radius: var(--panel-radius); }
+.sw { width: var(--e26); height: var(--e26); border-radius: 50%; border: var(--s4) solid transparent; background-clip: padding-box !important; cursor: pointer; padding: 0; margin: 0 3.5px; }
+/* (Its colour a circle 2 short of its old edge all round: a ring cut out of it, what's behind seen
+   through it, on a dark panel or glass as on a white one.) */
+/* The picked one: on a light grey square with round corners (as a pressed button), the ring round its circle that grey. */
+.sw.on, .sw.custom.on { position: relative; overflow: visible; }
+/* (Before it, under its circle: its ::after is the wider spot it's pressed by, see panels.css.) */
+/* The picked one, as the folder colour control: a 32px rounded square, a 20px
+   surface cut-out and the existing 18px colour circle. It is absolute so the
+   neighbouring swatches keep their positions. */
+.sw.on::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: calc(32px * var(--k)); height: calc(32px * var(--k)); transform: translate(-50%, -50%); background: radial-gradient(circle at center, var(--surface) 0 calc(10px * var(--k)), var(--swatch-selection, rgb(224 227 230 / 50%)) calc(10px * var(--k))); border-radius: calc(9px * var(--k)); pointer-events: none; }
+.sw.on { outline: 0; }
+.sw-group, .sort-wrap { display: flex; align-items: center; }
+/* A group picked («Группы», src/labs): how many in it, then its button. */
+.group-count { gap: var(--s2); font-size: var(--s14); color: var(--fmt-ink); white-space: nowrap; }
+.group-count span { padding: 0 var(--s4) 0 var(--s8); }
+.sw.custom { position: relative; overflow: hidden; display: inline-block; background: conic-gradient(#FF5E5E, #FFD25E, #8CE35E, #5ED9E3, #5E8CFF, #C45EFF, #FF5E5E); }
+.sw.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.sw.none { background: linear-gradient(135deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%), var(--surface) !important; }
+/* (Its circle within the cut ring too, outlined: there's no colour to show it.) */
+.sw.none { background-clip: padding-box !important; box-shadow: inset 0 0 0 1px var(--line); }
+.paint-target { gap: var(--s2); }
+.op-wrap { position: relative; display: flex; }
+/* As tall as the panel under it, with its shadow. */
+.op-pop { position: absolute; bottom: calc(100% + var(--s18)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s10); height: var(--e52); box-sizing: border-box; padding: 0 var(--s16); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); white-space: nowrap; }
+/* The slider drawn by hand: a plain grey track (no outline), blue up to the knob, and a knob 2px
+   bigger than the browser's. --p is how far along it is. */
+:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"] { -webkit-appearance: none; appearance: none; width: var(--e150); height: var(--e4); margin: 0; border-radius: var(--s2); cursor: pointer;
+  background: linear-gradient(to right, var(--fmt-on-ink) var(--p), var(--op-track) var(--p)); }
+:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
+:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"]::-moz-range-thumb { width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
+/* The palette's popover: the fill/outline switch, the colours, the opacity slider, lines between. */
+.op-pop.palette-pop { gap: 0; padding: 0 var(--s12); }
+.op-pop.palette-pop.ink-palette-pop { height: auto; min-height: calc(var(--e52) + var(--s24)); padding-top: var(--s8); padding-bottom: var(--s8); }
+.ink-palette-rows { display: grid; gap: var(--s4); }
+.ink-palette-row { display: flex; align-items: center; }
+/* Over the panel's own buttons, with what opens from it (any colour's picker falling over them). */
+.op-pop { z-index: 9; }
+.op-pop.palette-pop .paint-target { gap: var(--s2); }
+.op-pop.palette-pop .sep { margin: 0 var(--s8); }
+.op-pop.palette-pop input[type="range"] { width: var(--e110); margin-right: var(--s10); }
+.op-pop > span { min-width: var(--e38); text-align: right; font-size: var(--s13); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--ink); }
+.paint-fill, .paint-stroke { width: var(--e18); height: var(--e18); border-radius: 50%; box-sizing: border-box; }
+.paint-fill { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.paint-stroke { border: 2.5px solid; }
+/* The text's: as the text panel's colour (format.css), its icon over a bar in its colour. */
+/* (Its width by its sides alone: not the shelf's round swatches' 28, see shelf.css.) */
+.ib > .swatch { position: absolute; left: var(--s12); right: var(--s12); bottom: var(--s4); width: auto; height: var(--e4); padding: 0; border-radius: var(--s2); box-shadow: none; }
+.paint-fill.none, .paint-stroke.none { background: linear-gradient(135deg, transparent 44%, var(--danger) 44%, var(--danger) 56%, transparent 56%) !important; box-shadow: inset 0 0 0 1px var(--line); border: 0; }
+/* On a board, the logo is the way back to the shelf: the whole piece of the bar up to its separator
+   takes the click, the logo staying where it was and looking the same under the pointer; but for the
+   bar's left end, held to move the bar (14px, as for a finger). */
+.logo.to-shelf { align-self: stretch; display: flex; align-items: center; border: 0; background: none; color: inherit; cursor: pointer;
+  margin: calc(-1 * var(--s6)) calc(-1 * var(--s8)) calc(-1 * var(--s6)) min(0px, calc(14px - var(--s20))); padding: 0 var(--s15) 0 max(0px, calc(var(--s20) - 14px)); }
+.topbar .logo.to-shelf + .sep { margin-left: 0; }
+.logo.to-shelf::after { left: auto; right: calc(var(--s15) - var(--s2) - var(--s5)); top: calc(50% - 0.4em - 1px); }
+/* A green dot by the top right of "Plan", 5px across, 2px off it and its top 1px over the letters':
+   every 20 seconds it comes for 2, fading in and out. */
+.logo { position: relative; }
+.logo::after { content: ""; position: absolute; left: calc(100% + var(--s2)); top: calc(0.3em - 1px); width: var(--s5); height: var(--s5);
+  border-radius: 50%; background: #22C55E; opacity: 0; pointer-events: none; animation: logo-dot 20s ease-in-out infinite; }
+@keyframes logo-dot { 0% { opacity: 0; } 2.4% { opacity: 1; } 7.5% { opacity: 1; } 10% { opacity: 0; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .logo::after { animation: none; } }
+/* The others on the board, in the top right corner: faint till the pointer's over them; "+N" for the rest. */
+.peers { position: fixed; z-index: 5; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s4); max-width: calc(50vw); }
+.peers .avatar { opacity: .5; transition: opacity .12s ease-out; box-shadow: var(--shadow); }
+.peers .avatar:hover, .peers .avatar.following { opacity: 1; }
+.peers-more { display: grid; place-items: center; cursor: pointer; font: 600 var(--s12)/1 "Inter", var(--ui); color: var(--ink); background: var(--surface); }
+
+.pen-controls { display: grid; gap: var(--s8); }
+.pen-width, .pen-controls > div {
+  display: flex; align-items: center; gap: var(--s8); color: var(--ink);
+  font-size: var(--s13); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pen-controls > :is(label, div) > span:first-child { flex: 1; }
+.pen-controls > div > .sep { display: none; }
+.pen-controls > :is(label, div) > span:last-child { min-width: 5ch; text-align: right; }

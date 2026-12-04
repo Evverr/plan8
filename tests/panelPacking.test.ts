@@ -1,0 +1,42 @@
+import { expect, it } from 'vitest';
+import { packPanels, type Wish } from '../src/ui/panels/packing';
+
+const panels: Wish[] = [
+  { id: 'board', side: 'bottom', at: 217, inset: 0, thickness: 42, lengths: [99, 148, 208] },
+  { id: 'zoom', side: 'bottom', at: 832, inset: 0, thickness: 42, lengths: [103, 173, 208] },
+  { id: 'tools', side: 'left', at: 'center', inset: 0, thickness: 44, lengths: [86, 220, 486, 638] },
+  { id: 'extra', side: 'right', at: 'center', inset: 0, thickness: 44, lengths: [86, 162, 314] },
+];
+
+function check(items: Wish[], width: number, height: number) {
+  const slots = packPanels(items, width, height);
+  const boxes = items.map(p => {
+    const { at, length, inset } = slots[p.id];
+    expect(p.lengths).toContain(length);
+    const horizontal = p.side === 'top' || p.side === 'bottom';
+    const w = horizontal ? length : p.thickness, h = horizontal ? p.thickness : length;
+    const x = horizontal ? at : p.side === 'left' ? inset : width - inset - w;
+    const y = horizontal ? (p.side === 'top' ? inset : height - inset - h) : at;
+    expect(x >= 0 && y >= 0 && x + w <= width && y + h <= height).toBe(true);
+    return { x, y, w, h };
+  });
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
+    expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y).toBe(true);
+  }));
+  return slots;
+}
+
+it('restores both manually shortened bars after shrinking through a two-row layout', () => {
+  const original = check(panels, 1200, 800);
+  expect(original.board).toMatchObject({ at: 217, length: 208 });
+  expect(original.zoom).toMatchObject({ at: 832, length: 208 });
+  for (const [w, h] of [[720, 500], [390, 360], [280, 240], [180, 170], [390, 360]]) check(panels, w, h);
+  expect(check(panels, 1200, 800)).toEqual(original);
+});
+
+it('keeps adjacent rails clear of each other and both bars at every corner', () => {
+  for (const side of ['left', 'right'] as const) for (const edge of ['top', 'bottom'] as const) {
+    const items = panels.map((p, i) => i < 2 ? { ...p, side: edge } : { ...p, side, at: i === 2 ? 40 : 480 });
+    for (const height of [800, 320, 210, 800]) check(items, 480, height);
+  }
+});

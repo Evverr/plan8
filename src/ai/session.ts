@@ -1,0 +1,35 @@
+export const historyKey=(profile:string,board:string)=>'planx-ai:'+JSON.stringify([profile,board]);
+export type Message={role:'user'|'assistant';text:string};
+
+export class Requests {
+  private active?:AbortController;
+  start() {
+    this.stop();
+    this.active=new AbortController();
+    return this.active.signal;
+  }
+  stop() { this.active?.abort(); }
+}
+
+async function post(path:string,secret:string,body:unknown,signal:AbortSignal) {
+  const response=await fetch('/__plan_ai/'+path,{method:'POST',signal,redirect:'error',
+    headers:{'Content-Type':'application/json','X-Plan-Session':secret},body:JSON.stringify(body)});
+  if(!response.headers.get('content-type')?.includes('application/json'))
+    throw new Error('Помощник выключен на этом сервере.');
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error || 'Не удалось связаться с помощником.');
+  return data;
+}
+export async function ask(input:unknown,signal:AbortSignal,providerId:string):Promise<{message:string;actions:unknown[]}> {
+  const {secret,id}=await post('session','start',{},signal);
+  if(id!==providerId) throw new Error('Помощник изменился. Обнови страницу.');
+  return post('ask',secret,input,signal);
+}
+
+export type ProviderInfo={id:string;label:string};
+export async function getProvider(signal:AbortSignal):Promise<ProviderInfo|null> {
+  const response=await fetch('/__plan_ai/config',{signal,redirect:'error',cache:'no-store'});
+  if(!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
+  const info=await response.json();
+  return typeof info?.id==='string' && typeof info.label==='string' ? info : null;
+}

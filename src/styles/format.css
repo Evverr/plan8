@@ -1,0 +1,61 @@
+/* Panel icons (Figma SVGs used as masks): the panel's ink, blue on a pressed button. */
+.pi { display: block; flex: none; width: var(--e30); height: var(--e30); pointer-events: none; background: var(--fmt-ink);
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-position: center; mask-position: center; -webkit-mask-size: contain; mask-size: contain; }
+.on .pi { background: var(--fmt-on-ink); }
+.ib:disabled { cursor: default; background: transparent; }
+.ib:disabled .pi { background: var(--fmt-off-ink); }
+/* An icon of the board's set on a panel button (a «Титул»'s): as big as the panel's own. */
+.ib svg.pi-glyph, .pi-glyph { display: block; flex: none; width: var(--e30); height: var(--e30); fill: var(--fmt-ink); color: var(--fmt-ink); pointer-events: none; }
+.pi.caret { width: var(--e24); height: var(--e24); background: var(--icon-faint); }
+.pi.dock-chevron { background: var(--icon-faint); transition: transform .25s ease; }
+.fsep { flex: none; width: 5px; height: var(--e24); position: relative; }
+.fsep.line::after { content: ""; position: absolute; left: 50%; top: var(--s2); width: 1px; height: var(--e20); background: var(--fmt-line); }
+/* Text controls over the selected text or sticker; TextPanel in FormatPanel.tsx places it. */
+/* Its body the panels' (panels.css), as high as the bars; only its width its own. */
+.tfmt { position: fixed; z-index: 5; display: flex; flex-wrap: nowrap; align-items: center; column-gap: var(--s14); box-sizing: border-box; height: var(--panel-h); padding: 0 var(--s18) 0 var(--s22); width: max-content;
+  color: var(--fmt-ink); }
+/* With the arrow back at its start, as far from the edge as the actions' button is at the end, its hover the same. */
+.tfmt.has-back { padding-left: calc(var(--s18) - var(--s6)); }
+.tfmt .back.fb::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-3px * var(--k)), 1px); }
+.tfmt .caret { margin: 0 round(calc(-10px * var(--k)), 1px); }
+/* The text panel fades in when it shows up, and out twice as fast when it goes. */
+.tfmt.leaving { animation: fade-out .08s ease forwards; pointer-events: none; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+/* The panel of what was picked by the «…» by its title («Троеточие у титула»): half seen, all of it under the pointer. */
+.bar.panel.quiet { opacity: .5; transition: opacity .15s ease; }
+.bar.panel.quiet:hover { opacity: 1; }
+/* A button that shows up on the panel as it's wanted («Ограничить по содержимому»): fading in. */
+.ib.comes-in { animation: fade-in .2s ease; }
+.tf-drop { position: relative; display: flex; }
+.tf-menu { position: absolute; z-index: 6; top: calc(100% + var(--s18)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--s2);
+  min-width: 100%; max-height: var(--e300); overflow-y: auto; padding: var(--s6); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); }
+.tf-menu.grid { display: grid; grid-template-columns: repeat(4, var(--s26)); gap: var(--s13); padding: var(--s12); }
+.tf-menu.grid .sw { margin: 0; }
+.tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--s14); color: var(--ink); transition: background-color .12s ease-out; }
+.tf-item.num { text-align: center; font-variant-numeric: tabular-nums; }
+.tf-item:hover { background: var(--fmt-hover); }
+.tf-item.on { background: var(--fmt-on); }
+.tf-menu-sep { flex: none; height: 1px; margin: var(--s4) var(--s6); background: var(--line); }
+.tf-row { display: flex; gap: var(--s14); padding: var(--s8) var(--s10); }
+.fb { position: relative; isolation: isolate; flex: none; min-width: var(--e30); height: var(--e30); border: 0; background: transparent; display: flex; align-items: center; justify-content: center; gap: var(--s5); padding: 0; cursor: pointer; }
+/* Highlight is 42px tall (6px past the 30px icon on each side), as in the Figma "Ato / Hover icon". */
+.fb::before, .fpick::before { content: ""; position: absolute; inset: round(calc(-6px * var(--k)), 1px); border-radius: var(--s6); z-index: -1; transition: background-color .12s ease-out; }
+.fb:hover:not(:disabled)::before, .fpick:hover::before { background: var(--fmt-hover); }
+/* Font, weight and size names: the highlight reaches 2px further to each side. */
+.fpick::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-8px * var(--k)), 1px); }
+.fb.on::before { background: var(--fmt-on); }
+.fb:disabled { opacity: .3; cursor: default; }
+.fb.sw-btn { min-width: var(--e24); width: var(--e24); height: var(--e30); }
+.fb.sw-btn::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-9px * var(--k)), 1px); }
+.fb.sw-btn > .pi { margin: 0 round(calc(-3px * var(--k)), 1px); }
+.fb .swatch { position: absolute; left: var(--s4); right: var(--s4); bottom: -1px; width: auto; height: var(--e4); padding: 0; border-radius: var(--s2); box-shadow: none; cursor: inherit; }
+.fpick { position: relative; isolation: isolate; flex: none; height: var(--e30); border: 0; background: transparent; display: flex; align-items: center; gap: var(--s10); padding: 0; cursor: pointer; font: 500 var(--s15)/1 "Inter", var(--ui); color: var(--fmt-ink); white-space: nowrap; }
+/* The link's menu: its address, then what to do with it. */
+.tf-link { display: flex; flex-direction: column; gap: var(--s6); padding: var(--s8); width: var(--e260, 260px); }
+.tf-link input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s6); padding: var(--s6) var(--s8); font: inherit; outline: 0; }
+.tf-link input:focus { border-color: var(--accent); }
+.tf-link-row { display: flex; gap: var(--s4); }
+/* Under a colour menu's circles: any colour and how see-through, across the whole grid. */
+.tf-any { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s10); }
+.tf-any input[type="range"] { flex: 1; min-width: 0; }

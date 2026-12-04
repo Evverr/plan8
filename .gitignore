@@ -1,0 +1,16 @@
+node_modules/
+dist/
+data/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.mcp.json
+.codex/
+.superpowers/
+*.pem
+*.key
+*.plnt
+*.zip
+coverage/

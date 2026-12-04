@@ -1,0 +1,14 @@
+node_modules
+dist
+data
+.git
+.env
+.env.*
+.mcp.json
+.codex
+.superpowers
+*.pem
+*.key
+*.plnt
+*.zip
+coverage

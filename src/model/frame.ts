@@ -1,0 +1,125 @@
+import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
+
+/**
+ * Folding frames: a double click folds a frame into a bar the size of a mind map's central topic, its
+ * title inside, with what it holds hidden (and still carried along), and unfolds the bar again.
+ * `fold` keeps its unfolded size.
+ */
+export const FOLD_H = 72, FOLD_FS = 18, FOLD_PAD = 24, FOLD_ICON = 24, FOLD_RIGHT = 20, FOLD_TITLE_GAP = 20;
+/** The widest a folded frame's title is shown, in board units. */
+export const FOLD_TITLE_MAX = 320;
+
+/** An ordinary frame's compact title plaque. Above 35% it sits over the frame; from 35% it moves
+ * inside so the title does not take extra room while the board is zoomed out. */
+export const FRAME_TITLE_H = 26, FRAME_TITLE_FS = 15, FRAME_TITLE_PAD = 8, FRAME_TITLE_GAP = 4, FRAME_TITLE_INSET = 2;
+export const FRAME_TITLE_MIN_ZOOM = 0.1, FRAME_TITLE_INSIDE_ZOOM = 0.35;
+export { FRAME_DEFAULT_FILL };
+export const FRAME_DEFAULT_STROKE = '#647283';
+export const FRAME_RADIUS = 8;
+/** In the dark theme frame fills sit closer to the board: forty percent darker than their previous look. */
+const FRAME_DARK_FILL_SCALE = 0.6;
+
+const channels = (color: string): number[] => color.startsWith('#')
+  ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+  : (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+
+const rgb = (color: string, change: (channel: number) => number): string =>
+  `rgb(${channels(color).map((channel) => Math.round(change(channel))).join(', ')})`;
+
+/** The light-grey swatch is the frame's special almost-white default. The dark-grey swatch keeps the
+ * former default; the remaining colours still mix with 70% white or black. */
+export function frameFillColor(color: string, dim: number): string {
+  const base = color === 'gray' ? FRAME_DEFAULT_FILL : color === 'graphite' ? FILLS.gray
+    : color.startsWith('#') ? color : FILLS[color] ?? color;
+  const dark = dim < 1;
+  if (!dark && color === 'gray') return FRAME_DEFAULT_FILL;
+  return rgb(base, (channel) => dark ? channel * dim * 0.3 * FRAME_DARK_FILL_SCALE : channel * 0.3 + 255 * 0.7);
+}
+
+/** The plaque and automatic outline share a strong partner. Grey is the special default pair;
+ * graphite deliberately receives the former grey pair. */
+export function frameStrokeColor(color: string, dim: number): string {
+  const base = color === 'gray' ? FRAME_DEFAULT_STROKE : color === 'graphite' ? STROKE_COLORS.gray
+    : color.startsWith('#') ? color : STROKE_COLORS[color] ?? color;
+  return dim === 1 ? base : rgb(base, (channel) => channel * dim);
+}
+
+/** One canvas unit divided by zoom is always one pixel on screen. */
+export const frameStrokeWidth = (zoom: number): number => 1 / zoom;
+
+/** Picking a frame fill pairs it with its outline. The special light-grey pair alone starts at 25%;
+ * every other automatic pair starts at 30%. */
+export const frameColorPatch = (color: string): Partial<Item> => color === 'none' ? { color }
+  : { color, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
+
+/** Old frames without saved colours receive the new default outline too. An explicitly selected
+ * outline without an opacity remains fully visible, as it was before. */
+export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): number =>
+  it.so ?? (it.sc !== undefined ? 1 : (it.color ?? 'gray') === 'gray' ? 0.25 : 0.3);
+
+/** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
+ * left as a theme token for the renderer; `null` means that side is deliberately absent. */
+export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+  const sc = it.sc ?? it.color ?? 'gray';
+  return {
+    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim),
+    stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dim),
+    opacity: frameStrokeOpacity(it),
+    radius: FRAME_RADIUS,
+  };
+}
+
+/** Once inside, the title plaque keeps its screen size while board units grow against the zoom. */
+export const frameTitleScale = (zoom: number): number => zoom <= FRAME_TITLE_INSIDE_ZOOM ? FRAME_TITLE_INSIDE_ZOOM / zoom : 1;
+export const frameTitleVisible = (zoom: number): boolean => zoom >= FRAME_TITLE_MIN_ZOOM;
+export const frameTitleMaxWidth = (it: Pick<Item, 'w'>, zoom: number): number => {
+  if (zoom > FRAME_TITLE_INSIDE_ZOOM) return Infinity;
+  const inset = FRAME_TITLE_INSET / zoom;
+  return Math.max(0, it.w - inset * 2);
+};
+
+export function frameTitleBox(it: Pick<Item, 'x' | 'y' | 'w'>, textWidth: number, zoom: number): { x: number; y: number; w: number; h: number } {
+  const inside = zoom <= FRAME_TITLE_INSIDE_ZOOM;
+  const scale = frameTitleScale(zoom), inset = inside ? FRAME_TITLE_INSET / zoom : 0;
+  const wanted = (textWidth + FRAME_TITLE_PAD * 2) * scale;
+  return {
+    x: it.x + inset,
+    y: inside ? it.y + inset : it.y - FRAME_TITLE_H - FRAME_TITLE_GAP,
+    w: Math.min(wanted, frameTitleMaxWidth(it, zoom)),
+    h: FRAME_TITLE_H * scale,
+  };
+}
+
+/** After ellipsis fitting, keep the same four screen pixels on both sides of the text without ever
+ * growing beyond the room the frame made available. `textWidth` is measured at the drawn font size. */
+export const fittedFrameTitleWidth = (textWidth: number, availableWidth: number, zoom: number): number =>
+  Math.min(availableWidth, textWidth + FRAME_TITLE_PAD * 2 * frameTitleScale(zoom));
+
+/** Ordinary frame titles are painted once more at the front of the scene, after their contents and
+ *  links. Special frames own their titles, and the title being edited is the DOM field instead. */
+export function frontFrameTitles(items: Item[], editingId: string | null): Item[] {
+  const hidden = new Set(items.filter((it) => it.hid).map((it) => it.id));
+  return items.filter((it) => it.type === 'frame' && !!it.text && it.id !== editingId && !it.hid && !(it.host && hidden.has(it.host))
+    && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb);
+}
+
+export type FrameButton = 'peek';
+
+/** A frame's buttons, each as the box its icon is drawn in (board units): on a folded one, a look at
+ *  what it holds, at its right end; an unfolded one has none. On a timeline, the magnifier goes away
+ *  once the bar is narrower than the room the icon and its right padding need. */
+export function frameButtons(it: Item, onTimeline = false): Array<{ kind: FrameButton; icon: string; x: number; y: number; s: number }> {
+  if (it.type !== 'frame' || !it.fold) return [];
+  // (Its magnifier 10% bigger than the folded bar's icons, its right edge where theirs is.)
+  const s = Math.round(FOLD_ICON * 1.1);
+  if (onTimeline && it.w < FOLD_RIGHT + s) return [];
+  return [{ kind: 'peek', icon: 'search', x: it.x + it.w - FOLD_RIGHT - s, y: it.y + (it.h - s) / 2, s }];
+}
+
+/** Room for a folded frame's title. On a timeline it ends before the magnifier; once the magnifier no
+ *  longer fits, the title has already gone too. Elsewhere it keeps its usual maximum. */
+export function foldedTitleWidth(it: Item, onTimeline = false): number {
+  if (!onTimeline) return FOLD_TITLE_MAX;
+  const peek = frameButtons(it, true)[0];
+  return peek ? Math.max(0, peek.x - it.x - FOLD_TITLE_GAP - FOLD_PAD) : 0;
+}

@@ -1,0 +1,504 @@
+/* The features on trial ("Нововведения", src/labs). */
+
+/* Their rail: the tool rail's look (.tools), at the right edge, or the left once moved there
+   (data-labs="left"); from the left all the same, so it slides across. */
+.tools.labs-rail { left: calc(100% - 12px - var(--rail-w) - env(safe-area-inset-right, 0px)); }
+.tools.labs-rail.docked { left: calc(100% - var(--rail-w)); border-radius: var(--panel-radius) 0 0 var(--panel-radius); }
+:root[data-labs="left"] .tools.labs-rail { left: calc(12px + env(safe-area-inset-left, 0px)); }
+:root[data-labs="left"] .tools.labs-rail.docked { left: 0; border-radius: 0 var(--panel-radius) var(--panel-radius) 0; }
+/* What opens beside it: its "more" column and their popups, 12px from it on the board's side. */
+.tools-more.labs-more, .labs-pop { left: auto; right: calc(24px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+.labs-rail.docked ~ :is(.labs-more, .labs-pop) { right: calc(12px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+:root[data-labs="left"] :is(.tools-more.labs-more, .labs-pop) { right: auto; left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px)); }
+:root[data-labs="left"] .labs-rail.docked ~ :is(.labs-more, .labs-pop) { left: calc(12px + var(--rail-w) + env(safe-area-inset-left, 0px)); }
+
+/* Their popups. */
+.labs-pop { top: 50%; transform: translateY(-50%); width: var(--e300); max-width: calc(100vw - var(--e96)); box-sizing: border-box;
+  max-height: calc(100vh - 32px); overflow-y: auto; }
+.labs-pop h3 { margin: 0 0 var(--s12); font: 700 var(--s13)/var(--s21) "Inter", var(--ui); }
+.labs-pop label { display: block; margin: var(--s12) 0 var(--s6); font-weight: 600; font-size: var(--s12); color: var(--muted); }
+.labs-pop .muted { color: var(--muted); font-size: var(--s12); line-height: 1.5; }
+.labs-pop .btn:disabled { opacity: .45; cursor: default; }
+.labs-pop input:not([type="range"]) { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s8);
+  padding: var(--s8) var(--s10); font: inherit; outline: none; }
+.labs-pop input:focus { border-color: #4DA3FF; }
+
+/* A row of choices, the picked one blue. */
+.labs-seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--s8); background: var(--fmt-hover); }
+.labs-seg button { flex: 1; height: var(--e28); border: 0; border-radius: var(--s6); background: none; cursor: pointer; font: 500 var(--s12) "Inter", var(--ui); color: var(--menu-ink); white-space: nowrap; }
+.labs-seg button:hover { background: var(--fmt-hover); }
+.labs-seg button.on { background: var(--surface); color: var(--fmt-on-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+
+/* Экспорт: a preview of the picture over a grey (a chequer where it's see-through). */
+.export-preview { height: var(--e160); border-radius: var(--s8); background: var(--fmt-hover); display: grid; place-items: center; overflow: hidden; color: var(--muted); font-size: var(--s12); }
+.export-preview img { max-width: calc(100% - 8px); max-height: calc(100% - 8px); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+.export-preview.checker img { background: repeating-conic-gradient(#E9EBEF 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+.export-pop .row { margin-top: var(--s16); }
+
+/* Поиск */
+.search-pop { top: calc(16px + env(safe-area-inset-top, 0px)); transform: none; width: var(--e340); }
+.search-field { position: relative; }
+.search-field .search-icon { position: absolute; left: var(--s8); top: 50%; transform: translateY(-50%); width: var(--e20); height: var(--e20); color: var(--fmt-ink); pointer-events: none; }
+.search-pop .search-field input { padding-left: var(--s34); }
+.search-pop > .muted { margin: var(--s10) 0 var(--s4); }
+.search-list { list-style: none; margin: 0 calc(var(--s8) * -1); padding: 0; max-height: min(var(--e380), 60vh); overflow-y: auto; }
+.search-list button { display: flex; gap: var(--s10); align-items: baseline; width: 100%; padding: var(--s7) var(--s8); border: 0; border-radius: var(--s6); background: none; cursor: pointer;
+  text-align: left; font: 400 var(--s13)/var(--s20) "Inter", var(--ui); color: var(--menu-ink); }
+.search-list button.on { background: var(--fmt-on); }
+.search-kind { flex: none; width: var(--e62); font-size: var(--s11); font-weight: 600; color: var(--muted); }
+.search-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-text mark { background: #FFE36E; color: #1B2130; border-radius: 3px; padding: 0 1px; }
+
+/* Таймер */
+.timer-presets { display: flex; flex-wrap: wrap; gap: var(--s6); margin: var(--s12) 0; }
+.timer-custom { display: flex; gap: var(--s8); }
+.timer-custom input { flex: 1; min-width: 0; }
+
+/* Pills at the top in the middle: the timer, and whom you're following. */
+.labs-top { position: fixed; z-index: 6; left: 50%; top: calc(12px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--s8); pointer-events: none; }
+/* Where the top bar would be in the way, they go under it. */
+@media (max-width: 1100px) { .labs-top { top: calc(24px + var(--bar) + env(safe-area-inset-top, 0px)); } }
+.labs-pill { pointer-events: auto; display: flex; align-items: center; gap: var(--s8); height: var(--e40); box-sizing: border-box; padding: 0 var(--s8) 0 var(--s12); border-radius: var(--s20);
+  background: var(--surface); box-shadow: var(--shadow); font: 500 var(--s13) "Inter", var(--ui); color: var(--menu-ink); white-space: nowrap; }
+.pill-icon { width: var(--e20); height: var(--e20); color: var(--fmt-on-ink); }
+.pill-btn { display: grid; place-items: center; width: var(--e28); height: var(--e28); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fmt-ink); cursor: pointer;
+  font: 700 var(--s12) "Inter", var(--ui); }
+.pill-btn:hover { background: var(--fmt-hover); }
+.pill-btn svg { width: var(--e20); height: var(--e20); }
+.timer-clock { min-width: 3.2em; font-size: var(--s15); font-weight: 700; font-variant-numeric: tabular-nums; }
+.timer-track { width: var(--e96); height: var(--e4); border-radius: 2px; background: var(--op-track); overflow: hidden; }
+.timer-track i { display: block; height: 100%; background: var(--fmt-on-ink); transition: width .25s linear; }
+.timer-pill.paused .timer-clock { color: var(--muted); }
+.timer-pill.ended { background: #FF453A; color: #fff; animation: timer-flash 1s ease-in-out 3; }
+.timer-pill.ended .pill-icon, .timer-pill.ended .pill-btn { color: #fff; }
+.timer-pill.ended .timer-track { display: none; }
+@keyframes timer-flash { 50% { transform: scale(1.06); } }
+.follow-pill { border: 2px solid; padding-left: var(--s10); }
+.follow-pill .btn { height: var(--e28); line-height: var(--e28); }
+.follow-dot { width: var(--e10); height: var(--e10); border-radius: 50%; }
+/* While following, a frame in their colour round the screen. */
+.labs-follow-frame { position: fixed; inset: 0; z-index: 4; border: 3px solid; pointer-events: none; }
+.avatar.follow { cursor: pointer; transition: transform .12s ease-out; }
+.avatar.follow:hover { transform: scale(1.1); }
+.avatar.following { border-width: var(--s3); }
+
+/* Лазер: a red dot for the cursor, and a hint at the bottom. */
+.board-canvas.soft-eraser[data-tool="eraser"] { cursor: none !important; }
+.board-canvas.board-canvas[data-zoom-box] { cursor: zoom-in !important; }
+.board-canvas.laser { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='5' fill='%23FF3B30' stroke='white' stroke-width='2'/%3E%3C/svg%3E") 10 10, crosshair !important; }
+.laser-pill { position: fixed; z-index: 6; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: block; line-height: var(--e40); padding: 0 var(--s16); font-weight: 400; }
+.laser-pill b { font-weight: 700; }
+
+.labs-toast { top: calc(66px + var(--bar) + env(safe-area-inset-top, 0px)); }
+
+/* Реакции on the selection panel: a row of emoji above it. */
+.op-pop.align-pop { gap: var(--s4); padding: 0 var(--s8); }
+.align-pop .align-cell { display: contents; }
+.align-pop .sep { width: 1px; align-self: stretch; margin: var(--s12) var(--s4); background: var(--line); }
+.op-pop.react-pop { gap: var(--s4); padding: 0 var(--s8); }
+.react-btn { position: relative; display: grid; place-items: center; width: var(--e40); height: var(--e40); padding: 0; border: 0; border-radius: var(--s8); background: none; cursor: pointer;
+  transition: transform .1s ease-out, background-color .12s ease-out; }
+.react-btn:hover { background: var(--fmt-hover); transform: scale(1.12); }
+.react-btn.on { background: var(--fmt-on); }
+.react-btn img { width: var(--e26); height: var(--e26); pointer-events: none; }
+.react-btn span { position: absolute; right: 1px; bottom: 1px; min-width: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--fmt-on-ink); color: #fff; font: 700 9px/14px "Inter", var(--ui); }
+
+/* Шпаргалка: in the middle over a dimmed screen. */
+.labs-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0, 0, 0, .25); animation: fade-in .12s ease-out; }
+
+/* The menu level with the switches. */
+
+/* Замена двойным кликом: the neighbours under the item, the one it is now picked out. */
+.swap-pop { width: var(--e316); max-width: calc(100vw - 16px); padding: var(--s12); box-sizing: border-box; }
+.swap-pop.shape { width: auto; }
+.swap-pop input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s8); padding: var(--s8) var(--s10); font: inherit; margin-bottom: var(--s10); }
+.swap-pop .icon-grid, .swap-pop .icon-scroll { max-height: min(var(--e340), 40vh); }
+.swap-pop .icon-scroll .icon-grid { max-height: none; }
+.swap-pop .icon-grid button.on { background: var(--fmt-on); }
+.swap-pop .shape-grid { grid-template-columns: repeat(6, var(--s44)); }
+
+/* "Объекты": the menu beside the rail, as the board menu looks. */
+.board-menu.objects-menu { position: fixed; z-index: 7; }
+.objects-mine .menu-row span:not(.menu-x) { flex: 1; }
+.objects-mine .menu-x { display: grid; place-items: center; width: var(--e22, 22px); height: var(--e22, 22px); margin-left: var(--s8); border-radius: var(--s6); font-size: var(--s16); line-height: 1; color: var(--muted); }
+.objects-mine .menu-x:hover { background: var(--fmt-hover); color: #E5484D; }
+.objects-mine .menu-take + .menu-x { margin-left: var(--s2); }
+.objects-mine .menu-x.menu-take:hover { color: var(--fmt-on-ink); }
+/* The icon of one of «Мои объекты» dragged onto the board. */
+.obj-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; }
+.board-menu.context-menu { position: fixed; z-index: 40; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; }
+/* A rectangle's parameters, opened from the right click's menu. */
+.params-title { padding: var(--s4) var(--s4) var(--s8); font-size: var(--s13, 13px); font-weight: 600; color: var(--ink); }
+/* The colours in one row, edge to edge: the first circle under the label, the last at the right edge. */
+.params-colors { display: flex; flex-wrap: nowrap; justify-content: space-between; padding: 0 0 var(--s8); }
+.params-colors.two-rows { display: grid; grid-template-columns: repeat(11, var(--e26)); gap: var(--s5); justify-content: space-between; }
+/* (no side margins, the scaled sizes' either: the gap does it) */
+:root .params-group .params-colors .sw { margin: 0; }
+/* What scrolls, when the window's too small: inside, not the popup, whose glass (below) would scroll away. */
+.board-menu.params-pop { max-height: calc(100vh - 16px); padding-bottom: 0; }
+.params-body { min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--s18)) 0 calc(-1 * var(--s14)); padding: 0 var(--s18) var(--s11) var(--s14); border-radius: 0 0 var(--s12) var(--s12); }
+.params-row .menu-input input[type="range"] { width: var(--e110, 110px); padding: 0; border: 0; }
+.params-row .menu-input i { min-width: 3.2em; text-align: right; }
+/* Wide enough for a row of ten colours (the usual eight, none, any) in one line. */
+.board-menu.params-pop { width: round(calc(376px * var(--k)), 2px); --menu-pad-r: var(--s18); }
+/* Any colour, floating over the popup (fixed: not cut off by its scrolling), from the circle it opened from. */
+.params-group > .color-picker.floating { position: fixed; bottom: auto; transform: none; z-index: 41; --in-y: calc(-1 * var(--slide)); }
+.params-group > .color-picker.floating.above { --in-y: var(--slide); }
+.params-group { padding: var(--s4) var(--s4) var(--s8); }
+/* A mind map central topic's tabs («Цвет», «Конфигурация») over its parameters. */
+.params-tabs { margin: var(--s4) var(--s4) var(--s8); }
+/* Between one item's parameters and the next one's title, more room under the line. */
+/* (as wide as the parameters, the same way in from either side) */
+.params-pop .params-list .params-item > .menu-line { margin: var(--s7) 0 calc(var(--s7) + var(--s16)); }
+.params-label { margin-bottom: var(--s6); font-size: var(--s12); color: var(--muted); }
+.params-inline { display: flex; align-items: center; gap: var(--s10); }
+.params-inline .params-label { margin: 0; }
+.params-inline .menu-input { margin-left: 0; }
+.params-opacity { display: flex; align-items: center; gap: var(--s10); margin-top: var(--s6); }
+/* A slider half the row, what it's set to right after it. */
+.params-opacity input[type="range"] { flex: 0 0 50%; min-width: 0; }
+.params-opacity i { font-style: normal; font-size: var(--s12); color: var(--muted); }
+.params-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); margin-bottom: var(--s6); }
+.params-text select { height: var(--e30, 30px); padding: 0 var(--s6); border: 1px solid var(--btn-line); border-radius: var(--s6); background: var(--surface); color: var(--ink); font: inherit; }
+.params-btn { width: var(--e30, 30px); height: var(--e30, 30px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: none; cursor: pointer; color: var(--ink); }
+.params-btn:hover { background: var(--fmt-hover); }
+.params-btn.on { background: var(--fmt-on); color: var(--fmt-on-ink); }
+.params-btn .pi { width: 24px; height: 24px; }
+.params-gap { width: var(--s6); }
+/* Its top, taken to move it about: a short bar. */
+.params-grip { flex: none; height: var(--s14); margin: calc(-1 * var(--s2)) calc(-1 * var(--s18)) var(--s4) calc(-1 * var(--s14)); cursor: grab; }
+.params-grip::after { content: ""; display: block; width: 36px; height: 4px; margin: 5px auto 0; border-radius: 2px; background: var(--line); }
+.params-grip:active { cursor: grabbing; }
+
+/* "Комментарии": pins over the board (pointing from their lower left corner), and the card opened. */
+.comments-layer { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+.comment-pin { position: fixed; transform: translateY(-100%); width: 32px; height: 32px; padding: 0; display: grid; place-items: center;
+  border: 2px solid var(--surface); border-radius: 50% 50% 50% 0; background: var(--surface); box-shadow: 0 2px 6px rgba(0, 0, 0, .2); cursor: pointer; pointer-events: auto; touch-action: none; }
+.comment-pin img { width: 22px; height: 22px; pointer-events: none; }
+.comment-pin.on { border-color: var(--accent); }
+.comment-pin.ghost { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--surface)); cursor: default; }
+.comment-done { position: absolute; right: -4px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #30A46C; border: 2px solid var(--surface); }
+.comment-card { position: fixed; width: 280px; box-sizing: border-box; padding: 12px; border-radius: 12px; background: var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, .18);
+  pointer-events: auto; font-size: 13px; color: var(--ink); }
+.comment-head { display: flex; align-items: center; gap: 6px; }
+.comment-cat { width: 20px; height: 20px; }
+.comment-when { flex: 1; color: var(--muted); font-size: 12px; }
+.comment-solve, .comment-more { width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; color: var(--fmt-ink); }
+.comment-solve:hover, .comment-more:hover { background: var(--fmt-hover); }
+.comment-solve.on { color: #30A46C; }
+.comment-solve svg, .comment-more svg { width: 18px; height: 18px; }
+.comment-more-wrap { position: relative; }
+.comment-menu { position: absolute; right: 0; top: 28px; z-index: 1; display: flex; flex-direction: column; min-width: 120px; padding: 4px; border-radius: 8px; background: var(--surface); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+.comment-menu button { padding: 6px 10px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; color: var(--ink); font: inherit; }
+.comment-menu button:hover { background: var(--fmt-hover); }
+.comment-text { margin: 6px 0 0 26px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-line { height: 1px; margin: 10px 0; background: var(--line); }
+.comment-answer { margin: 8px 0 0 26px; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
+.comment-writer textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; outline: 0; }
+.comment-writer textarea:focus { border-color: var(--accent); }
+.comment-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+/* The lines' parameters on the selection panel: a column, as in «Параметры», not the palette's row. */
+.op-pop.palette-pop:has(.params-list) { height: auto; flex-direction: column; align-items: stretch; gap: 0; width: round(calc(352px * var(--k)), 2px); padding: var(--s12) var(--s16); white-space: normal; }
+.op-pop .params-list .menu-row { width: 100%; }
+
+/* The right click's menu from a panel: three dots at its right end, answering right up to the panel's edge.
+   The panel ends 6 sooner for them: its padding 3 less, their highlight 6 narrower, 3 off each side, where they stand. */
+.bar.panel:has(> .item-menu) { padding-right: calc(var(--s16) - var(--s3)); }
+.bar.panel .item-menu { width: calc(var(--e40) - var(--s6)); margin-left: var(--s3); }
+.bar.panel .item-menu::after { left: calc(var(--gap) / -2 - var(--s3)); right: calc((var(--s16) - var(--s3)) * -1); }
+.tfmt:has(> .item-menu) { padding-right: calc(var(--s18) - var(--s6)); }
+.tfmt .item-menu.fb::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-3px * var(--k)), 1px); }
+.tfmt .item-menu.fb::after { content: ""; position: absolute; top: 50%; height: var(--bar-h); transform: translateY(-50%); left: calc(var(--gap) / -2); right: calc((var(--s18) - var(--s6)) * -1); }
+
+/* "Панель над элементом": placed by what's picked, not at the bottom. */
+.bar.panel.panel-over { position: fixed; bottom: auto; transform: none; transition: none; z-index: 5; }
+.panel-over.opens-down .op-pop, .bar.panel .op-pop.down { bottom: auto; top: calc(100% + var(--s18)); --in-y: calc(-1 * var(--slide)); }
+/* Turned to the other side for want of room (see fitPopover in layout.ts). */
+.bar.panel.panel-over .op-pop.up { top: auto; bottom: calc(100% + var(--s18)); --in-y: var(--slide); }
+.tfmt .tf-menu.up { top: auto; bottom: calc(100% + var(--s18)); --in-y: var(--slide); }
+
+/* "Сплошная выбранная иконка": what's on on the tool rail, white on blue. */
+.fb.fb.solid-on::before, .fb.solid-on:hover:not(:disabled)::before { background: var(--fmt-on-ink); }
+:root[data-theme="dark"] .tools:not(.labs-rail) .fb.solid-on::before { background: #285A9A; }
+.fb.solid-on .pi { background: #fff; }
+/* "Режим настройки меню" (customize.ts): the panels' buttons there to be taken. */
+:root[data-customize] .sortable :is([data-key], [data-more-key]) { cursor: grab; }
+/* (The link dots' switch on the zoom bar, "Связи инструментом", on as a tool picked is.) */
+.ib.ib.solid-on, .ib.solid-on:hover { background: var(--fmt-on-ink); }
+.ib.solid-on .pi { background: #fff; }
+
+/* "История": how points are made, then the points, the latest first. */
+.history-add { width: 100%; margin-top: var(--s12); }
+.labs-pop > .muted { margin: var(--s10) 0 0; }
+.history-list { display: flex; flex-direction: column; margin-top: var(--s12); max-height: 50vh; overflow-y: auto; }
+.history-row { display: flex; align-items: center; gap: var(--s6); padding: var(--s6) 0; border-top: 1px solid var(--line); font-size: var(--s13); color: var(--ink); }
+.history-when { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: var(--s4) var(--s6); border: 0; border-radius: var(--s6); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.history-when:hover { background: var(--fmt-hover); }
+.history-when b { font-weight: 500; }
+.history-when i { font-style: normal; font-size: var(--s12); color: var(--muted); }
+.history-row.on .history-when { background: var(--fmt-on); }
+.history-pill { height: auto; padding: var(--s6) var(--s6) var(--s6) var(--s14); gap: var(--s10); font-size: var(--s13); color: var(--ink); white-space: nowrap; }
+.history-pill b { font-weight: 600; }
+/* A point on the canvas: nothing's to be done on it, so nothing to do it with. */
+:root[data-looking] :is(.tools, .tools-more, .draw-panel, .recorder, .icon-pick) { visibility: hidden; }
+:root[data-looking] .topbar { pointer-events: none; opacity: .45; }
+
+.history-delete { width: var(--e24); height: var(--e24); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s4); background: none; cursor: pointer; visibility: hidden; }
+.history-delete .pi { width: 18px; height: 18px; }
+.history-row:hover .history-delete { visibility: visible; }
+
+/* "Слои": room for four rows in the Figma popup; a new board starts with three. */
+.layers-pop { width: 304px; height: 314px; padding: 12px 14px 17px 15px; overflow: visible; }
+.layers-pop h3 { position: relative; top: -6px; margin: 0 0 15px 1px; font-size: var(--s14); }
+.layer-close { position: absolute; right: 12px; top: 12px; display: grid; place-items: center; width: var(--e24); height: var(--e24); padding: 0;
+  border: 0; background: none; color: var(--menu-ink); cursor: pointer; opacity: .3; transition: opacity .12s ease-out; }
+.layer-close:hover { opacity: .7; }
+.layer-close .pi { width: var(--e24); height: var(--e24); }
+.layers-list { position: absolute; left: 9px; top: 48px; display: flex; flex-direction: column; gap: 6px; width: 289px; max-height: 186px; margin: 0; overflow-y: auto; }
+.layers-list::-webkit-scrollbar { width: 4px; }
+.layers-list::-webkit-scrollbar-track { background: transparent; }
+.layers-list::-webkit-scrollbar-thumb { border-radius: 10px; background: rgba(159, 164, 179, .2); }
+.layers-list.scroll-hot { width: 290px; }
+.layers-list.scroll-hot::-webkit-scrollbar { width: 6px; }
+.layers-list.scroll-hot::-webkit-scrollbar-thumb { background: rgba(159, 164, 179, .48); }
+.layer-row { position: relative; flex: none; width: 272px; height: 42px; margin-left: 6px; padding: 0; border-radius: var(--s8); background: #F6F7F9;
+  cursor: pointer; font: 400 var(--s13)/var(--s21) "Inter", var(--ui); color: var(--ink); }
+.layer-row.dragging { opacity: .5; }
+.layer-row.drop-before::before, .layer-row.drop-after::after { content: ""; position: absolute; left: 6px; right: 6px; z-index: 2; height: 2px;
+  border-radius: 2px; background: #217AF7; pointer-events: none; }
+.layer-row.drop-before::before { top: -4px; }
+.layer-row.drop-after::after { bottom: -4px; }
+.layer-row:hover { background: #F1F3F6; }
+.layer-row.on, .layer-row.on:hover { background: #E6EFFF; }
+:root[data-theme="dark"] .layer-row { background: var(--fmt-hover); }
+:root[data-theme="dark"] .layer-row.on { background: var(--fmt-on); }
+.layer-visibility { position: absolute; left: 7px; top: 9px; display: grid; place-items: center; width: var(--e24); height: var(--e24); padding: 0;
+  border: 0; background: none; color: #217AF7; cursor: pointer; }
+.layer-visibility svg { width: var(--e24); height: var(--e24); }
+.layer-ring { display: block; width: 16px; height: 16px; box-sizing: border-box; border: 1px solid #D3D8DE; border-radius: 50%; }
+.layer-row .layer-name { position: absolute; left: 37px; right: 118px; top: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labs-pop .layer-row input.layer-name { left: 33px; right: 114px; top: 5px; width: auto; height: 32px; padding: 5px; border-radius: var(--s6); }
+.layer-preview { position: absolute; left: 160px; top: 4px; display: grid; place-items: center; width: 52px; height: 35px; overflow: hidden; background: #fff; }
+.layer-preview img { display: block; width: 52px; height: 35px; object-fit: contain; }
+.layer-count { position: absolute; left: 218px; top: 11px; width: 28px; font-style: normal; text-align: center; color: var(--menu-ink); opacity: .45; transition: opacity .14s ease-out; }
+.layer-here { position: absolute; left: 218px; top: 9px; display: grid; place-items: center; width: var(--e24); height: var(--e24); padding: 0; border: 0; border-radius: var(--s4);
+  background: none; color: var(--ink); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .14s ease-out; }
+.layer-here svg { width: 18px; height: 18px; }
+.layer-here:hover { opacity: .8; }
+.layer-delete { position: absolute; right: 6px; top: 9px; width: var(--e24); height: var(--e24); display: grid; place-items: center; padding: 0;
+  border: 0; border-radius: var(--s4); background: none; color: var(--ink); cursor: pointer; visibility: hidden; opacity: .3; transition: opacity .12s ease-out; }
+.layer-delete .pi { width: 18px; height: 18px; }
+.layer-delete:hover { opacity: .7; }
+.layer-row:hover .layer-delete { visibility: visible; }
+.layer-row.has-picked:hover .layer-here { opacity: .45; pointer-events: auto; }
+.layer-row.has-picked:hover .layer-here:hover { opacity: .8; }
+.layer-row.has-picked:hover .layer-count { opacity: 0; }
+.layers-pop .layers-add { position: absolute; left: 15px; bottom: 17px; width: max-content; margin: 0; transform: none; }
+
+/* "Стекло" (src/labs/glass.ts): the panels and popups 89% their colour, what's behind them blurred 12px.
+   Those that others open from have it on a layer under what they hold, not on themselves: one blurring
+   on itself, what opens from it would blur it alone, the board behind seen sharp.
+   Scrolling context menus keep the solid board-menu surface in both themes. */
+:root[data-glass] :is(.bar, .tools, .tfmt, .tools-more, .draw-panel, .pop, .board-menu, .more-pop, .op-pop):where(:not(.context-menu)) {
+  background-color: transparent !important; isolation: isolate; }
+:root[data-glass] :is(.bar, .tools, .tfmt, .tools-more, .draw-panel, .pop, .board-menu, .more-pop, .op-pop):where(:not(.context-menu))::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background-color: color-mix(in srgb, var(--surface) 89%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+:root[data-glass] :is(.minimap, .color-picker, .tf-menu, .comment-menu, .comment-card, .tile-menu, .modal, .peek, .labs-pill, .ink-style, .recorder,
+  .icon-pick, .peers-more) {
+  background-color: color-mix(in srgb, var(--surface) 89%, transparent) !important;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+/* «Канбан» (kanban.ts): a stage's menu under its pill. */
+.stage-pop { position: fixed; width: var(--e286); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s12); }
+.stage-pop .stage-name { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s8);
+  padding: var(--s8) var(--s10); font: inherit; }
+.stage-pop .stage-colors { justify-content: space-between; }
+.stage-pop .stage-colors .sw { margin: 0; }
+.stage-pop .stage-row { display: flex; gap: var(--s8); }
+.stage-pop .stage-row .btn { padding: 0 var(--s10); }
+.stage-pop .stage-delete { margin-left: auto; color: var(--danger); }
+.stage-pop .btn:disabled { opacity: .4; cursor: default; }
+
+/* «Документ» typed in as it looks (RichEditor.tsx): over the sheet's text, on its white, scrolling past a page. */
+.rich-edit { position: fixed; z-index: 4; box-sizing: border-box; margin: 0; padding: 0; border: 0; outline: none; overflow-y: auto; overflow-x: hidden;
+  background: var(--surface); color: var(--ink); transform-origin: 0 0; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; }
+.rich-edit > div { min-height: 1lh; }
+.rich-edit:focus, .rich-edit:focus-visible { outline: none; box-shadow: none; }
+/* A list's items: 28 in (LIST_IN in docPage.ts), the marker in that room; a numbered list counting on
+   while its items follow one another. */
+.rich-edit > div[data-l] { position: relative; padding-left: 28px; }
+.rich-edit > div[data-l]::before { position: absolute; left: 4px; }
+.rich-edit > div[data-l="bullet"]::before { content: "•"; }
+/* (Its number as counted at its depth, numberLists in RichEditor.tsx.) */
+.rich-edit > div[data-l="number"]::before { content: attr(data-m); }
+/* A list in a list: 28 further in at each depth (to LIST_DEPTH), its bullets as BULLETS has them. */
+.rich-edit > div[data-l][data-d="1"] { padding-left: 56px; }
+.rich-edit > div[data-l][data-d="2"] { padding-left: 84px; }
+.rich-edit > div[data-l][data-d="3"] { padding-left: 112px; }
+.rich-edit > div[data-l][data-d="4"] { padding-left: 140px; }
+.rich-edit > div[data-l][data-d="1"]::before { left: 32px; }
+.rich-edit > div[data-l][data-d="2"]::before { left: 60px; }
+.rich-edit > div[data-l][data-d="3"]::before { left: 88px; }
+.rich-edit > div[data-l][data-d="4"]::before { left: 116px; }
+.rich-edit > div[data-l="bullet"]:is([data-d="1"], [data-d="4"])::before { content: "◦"; }
+.rich-edit > div[data-l="bullet"][data-d="2"]::before { content: "▪"; }
+/* A checklist's box (as drawBox in docPage.ts, BOX_SIZE): clicked, ticked; a ticked item faint (DONE_ALPHA) and struck through. */
+.rich-edit > div:is([data-l="todo"], [data-l="done"])::before { content: ""; box-sizing: border-box; width: .9em; height: .9em;
+  top: calc((1lh - .9em) / 2); border: 1.5px solid color-mix(in srgb, currentColor 50%, transparent); border-radius: 4px; cursor: pointer; }
+/* (Its text faint, not its box: the colour it's in at 70%.) */
+.rich-edit > div[data-l="done"] { color: color-mix(in srgb, currentColor 70%, transparent); text-decoration: line-through; }
+/* (Ticked: a pixel bigger each side, in the blue of a picked item's frame (BOX_ON_ALPHA), a white tick in it.) */
+.rich-edit > div[data-l="done"]::before { border: 0; border-radius: 5px; width: calc(.9em + 2px); height: calc(.9em + 2px); margin-left: -1px; top: calc((1lh - .9em) / 2 - 1px);
+  background: color-mix(in srgb, var(--fmt-on-ink) 80%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.7 5.2l1.6 1.6 3-3.4' fill='none' stroke='white' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; }
+/* A quote: 20 in (QUOTE_IN), a bar down its left, its text fainter; a list in it, its marker past the bar. */
+.rich-edit > div[data-k="quote"] { padding-left: 20px; opacity: .75; box-shadow: inset 3px 0 0 color-mix(in srgb, currentColor 20%, transparent); }
+.rich-edit > div[data-k="quote"][data-l] { padding-left: 48px; }
+.rich-edit > div[data-k="quote"][data-l]::before { left: 24px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="1"] { padding-left: 76px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="2"] { padding-left: 104px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="3"] { padding-left: 132px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="4"] { padding-left: 160px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="1"]::before { left: 52px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="2"]::before { left: 80px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="3"]::before { left: 108px; }
+.rich-edit > div[data-k="quote"][data-l][data-d="4"]::before { left: 136px; }
+/* A table put in the text («Таблица в документе»): a picture of it in its room, taken out whole. */
+.rich-edit > div.rich-obj { min-height: 0; user-select: none; cursor: default; }
+/* A block of code (CODE_IN 12 inside its grey, a tenth smaller, monospaced), rounded where it starts and ends. */
+.rich-edit > div[data-k="code"] { padding: 0 12px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .9em;
+  background: color-mix(in srgb, currentColor 7%, transparent); }
+.rich-edit > div[data-k="code"]:not([data-k="code"] + *) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.rich-edit > div[data-k="code"]:not(:has(+ [data-k="code"])) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
+/* A divider: a faint line across its middle. */
+.rich-edit > div[data-k="hr"] { position: relative; }
+.rich-edit > div[data-k="hr"]::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); pointer-events: none; }
+
+/* «Быстрое создание»: its window, the field alone for now. */
+.quick-pop .confirm-input { margin-bottom: 0; }
+
+/* «Форма» (formObject.ts): its fields over it, as it draws them (FormFields.tsx sets their size by the zoom). */
+.form-field { position: fixed; z-index: 3; box-sizing: border-box; margin: 0; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+  font-family: var(--ui); font-weight: 400; outline: none; }
+.form-field:focus { border-color: var(--accent); }
+.form-field::placeholder { color: var(--muted); }
+.form-field.poll-question { font-weight: 600; }
+
+/* «Перестроение панели» (see overKey in App): the panel over what's picked by what's picked next at once,
+   what comes on it there (not what it had: that's there already) fading in. */
+:root[data-panel-glide] .panel-over > * { animation: fade-in .16s ease-out; }
+
+/* «Кнопка T» (textButton.ts): a panel turning into another shows only what's on it, over a body like
+   theirs that takes the one's width and then the other's; the other comes in unseen, its coming in
+   done at once, till its buttons fade in. */
+:root[data-morph-in="tfmt"] .tfmt:not(.gone), :root[data-morph-in="panel"] .bar.panel:not(.gone) {
+  opacity: 0 !important; animation-duration: 1ms !important; animation-delay: 0s !important; }
+/* (Come in so, its own coming in never played after; its going away as ever.) */
+[data-morphed]:not(.leaving):not(.gone) { animation: none !important; }
+[data-morph] { background-color: transparent !important; box-shadow: none !important; border-color: transparent !important; }
+[data-morph]::before { opacity: 0 !important; }
+/* (Evenly, so it's at 30% as the body starts to take the other's size: SHIFT in textButton.ts.) */
+[data-morph-out] { opacity: 0 !important; transition: opacity .07s linear !important; }
+.panel-shell { position: fixed; z-index: 4; pointer-events: none; transition: left .2s ease-in-out, top .2s ease-in-out, width .2s ease-in-out, height .2s ease-in-out, box-shadow .2s ease; }
+:root[data-glass] .panel-shell { background-color: color-mix(in srgb, var(--panel-bg) 89%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+/* The text panel's colour and highlight menus: a row of colours and opacity as in «Параметры». */
+.tf-menu.params-menu { display: block; width: round(calc(376px * var(--k)), 2px); padding: var(--s12) var(--s16); box-sizing: border-box; }
+.tf-menu.params-menu .params-group { padding: 0; }
+
+/* "Код": the block's language on its panel, the list rising over the panel as its other popups do
+   (falling under it when the panel's opened down from over the block). */
+.bar.panel:has(> .code-lang) { left: calc(50% - var(--s2)); padding-left: var(--s16); }
+.bar.panel .code-lang > .fpick { margin-left: calc(var(--s4) * -1); padding-left: var(--s4); }
+.bar.panel .code-lang > .fpick::before { left: 0; }
+.bar.panel .code-lang-name { transform: translateX(var(--s4)); }
+.bar.panel .code-lang .tf-menu { top: auto; bottom: calc(100% + var(--s18)); --in-y: var(--slide); }
+.bar.panel.opens-down .code-lang .tf-menu { top: calc(100% + var(--s18)); bottom: auto; --in-y: calc(-1 * var(--slide)); }
+
+/* "Обсуждение" (Discussion.tsx): white as the panels, on the right from under the others' pictures down to
+   over the zoom bar, over the right rail. */
+.discussion { position: fixed; z-index: 30; right: calc(12px + env(safe-area-inset-right, 0px)); width: 360px; max-width: calc(100% - 24px);
+  top: calc(12px + var(--e30) + 12px + env(safe-area-inset-top, 0px)); bottom: calc(12px + var(--bar) + 12px + env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--shadow);
+  --in-x: var(--slide); --in-y: 0px; animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
+.discussion-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 6px 18px; }
+.discussion-head h2 { margin: 0; font: 600 16px "Inter", var(--ui); color: var(--ink); }
+.discussion-close { width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 400 22px/1 "Inter", var(--ui); cursor: pointer; }
+.discussion-close:hover { background: var(--fmt-hover); color: var(--ink); }
+.discussion-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; }
+.discussion .wishlist { max-width: none; margin: 0; }
+.discussion .wish-head h2 { font-size: 14px; }
+
+/* "Панели тёмного цвета" (darkPanels.ts): the panels, menus and popups take the dark theme's colours, the
+   board staying light (its own colours are the root's). */
+/* (Not the top bar, the zoom bar or the right rail: those stay light.) */
+:root[data-dark-panels]:not([data-theme="dark"]) :is(.bar:not(.topbar, .zoom), .tools:not(.labs-rail), .tools-more, .draw-panel, .tfmt, .pop, .board-menu, .more-pop, .op-pop,
+  .minimap, .color-picker, .tf-menu, .comment-menu, .comment-card, .tile-menu, .modal, .peek, .labs-pill, .ink-style, .recorder,
+  .icon-pick, .peers-more, .labs-more, .labs-pop, .discussion, .help, .namepop, .history-pill, .shape-menu, .objects-menu, .panel-shell) {
+  --bg: #14171C; --surface: #1E222A; --swatch-selection: rgb(84 92 105 / 50%); --ink: #E7EAF0; --muted: #9AA3B2; --line: #343A46; --danger: #F07A63;
+  --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: rgba(255, 255, 255, .1); --fmt-hover: rgba(255, 255, 255, .07);
+  --fmt-on: rgba(75, 145, 255, .24); --fmt-shadow: 0 2px 10px rgba(0, 0, 0, .5); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089;
+  --menu-ink: #E7EAF0; --btn-ink: #E7EAF0; --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC;
+  --avatar-bg: transparent; --shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  /* (Taken from --surface at the root, so given here too.) */
+  --panel-bg: #1E222A; --panel-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  color-scheme: dark; color: var(--ink);
+}
+
+/* With glass panels in the light theme, dropdown menus stay solid white. Additional tool panels
+   still inherit their parent panel's glass; in the dark theme every menu keeps the dark palette. */
+:root[data-glass]:not([data-theme="dark"]):not([data-dark-panels]) :is(.board-menu, .op-pop, .tf-menu, .comment-menu, .tile-menu, .ink-style, .icon-pick, .color-picker) {
+  --bg: #ECEEF2; --surface: #FFFFFF; --ink: #1B2130; --muted: #5D6575; --line: #D3D8E0; --danger: #C2412D;
+  --fmt-bg: rgba(255, 255, 255, .9); --fmt-ink: #454545; --fmt-line: rgba(0, 0, 0, .07); --fmt-hover: rgba(0, 0, 0, .05);
+  --fmt-on: rgba(75, 145, 255, .14); --fmt-on-ink: #0080FF; --fmt-off-ink: #CDD0D5; --icon-faint: #A6A6A6;
+  --menu-ink: #292929; --menu-control-off: #D9D9D9; --menu-control-off-hover: #BDBDBD;
+  --btn-ink: #2F2F2F; --btn-line: rgba(0, 0, 0, .08); --button-border: rgba(0, 0, 0, .12);
+  --field-border: #BEC5CE; --field-ink: #333333; --field-placeholder: rgba(51, 51, 51, .2);
+  color-scheme: light; color: var(--ink); background-color: #FFFFFF !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+:root[data-glass]:not([data-theme="dark"]):not([data-dark-panels]) :is(.board-menu, .op-pop, .icon-pick)::before { display: none !important; }
+/* (The panel given way, while the body glides from it: no body of its own, what's on it fading as it does.) */
+:root[data-morph-in] :is(.tfmt.leaving, .tfmt.gone, .bar.panel.gone) { background-color: transparent !important; box-shadow: none !important; }
+:root[data-morph-in] :is(.tfmt.leaving, .tfmt.gone, .bar.panel.gone)::before { opacity: 0 !important; }
+
+/* «Аудиозвонок»: the button with how many are in the call, and its popup by it. */
+.call-btn { position: relative; }
+.call-btn .call-count { position: absolute; top: var(--s3); right: var(--s3); min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px;
+  color: var(--fmt-ink); font: 600 9px/14px "Inter", var(--ui); text-align: center; pointer-events: none; }
+.call-pop { z-index: 8; width: 260px; box-sizing: border-box; --in-y: calc(-1 * var(--slide)); }
+.call-pop.above { --in-y: var(--slide); }
+.call-pop p { margin: 0 0 var(--s10); }
+.call-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s6); }
+.call-people li { display: flex; align-items: center; gap: var(--s8); padding: var(--s4) var(--s8); border-radius: var(--s7); transition: background-color .12s ease-out; }
+.call-people li.speaking { background: rgba(47, 158, 68, .14); }
+.call-people li.joining { opacity: .5; }
+.call-people i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.call-people .call-you { opacity: .5; }
+.call-people .call-muted { margin-left: auto; width: 18px; height: 18px; opacity: .6; }
+.call-ask { margin-top: var(--s14); padding-top: var(--s14); border-top: 1px solid var(--line); }
+.call-ask .row, .call-pop > .row { margin-top: var(--s14); }
+.call-wait { margin-right: auto; align-self: center; opacity: .6; }
+.call-notice { color: #E5484D; }
+.call-btn.on .call-count { color: #fff; }
+
+/* "Документы Word": a document opened whole, over the board. */
+.doc-view { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(20, 23, 28, .45);
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); box-sizing: border-box; }
+.doc-view-box { display: flex; flex-direction: column; width: min(900px, 100%); height: 100%; border-radius: var(--s12); background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow); overflow: hidden; }
+.doc-view-box header { display: flex; align-items: center; gap: var(--s8); padding: var(--s8) var(--s8) var(--s8) var(--s16); border-bottom: 1px solid var(--line); }
+.doc-view-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--s14) "Inter", var(--ui); }
+.doc-view-close { width: var(--e32); height: var(--e32); border: 0; border-radius: var(--s7); background: none; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; }
+.doc-view-close:hover { background: var(--fmt-hover); }
+.doc-view-note { margin: var(--s16); color: var(--muted); font-size: var(--s13); }
+.doc-view-pages { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; background: #8a8f98; }
+.doc-view-pages .docx-wrapper { background: none; padding: 16px; }
+.doc-view-pages .docx-wrapper > section.docx { margin-bottom: 16px; color: #000; }
+
+/* «Документ»: the page to go to, typed in over its pager's number (PageJump.tsx): three digits wide. */
+.page-jump { position: fixed; z-index: 6; transform: translate(-50%, -50%); width: 46px; height: 34px; box-sizing: border-box; padding: 0 6px;
+  border: 0; border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow);
+  font: 500 13px/34px var(--ui, inherit); text-align: center; outline: none; font-variant-numeric: tabular-nums; }
+.page-jump:focus, .page-jump:focus-visible { outline: none; }
