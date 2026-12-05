@@ -12,6 +12,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
   onHome: () => void; feedback: boolean; trashEnabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const focusOnOpen = useRef(false);
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   // The home background is plain now; clear a previously selected pattern during hot reload too.
   useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
@@ -32,7 +33,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
     window.addEventListener('focusin', outside);
     window.addEventListener('keydown', escape);
     window.addEventListener('popstate', close);
-    wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    if (focusOnOpen.current) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     return () => {
       window.removeEventListener('pointerdown', outside);
       window.removeEventListener('focusin', outside);
@@ -59,7 +60,14 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
         </div>
         <div className="home-menu-wrap" ref={wrap}>
           <button ref={trigger} className="home-menu-button" aria-label="Меню" title="Меню" aria-expanded={open} aria-haspopup="menu"
-            onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}><img src={menuIcon} alt="" /></button>
+            onClick={(e) => { focusOnOpen.current = e.detail === 0; setOpen(!open); }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              focusOnOpen.current = true;
+              if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+              else setOpen(true);
+            }}><img src={menuIcon} alt="" /></button>
           {open && <div className="home-menu board-menu" role="menu" aria-label="Главное меню" onKeyDown={(e) => {
             const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > .menu-item > button'));
             const index = items.indexOf(document.activeElement as HTMLButtonElement);

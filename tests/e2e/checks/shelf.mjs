@@ -14,6 +14,7 @@ export const checks = {
     };
     try {
       await tap('.home-menu-button');
+      expect(await p.ev("document.activeElement.matches('.home-menu [role=menuitem]')"), 'touch leaves menu items unfocused').toBe(false);
       await p.ev(`(() => {
         const item = [...document.querySelectorAll('.home-menu button')].find(b => b.textContent === 'Помощь');
         item.dataset.testTap = 'help';
