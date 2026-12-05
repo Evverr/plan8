@@ -464,6 +464,9 @@
 .call-btn .call-count { position: absolute; top: var(--s3); right: var(--s3); min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px;
   color: var(--fmt-ink); font: var(--weight-semibold) var(--type-meta)/14px var(--ui); text-align: center; pointer-events: none; }
 .call-pop { z-index: 8; width: 260px; box-sizing: border-box; --in-y: calc(-1 * var(--slide)); }
+.call-pop:has(.call-leave) { width: max-content; min-width: min(260px, 100vw - 24px); max-width: min(360px, 100vw - 24px); overflow-wrap: anywhere; }
+.call-pop > .row:has(.call-leave) { flex-wrap: wrap; }
+.call-pop > .row:has(.call-leave) > .btn:first-child { flex: 1 0 auto; white-space: nowrap; }
 .call-pop.above { --in-y: var(--slide); }
 .call-pop p { margin: 0 0 var(--s10); }
 .call-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s6); }
