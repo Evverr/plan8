@@ -1,3 +1,4 @@
+import { toggleTheme, useDarkTheme } from '../labs/theme';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ColorChoices } from '../ui/ColorChoices';
 import { newBoardId } from '../collab/connection';
@@ -120,17 +121,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', away, true); };
   }, [dialog]);
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = readText('planx-theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    writeText('planx-theme', next);
-  };
+  const darkTheme = useDarkTheme();
 
   // A folder that's gone (deleted in another tab) leaves you at the top.
   const current = folders.find((f) => f.id === here) ?? null;
@@ -504,7 +495,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>Отпустите, чтобы открыть доску</span></div>}
       <HomeHeader query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
-      {page ? <HomePageView page={page} dark={theme === 'dark'} onDark={toggleTheme} />
+      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} />
         : wish ? <main className="shelf-main"><h1 className="home-page-title">Фидбек</h1><WishlistPage /></main>
         : <main className="shelf-main" aria-label="Мои доски">
           {searching ? <>

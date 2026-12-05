@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import type { Item } from '../model/types';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 
@@ -126,17 +127,18 @@ const LINE_TOOL_RESTORED = 'planx-line-tool-restored-v1';
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
 const START_OFF: LabId[] = ['panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'headerMore', 'stillPops', 'lineEnd'];
 const ON_KEY = 'planx-labs-on';
-let onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
+const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
 /** What's switched off; anything not listed is on, so a new feature shows up switched on (but START_OFF). */
 const savedOff = readJSON<LabId[]>(KEY) ?? [];
 // «Линии» used to be retired and was consequently written to every browser's off list. Restore it
 // once; after that a person's own switch-off is respected as usual.
 const restoreLineTool = readText(LINE_TOOL_RESTORED) !== '1';
-const keptOff = savedOff.filter((id) => !builtIn.has(id) && (!restoreLineTool || id !== 'lineTool'));
+// Reset the per-visit copy suggestion before an active preset restores its saved value.
+const keptOff = savedOff.filter((id) => id !== 'suggestCopy' && !builtIn.has(id) && (!restoreLineTool || id !== 'lineTool'));
 const normalizedOff = [...new Set<LabId>([...keptOff, ...REMOVED_OFF_LABS])];
 if (JSON.stringify(normalizedOff) !== JSON.stringify(savedOff)) writeJSON(KEY, normalizedOff);
 if (restoreLineTool) writeText(LINE_TOOL_RESTORED, '1');
-let off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
+const off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
 let snapshot: Record<LabId, boolean> = makeSnapshot();
 const listeners = new Set<() => void>();
 
@@ -149,12 +151,23 @@ export function labOn(id: LabId): boolean {
 }
 
 export function setLab(id: LabId, on: boolean): void {
-  off = new Set(off);
-  if (on) off.delete(id); else off.add(id);
+  setLabs([[id, on]]);
+}
+
+/** Restore a group in one write and one notification, including switches that start off. */
+export function setLabs(values: [LabId, boolean][], options?: ChangeOptions): void {
+  if (!values.length) return;
+  for (const [id, on] of values) {
+    if (on) off.delete(id); else off.add(id);
+    if (START_OFF.includes(id)) {
+      if (on) onFirst.add(id); else onFirst.delete(id);
+    }
+  }
   writeJSON(KEY, [...off]);
-  if (START_OFF.includes(id)) { onFirst = new Set(onFirst); if (on) onFirst.add(id); else onFirst.delete(id); writeJSON(ON_KEY, [...onFirst]); }
+  writeJSON(ON_KEY, [...onFirst]);
   snapshot = makeSnapshot();
   listeners.forEach((fn) => fn());
+  if (values.some(([id]) => SETTINGS_LABS.some(l => l.id === id))) notePanelChange(options);
 }
 
 export function subscribeLabs(fn: () => void): () => void {

@@ -19,6 +19,8 @@ class FakeAdapters implements PanelStateAdapters {
   setDocked = (value: boolean, options?: ChangeOptions) => { this.value.docked = value; this.changed(options); };
   rightPanel = () => this.value.rightPanel;
   setRightPanel = (value: boolean, options?: ChangeOptions) => { this.value.rightPanel = value; this.changed(options); };
+  settings = () => this.value.settings;
+  setSettings = (values: Record<string, boolean>, options: ChangeOptions) => { this.value.settings = { ...values }; this.changed(options); };
   numbers = () => ({ ...this.value.numbers });
   setNumbers = (value: Record<string, number | null>, options?: ChangeOptions) => { this.value.numbers = { ...value }; this.changed(options); };
   orders = () => structuredClone(this.value.orders);

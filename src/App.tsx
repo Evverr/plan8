@@ -1,3 +1,4 @@
+import { toggleTheme, useDarkTheme } from './labs/theme';
 import { getProvider, type ProviderInfo } from './ai/session';
 import { lazy, Suspense } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -48,7 +49,7 @@ import { isAuthor } from './labs/poll';
 import { joinDropped } from './labs/linkJoint';
 import { HelpPop } from './ui/HelpPop';
 import { useFollowing } from './labs/presence';
-import { readJSON, readText, writeText } from './storage';
+import { readJSON, writeText } from './storage';
 import { useShelfTracking } from './shelf/track';
 import { requestFullReset } from './shelf/fullReset';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
@@ -175,18 +176,7 @@ export function App({ boardId }: { boardId: string }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    const saved = readText('planx-theme');
-    if (saved === 'light' || saved === 'dark') return saved;
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  });
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    writeText('planx-theme', next);
-  };
-  // The canvas watches data-theme and redraws itself.
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const darkTheme = useDarkTheme();
 
   // One chevron, in the zoom panel, sticks every panel around the edge of the screen to it.
   const [docked, toggleDock] = useDock('panels');
@@ -547,7 +537,7 @@ export function App({ boardId }: { boardId: string }) {
                 <PanelIcon name="burger" />
               </button>
               {menuOpen && <BoardMenu
-                dark={theme === 'dark'}
+                dark={darkTheme}
                 onDark={toggleTheme}
                 onSettings={() => { setMenuOpen(false); setDialog('settings'); }}
                 onShare={() => { setMenuOpen(false); void share(); }}
@@ -731,7 +721,7 @@ export function App({ boardId }: { boardId: string }) {
         <Assistant provider={provider} key={JSON.stringify([boardId,conn.me.name])} editor={editor} boardId={boardId} profile={conn.me.name} onClose={() => setDialog(null)} />
       </Suspense>}
       {dialog === 'profile' && <ProfileDialog name={conn.me.name} onRename={(n) => conn.rename(n)} onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} dark={theme === 'dark'} onDark={toggleTheme} />}
+      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} dark={darkTheme} onDark={toggleTheme} />}
 
       {pop === 'name' && <NamePopover name={conn.me.name} onSave={(n) => { conn.rename(n); setPop(null); }} />}
 

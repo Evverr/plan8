@@ -24,6 +24,8 @@ export interface PanelSnapshot {
   glass: boolean;
   docked: boolean;
   rightPanel: boolean;
+  /** Absent on built-in and legacy layouts. Only recorded switches are restored. */
+  settings?: Record<string, boolean>;
   numbers: Record<string, number | null>;
   orders: Record<string, string[]>;
   rails: RailLayout;
@@ -93,6 +95,10 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
     orders[key] = uniqueKnown(rawOrders?.[key], defaults);
   });
 
+  const rawSettings = record(input?.settings);
+  const settings = rawSettings && Object.fromEntries(
+    Object.entries(rawSettings).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+  );
   const rails = normalizeRailLayout(rawRails, { left: DEFAULT_LEFT_RAIL, right: DEFAULT_RIGHT_RAIL });
 
   return {
@@ -101,6 +107,7 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
     glass: typeof input?.glass === 'boolean' ? input.glass : true,
     docked: typeof input?.docked === 'boolean' ? input.docked : true,
     rightPanel: typeof input?.rightPanel === 'boolean' ? input.rightPanel : true,
+    ...(settings && { settings }),
     numbers,
     orders,
     rails,

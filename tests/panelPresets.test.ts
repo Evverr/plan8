@@ -26,6 +26,20 @@ describe('panel preset model', () => {
     expect(ADVANCED_PRESET.snapshot.rails).toEqual({ left: [...DEFAULT_LEFT_RAIL], right: [...DEFAULT_RIGHT_RAIL] });
   });
 
+  it('keeps both switch states on save, overwrite and reload, without inventing old settings', () => {
+    const old = ADVANCED_PRESET.snapshot;
+    expect(normalizePanelSnapshot(old).settings).toBeUndefined();
+    const saved = requestPresetSave(parsePanelPresetFile(null), 'Работа', {
+      ...old, settings: { dark: true, follow: false },
+    }, 'mine');
+    if (saved.kind !== 'created') throw new Error('save failed');
+    expect(saved.preset.snapshot.settings).toEqual({ dark: true, follow: false });
+    const next = overwritePreset(saved.file, 'mine', { ...old, settings: { dark: false, follow: true } });
+    expect(parsePanelPresetFile(JSON.parse(JSON.stringify(next))).custom[0].snapshot.settings)
+      .toEqual({ dark: false, follow: true });
+    expect(normalizePanelSnapshot({ settings: { dark: 'false', follow: true } }).settings).toEqual({ follow: true });
+  });
+
   it('normalizes malformed snapshots without losing valid known values', () => {
     const normalized = normalizePanelSnapshot({
       version: 99,

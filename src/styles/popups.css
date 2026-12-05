@@ -149,7 +149,9 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 :is(.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu) .menu-row::before { left: calc(-1 * var(--s16)); }
 :is(.task-pop, .check-menu) .menu-row.task-check.on { color: var(--ink); }
 :is(.task-pop, .check-menu) .menu-row.task-check .pi { width: var(--e24); height: var(--e24); background: var(--fmt-on-ink); }
-.preset-menu-item.deletable .menu-row.task-check { padding-right: var(--s32); }
+.preset-menu-item .task-check > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.preset-menu-item.deletable .task-check > span { margin-right: var(--s32); }
+.preset-menu-item .task-check > .pi { flex: none; }
 .preset-delete { position: absolute; z-index: 1; right: var(--s28); top: 50%; translate: 0 -50%; width: var(--e24); height: var(--e24); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: transparent; cursor: pointer; }
 .preset-delete:hover { background: var(--fmt-hover); }
 .preset-delete .pi { width: var(--s16); height: var(--s16); background: var(--icon-faint); }

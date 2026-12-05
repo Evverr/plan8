@@ -172,6 +172,43 @@ export const checks = {
     expect((await p.rect('.tools')).t, 'saved position restored').toBe(moved);
   },
 
+  async 'a saved preset restores settings switches and keeps its check clear of delete'(p) {
+    const open = async () => { await p.menu('Настройки'); await sleep(250); };
+    const switches = () => p.ev(`[...document.querySelectorAll('.settings-row')].map(b => b.getAttribute('aria-checked')).join()`);
+    const flip = () => p.ev(`(() => {
+      const rows = [...document.querySelectorAll('.settings-row')];
+      for (const b of [...rows.slice(0, 4), ...rows.filter(b => /Лазерная указка|Линия в пустоту|Предложить создать элемент/.test(b.textContent))]) b.click();
+    })()`);
+    await open();
+    const before = await switches();
+    await flip();
+    const saved = await switches();
+    expect(saved !== before, 'switches changed').toBe(true);
+    await p.escape();
+    const name = 'Мой длинный пресет для работы';
+    await p.menu('Интерфейс', 'Пресеты', 'Сохранить панели');
+    await p.cdp('Input.insertText', { text: name });
+    await p.click(await p.at('.confirm .btn.primary'));
+    await sleep(200);
+    await open();
+    await flip();
+    expect(await switches(), 'changed again').toBe(before);
+    await p.escape();
+    await p.menu('Интерфейс', 'Пресеты', name);
+    await p.reload();
+    await open();
+    expect(await switches(), 'saved settings after reload').toBe(saved);
+    await p.escape();
+    await p.submenu('Интерфейс', 'Пресеты');
+    const check = await p.rect('.preset-menu-item.deletable [aria-checked="true"] > .pi');
+    const other = await p.rect('.preset-menu-item:not(.deletable) .task-check > .pi');
+    const remove = await p.rect('.preset-delete');
+    expect(check.r, 'aligned with built-in check').toBe(other.r);
+    expect(remove.r < check.l, 'separate delete target').toBe(true);
+    await p.click(await p.at('.preset-delete'));
+    expect(!!await p.rect('.confirm'), 'delete asks for confirmation').toBe(true);
+  },
+
   async 'reset restores the advanced docked panels after applying Basic'(p) {
     await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await sleep(400);

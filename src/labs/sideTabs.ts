@@ -227,7 +227,6 @@ export function copiedByBall(): void {
 // marks kept before by earlier ways of it, gone.)
 writeText('planx-suggest-copies', null);
 writeText('planx-suggest-auto', null);
-setLab('suggestCopy', true);
 
 /** The side whose ball is out whole (the pointer by it), if any. */
 export const outSide = (aims: TabAims | null): Side | null => (aims ? SIDES.find((s) => aims[s] === ON) ?? null : null);
