@@ -30,13 +30,13 @@ export const checks = {
     await say('Экспорт в Figma');
     const texts = () => p.ev(`[...document.querySelectorAll('.wish p')].map((e) => e.textContent)`);
     expect((await texts()).join(' | '), 'the newer first while none is liked').toBe('Экспорт в Figma | Тёмная тема для меню');
-    // A like (the first reaction) on the older one: on top by reactions; pressed again, taken back.
-    const like = (i) => p.ev(`document.querySelectorAll('.wish')[${i}].querySelector('.wish-react-btn').click()`);
+    // A like on the older one: on top by reactions; pressed again, taken back.
+    const like = (i) => p.ev(`document.querySelectorAll('.wish')[${i}].querySelector('.wish-like').click()`);
     await like(1); await sleep(100);
     expect((await texts())[0], 'liked goes on top').toBe('Тёмная тема для меню');
-    expect(await p.ev(`document.querySelector('.wish .wish-pill')?.textContent`), 'one like').toBe('1');
+    expect(await p.ev(`document.querySelector('.wish .wish-count')?.textContent`), 'one like').toBe('1');
     await like(0); await sleep(100);
-    expect(await p.ev(`document.querySelectorAll('.wish-pill').length`), 'a second press takes it back').toBe(0);
+    expect(await p.ev(`document.querySelectorAll('.wish-count').length`), 'a second press takes it back').toBe(0);
     await like(1); await sleep(100);
     // Its menu: hidden (faint), shown again; deleted.
     const menu = async (i, label) => {

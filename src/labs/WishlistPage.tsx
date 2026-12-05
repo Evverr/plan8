@@ -2,7 +2,6 @@ import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { SortHeading } from '../shelf/ShelfSort';
 import { ago } from '../shelf/boards';
 import { readText, writeText } from '../storage';
-import { emojiSrc } from '../emoji/emoji';
 import { PanelIcon } from '../ui/PanelIcon';
 import { REACTIONS } from './overlays';
 import { Wishes, type Wish, type WishFeed, type WishSort } from './wishes';
@@ -34,34 +33,22 @@ function WishMenu({ wishes, w }: { wishes: WishFeed; w: Wish }) {
   );
 }
 
-/** A wish's reactions, as those on the board's items: those put on it, each with how many; and, with the
- *  pointer on the wish, a faint one, all of them coming out with the pointer on it. */
-function WishReactions({ wishes, w }: { wishes: WishFeed; w: Wish }) {
-  const img = (emoji: string) => <img src={emojiSrc(emoji)} alt="" draggable={false} />;
+function WishLike({ wishes, w }: { wishes: WishFeed; w: Wish }) {
+  const mine = w.rx.some((r) => r.emoji === REACTIONS[0] && r.mine);
   return (
-    <div className="wish-rx">
-      {w.rx.map((r) => (
-        <button key={r.emoji} className={`wish-pill ${r.mine ? 'mine' : ''}`} aria-pressed={r.mine} aria-label={`Реакция, ${r.n}`} onClick={() => wishes.react(w.id, r.emoji)}>
-          {img(r.emoji)}<span>{r.n}</span>
-        </button>
-      ))}
-      <span className="wish-react">
-        <span className="wish-react-faint" aria-hidden="true">{img(REACTIONS[0])}</span>
-        <span className="wish-react-all" role="menu" aria-label="Реакции">
-          {REACTIONS.map((emoji) => (
-            <button key={emoji} className="wish-react-btn" role="menuitemcheckbox" aria-checked={!!w.rx.find((r) => r.emoji === emoji)?.mine}
-              aria-label={`Реакция ${emoji}`} onClick={() => wishes.react(w.id, emoji)}>{img(emoji)}</button>
-          ))}
-        </span>
-      </span>
-    </div>
+    <button type="button" className="wish-like" aria-pressed={mine}
+      aria-label={`${mine ? 'Убрать лайк' : 'Поставить лайк'}. Лайков: ${w.likes}`}
+      onClick={() => wishes.react(w.id, REACTIONS[0])}>
+      {w.likes > 0 && <span className="wish-count">{w.likes}</span>}
+      <PanelIcon name="like" />
+    </button>
   );
 }
 
 const SORT_KEY = 'planx-wish-sort';
 /** Wishes on a page; with more, page numbers under them. */
 const PAGE = 40;
-const SORT_OPTIONS = [{ id: 'likes', label: 'По реакциям' }, { id: 'new', label: 'По дате' }] as const;
+const SORT_OPTIONS = [{ id: 'likes', label: 'По лайкам' }, { id: 'new', label: 'По дате' }] as const;
 
 /** "Wishlist" on the shelf page: a wish written in at the top, everyone's below, liked one each. */
 export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mode?: 'wishlist' | 'discussion' } = {}) {
@@ -104,7 +91,7 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
             </div>
             <div className="wish-actions">
               <WishMenu wishes={wishes} w={w} />
-              <WishReactions wishes={wishes} w={w} />
+              <WishLike wishes={wishes} w={w} />
             </div>
           </li>
         ))}
