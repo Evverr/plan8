@@ -363,7 +363,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       {pop === 'timer' && <TimerPop onClose={() => setPop(null)} placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
       {labs.swap && <SwapPop editor={editor} />}
       {labs.docx && <DocViewer editor={editor} />}
-      <ContextMenu editor={editor} onToast={setToast} />
+      <ContextMenu editor={editor} />
       {labs.comments && <CommentsLayer editor={editor} name={conn.me.name} />}
       <div className="labs-top">
         <HistoryLookBar editor={editor} onToast={setToast} />

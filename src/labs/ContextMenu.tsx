@@ -48,7 +48,7 @@ export function ItemMenuButton({ className }: { className: string }) {
  * Right-click paste uses the pointer position. The panel menu uses the usual paste offset.
  * Esc, a press elsewhere or a scroll closes it.
  */
-export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (text: string) => void }) {
+export function ContextMenu({ editor }: { editor: Editor }) {
   const [at, setAt] = useState<Open | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -248,7 +248,7 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
         {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.nameDocument(one.id)))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
         {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
-        {row('Скопировать', run(() => { if (editor.copy()) onToast('Скопировано. Вставить: Ctrl+V или правым кликом'); }))}
+        {row('Скопировать', run(() => editor.copy()))}
         {paste}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
         {!(editor.selection.size === 1 && (one?.comp || inOne?.inst)) && row('Сделать компонентом', run(() => editor.makeComponent()))}
