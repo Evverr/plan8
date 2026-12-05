@@ -44,7 +44,8 @@ import { clampFrameResize } from './frames';
 
 /** What a press on the board has started, followed till it's let go. */
 export type Gesture =
-  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean }
+  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean;
+      ring?: { id: string; way: Way; key: string; fold: boolean } }
   | { type: 'pinch'; d0: number; z0: number; anchor: Point }
   | { type: 'drag'; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; enter?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; torn?: string;
       /** A table in a document's text, not picked, dragged: the whole document going with it (see press.ts). */
@@ -146,6 +147,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'pan':
+      if (g.ring && !g.moved && Math.hypot(sp.x - g.sx, sp.y - g.sy) <= ed.touch.dragThreshold) return;
       if (Math.hypot(sp.x - g.sx, sp.y - g.sy) > 4) g.moved = true;
       ed.cam = { ...ed.cam, x: g.cx + sp.x - g.sx, y: g.cy + sp.y - g.sy };
       ed.camChanged();
@@ -580,6 +582,16 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     case 'pinch':
       return;
     case 'pan':
+      if (g.ring && !g.moved && e.type !== 'pointercancel') {
+        if (g.ring.fold) {
+          ed.setCollapsed(g.ring.id, g.ring.way, true);
+          ed.setSelection([]);
+        } else {
+          ed.touch.ring = g.ring.key;
+          ed.requestRender();
+        }
+        return;
+      }
       if (g.tap && !g.moved && (ed.selection.size || ed.pickedLines.length)) {
         ed.pickedLines = [];
         ed.setSelection([]);

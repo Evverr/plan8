@@ -33,6 +33,8 @@ import { startComment } from '../labs/comments';
 export function press(ed: Editor, e: PointerEvent): void {
   const board = ed.board;
   ed.touch.use(e);
+  const previousRing = ed.touch.ring;
+  if (previousRing) { ed.touch.ring = null; ed.requestRender(); }
   // (Anything but a table's line taken: its lines waited for again, see Editor.linesWarm; kept for a line.)
   const warm = ed.linesWarm;
   ed.linesWarm = null;
@@ -126,7 +128,10 @@ export function press(ed: Editor, e: PointerEvent): void {
       return;
     }
   }
-  const onControl = (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
+  // Check before empty-space panning: the base of a branch lies outside the node.
+  const touchRing = ed.byFinger && ed.tool === 'select' && !ed.editingId
+    && (hit?.type !== 'mind' || previousRing) ? ringAt(ed, w) : null;
+  const onControl = !!touchRing || (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
     || !!foldBadgeAt(ed, w) || !!tickAt(ed, w);
   const empty = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !e.shiftKey && !hit && !link && !onControl
     && !grabbableLine(ed, w, hit, e.pointerType) && !ed.editingId
@@ -234,8 +239,20 @@ export function press(ed: Editor, e: PointerEvent): void {
   if (!plus && e.button === 0) { const r = rootPlusAt(ed, w); if (r) { node = r.it; plus = r.b; } }
   // The ring where a node's branches leave it one way (nearer than its "+" that way): folds them, nothing
   // left picked, the map to look at.
-  const ring = e.button === 0 && !ed.editingId ? ringAt(ed, w) : null;
-  if (ring && (!plus || ring.d < Math.hypot(w.x - plus.x, w.y - plus.y))) { ed.setCollapsed(ring.id, ring.way, true); ed.setSelection([]); return; }
+  const ring = ed.byFinger ? touchRing : e.button === 0 && !ed.editingId ? ringAt(ed, w) : null;
+  const ringKey = ring ? `ring:${ring.id}:${ring.way}` : null;
+  const plusDistance = plus ? Math.hypot(w.x - plus.x, w.y - plus.y) : Infinity;
+  // An exposed ring replaces the nearby plus. Otherwise keep a visible plus tappable.
+  if (ring && ringKey && (previousRing === ringKey || (ring.d < plusDistance && !(ed.byFinger && plus && plusDistance <= plus.r)))) {
+    if (ed.byFinger) {
+      ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y,
+        ring: { id: ring.id, way: ring.way, key: ringKey, fold: previousRing === ringKey } };
+    } else {
+      ed.setCollapsed(ring.id, ring.way, true);
+      ed.setSelection([]);
+    }
+    return;
+  }
   if (node && plus) {
     if (plus.kind === 'move') ed.gesture = { type: 'mindMove', id: node.id, from: w, to: w, target: null };
     // Folded by its chevron, nothing's left picked: the map to look at.

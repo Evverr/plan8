@@ -716,7 +716,7 @@ export function branchBase(it: Item, way: Way): Point {
 
 /** The ring folding a node's branches growing one way: where they leave it, its radius as a button's,
  *  in screen pixels whatever the zoom. */
-export const ringRadius = (zoom: number): number => Math.min(7 / zoom, 10);
+export const ringRadius = (zoom: number, touch = false): number => touch ? 8 / zoom : Math.min(7 / zoom, 10);
 
 /** A point `off` screen pixels out from a node's side facing `way`, halfway along it. */
 function spot(it: Item, way: Way, off: number, zoom: number): Point {

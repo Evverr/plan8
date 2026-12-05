@@ -964,7 +964,7 @@ export class Editor {
       // (Nothing under the pointer: those of the picked lines, kept till something else is picked.)
       scaling: g?.type === 'resize' && g.scale ? g.id : this.cmdHeld && !g && labOn('tlScale') && this.selection.size === 1 && this.board.get([...this.selection][0])?.tl ? [...this.selection][0] : null,
       related: dotsMode && !this.gesture ? this.related ?? pickedRelated(this.shownLinks().filter((l) => this.selection.has(l.id))) : null,
-      hotPlus: this.hotPlus,
+      hotPlus: this.byFinger ? this.touch.ring ?? (this.hotPlus?.startsWith('ring:') ? null : this.hotPlus) : this.hotPlus,
       plusFade,
       plusOn,
       rootPlus: labOn('rootPlus') ? { fade: this.rootPlusFade(), ids: this.shown().filter((i) => this.alwaysPlus(i)).map((i) => i.id) } : null,
@@ -1121,7 +1121,7 @@ export class Editor {
   /* ---------- tools & selection ---------- */
 
   setTool(tool: Tool): void {
-    this.touch.expanded = null;
+    this.touch.clear();
     // A figure being drawn with "Перо" is done as a line, another tool taken.
     if (tool !== 'nib' && nibPoints()) finishNib(this, false, false);
     // «Фрейм вокруг выделенного» (src/labs): the frame tool (its button, F) with something picked, a frame
@@ -1201,7 +1201,7 @@ export class Editor {
     const was1 = was.length === this.selection.size && was.every((id) => this.selection.has(id));
     if (!was1 || quiet) this.quietPanel = quiet || labOn('quietPanel') ? [...this.selection].sort().join() || null : null;
     // («Полукруги на рамке», src/labs: worked out afresh for what's picked now, as the pointer next moves.)
-    this.touch.expanded = null;
+    this.touch.clear();
     this.tabAims = null;
     this.hotTab = null;
     // Something in a group («Группы», src/labs) picked with all of it (but on its own, by a double click in it).

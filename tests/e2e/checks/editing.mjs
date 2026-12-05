@@ -295,6 +295,37 @@ export const checks = {
     expect(JSON.stringify(await ys()), 'Esc: no last move').toBe(JSON.stringify(typed));
   },
 
+  async 'touch reveals a mind branch ring before folding it'(p) {
+    const point = await p.ev(`(async () => {
+      const e = planx.editor, b = planx.board, m = await import('/src/model/mind.ts');
+      e.cam = { x: 200, y: 180, z: .5 }; e.camChanged();
+      for (const [id, x, parent] of [['root', 0], ['node', 320, 'root'], ['leaf', 640, 'node']])
+        b.add(e.newItem('mind', x, 320, { id, parent, text: id, w: 160, h: 60 }));
+      e.setSelection([]);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const r = e.canvas.getBoundingClientRect(), pt = e.toScreen(m.branchBase(b.get('node'), 'right'));
+      return { x: r.left + pt.x, y: r.top + pt.y };
+    })()`);
+    const touch = (type, pt) => p.cdp('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
+    const tap = async pt => { await touch('touchStart', pt); await touch('touchEnd'); await sleep(120); };
+    const hidden = () => p.ev("planx.editor.hidden().has('leaf')");
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    try {
+      await tap(point);
+      expect(await hidden(), 'first tap keeps children visible').toBe(false);
+      expect(await p.ev('planx.editor.touch.ring'), 'ring remains after release').toBe('ring:node:right');
+      await tap({ x: point.x, y: point.y + 120 });
+      expect(await p.ev('planx.editor.touch.ring'), 'tap elsewhere dismisses').toBe(null);
+      await tap(point);
+      await tap(point);
+      expect(await hidden(), 'second tap folds').toBe(true);
+      await tap(point);
+      expect(await hidden(), 'count unfolds').toBe(false);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
   async 'a box over mind map branches picks the nodes they lead to; a central topic folds each way on its own'(p) {
     await p.make('mind', [600, 400]);
     await p.escape();

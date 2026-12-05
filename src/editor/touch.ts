@@ -5,11 +5,17 @@ import type { Item, Side } from '../model/types';
 /** Per-editor touch behavior. A hybrid device can switch input on every gesture. */
 export class TouchInput {
   active = false;
+  ring: string | null = null;
   expanded: Side | null = null;
 
   use(e: PointerEvent): void {
     this.active = e.pointerType === 'touch';
-    if (!this.active) this.expanded = null;
+    if (!this.active) this.clear();
+  }
+
+  clear(): void {
+    this.expanded = null;
+    this.ring = null;
   }
 
   reach(px: number): number {

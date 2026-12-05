@@ -890,7 +890,7 @@ function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
     // (Not those the lit ring where its branches leave it would be under: see drawBranches.)
     const ringAt = s.hotPlus?.startsWith(`ring:${it.id}:`) ? branchBase(it, s.hotPlus.split(':')[2] as Way) : null;
     for (const b of mindButtons(it, s.get, cam.z)) {
-      if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z) * 2.5) continue;
+      if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z, s.byFinger) * 2.5) continue;
       // As a table's "+": smaller and faint until the pointer comes over it.
       const hot = s.hotPlus === buttonKey(b), r = hot ? b.r : b.r * 0.9;
       ctx.globalAlpha = (hot ? 1 : 0.5) * s.plusFade;
@@ -1023,7 +1023,7 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
   // in their colour, the branches not seen inside it, nothing filling it.
   ringDrawn = null;
   const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
-  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z);
+  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z, s.byFinger);
   let ringInk: string | null = null;
   for (const it of s.items) {
     if (it.type !== 'mind' || !it.parent) continue;
@@ -1057,16 +1057,16 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
     ctx.stroke();
     if (cut) ctx.restore();
   }
-  ringDrawn = ring && ringInk ? { ...ring, r: rr, ink: ringInk } : null;
+  ringDrawn = ring && ringInk ? { ...ring, r: rr, ink: ringInk, width: s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W } : null;
   ctx.globalAlpha = 1;
 }
 
 /** The ring lit where a node's branches leave it (see drawBranches): drawn over the nodes, as its buttons are. */
-let ringDrawn: (Point & { r: number; ink: string }) | null = null;
+let ringDrawn: (Point & { r: number; ink: string; width: number }) | null = null;
 function drawRing(ctx: CanvasRenderingContext2D) {
   if (!ringDrawn) return;
   ctx.strokeStyle = ringDrawn.ink;
-  ctx.lineWidth = BRANCH_W;
+  ctx.lineWidth = ringDrawn.width;
   ctx.beginPath();
   ctx.arc(ringDrawn.x, ringDrawn.y, ringDrawn.r, 0, Math.PI * 2);
   ctx.stroke();
