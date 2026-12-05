@@ -138,7 +138,12 @@ export const checks = {
     expect((await t()).subs.map((s) => !!s.done).join(), 'the first ticked off').toBe('true,false');
     it = await t();
     expect(it.h, 'as tall as all of it').toBe(await p.ev(`(async () => (await import('/src/canvas/task.ts')).taskLayout(planx.board.get('${id}')).h)()`));
-    // Subtasks left to do: its ring and «Завершить» (its buttons shown by its menu) only say it's done by them.
+    // The main checkbox completes the remaining subtasks in one undo step.
+    await p.click(await at('(t) => ({ x: t.x + 26, y: t.y + 26 })'));
+    expect((await t()).subs.map((s) => !!s.done).join(), 'all completed').toBe('true,true');
+    await p.ev('planx.board.undo()');
+    expect((await t()).subs.map((s) => !!s.done).join(), 'previous progress restored').toBe('true,false');
+    // The separate «Завершить» button still requires completed subtasks.
     await sleep(450);
     await menu('Кнопки');
     await sleep(450);

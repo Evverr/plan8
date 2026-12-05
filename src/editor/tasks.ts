@@ -3,7 +3,7 @@ import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { nextStatus, progressOf, statusOf, taskLayout, taskPartAt, type TaskPart } from '../canvas/task';
 import { addSub, fitTask, removeSub, setStatus, setView, toggleSub } from '../model/task';
-import { isLocked } from '../labs/labs';
+import { isLocked, labOn } from '../labs/labs';
 import { taskOpen } from '../labs/taskFull';
 
 /** Who set it, who does it, by when: picked in a popup at a screen point (see ui/TaskPop.tsx). */
@@ -28,9 +28,12 @@ export function pressTask(ed: Editor, it: Item, w: Point, sp: Point): boolean {
   const part = taskButtonAt(it, w);
   if (!part) return false;
   const board = ed.board;
-  // With subtasks, it's done by doing them: its ring and «Завершить» only say so.
   const pr = progressOf(it);
   if ((part === 'status' || part === 'finish') && pr !== null && pr < 1) {
+    if (part === 'status' && labOn('finishWithSubtasks')) {
+      board.update(it.id, { subs: it.subs!.map((sub) => sub.done ? sub : { ...sub, done: true }) });
+      return true;
+    }
     // (Over its ring: the hint's bubble pointing down at it, on the screen.)
     const r = ed.canvas?.getBoundingClientRect(), s = ed.toScreen({ x: it.x + 26, y: it.y + 15 });
     window.dispatchEvent(new CustomEvent<TaskTip>('planx:task-tip', { detail: { text: 'Задачу можно выполнить, только выполнив все подзадачи', x: s.x + (r?.left ?? 0), y: s.y + (r?.top ?? 0) } }));
