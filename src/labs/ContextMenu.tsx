@@ -9,7 +9,6 @@ import { alignOf, baseWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, 
 import { fitHeight, DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, MIND_STROKES, fillOpacity, mindFillKey, mindFillPatch, mindStrokeKey, mindWays } from '../model/mind';
-import { Glyph } from '../ui/glyphs';
 import { ColorPicker } from '../ui/ColorPicker';
 import { Switch } from '../ui/BoardMenu';
 import { copyItemLink } from './itemLink';
@@ -22,7 +21,7 @@ import { frameColorPatch } from '../model/frame';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { x: number; y: number; w: Point; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect }
+interface Open { x: number; y: number; w: Point; commentAt?: Point; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect }
 
 /** Opened from a panel low on the screen, it goes above the panel. */
 const rising = (panel: DOMRect) => panel.top > innerHeight / 2;
@@ -46,10 +45,7 @@ export function ItemMenuButton({ className }: { className: string }) {
 
 /**
  * "Меню по правому клику": a right click on the board opens a menu there, as the board menu looks.
- * On the empty board: zoom to 100%, and paste (with something copied). On an item (picked by it,
- * unless it's picked already): copy, move down or up, make a component of it, delete; on a link,
- * the way to it first; the parameters of each picked (an instance's, of what's in it) in a popup in
- * its place: colour, opacity, rounding.
+ * Right-click paste uses the pointer position. The panel menu uses the usual paste offset.
  * Esc, a press elsewhere or a scroll closes it.
  */
 export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (text: string) => void }) {
@@ -96,7 +92,7 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
       // On a link (in text, or the item's own): the way to it first.
       const own = id ? hit?.url : picked.length === 1 ? picked[0].url : undefined;
       const url = labOn('textLink') ? linkInTextAt(w) ?? own ?? null : null;
-      setAt({ x: e.clientX, y: e.clientY, w: !id && picked.length ? center(picked[0]) : w, url, board: !id && !picked.length, params: false });
+      setAt({ x: e.clientX, y: e.clientY, w, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
     };
     // From its button on a panel: the same menu, by the panel, closed again by it. What's being typed
     // in is what it's for; the typing, and so the text panel, goes on till a row's pressed.
@@ -176,23 +172,30 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
   const comes = at.from && rising(at.from) ? { '--in-y': '8px' } as React.CSSProperties : undefined;
   const gripBar = <div className="params-grip" onPointerDown={grip} title="Перетащить" aria-hidden="true" />;
   const run = (fn: () => void) => () => { fn(); setAt(null); };
-  const row = (icon: string, label: string, fn: () => void) => (
+  const row = (label: string, fn: () => void, disabled = false) => (
     <div className="menu-item">
-      <button className={`menu-row ${label === 'Удалить' ? 'danger' : ''}`} role="menuitem" onClick={fn}>
-        <Glyph id={icon} className="menu-icon" />
+      <button className={`menu-row ${label === 'Удалить' ? 'danger' : ''}`} role="menuitem" disabled={disabled} onClick={fn}>
         <span>{label}</span>
       </button>
     </div>
   );
+  const paste = row('Вставить', run(() => {
+    if (at.from) editor.paste();
+    else editor.paste(0, at.w);
+  }), !editor.hasClipboard());
+  const parameters = <>
+    <div className="menu-line" />
+    {row('Параметры', () => setAt({ ...at, params: true }))}
+  </>;
   const link = at.link ? editor.board.getLink(at.link) : undefined;
   if (link) {
     return (
-      <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : ''}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
+      <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
-          {row('settings-l', 'Параметры', () => setAt({ ...at, params: true }))}
-          <div className="menu-line" />
-          {row('trashcan', 'Удалить', run(() => editor.deleteSelection()))}
+          {paste}
+          {row('Удалить', run(() => editor.deleteSelection()))}
+          {parameters}
         </>}
       </div>
     );
@@ -219,50 +222,46 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
     );
   }
   return (
-    <div ref={ref} className="board-menu context-menu" role="menu" aria-label={at.board ? 'Доска' : 'Действия с выделенным'} style={comes} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} className="board-menu context-menu plain" role="menu" aria-label={at.board ? 'Доска' : 'Действия с выделенным'} style={comes} onContextMenu={(e) => e.preventDefault()}>
       {at.board ? <>
-        {row('glasses', 'Масштаб 100%', run(() => {
+        {row('Масштаб 100%', run(() => {
           // The point clicked stays where it is.
           const r = editor.canvas!.getBoundingClientRect(), sx = at.x - r.left, sy = at.y - r.top;
           editor.zoomAt(sx, sy, 1 / editor.cam.z);
         }))}
-        {editor.hasClipboard() && row('note', 'Вставить', run(() => editor.paste(0, at.w)))}
-        {labOn('comments') && row('message', 'Комментарий', run(() => startComment(at.w)))}
+        {paste}
+        {labOn('comments') && row('Комментарий', run(() => startComment(at.w)))}
       </> : <>
         {at.url && <>
-          {row('link', 'Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
-          <div className="menu-line" />
-        </>}
-        {params.length > 0 && <>
-          {row('settings-l', 'Параметры', () => setAt({ ...at, params: true }))}
+          {row('Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
           <div className="menu-line" />
         </>}
         {labOn('comments') && <>
-          {row('message', 'Комментарий', run(() => startComment(at.w, editor.selectedItems()[0])))}
+          {row('Комментарий', run(() => startComment(at.commentAt ?? at.w, editor.selectedItems()[0])))}
           <div className="menu-line" />
         </>}
         {/* A frame or a component (not a timeline, kanban or instance: theirs is named elsewhere): its title typed in at once. */}
         {/* (An instance: its component's name, without going into changing it.) */}
-        {one?.type === 'frame' && !one.tl && !one.kb && !one.inst?.startsWith('@') && row('edit-l', 'Переименовать', run(() => editor.startEditing(one.id, null, 'all')))}
+        {one?.type === 'frame' && !one.tl && !one.kb && !one.inst?.startsWith('@') && row('Переименовать', run(() => editor.startEditing(one.id, null, 'all')))}
         {/* «Документ» (src/labs): its name over it, as a title over a kanban (no icon, grey), typed in at once;
             one there already, typed in again. */}
-        {one?.type === 'page' && labOn('docPage') && row('edit-l', 'Название документа', run(() => editor.nameDocument(one.id)))}
+        {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.nameDocument(one.id)))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
-        {one && labOn('itemLinks') && row('link', 'Ссылка на объект', run(() => void copyItemLink(one.id)))}
-        {row('copy', 'Скопировать', run(() => { if (editor.copy()) onToast('Скопировано. Вставить: Ctrl+V или правым кликом'); }))}
-        {row('arrow-top-l', 'Переместить вверх', run(() => editor.shiftZ(1)))}
-        {row('arrow-down-l', 'Переместить вниз', run(() => editor.shiftZ(-1)))}
+        {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
+        {row('Скопировать', run(() => { if (editor.copy()) onToast('Скопировано. Вставить: Ctrl+V или правым кликом'); }))}
+        {paste}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
-        {!(editor.selection.size === 1 && (one?.comp || inOne?.inst)) && row('component', 'Сделать компонентом', run(() => editor.makeComponent()))}
-        {editInst && row('edit-l', 'Редактировать компонент', run(() => editor.editComponentAt(editInst)))}
-        {toObjects && row('package', 'Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
-        {tidy && row('apps', 'Авторасположение', run(() => { if (tidyMind) editor.tidyMind(tidyMind); else startTidy(editor); editor.requestRender(); }))}
+        {!(editor.selection.size === 1 && (one?.comp || inOne?.inst)) && row('Сделать компонентом', run(() => editor.makeComponent()))}
+        {editInst && row('Редактировать компонент', run(() => editor.editComponentAt(editInst)))}
+        {toObjects && row('Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
+        {tidy && row('Авторасположение', run(() => { if (tidyMind) editor.tidyMind(tidyMind); else startTidy(editor); editor.requestRender(); }))}
         {/* «Скрыть объект» (src/labs): out of sight, or (all of them hidden) in sight again. */}
         {labOn('hideItem') && editor.selectedItems().length > 0 && (editor.selectedItems().every((i) => i.hid)
-          ? row('crossed-eye', 'Показать объект', run(() => editor.setHidden(false)))
-          : row('crossed-eye', 'Скрыть объект', run(() => editor.setHidden(true))))}
+          ? row('Показать объект', run(() => editor.setHidden(false)))
+          : row('Скрыть объект', run(() => editor.setHidden(true))))}
         <div className="menu-line" />
-        {row('trashcan', 'Удалить', run(() => editor.deleteSelection()))}
+        {row('Удалить', run(() => editor.deleteSelection()))}
+        {params.length > 0 && parameters}
       </>}
     </div>
   );

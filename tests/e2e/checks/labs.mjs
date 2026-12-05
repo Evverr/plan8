@@ -467,8 +467,8 @@ export const checks = {
     expect(await p.ev(`(() => { const b = document.querySelector('.bar.panel .item-menu').getBoundingClientRect(), n = document.querySelector('.bar.panel').getBoundingClientRect(); return Math.round(n.right - (b.left + b.width / 2)); })()`), 'the panel 6 shorter past them').toBe(30);
     expect(await edge('.bar.panel'), 'answers at the panel\'s very edge').toBe(true);
     await p.click(await p.at('.bar.panel .item-menu'));
-    expect((await rows()).includes('Параметры,'), 'the menu').toBe(true);
-    expect((await rows()).endsWith('Удалить'), 'all of it').toBe(true);
+    expect((await rows()).includes('Вставить'), 'the menu').toBe(true);
+    expect((await rows()).endsWith('Параметры'), 'all of it').toBe(true);
     const menu = await p.rect('.context-menu'), bar = await p.rect('.bar.panel');
     expect(menu.b <= bar.t, 'above the panel').toBe(true);
     expect(menu.r, 'level with its right end').toBe(bar.r);
@@ -497,7 +497,7 @@ export const checks = {
     // A row pressed does it, the typing over.
     await p.click(await p.at('.tfmt .item-menu'));
     await sleep(150);
-    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Переместить вниз').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Скопировать').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(150);
     expect(await rows(), 'done: closed').toBe('');
     expect(await p.ev(`planx.editor.editingId`), 'typing over').toBe(null);
@@ -505,7 +505,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; b.add(e.newItem('sticky', 200, 500, { id: 'z' })); b.addLink({ id: 'l', from: '${ids.c}', to: 'z' }); e.setSelection(['l']); })()`);
     await sleep(300);
     await p.click(await p.at('.bar.panel .item-menu'));
-    expect(await rows(), 'a link\'s').toBe('Параметры,Удалить');
+    expect(await rows(), 'a link\'s').toBe('Вставить,Удалить,Параметры');
   },
 
   async '"Сплошная выбранная иконка": the tool that\'s on is white on blue, solid where there\'s a solid one'(p) {
@@ -3526,7 +3526,7 @@ export const checks = {
     await sleep(200);
     expect(await p.ev('[...planx.editor.selection].join()'), 'picked').toBe(a[2]);
     expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its rows')
-      .toBe('Параметры, Комментарий, Ссылка на объект, Скопировать, Переместить вверх, Переместить вниз, Сделать компонентом, Скрыть объект, Удалить');
+      .toBe('Комментарий, Ссылка на объект, Скопировать, Вставить, Сделать компонентом, Скрыть объект, Удалить, Параметры');
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Удалить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     expect(await p.ev(`planx.board.get('${a[2]}') ?? null`), 'deleted').toBe(null);
     expect(await p.ev(`document.querySelectorAll('.context-menu').length`), 'and the menu gone').toBe(0);
@@ -3602,14 +3602,15 @@ export const checks = {
     const pick = async (label) => p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent.includes('${label}')).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await p.ev(`(() => { const e = planx.editor; e.zoomCenter(0.5 / e.cam.z); e.setSelection([]); })()`);
     await right([900, 600]);
-    expect(await rows(), 'nothing copied: the zoom, a comment').toBe('Масштаб 100%, Комментарий');
+    expect(await rows(), 'paste stays visible').toBe('Масштаб 100%, Вставить, Комментарий');
+    expect(await p.ev(`document.querySelector('.context-menu .menu-row:disabled')?.textContent`), 'empty clipboard').toBe('Вставить');
     await pick('Масштаб 100%');
     expect(await p.ev('planx.editor.cam.z'), 'at 100%').toBe(1);
     // A rectangle: its parameters.
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 300); planx.board.add(e.newItem('rect', x, y, { id: 'r', w: 200, h: 120, text: 'Фигура' })); })()`);
     const r = await p.ev(`(() => { const i = planx.board.get('r'), s = planx.editor.toScreen({ x: i.x + 30, y: i.y + 30 }); return [s.x, s.y]; })()`);
     await right(r);
-    expect(await rows(), 'parameters first').toBe('Параметры, Комментарий, Ссылка на объект, Скопировать, Переместить вверх, Переместить вниз, Сделать компонентом, Скрыть объект, Удалить');
+    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Скопировать, Вставить, Сделать компонентом, Скрыть объект, Удалить, Параметры');
     await pick('Параметры');
     expect(await p.ev(`!!document.querySelector('.params-pop .params-colors')`), 'the popup: colours').toBe(true);
     // In a small window what's in it scrolls inside: the popup itself stays, and its glass with it.
@@ -3716,8 +3717,8 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 500, y: 350, button: 'right', buttons: 2, clickCount: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 500, y: 350, button: 'right', buttons: 0, clickCount: 1 });
     await sleep(200);
-    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its menu').toBe('Параметры, Удалить');
-    await p.click(await p.at('.context-menu .menu-row'));
+    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its menu').toBe('Вставить, Удалить, Параметры');
+    await p.click(await p.row('Параметры'));
     await p.click(await p.at('.params-pop button[aria-label="Цвет: red"]'));
     await p.ev(`(() => { const r = document.querySelector('.params-pop input[type=range]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '60'); r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const row = async (label) => p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.params-pop .menu-row')].find((b) => b.textContent === '${label}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
@@ -3861,7 +3862,7 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 350, y: 150, button: 'right', buttons: 0, clickCount: 1 });
     await sleep(200);
     expect(await p.ev('[...planx.editor.selection].sort().join()'), 'still both').toBe('L1,L2');
-    await p.click(await p.at('.context-menu .menu-row'));
+    await p.click(await p.row('Параметры'));
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.params-pop .menu-row')].find((b) => b.textContent === 'Пунктир').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     expect(await p.ev(`planx.board.linkList().map((l) => !!l.dash).join()`), 'both dashed').toBe('true,true');
     await p.key('Escape', 'Escape', 27);
