@@ -11,7 +11,7 @@ import { onPictureLoad, type Picture } from '../canvas/pictures';
 import { freshTable, withCellFormat, withCount, withTableFormat, type TableLine } from '../model/table';
 import type { AudioNote } from '../canvas/audio';
 import { growTimelines } from '../labs/tlGrow';
-import { addChild, branchColor, descendants, foldedAway, folding, makeRoom, mindFillPatch, mindRoot, regroup, spreadCousins, tidyBranches, type Way } from '../model/mind';
+import { addChild, branchColor, descendants, foldedAway, folding, makeRoom, mindFillPatch, spreadCousins, tidyBranches, type Way } from '../model/mind';
 import { readJSON, writeJSON } from '../storage';
 import { cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, wheelMove, zoomedAt } from './camera';
 import { copiesOf } from './copies';
@@ -2453,14 +2453,7 @@ export class Editor {
   setCollapsed(id: string, way: Way, on: boolean): void {
     const it = this.board.get(id);
     if (it?.type !== 'mind') return;
-    // Its cousins laid out afresh round it, but on a map moved by hand (see regroup).
-    const patch = folding(it, way, on), root = mindRoot(it, (k) => this.board.get(k));
-    // (Laid out by the map as it'll be, folded so.)
-    const moves = root.mhand ? new Map() : regroup(id, this.board.list().map((k) => (k.id === id ? { ...k, ...patch } : k)));
-    this.board.transact(() => {
-      this.board.update(id, patch);
-      moves.forEach((pt, k) => this.board.update(k, pt));
-    });
+    this.board.update(id, folding(it, way, on));
     if (on) {
       const hidden = this.hidden();
       this.setSelection([...this.selection].filter((s) => !hidden.has(s)));
