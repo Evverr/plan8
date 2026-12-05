@@ -609,9 +609,9 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         ctx.font = font(STICKY_AUTHOR_SIZE);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(0,0,0,.15)';
+        ctx.fillStyle = theme.dim < 1 ? 'rgba(0,0,0,.2)' : 'rgba(0,0,0,.15)';
         ctx.fillText(fitText(ctx, it.stickyAuthor, it.w - 2 * STICKY_AUTHOR_PAD),
-          it.x + it.w / 2, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2);
+          it.x + it.w / 2, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2 + 1);
         ctx.restore();
       }
       if (!editing) drawText(ctx, it, textPad(it), theme.stickyInk, true, s, textPadY(it), textPadR(it), textPadB(it));
