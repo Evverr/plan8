@@ -63,8 +63,8 @@
 .hint-trigger .pi { width: var(--s16); height: var(--s16); background: var(--menu-ink); opacity: .3; transition: opacity .12s ease-out; }
 .hint-trigger:hover .pi, .hint-trigger[aria-expanded="true"] .pi { opacity: 1; }
 .menu-setting-hint { z-index: 2; }
-.menu-setting-hint .hint-pop { width: min(460px, 100vw - 16px); margin-left: 0; translate: -50% 0; }
-.menu-setting-hint .hint-pop p + .row { margin-top: var(--button-height); }
+.menu-setting-hint .hint-pop { width: min(345px, 100vw - 16px); margin-left: 0; translate: -50% 0; }
+.menu-setting-hint .hint-pop p + .row { margin-top: calc(var(--button-height) / 2); }
 .hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
 .hint-pop p { margin: 0; font: var(--weight-regular) var(--panel-type-menu)/1.45 var(--ui); white-space: normal; overflow-wrap: anywhere; }
