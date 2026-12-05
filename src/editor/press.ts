@@ -123,10 +123,12 @@ export function press(ed: Editor, e: PointerEvent): void {
     const side = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
       && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
       ? ed.touch.tabAt(picked, w, ed.cam.z) : null;
+    // Remember whether the ball was already open before this finger went down.
+    const expandOnly = ed.touch.expanded !== side;
     ed.touch.expanded = side;
     ed.requestRender();
     if (picked && side) {
-      ed.gesture = { type: 'tab', id: picked.id, side, start: w };
+      ed.gesture = { type: 'tab', id: picked.id, side, start: w, expandOnly };
       return;
     }
   }

@@ -54,7 +54,7 @@ export type Gesture =
   | { type: 'resize'; id: string; start: Point; orig: Item; box?: Rect; only?: 'w' | 'h' | 'l' | 't' | 'tl' | 'bl'; scale?: Item[] }
   | { type: 'rotate'; id: string; c: Point; a0: number; rot0: number; held: Array<{ id: string; c: Point; rot0: number }> }
   | { type: 'create'; id: string; origin: Point; last?: Point }
-  | { type: 'tab'; id: string; side: Side; start: Point }
+  | { type: 'tab'; id: string; side: Side; start: Point; expandOnly?: boolean }
   | { type: 'padTear'; id: string; start: Point; moved: boolean }
   | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'kanban' | 'header' | 'page' | 'code'; to?: Point }
   /** «Канбан»: a stage's pill pressed (`i` where its column is now), dragged along the header. */
@@ -881,7 +881,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       ed.requestRender();
       return;
     case 'tab':
-      if (ed.byFinger) {
+      if (g.expandOnly || e.type === 'pointercancel') {
         ed.touch.expanded = e.type === 'pointercancel' ? null : g.side;
         ed.requestRender();
         return;

@@ -965,7 +965,7 @@ export const checks = {
     }
   },
 
-  async 'touch link tabs expand on tap and connect directly or after tapping'(p) {
+  async 'touch link tabs expand, copy on a second tap and connect on drag'(p) {
     await p.ev(`(() => {
       const e = planx.editor;
       e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
@@ -1003,6 +1003,12 @@ export const checks = {
       await tap(600, 520);
       expect(await p.ev('planx.editor.selection.size'), 'blank tap deselects').toBe(0);
       expect(await p.ev('planx.editor.touch.expanded'), 'clears the ball').toBe(null);
+
+      await tap(380, 320);
+      await tap(297, 320);
+      await tap(282, 320);
+      expect(await p.ev('planx.board.list().length'), 'second tap creates one copy').toBe(4);
+      expect(await p.ev("planx.board.get([...planx.editor.selection][0])?.x < 300"), 'copy on the left is selected').toBe(true);
 
       await p.ev("planx.editor.setTool('nib')");
       await tap(540, 460);
