@@ -514,14 +514,15 @@ function strokeOf(it: Item, theme: Theme): string | null {
   return shade(sc.startsWith('#') ? sc : STROKE_COLORS[sc] || theme.shapeStroke, theme.dim);
 }
 
-/** Gradient ends for stickers: every palette colour fades halfway to white. */
+/** Gradient ends for stickers: every palette colour fades toward white. */
 const STICKY_GRADIENT: Record<string, [string, string]> = {};
 
 function stickyGradient(color: string): [string, string] {
   if (STICKY_GRADIENT[color]) return STICKY_GRADIENT[color];
   const hex = color.startsWith('#') ? color : FILLS[color] ?? FILLS.yellow;
   const n = parseInt(hex.slice(1), 16);
-  const light = [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * 0.5 + 255 * 0.5));
+  const white = 0.35;
+  const light = [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * (1 - white) + 255 * white));
   return (STICKY_GRADIENT[color] = [hex, `rgb(${light.join(',')})`]);
 }
 
