@@ -106,7 +106,10 @@ export function CallButton({ conn }: { conn: Connection }) {
           ))}
           {on ? (
             <div className="row">
-              <button className="btn" onClick={() => call.toggleMute()}>{call.state.muted ? 'Включить микрофон' : 'Выключить микрофон'}</button>
+              <button className="btn call-mute" onClick={() => call.toggleMute()}>
+                <span aria-hidden={call.state.muted}>Выключить микрофон</span>
+                <span aria-hidden={!call.state.muted}>Включить микрофон</span>
+              </button>
               <button className="btn primary call-leave" onClick={() => { call.leave(); setOpen(false); }}>Выйти</button>
             </div>
           ) : call.full() && (
