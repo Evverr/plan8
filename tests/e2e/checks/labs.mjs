@@ -167,7 +167,9 @@ export const checks = {
     await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
     await p.open();
     await p.ev(`(async () => { const c = await import('/src/labs/comments.ts'); c.addComment(planx.board, { x: 200, y: 200 }, undefined, 'Комментарий-пин', 'Женя'); })()`);
-    await p.ev(`(async () => (await import('/src/labs/Discussion.tsx')).setDiscussionOpen(true))()`);
+    await p.click(await p.at('button[aria-label="Общий таймер"]'));
+    await p.click(await p.at('button[aria-label="Обсуждение"]'));
+    expect(await p.ev(`document.querySelector('button[aria-label="Общий таймер"]').getAttribute('aria-pressed')`), 'discussion replaces timer').toBe('false');
     await sleep(250);
     await p.click(await p.at('.discussion .wish-form textarea'));
     await p.cdp('Input.insertText', { text: 'Сообщение обсуждения' });

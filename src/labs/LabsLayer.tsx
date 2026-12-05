@@ -1,5 +1,5 @@
 import { PanelHeading } from '../ui/PanelHeading';
-import { setDiscussionOpen, useDiscussionOpen } from './Discussion';
+import { Discussion } from './Discussion';
 import { drawMargins, endMargin, marginAt, marginDragging, moveMargin, setHotMargin, startMargin } from './docMargins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
@@ -40,10 +40,10 @@ import { drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pr
 import { railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
 import './labs.css';
 
-type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history';
+type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
 
 /** Popups that close on a press anywhere but in them (the cheat sheet has its own backdrop). */
-const AWAY = '.labs-pop, .labs-rail, .labs-more, .history-pill, .confirm';
+const AWAY = '.labs-pop, .discussion, [data-rail-source="labs"], .labs-rail, .labs-more, .history-pill, .confirm';
 
 /**
  * The features on trial that live outside the board's own panels: a rail of their buttons at the
@@ -109,7 +109,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF' && labOn('search')) { e.preventDefault(); setPopAnchor(null); setPop('search'); return; }
-      if (typing) return;
+      if (typing || (e.key === 'Escape' && t?.closest?.('.discussion .shelf-sort-heading:has([role=menu])'))) return;
       if (e.code === 'KeyK' && !e.ctrlKey && !e.metaKey && !e.altKey && labOn('laser')) { setLaserOn((v) => !v); return; }
       if (e.key === 'Escape') { setLaserOn(false); presence.stopFollowing(); setPop(null); }
     };
@@ -319,7 +319,6 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     setPop(p);
   };
   const summon = () => setToast(presence.summon() ? 'Все участники перенесены к вам' : 'На доске пока никого нет. Откройте ссылку на доску во втором окне');
-  const talking = useDiscussionOpen();
   const all: Record<'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock', RailButton> = {
     search: { icon: 'search', title: 'Поиск по доске (Ctrl+F)', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
     layers: { icon: 'layers', title: 'Слои', on: pop === 'layers', onClick: (anchor) => toggle('layers', anchor) },
@@ -328,7 +327,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
     links: { icon: dots ? 'path-solid' : 'path', title: 'Связи (C)', on: dots, onClick: () => toggleDots(editor) },
-    discussion: { icon: 'comment', title: 'Обсуждение', on: talking, onClick: (anchor) => setDiscussionOpen(!talking, anchor) },
+    discussion: { icon: 'comment', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview tool="code" zoom={editor.cam.z} /> },
   };
@@ -341,6 +340,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       icon: button.icon,
       title: button.title,
       active: button.on,
+      solid: id === 'links' && dots,
       disabled: !available(id),
       onClick: button.onClick,
       onDropToBoard: button.drop,
@@ -357,6 +357,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       {rightPanel && <LabsRail docked={docked} />}
       {pop === 'export' && <ExportPop editor={editor} format="png" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'Картинка сохранена' : 'На доске пока пусто'); }} />}
       {pop === 'pdf' && <ExportPop editor={editor} format="pdf" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'PDF сохранён' : 'На доске пока пусто'); }} />}
+      {pop === 'discussion' && <Discussion board={realBoard} placement={placement} onClose={() => setPop(null)} />}
       {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} onClose={() => setPop(null)} />}
       {pop === 'layers' && <LayersPop editor={editor} onClose={() => setPop(null)} style={popupStyle} side={placement?.side} />}
       {pop === 'history' && <HistoryPop onClose={() => setPop(null)} editor={editor} board={realBoard} onToast={setToast} style={popupStyle} side={placement?.side} />}

@@ -16,7 +16,6 @@ import { cellAnchor } from './ui/cellAnchor';
 import { TaskKeepPop, TaskMenu, TaskPop, TaskTipBubble } from './ui/TaskPop';
 import { noteBoard } from './shelf/Navigation';
 import { navigate } from './route';
-import { Discussion } from './labs/Discussion';
 import { CallButton } from './labs/CallButton';
 import { PanelIcon } from './ui/PanelIcon';
 import { asOne } from './labs/multi';
@@ -642,7 +641,6 @@ export function App({ boardId }: { boardId: string }) {
       {cleared && <ClearFx key={cleared} onDone={endCleared} />}
       <Tooltips />
       <Labs editor={editor} conn={conn} docked={docked} tool={ui.tool} />
-      {labs.discussion && <Discussion board={board} />}
 
       {/* Typing in a table cell, the panel shows and sets that cell's own formatting. */}
       {/* A basic sticker's panel once its text is being typed, not on just picking it. */}

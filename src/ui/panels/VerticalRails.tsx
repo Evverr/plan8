@@ -6,7 +6,7 @@ import { railAnchorFromButton } from './railPopup';
 export function VerticalRailButton({ item, onUsed }: { item: RailItem; onUsed?: () => void }) {
   return (
     <button className={`fb ${item.active ? 'on' : ''} ${item.solid ? 'solid-on' : ''}`}
-      title={item.title} aria-label={item.title.replace(/ \(.*\)$/, '')} aria-pressed={item.active}
+      data-rail-source={item.source} title={item.title} aria-label={item.title.replace(/ \(.*\)$/, '')} aria-pressed={item.active}
       aria-expanded={item.expanded} disabled={item.disabled}
       onClick={(event) => {
         (railItemNow(item.id) ?? item).onClick(railAnchorFromButton(event.currentTarget));
