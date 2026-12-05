@@ -119,7 +119,7 @@
 .keys-grid dl { margin: 0; }
 .keys-row { display: flex; justify-content: space-between; gap: var(--s12); padding: var(--s6) 0; border-bottom: 1px solid var(--fmt-line); }
 .keys-row dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 3px; white-space: nowrap; color: var(--muted); font-size: var(--panel-type-small); }
-.help kbd { min-width: 1.4em; text-align: center; font: var(--weight-semibold) var(--type-small)/18px var(--ui); color: var(--menu-ink); background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
+.keys-grid kbd { min-width: 1.4em; text-align: center; font: var(--weight-semibold) var(--type-small)/18px var(--ui); color: var(--menu-ink); background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
 kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
 
 .text-edit { position: fixed; z-index: 4; margin: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--ui); transform-origin: 0 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

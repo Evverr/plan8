@@ -2,6 +2,31 @@
 import { expect, sleep } from '../lib.mjs';
 
 export const checks = {
+  async 'touch opens home help even when focus leaves a menu button before click'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await sleep(500);
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    const tap = async (selector) => {
+      const [x, y] = await p.at(selector);
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(200);
+    };
+    try {
+      await tap('.home-menu-button');
+      await p.ev(`(() => {
+        const item = [...document.querySelectorAll('.home-menu button')].find(b => b.textContent === 'Помощь');
+        item.dataset.testTap = 'help';
+        item.focus();
+        item.addEventListener('pointerdown', () => item.blur(), { once: true });
+      })()`);
+      await tap('[data-test-tap="help"]');
+      expect(!!await p.rect('.help-page .keys-grid kbd'), 'keyboard reference on the help page').toBe(true);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
   async 'only the home shelf stops at five folders'(p) {
     await p.click(await p.at('.topbar .logo'));
     await sleep(600);

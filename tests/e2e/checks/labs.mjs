@@ -122,19 +122,18 @@ export const checks = {
   },
 
   async 'Discussion opens beside its rail and remains separate from board comments'(p) {
-    // (Tall enough for the whole left rail.)
     await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
     await p.open(1200, 1300);
-    await p.click(await p.at('.tools [data-key="comments"]'));
+    await p.click(await p.at('.labs-rail [data-key="discussion"]'));
     await sleep(250);
-    const d = await p.rect('.discussion'), rail = await p.rect('.tools:not(.labs-rail)');
-    expect(d.l >= rail.r && d.r <= 1200 && d.t >= 0 && d.b <= 1300, 'beside the rail and on screen').toBe(true);
+    const d = await p.rect('.discussion'), rail = await p.rect('.labs-rail');
+    expect(d.l >= 0 && d.r <= rail.l && d.t >= 0 && d.b <= 1300, 'beside the rail and on screen').toBe(true);
     expect(await p.ev(`!!document.querySelector('.discussion .wish-form')`), 'its board discussion form').toBe(true);
     await p.click(await p.at('.discussion-close'));
     await sleep(200);
     expect(!!(await p.rect('.discussion')), 'closed').toBe(false);
-    await p.click(await p.at('.labs-rail button[aria-label="Комментарии на доске"]'));
-    expect(await p.ev('planx.editor.tool'), 'comments on the additional rail').toBe('comment');
+    await p.click(await p.at('.zoom button[aria-label="Комментарии на доске"]'));
+    expect(await p.ev('planx.editor.tool'), 'comments on the bottom panel').toBe('comment');
   },
 
   async 'Discussion data: its feed belongs to the board and stays separate from comment pins'(p) {

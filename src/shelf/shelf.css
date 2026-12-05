@@ -231,9 +231,9 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 
 .page-view { max-width: 640px; margin: 0 auto; padding: 45px 24px; color: var(--ink); }
 .page-view h1 { margin: 0 0 24px; font: var(--weight-semibold) var(--type-page) var(--ui); }
-.help-page p { color: var(--muted); font: var(--weight-regular) var(--type-body)/1.5 var(--ui); }
-.page-view.settings { width: min(1126px, calc(100% - 48px)); max-width: none; padding: 45px 0; }
-.page-view.settings > h1 { margin-left: 3px; }
+.help-page .keys-grid { margin-inline: 3px; font: var(--weight-regular) var(--type-body)/1.5 var(--ui); }
+.page-view:is(.settings, .help-page) { width: min(1126px, calc(100% - 48px)); max-width: none; padding: 45px 0; }
+.page-view:is(.settings, .help-page) > h1 { margin-left: 3px; }
 .page-view.settings > .modal-body { padding: 0; overflow: visible; }
 .page-view.settings .settings-list + .settings-list { margin-top: 16px; }
 .page-view.settings .settings-list { grid-template-columns: repeat(4, 1fr); }
@@ -248,7 +248,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
   .shelf-tools { flex: 1; min-width: 0; gap: 8px; justify-content: flex-end; }
   .shelf-search { width: min(235px, 100%); min-width: 0; }
   .shelf-main { width: calc(100% - 40px); padding-top: 30px; }
-  .page-view.settings { width: calc(100% - 40px); padding-top: 30px; }
+  .page-view:is(.settings, .help-page) { width: calc(100% - 40px); padding-top: 30px; }
   .shelf, .cards { column-gap: 16px; row-gap: 32px; }
   .shelf { --shelf-step: 170px; --plank-overhang: 12px; --folder-gap: 16px; }
   .shelf-main > section + section { margin-top: 32px; }
@@ -256,7 +256,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 }
 @media (max-width: 399px) {
   .shelf-main { width: calc(100% - 24px); }
-  .page-view.settings { width: calc(100% - 24px); }
+  .page-view:is(.settings, .help-page) { width: calc(100% - 24px); }
   .shelf, .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
   .book-cover, .card-cover { transform: scale(.82); transform-origin: top left; }
   .book:hover > .book-cover, .book-cover:focus-visible { transform: scale(.82) translateY(-2px); }

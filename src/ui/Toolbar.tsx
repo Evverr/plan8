@@ -15,7 +15,6 @@ import { labOn, useLabs } from '../labs/labs';
 import { joinDropped, railOver } from '../labs/linkJoint';
 import { ObjectsMenu, OBJECTS } from '../labs/ObjectsMenu';
 import { LinePanel } from '../labs/LinePanel';
-import { setDiscussionOpen, useDiscussionOpen } from '../labs/Discussion';
 import { useRailItems, useRegisterRailItems, type RailItem } from './panels/RailItemsContext';
 import { useRailLayout } from './panels/railLayout';
 import { sharedRailDropOut, VerticalRailButton } from './panels/VerticalRails';
@@ -44,7 +43,7 @@ const SOLID: Partial<Record<PanelIconName, PanelIconName>> = {
 };
 
 /** Everything on the rail, top to bottom, until someone rearranges it. */
-const DEFAULT_ORDER = ['select', 'hand', 'sep', 'sticky', 'text', 'page', 'oval', 'task', 'table', 'mind', 'objects', 'frames', 'draw', 'image', 'audio', 'smile', 'lines', 'comments'];
+const DEFAULT_ORDER = ['select', 'hand', 'sep', 'sticky', 'text', 'page', 'oval', 'task', 'table', 'mind', 'objects', 'frames', 'draw', 'image', 'audio', 'smile', 'lines'];
 
 /** Rail buttons that make something on the board when dragged off the rail, and their icons. */
 const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'landscape' };
@@ -95,7 +94,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   }
   const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'landscape';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
-  const labs = useLabs(), talking = useDiscussionOpen();
+  const labs = useLabs();
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);
   if (objecting) lastObject.current = tool;
@@ -183,8 +182,6 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
     if (key === 'oval') return makeItem(key, shaping, 'Фигуры', shapeIcon, () => editor.setTool(shaping ? 'select' : lastShape.current), false, variants === 'oval');
     if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => editor.setTool(drawing ? 'select' : lastDraw.current), false, variants === 'draw');
-    if (key === 'comments' && labs.discussion) return makeItem(key, talking, 'Обсуждение', 'comment', (anchor) => setDiscussionOpen(!talking, anchor));
-    if (key === 'comments') return makeItem(key, tool === 'comment', 'Комментарий', 'comment', () => editor.setTool(tool === 'comment' ? 'select' : 'comment'), !labs.comments);
     if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (C; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });

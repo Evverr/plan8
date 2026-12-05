@@ -23,7 +23,7 @@ const STATES = {
     if (!(await p.rect('.tools [data-key="audio"]'))) await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
     await p.click(await p.at('[data-key="audio"], [data-more-key="audio"]'));
   },
-  help: async (p) => { await p.click(await p.at('.bar.zoom [aria-label="Подсказки"]')); },
+  help: async (p) => { await p.key('?', 'Slash', 191, 8); },
   map: async (p) => { await p.click(await p.at('.bar.zoom [aria-label="Карта доски"]')); },
   clear: async (p) => { await p.click(await p.at('.topbar button[aria-label="Очистить доску"]')); },
   'rail-more': async (p, size) => { await p.open(900, 520); await setUp(p, size); await p.click(await p.at('.tools > button[aria-label="Ещё"]')); },

@@ -146,7 +146,7 @@ export function App({ boardId }: { boardId: string }) {
     };
   }, []);
 
-  // ? opens what the "?" in the zoom bar does, Esc puts it away.
+  // ? opens the keyboard reference on the board. Esc closes it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -190,7 +190,7 @@ export function App({ boardId }: { boardId: string }) {
   const [recAt, setRecAt] = useState<{ x: number; y: number } | null>(null);
   // Buttons in the top bar and the zoom panel can be rearranged by holding them.
   const topSort = useSortable('planx-order-top2', ['logo', 'sep', 'title', 'menu', 'ai', 'clear', 'sep3', 'undo', 'redo'], 'x', { new: 'ai' });
-  const zoomSort = useSortable('planx-order-zoom', ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'call', 'help', 'fit', 'dock', 'people'], 'x');
+  const zoomSort = useSortable('planx-order-zoom', ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'call', 'comment', 'fit', 'dock', 'people'], 'x', { help: 'comment' });
 
   // The top bar and the zoom bar can be moved and made shorter by hand (see panels/bar.ts).
   const topBar = useBar(topSort, { name: 'topbar', home: 'top', from: 'left', docked, keys: { x: 'planx-topbar-x', w: 'planx-topbar-w', far: 'planx-topbar-low' } });
@@ -631,7 +631,8 @@ export function App({ boardId }: { boardId: string }) {
         zoom: <button className="zpct" title="Масштаб 100%" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
         fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}><PanelIcon name="screen" /></button>,
-        help: <button className={`ib ${pop === 'help' ? 'on' : ''}`} title="Подсказки" aria-label="Подсказки" onClick={() => { toggle('help'); setMinimap(false); }}><PanelIcon name="question" /></button>,
+        comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on' : ''}`} title="Комментарии на доске" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
+          onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name="message" /></button> : undefined,
         // A component can't take the ref, so the dock button sits in a wrapper.
         dock: <span className="sort-wrap"><DockButton edge="bottom" docked={docked} onToggle={toggleDock} /></span>,
         }, zoomBar.space, zoomBar.place)}

@@ -1,3 +1,4 @@
+import { setDiscussionOpen, useDiscussionOpen } from './Discussion';
 import { drawMargins, endMargin, marginAt, marginDragging, moveMargin, setHotMargin, startMargin } from './docMargins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
@@ -316,7 +317,8 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     setPop(p);
   };
   const summon = () => setToast(presence.summon() ? 'Все участники перенесены к вам' : 'На доске пока никого нет. Откройте ссылку на доску во втором окне');
-  const all: Record<'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'comment' | 'codeBlock', RailButton> = {
+  const talking = useDiscussionOpen();
+  const all: Record<'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock', RailButton> = {
     search: { icon: 'search', title: 'Поиск по доске (Ctrl+F)', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
     layers: { icon: 'layers', title: 'Слои', on: pop === 'layers', onClick: (anchor) => toggle('layers', anchor) },
     history: { icon: 'book-open', title: 'История', on: pop === 'history', onClick: (anchor) => toggle('history', anchor) },
@@ -324,11 +326,11 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
     links: { icon: dots ? 'path-solid' : 'path', title: 'Связи (C)', on: dots, onClick: () => toggleDots(editor) },
-    comment: { icon: 'message', title: 'Комментарии на доске', on: tool === 'comment', onClick: () => editor.setTool(tool === 'comment' ? 'select' : 'comment') },
+    discussion: { icon: 'comment', title: 'Обсуждение', on: talking, onClick: (anchor) => setDiscussionOpen(!talking, anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview tool="code" zoom={editor.cam.z} /> },
   };
-  const available = (id: string) => id === 'links' ? labs.linkTool : id === 'comment' ? labs.comments && labs.discussion : labs[id as keyof typeof labs];
+  const available = (id: string) => id === 'links' ? labs.linkTool : labs[id as keyof typeof labs];
   const railItems = Object.fromEntries(LABS_RAIL_ORDER.map((id) => {
     const button = all[id as keyof typeof all];
     const item: RailItem = {

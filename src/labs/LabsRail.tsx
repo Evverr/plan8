@@ -1,3 +1,4 @@
+import { DEFAULT_RIGHT_RAIL } from '../ui/panels/catalog';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { moreCol } from '../ui/Toolbar';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
@@ -13,7 +14,7 @@ import type { RailAnchor } from '../ui/panels/railPopup';
 export interface RailButton { icon: PanelIconName; title: string; on?: boolean; onClick: (anchor: RailAnchor) => void; drop?: (at: { x: number; y: number }) => void; preview?: React.ReactNode }
 
 /** Their order on the rail, top to bottom, until someone rearranges it. */
-export const LABS_RAIL_ORDER = ['search', 'layers', 'history', 'timer', 'laser', 'follow', 'links', 'comment', 'codeBlock'];
+export const LABS_RAIL_ORDER = [...DEFAULT_RIGHT_RAIL];
 
 /**
  * The trial features' buttons, on a rail like the tool rail at the right edge: its buttons

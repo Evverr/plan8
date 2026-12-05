@@ -4,12 +4,7 @@ import { WishlistPage } from './WishlistPage';
 import { DiscussionFeed } from './wishes';
 import { railPopupPlacement, type RailAnchor } from '../ui/panels/railPopup';
 
-/**
- * "Обсуждение": the chat button on the left rail opens a big panel on the right, white as the panels,
- * from under the others' pictures at the top right down to over the zoom bar, over the right rail while
- * it's open. It has the wishlist's controls and appearance, but its own feed in this board's document.
- */
-
+/** The discussion opens beside its button and stores its feed in this board. */
 let open = false;
 let anchor: RailAnchor | null = null;
 const listeners = new Set<() => void>();

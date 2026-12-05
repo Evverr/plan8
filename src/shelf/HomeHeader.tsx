@@ -24,15 +24,18 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
   }, [searchRef]);
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    // A touch can blur a button before its click, with no next focus target.
+    const outside = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
     const close = () => setOpen(false);
     window.addEventListener('pointerdown', outside);
+    window.addEventListener('focusin', outside);
     window.addEventListener('keydown', escape);
     window.addEventListener('popstate', close);
     wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     return () => {
       window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('focusin', outside);
       window.removeEventListener('keydown', escape);
       window.removeEventListener('popstate', close);
     };
@@ -54,7 +57,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
           <img src={searchIcon} alt="" />
         </div>
-        <div className="home-menu-wrap" ref={wrap} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
+        <div className="home-menu-wrap" ref={wrap}>
           <button ref={trigger} className="home-menu-button" aria-label="Меню" title="Меню" aria-expanded={open} aria-haspopup="menu"
             onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}><img src={menuIcon} alt="" /></button>
           {open && <div className="home-menu board-menu" role="menu" aria-label="Главное меню" onKeyDown={(e) => {

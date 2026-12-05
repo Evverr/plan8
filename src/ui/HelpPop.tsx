@@ -15,31 +15,32 @@ const KEYS: Array<[string, Array<[string, string]>]> = [
   ['Нововведения', [['[Ctrl] [F]', 'Поиск по доске'], ['[Z] + рамка', 'Зум рамкой'], ['[K]', 'Лазерная указка'], ['[?]', 'Эта подсказка'], ['[Esc]', 'Закрыть, перестать следовать']]],
 ];
 
-/** The "?" in the zoom bar (or the ? key): what can be done with the mouse and the keys, in three columns. */
 export function HelpPop() {
+  return <div className="pop help" role="dialog" aria-label="Управление">
+    <div className="help-body"><HelpContent /></div>
+  </div>;
+}
+
+export function HelpContent() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const keyText = (k: string) => (k === 'Колесо, щипок' ? zoomHelp() : mac ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : k);
   const keys = (k: string) => keyText(k).split(/(\[[^\]]+\])/).filter(Boolean)
     .map((part, i) => (part.startsWith('[') ? <kbd key={i}>{part.slice(1, -1)}</kbd> : <span key={i}>{part}</span>));
   return (
-    <div className="pop help" role="dialog" aria-label="Управление">
-      <div className="help-body">
-        <div className="keys-grid">
-          {KEYS.map(([group, rows]) => (
-            <section key={group}>
-              <h4>{group}</h4>
-              <dl>
-                {rows.map(([k, what]) => (
-                  <div key={k + what} className="keys-row">
-                    <dt>{what}</dt>
-                    <dd>{keys(k)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
-        </div>
-      </div>
+    <div className="keys-grid">
+      {KEYS.map(([group, rows]) => (
+        <section key={group}>
+          <h4>{group}</h4>
+          <dl>
+            {rows.map(([k, what]) => (
+              <div key={k + what} className="keys-row">
+                <dt>{what}</dt>
+                <dd>{keys(k)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
     </div>
   );
 }

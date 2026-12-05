@@ -94,7 +94,10 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
 
   const orders = defaultOrders();
   Object.entries(PANEL_ORDER_DEFAULTS).forEach(([key, defaults]) => {
-    orders[key] = uniqueKnown(rawOrders?.[key], defaults);
+    const saved = rawOrders?.[key];
+    const order = key === 'planx-order-zoom' && Array.isArray(saved)
+      ? saved.map(id => id === 'help' ? 'comment' : id) : saved;
+    orders[key] = uniqueKnown(order, defaults);
   });
 
   const rawSettings = record(input?.settings);
