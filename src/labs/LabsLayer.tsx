@@ -326,7 +326,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     timer: { icon: 'timer', title: 'Общий таймер', on: pop === 'timer', onClick: (anchor) => toggle('timer', anchor) },
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
-    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи (C)', on: dots, onClick: () => toggleDots(editor) },
+    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи (C)', on: dots, onClick: () => { setPop(null); toggleDots(editor); } },
     discussion: { icon: 'comment', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview tool="code" zoom={editor.cam.z} /> },
