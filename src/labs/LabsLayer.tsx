@@ -6,6 +6,7 @@ import type { Editor } from '../editor/editor';
 import type { Connection } from '../collab/connection';
 import { boxOf } from '../canvas/geometry';
 import { Glyph } from '../ui/glyphs';
+import { PanelIcon } from '../ui/PanelIcon';
 import { labOn, subscribeLabs, useLabs } from './labs';
 import { LabsRail, LABS_RAIL_ORDER, type RailButton } from './LabsRail';
 import { addCode } from './codeBlock';
@@ -472,6 +473,8 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
       <div className="search-field">
         <input ref={input} id="labs-search" type="search" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
           onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} />
+        {q && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+          onClick={() => { setQ(''); setActive(0); input.current?.focus(); }}><PanelIcon name="cross" /></button>}
         <span className="search-lens" aria-hidden="true" />
       </div>
       {!q.trim() && <p className="muted search-hint">Ищет в стикерах, текстах, фигурах, задачах, таблицах и фреймах. Enter переходит к следующему.</p>}

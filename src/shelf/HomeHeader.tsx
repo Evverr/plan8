@@ -53,7 +53,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
       <div className="shelf-tools">
         <div className="shelf-search">
           <input ref={searchRef} type="search" aria-label="Найти доску или папку" value={query} onChange={(e) => onQuery(e.target.value)} />
-          {query && <button className="shelf-search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+          {query && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
           <span className="search-lens" aria-hidden="true" />
         </div>
