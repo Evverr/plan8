@@ -487,7 +487,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     case 'tab':
       // Dragged off its half circle: a link from that side, as from a link dot.
-      if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z > 4) {
+      if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z > ed.touch.dragThreshold) {
+        ed.touch.expanded = null;
         ed.gesture = { type: 'link', from: g.id, fromSide: g.side, to: w, target: null };
         moveGesture(ed, ed.gesture, e, sp, w);
       }
@@ -775,6 +776,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       return;
     }
     case 'link':
+      if (ed.byFinger && e.type === 'pointercancel') { ed.requestRender(); return; }
       if (g.target && !board.hasLink(g.from, g.target)) {
         const target = linkBox(board.get(g.target)!);
         // Running the way the last one was made to; into the side it's let go by, as far along it (its
@@ -864,6 +866,11 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       ed.requestRender();
       return;
     case 'tab':
+      if (ed.byFinger) {
+        ed.touch.expanded = e.type === 'pointercancel' ? null : g.side;
+        ed.requestRender();
+        return;
+      }
       // Clicked: a copy that way (counted, for «Предложить создать элемент» to go by itself once it's known).
       ed.duplicateToward(g.side);
       copiedByBall();

@@ -910,6 +910,49 @@ export const checks = {
     expect(await tv(), 'the corner by its arrow: closed').toBe('closed');
   },
 
+  async 'touch link tabs expand on tap and connect directly or after tapping'(p) {
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id, x, y] of [['a', 300, 260], ['b', 650, 260], ['c', 300, 510]]) {
+        planx.board.add(e.newItem('rect', x, y, { id, w: 160, h: 120 }));
+      }
+      e.setSelection([]);
+    })()`);
+    const [left, top] = await p.ev('(() => { const r = planx.editor.canvas.getBoundingClientRect(); return [r.left, r.top]; })()');
+    const touch = (type, x, y) => p.cdp('Input.dispatchTouchEvent', {
+      type, touchPoints: x === undefined ? [] : [{ x: left + x, y: top + y }],
+    });
+    const tap = async (x, y) => { await touch('touchStart', x, y); await touch('touchEnd'); await sleep(160); };
+    const drag = async (x, y, u, v) => {
+      await touch('touchStart', x, y);
+      await touch('touchMove', (x + u) / 2, (y + v) / 2);
+      await touch('touchMove', u, v);
+      await touch('touchEnd');
+      await sleep(160);
+    };
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    try {
+      await tap(380, 320);
+      expect(await p.ev("planx.editor.selection.has('a')"), 'tap selects').toBe(true);
+      await tap(462, 320);
+      expect(await p.ev('planx.editor.touch.expanded'), 'ball stays out after lifting finger').toBe('right');
+      expect(await p.ev('planx.board.list().length'), 'no copy').toBe(3);
+      await drag(478, 320, 710, 320);
+      expect(await p.ev("planx.board.hasLink('a','b')"), 'from expanded ball').toBe(true);
+      await tap(380, 320);
+      await drag(390, 379, 380, 550);
+      expect(await p.ev("planx.board.hasLink('a','c')"), 'directly from enlarged tab target').toBe(true);
+      await tap(380, 320);
+      await tap(297, 320);
+      await tap(600, 520);
+      expect(await p.ev('planx.editor.selection.size'), 'blank tap deselects').toBe(0);
+      expect(await p.ev('planx.editor.touch.expanded'), 'clears the ball').toBe(null);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
   async '"Полукруги на рамке": a half circle on each side of the picked one\'s frame; under the pointer a ball; a click a copy that way, dragged a link'(p) {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); b.add(e.newItem('sticky', 400, 300, { id: 's', w: 160, h: 160 })); b.add(e.newItem('rect', 900, 300, { id: 'r', w: 160, h: 160 })); e.setSelection(['s']); })()`);
     await sleep(300);

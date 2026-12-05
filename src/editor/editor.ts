@@ -56,15 +56,14 @@ import { POLL_RAD, POLL_W, pollLayout } from '../labs/poll';
 import { FIRST_STAGES, dropTarget, kanbanSize, newCardBox, snaps, tidyKanbans } from '../labs/kanban';
 import { closeTask, fitTask, freshTask, refitTasks, renewTasks, taskTextPatch } from '../model/task';
 import { setTaskRedraw } from '../canvas/task';
-import { outSide, setTabsRedraw, towardOffset, type TabAims } from '../labs/sideTabs';
+import { TouchInput } from './touch';
+import { aimsOut, outSide, setTabsRedraw, towardOffset, type TabAims } from '../labs/sideTabs';
 
 export { DRAW_TOOLS, INK_RANGE, INK_SIZES, SHAPE_TOOLS } from './tools';
 export type { InkStyle, PenSet, Pens, PenTool, Tool } from './tools';
 
 /** How the last link was made to run, kept per browser: new links run the same way. */
 const LINK_STYLE_KEY = 'planx-link-style';
-/** How big a finger's target is, in screen pixels. */
-const FINGER = 40;
 /** The mind map "+" buttons' wait after a node is picked, and their fade in, in ms. */
 const PLUS_DELAY = 330, PLUS_FADE = 300;
 /** What was copied, kept in this browser for every board and tab (on the system's clipboard, see CLIP_MARK). */
@@ -226,8 +225,9 @@ export class Editor {
    *  till the node is picked again, so nothing new turns up by the "+" while it's clicked on. */
   chevronless: string | null = null;
   /** Whether the last press was a finger's: small things to grab (the resize handle, the link dots,
-   *  the turning corner, a mind map node's buttons) then reach FINGER px across, not their own size. */
-  byFinger = false;
+   *  the turning corner, a mind map node's buttons) then reach 40 px across, not their own size. */
+  readonly touch = new TouchInput();
+  get byFinger(): boolean { return this.touch.active; }
   /** The table line under the pointer, and the lines picked with Shift to be dragged together. */
   hotLine: TableLine | null = null;
   private picked: TableLine[] = [];
@@ -955,9 +955,9 @@ export class Editor {
       showHandle: this.selection.size === 1 && !!this.board.get([...this.selection][0]) && !isLocked(this.board.get([...this.selection][0])),
       byFinger: this.byFinger,
       hotDot: this.hotDot,
-      tabAims: this.tabAims,
+      tabAims: this.byFinger ? aimsOut(this.touch.expanded) : this.tabAims,
       // (Not once a link's being pulled out of it.)
-      ghostTab: g?.type === 'link' ? null : outSide(this.tabAims),
+      ghostTab: this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
       linkTool: labOn('linkTool') && !dotsMode,
@@ -1045,9 +1045,9 @@ export class Editor {
   }
 
   /** Shared: how far (in board units) a small thing of radius `px` on screen reaches for the pointer:
-   *  for a finger, at least half of FINGER. */
+   *  for a finger, at least 20 screen pixels. */
   reach(px: number): number {
-    return (this.byFinger ? Math.max(px, FINGER / 2) : px) / this.cam.z;
+    return this.touch.reach(px) / this.cam.z;
   }
 
   /* ---------- camera ---------- */
@@ -1121,6 +1121,7 @@ export class Editor {
   /* ---------- tools & selection ---------- */
 
   setTool(tool: Tool): void {
+    this.touch.expanded = null;
     // A figure being drawn with "Перо" is done as a line, another tool taken.
     if (tool !== 'nib' && nibPoints()) finishNib(this, false, false);
     // «Фрейм вокруг выделенного» (src/labs): the frame tool (its button, F) with something picked, a frame
@@ -1200,6 +1201,7 @@ export class Editor {
     const was1 = was.length === this.selection.size && was.every((id) => this.selection.has(id));
     if (!was1 || quiet) this.quietPanel = quiet || labOn('quietPanel') ? [...this.selection].sort().join() || null : null;
     // («Полукруги на рамке», src/labs: worked out afresh for what's picked now, as the pointer next moves.)
+    this.touch.expanded = null;
     this.tabAims = null;
     this.hotTab = null;
     // Something in a group («Группы», src/labs) picked with all of it (but on its own, by a double click in it).
@@ -2490,7 +2492,11 @@ export class Editor {
   }
 
   private onPointerMove(e: PointerEvent): void {
-    if (!this.pointers.size) this.byFinger = e.pointerType === 'touch';
+    if (!this.pointers.size) {
+      const wasTouch = this.byFinger;
+      this.touch.use(e);
+      if (wasTouch !== this.byFinger) this.requestRender();
+    }
     const sp = this.local(e);
     const w = this.toWorld(sp.x, sp.y);
     this.pointerAt = sp;

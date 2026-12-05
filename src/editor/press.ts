@@ -32,7 +32,7 @@ import { startComment } from '../labs/comments';
  *  once, from the tool, what's under it and what's selected. */
 export function press(ed: Editor, e: PointerEvent): void {
   const board = ed.board;
-  ed.byFinger = e.pointerType === 'touch';
+  ed.touch.use(e);
   // (Anything but a table's line taken: its lines waited for again, see Editor.linesWarm; kept for a line.)
   const warm = ed.linesWarm;
   ed.linesWarm = null;
@@ -49,6 +49,7 @@ export function press(ed: Editor, e: PointerEvent): void {
   ed.pointers.set(e.pointerId, sp);
 
   if (ed.pointers.size === 2) {
+    ed.touch.expanded = null;
     ed.offComponent = null;
     cancelGesture(ed);
     const [p, q] = [...ed.pointers.values()];
@@ -114,7 +115,18 @@ export function press(ed: Editor, e: PointerEvent): void {
     const grip = penGripAt(ed, picked, w);
     if (grip) { pressPenGrip(ed, picked, grip, w); return; }
   }
-  const onControl = (tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
+  if (ed.byFinger) {
+    const side = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
+      && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
+      ? ed.touch.tabAt(picked, w, ed.cam.z) : null;
+    ed.touch.expanded = side;
+    ed.requestRender();
+    if (picked && side) {
+      ed.gesture = { type: 'tab', id: picked.id, side, start: w };
+      return;
+    }
+  }
+  const onControl = (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
     || !!foldBadgeAt(ed, w) || !!tickAt(ed, w);
   const empty = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !e.shiftKey && !hit && !link && !onControl
     && !grabbableLine(ed, w, hit, e.pointerType) && !ed.editingId
@@ -132,7 +144,7 @@ export function press(ed: Editor, e: PointerEvent): void {
       return;
     }
   }
-  const touchPan = e.pointerType === 'touch' && ed.tool === 'select' && !hit && !link && !onControl && !grabbableLine(ed, w, hit, e.pointerType);
+  const touchPan = ed.byFinger && ed.tool === 'select' && !hit && !link && !onControl && !grabbableLine(ed, w, hit, e.pointerType);
   if (e.button === 1 || ed.spaceDown || (ed.tool === 'hand' && !(zoomBoxHeld() && e.button === 0)) || touchPan) {
     // A finger on the empty board pans it; let go without moving, it's a tap that drops the selection.
     ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y, tap: touchPan };
@@ -252,7 +264,7 @@ export function press(ed: Editor, e: PointerEvent): void {
   }
   // «Полукруги на рамке» (src/labs): a half circle: a copy that way on a click, a link when dragged.
   // (Not on its resize handle: that comes first.)
-  const tab = tabsFor(single ?? undefined, ed.editingId, ed.cam.z) && !ed.scalesTimeline(single) && !ed.linesOnly(single) && !onHandle(ed, single!, w) ? tabAt(ed, single!, w) : null;
+  const tab = !ed.byFinger && tabsFor(single ?? undefined, ed.editingId, ed.cam.z) && !ed.scalesTimeline(single) && !ed.linesOnly(single) && !onHandle(ed, single!, w) ? tabAt(ed, single!, w) : null;
   if (single && tab) {
     ed.gesture = { type: 'tab', id: single.id, side: tab, start: w };
     return;

@@ -9,7 +9,7 @@ import { writeText } from '../storage';
  * «Полукруги на рамке»: on the selection frame of what's picked alone, at the middle of each side, a ball
  * showing past the frame a quarter at rest, all of it (a ball just outside) with the pointer near it past
  * the frame; taken (a click, a drag) only there.
- * A click on it, a copy of what's picked that way; pressed and dragged, a link from that side, as from a
+ * A tap keeps the ball out for a finger. A mouse click on it, a copy of what's picked that way; pressed and dragged, a link from that side, as from a
  * link dot.
  */
 
@@ -61,6 +61,13 @@ const bigEnough = (b: { w: number; h: number }, zoom: number): boolean => {
 
 /** The middle of a side on the frame. */
 const framePoint = (it: Item, side: Side, zoom: number): Point => sidePoint(it, side, FRAME_OFF / zoom);
+
+const ballGap = (zoom: number, out: number, v: number) =>
+  (FRAME_OFF + AWAY * out) / zoom + radius(zoom) * (2 * v - 1);
+
+/** Frame midpoint or fully extended ball centre, also used for touch targets. */
+export const tabPoint = (box: Item, side: Side, zoom: number, expanded: boolean): Point =>
+  expanded ? sidePoint(box, side, ballGap(zoom, 1, ON)) : framePoint(box, side, zoom);
 
 /** Whether the point is past the item's frame on that side (`off`: how far the frame stands off it). */
 const past = (it: Item, side: Side, w: Point, off: number) =>
@@ -163,7 +170,7 @@ export function drawTabs(ctx: CanvasRenderingContext2D, item: Item, zoom: number
     const v = easeTo(`${it.id}:${side}`, want[side], now);
     // Its middle as far past the frame as it shows (v of its width), only what's past the frame drawn.
     const out = Math.max(0, Math.min(1, (v - BY) / (ON - BY))), grow = 1 + (BIG - 1) * out;
-    const f = framePoint(it, side, zoom), c = sidePoint(it, side, (FRAME_OFF + AWAY * out) / zoom + r * (2 * v - 1));
+    const f = framePoint(it, side, zoom), c = sidePoint(it, side, ballGap(zoom, out, v));
     ctx.save();
     ctx.beginPath();
     const big = 1e4;
