@@ -1118,6 +1118,10 @@ export const checks = {
     await sleep(150);
     expect(await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].map(b => b.textContent).join()`), 'size choices')
       .toBe('10,12,13,14,16,18,24,36,48,64,96');
+    expect(await p.ev(`(() => {
+      const items = [...document.querySelectorAll('.tf-menu .tf-item.num')], menu = items[0].parentElement;
+      return new Set(items.map(b => b.offsetLeft)).size === 2 && menu.scrollHeight <= menu.clientHeight;
+    })()`), 'two columns without scrolling').toBe(true);
     await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].find((x) => x.textContent === '36').click()`);
     await sleep(150);
     expect(await p.ev(`[...document.querySelector('.rich-edit').children].map((d) => getComputedStyle(d).fontSize).join()`), 'that line alone bigger as it\'s typed in').toBe('16px,36px,16px');

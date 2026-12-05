@@ -33,6 +33,23 @@
 .tf-menu.grid { display: grid; grid-template-columns: repeat(4, var(--s26)); gap: var(--s13); padding: var(--s12); }
 .tf-menu.grid .sw { margin: 0; }
 .tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--panel-type-body); color: var(--ink); transition: background-color .12s ease-out; }
+.tf-menu:has(> .tf-item.num) {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(6, auto);
+  grid-auto-flow: column;
+  column-gap: var(--s12);
+  width: max-content;
+  max-height: calc(100dvh - 16px);
+}
+.tf-menu:has(> .tf-item.num)::after {
+  content: "";
+  position: absolute;
+  inset: 24px auto 24px 50%;
+  width: 1px;
+  background: var(--fmt-line);
+  pointer-events: none;
+}
 .tf-item.num { text-align: center; font-variant-numeric: tabular-nums; }
 .tf-item:hover { background: var(--fmt-hover); }
 .tf-item.on { background: var(--fmt-on); }
