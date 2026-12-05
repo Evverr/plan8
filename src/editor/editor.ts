@@ -68,6 +68,7 @@ const LINK_STYLE_KEY = 'planx-link-style';
 const PLUS_DELAY = 330, PLUS_FADE = 300;
 /** What was copied, kept in this browser for every board and tab (on the system's clipboard, see CLIP_MARK). */
 const CLIP_KEY = 'planx-clipboard';
+const stickyWriter = () => readJSON<{ name?: string }>('planx-me')?.name?.trim() || undefined;
 /** Whether "the instance differs from its component" isn't to be said any more. */
 const DIFFERS_KEY = 'planx-no-differs-note';
 /** «Правка главного компонента»: its note not to be shown again (see warnComponent). */
@@ -1261,7 +1262,8 @@ export class Editor {
     const frameStyle = type !== 'frame' ? {} : !extra.tl && !extra.kb && !extra.comp && !extra.inst
       ? { color: 'gray', sc: 'gray', so: 0.25 }
       : { color: undefined, sc: undefined, so: undefined };
-    return { ...d, ...shape, ...frameStyle, id: uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
+    const author = type === 'sticky' && extra.text?.trim() ? stickyWriter() : undefined;
+    return { ...d, ...shape, ...frameStyle, ...(author && { stickyAuthor: author }), id: uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
   }
 
   /** Puts an icon in the middle of the screen (fanned out a little so several don't stack),
@@ -2119,15 +2121,18 @@ export class Editor {
   }
 
   /** What's typed so far in the item being typed in (see previewText). */
-  private typed: { id: string; text: string } | null = null;
+  private typed: { id: string; text: string; stickyAuthor?: string } | null = null;
 
-  /** A task as it's drawn while typed in: with what's typed so far, so what's under the part being
+  /** Preview the sticky byline before committing the text.
+   *  A task as it's drawn while typed in: with what's typed so far, so what's under the part being
    *  typed in moves down as it grows (a subtask emptied kept till it's done with). */
   private withTyped(items: Item[]): Item[] {
     const t = this.typed, cell = this.editingCell;
     if (!t || t.id !== this.editingId || (cell && !t.text.trim())) return items;
     return items.map((it) => {
-      if (it.id !== t.id || it.type !== 'task') return it;
+      if (it.id !== t.id) return it;
+      if (it.type === 'sticky') return { ...it, text: t.text, stickyAuthor: it.stickyAuthor ?? t.stickyAuthor };
+      if (it.type !== 'task') return it;
       const patch = taskTextPatch(it, cell, t.text);
       return patch ? { ...it, ...patch } : it;
     });
@@ -2141,7 +2146,8 @@ export class Editor {
 
   /** Called by the text overlay with its final value. */
   commitText(id: string, text: string): void {
-    if (this.typed?.id === id) this.typed = null;
+    const draft = this.typed?.id === id ? this.typed : null;
+    if (draft) this.typed = null;
     const it = this.board.get(id);
     const cell = this.editingCell;
     if (this.editingId === id) { this.editingId = null; this.editingCell = null; }
@@ -2181,6 +2187,7 @@ export class Editor {
       } else if (value !== (it.text ?? '')) {
         // Links on parts of it move with what's typed (see model/textLinks.ts).
         const patch: Partial<Item> = { text: value, ...mindFit(this, it, value), ...(it.fold && { w: foldedSize(value).w }), ...(it.links && { links: remapLinks(it.text ?? '', value, it.links) }), ...(it.rs && { rs: remapLinks(it.text ?? '', value, it.rs) }) };
+        if (it.type === 'sticky' && !it.stickyAuthor && !it.text?.trim() && value.trim()) patch.stickyAuthor = draft?.stickyAuthor ?? stickyWriter();
         const h = fitHeight(it, value);
         if (h) Object.assign(patch, { h }, it.rot && resizedAt(it, it.w, h));
         if (it.code) Object.assign(patch, codeFit(it, value, this.codeRoom(it)));
@@ -2267,8 +2274,15 @@ export class Editor {
 
   /** Live text while typing, so a text item or a task grows (or shrinks back) as you type and others see it. */
   previewText(id: string, text: string): void {
-    this.typed = { id, text };
     const it = this.board.get(id);
+    if (it?.type === 'sticky') {
+      const previous = this.typed?.id === id ? this.typed : null;
+      const author = it.stickyAuthor ?? previous?.stickyAuthor ?? (it.text?.trim() || !text.trim() ? undefined : stickyWriter());
+      this.typed = { id, text, stickyAuthor: author };
+      if (Boolean((previous?.text ?? it.text)?.trim()) !== Boolean(text.trim())) this.requestRender();
+      return;
+    }
+    this.typed = { id, text };
     // «Титул в объектах» (src/labs): as tall as what's typed takes, its description under its title.
     if (it?.hd) {
       setHeaderTyping(id, this.editingCell, text);

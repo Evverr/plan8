@@ -14,6 +14,8 @@ export interface Item {
   /** Stacking order, higher is drawn on top. */
   z: number;
   text?: string;
+  /** Name saved with the first text on a sticky. Older boards may have no attribution. */
+  stickyAuthor?: string;
   color?: string;
   /** Font size in board units. */
   fs?: number;
@@ -287,11 +289,15 @@ export const textPad = (it: Item): number =>
     : it.type === 'ellipse' ? Math.min(it.w, it.h) * 0.15 + 6 : it.type === 'polygon' ? Math.min(it.w, it.h) * 0.22 + 6 : 0;
 /** On the right: as on the left, but a document's sheet's narrower margin. */
 export const textPadR = (it: Item): number => (it.type === 'page' ? pageMargins(it).right : textPad(it));
-/** Room above and below the text: the same as to the sides, but for a central topic (15, not 32), a
- *  table's cells (8, not 16: a row's 40 high) and a document's sheet. */
-export const textPadY = (it: Item): number => (ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it));
-/** Bottom inset mirrors the top, except for a document's own page margins. */
-export const textPadB = (it: Item): number => (it.type === 'page' ? pageMargins(it).bottom : textPadY(it));
+export const STICKY_AUTHOR_PAD = 6, STICKY_AUTHOR_SIZE = 10, STICKY_AUTHOR_LINE = 12;
+
+/** Reserve the byline for the first keystroke so the caret stays in place.
+ * Existing notes without a recorded author keep their original text layout. */
+export function textPadY(it: Item): number {
+  if (it.type === 'sticky' && (it.stickyAuthor || !it.text?.trim())) return STICKY_AUTHOR_LINE + 2 * STICKY_AUTHOR_PAD;
+  return ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it);
+}
+export const textPadB = (it: Item): number => it.type === 'page' ? pageMargins(it).bottom : it.type === 'sticky' ? textPad(it) : textPadY(it);
 export const alignOf = (it: Item): TextAlign => it.ta ?? (it.type === 'text' || it.type === 'table' || it.type === 'mind' || it.type === 'page' ? 'left' : 'center');
 
 /** The board's one colour system: a light fill and its contrasting strong colour, in panel order. */
@@ -377,7 +383,7 @@ export const STROKE_COLORS: Record<string, string> = { ...STRONG_COLORS, ink: ''
 export const ICON_COLORS = STRONG_COLORS;
 
 export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }> = {
-  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 32, text: '', va: 'top' },
+  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 24, text: '', va: 'top' },
   text: { w: 260, h: 26, fs: 20, text: '' },
   rect: { w: 180, h: 110, color: 'blue', fs: 16, text: '', ta: 'left', va: 'top' },
   // (Shapes but the rectangle: their text from the middle, as a sticker's.)

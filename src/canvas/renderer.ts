@@ -1,6 +1,6 @@
 import './compat';
 import type { Item, Link, LinkStyle, Side } from '../model/types';
-import { resolveInk, MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
+import { STICKY_AUTHOR_PAD, STICKY_AUTHOR_SIZE, STICKY_AUTHOR_LINE, resolveInk, MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
 import { drawIcon } from '../icons/icons';
 import { drawEmoji } from '../emoji/emoji';
 import { drawPicture } from './pictures';
@@ -604,7 +604,17 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       }
       drawSticky(ctx, it, cam.z * s.dpr, theme.dim);
       ctx.globalAlpha = 1;
-      if (!editing) drawText(ctx, it, 14, theme.stickyInk, true, s);
+      if (it.stickyAuthor && it.text?.trim() && it.h >= textPadY(it)) {
+        ctx.save();
+        ctx.font = font(STICKY_AUTHOR_SIZE);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = theme.dim < 1 ? 'rgba(255,255,255,.15)' : 'rgba(0,0,0,.15)';
+        ctx.fillText(fitText(ctx, it.stickyAuthor, it.w - 2 * STICKY_AUTHOR_PAD),
+          it.x + STICKY_AUTHOR_PAD, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2);
+        ctx.restore();
+      }
+      if (!editing) drawText(ctx, it, textPad(it), theme.stickyInk, true, s, textPadY(it), textPadR(it), textPadB(it));
       break;
     case 'rect':
     case 'ellipse':

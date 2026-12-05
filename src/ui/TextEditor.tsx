@@ -219,7 +219,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
       onInput={(e) => {
         if (code) { setLiveCode(id, e.currentTarget.value); editor.previewText(id, e.currentTarget.value); editor.requestRender(); return; }
         if (plainFrame) { fitFrameTitle(e.currentTarget, frameTitleMaxWidth(item, z), titlePad); return; }
-        if (item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
+        if (item.type === 'sticky' || item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
         if (field) {
           if (!sub || !oneLineTitle(item)) e.currentTarget.style.height = `${fieldHeight(e.currentTarget.value)}px`;
         } else if (item.type !== 'text' && !isFrame) {
