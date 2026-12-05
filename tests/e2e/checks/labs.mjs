@@ -2764,6 +2764,7 @@ export const checks = {
 
   async 'the timer starts from its popup, pauses and goes away'(p) {
     await p.click(await p.at('.labs-rail button[aria-label="Общий таймер"]'));
+    expect(await p.ev("document.querySelector('.timer-custom input').offsetHeight === document.querySelector('.timer-custom .btn').offsetHeight"), 'field matches button height').toBe(true);
     await p.click(await p.at('.timer-presets .btn'));
     expect(await p.ev(`document.querySelector('.timer-clock')?.textContent`), 'a minute').toBe('1:00');
     await p.click(await p.at('.timer-pill button[aria-label="Пауза"]'));

@@ -1,11 +1,12 @@
 import { baseWeight, type Item, type ListKind } from '../model/types';
+import { LINE_HEIGHT, MIND_PAD_Y } from './mindMetrics';
 import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
 
 export const DEFAULT_FONT = 'inter';
 export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64];
 export const FONT_FAMILY = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-export const LINE_HEIGHT = 1.28;
+export { LINE_HEIGHT, MIND_PAD_Y };
 
 /** Fonts for text on the board, all with Cyrillic, served locally. */
 export const FONTS: Record<string, { label: string; css: string }> = {
@@ -117,9 +118,6 @@ export function mindHeight(it: Item, pad = MIND_PAD_Y): number {
   const root = !it.parent, fs = it.fs ?? 16, padX = root ? 32 : 16, tall = root ? 4 / 3 : 1;
   return Math.round((measureTextHeight(it.text || ' ', Math.max(1, it.w - padX * 2), fs, fontOf(it)) + pad * 2) * tall);
 }
-
-/** Above and below a mind map node's text (it was 15 before, see mindHeight). */
-export const MIND_PAD_Y = 8;
 
 export function mindSize(it: Item, text = it.text ?? ''): { w: number; h: number } {
   // 8 above and below the text, 16 to each side; the central topic a third taller and with twice the

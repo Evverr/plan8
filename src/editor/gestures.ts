@@ -13,7 +13,7 @@ import { shapeStyle } from './shapeStyle';
 import { branchCrosses, canMoveTo, foldedWays, folding, mindWay, mindRoot, mindWays, moveBranch, nearestFamily, type Way } from '../model/mind';
 import { clamp, MAX_Z } from './camera';
 import { zoomToBox } from '../labs/zoomBox';
-import { copiedByBall } from '../labs/sideTabs';
+import { copiedByBall, tabAnchor } from '../labs/sideTabs';
 import { showGrips } from '../labs/tableMove';
 import { pullOut } from '../labs/linkJoint';
 import { noteMindMoved } from '../labs/tidyMind';
@@ -804,6 +804,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           : g.fromSide || at !== 0.5
           ? { id: uid(), from: g.from, to: g.target, fromSide: g.fromSide ?? (src ? nearestSide(src, center(target)) : 'right'), toSide: side, ...(at !== 0.5 && { toAt: at }) }
           : { id: uid(), from: g.from, to: g.target };
+        const anchor = src && g.fromSide && tabAnchor(src, g.fromSide);
+        if (anchor != null) l.fromAt = anchor;
         if (ed.linkStyle) l.style = ed.linkStyle;
         board.addLink(l);
         ed.setTool('select');
@@ -815,6 +817,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           // (Curved as it was drawn: out of the side it was pulled from, into the point facing it.)
           // An arc, as it was drawn (straight or right-angled if the tool's set so); smooth, to be chosen.
           const l: Link = { id: uid(), from: g.from, to: '', fromSide: g.fromSide ?? nearestSide(src, g.to), toSide: facing(g.to, center(linkBox(src))), style: ed.linkStyle ?? 'arc' };
+          if (g.fromSide) l.fromAt = tabAnchor(src, g.fromSide);
           board.transact(() => { l.to = ed.addLineEnd(g.to); board.addLink(l); });
           ed.setTool('select');
           ed.setSelection([l.id]);

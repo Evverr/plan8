@@ -1,5 +1,7 @@
 import type { Item, Link, PolyShape, Side } from '../model/types';
 
+import { mindRadius } from './mindMetrics';
+
 export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
 
@@ -286,13 +288,22 @@ export function sidePoint(r: Turned, side: Side, gap = 0, at = 0.5): Point {
   return fromLocal(r, { x: c.x + n.x * (r.w / 2 + gap) + (n.x ? 0 : along * r.w), y: c.y + n.y * (r.h / 2 + gap) + (n.y ? 0 : along * r.h) });
 }
 
+// Inset a displaced connector to meet the rounded edge of the central topic.
+export function mindInset(it: Item, side: Side, at = 0.5, outline = 0): number {
+  if (it.type !== 'mind' || it.parent || at === 0.5) return 0;
+  const length = side === 'left' || side === 'right' ? it.h : it.w;
+  const r = mindRadius(it) + outline;
+  const d = Math.max(0, r - outline - length * Math.min(at, 1 - at));
+  return r - Math.sqrt(Math.max(0, r * r - d * d));
+}
+
 /** Where a task's header's line is, down from its top (its ring's middle, see canvas/task.ts). */
 const TASK_HEAD = 26;
 /** Where a link meets an item's side (see sidePoint); an opened task's left or right middle at its
  *  header's line, as when it's folded (its bottom's middle is its bottom's). */
 function endAt(it: Item, side: Side, gap = 0, at?: number): Point {
   if (it.type === 'task' && it.tv && !it.rot && (side === 'left' || side === 'right') && (at ?? 0.5) === 0.5) return { x: sidePoint(it, side, gap).x, y: it.y + TASK_HEAD };
-  return sidePoint(it, side, gap, at);
+  return sidePoint(it, side, gap - mindInset(it, side, at), at);
 }
 
 /** Where on an item's outline a link's end let go at `p` goes: the side nearest it and how far along

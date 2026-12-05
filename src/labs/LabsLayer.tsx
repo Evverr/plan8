@@ -507,7 +507,7 @@ function TimerPop({ onStart, placement }: { onStart: (minutes: number) => void; 
         {[1, 3, 5, 10, 15].map((m) => <button key={m} className="btn" onClick={() => onStart(m)}>{m} мин</button>)}
       </div>
       <form className="timer-custom" onSubmit={(e) => { e.preventDefault(); if (ok) onStart(minutes); }}>
-        <input id="labs-timer-min" inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
+        <input className="input-compact" id="labs-timer-min" inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
         <button className="btn primary" type="submit" disabled={!ok}>Запустить</button>
       </form>
     </div>

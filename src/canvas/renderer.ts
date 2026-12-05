@@ -32,7 +32,9 @@ import { drawTimeline } from './timeline';
 import { autoInk, isDark } from '../model/color';
 import cursorUrl from './cursor.svg';
 import { anchorAt, coveredAt, solid, angleOf, traceStar, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, linkMiddleHandleBox, spreadElbows, polyPoints, linkShape, nearestSide, pointInRect, rectsIntersect, sidePoint, type Bezier, type LinkShape } from './geometry';
-import { font, fontOf, layoutText, LINE_HEIGHT, MIND_PAD_Y, withList, type FontStyle, type TextLayout } from './text';
+import { mindRadius } from './mindMetrics';
+import { mindInset } from './geometry';
+import { font, fontOf, layoutText, withList, type FontStyle, type TextLayout } from './text';
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -186,9 +188,7 @@ export interface InkStroke { pts: Point[]; color: string; width: number; hl: boo
 const CORNER = 8;
 const corner = (it: Item) => (it.type === 'rect' ? it.rad ?? CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'frame' ? CORNER : it.type === 'task' ? TASK_RAD
   // A mind map node's: the central topic's rounder; in a map with round ends, as round as it is on one line.
-  : it.type === 'mind' ? (roundMinds.has(it.id) ? Math.min(it.h, mindLine(it)) / 2 : Math.min(it.h / 2, it.parent ? 10 : 14)) : 0);
-/** How tall a mind map node is on one line (see mindSize). */
-const mindLine = (it: Item) => (Math.ceil((it.fs ?? 16) * LINE_HEIGHT) + MIND_PAD_Y * 2) * (it.parent ? 1 : 4 / 3);
+  : it.type === 'mind' ? mindRadius(it, roundMinds.has(it.id)) : 0);
 
 /** Size of the resize handle in screen pixels. */
 export const HANDLE = 12;
@@ -1843,11 +1843,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const got = s.get(id), it = got && framedBox(taskShown(got), s);
     // («Канбан»: a card taken up, tilted, shows no frame: the column lit and the blue line show where it goes.)
     if (!it || s.nodesOf === id || (s.live && s.lifted?.includes(id))) continue;
-    // A mind map node shows it's picked by its "+" buttons alone, which a few picked together don't get.
+    // Only the central topic gets an individual selection outline.
     // (An instance framed by its contents, its red title over them; a component's red edge is its frame.)
     // («Масштаб таймлайна»: its step being changed, orange.)
     const pick = s.scaling === id ? SCALE_COLOR : theme.pick;
-    if ((it.type !== 'mind' || s.selection.size > 1) && !it.comp) {
+    if ((it.type !== 'mind' || !it.parent || s.selection.size > 1) && !it.comp) {
       ctx.globalAlpha = s.dragging ? DRAG_FRAME * dragLit : PICK_FRAME;
       ctx.save();
       hiddenUnder(ctx, it, s, view);
@@ -1861,9 +1861,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const handleHot = !!s.hotHandle;
     if (s.live && handleTurn.hot !== handleHot) handleTurn = { hot: handleHot, from: dotLit(handleTurn, now, HANDLE_TURN), at: now };
     const handleFade = PICK_FADE + (PICK_HOT_FADE - PICK_FADE) * (s.live ? dotLit(handleTurn, now, HANDLE_TURN) : handleHot ? 1 : 0);
-    // A mind map node sizes itself and links by its branches: instead of the handle and dots it
-    // gets a "+" beside it for a branch of its own and one under it for a parallel branch.
+    // Mind topics size themselves. The root also accepts ordinary connectors.
     if (s.showHandle && it.type === 'mind') {
+      if (tabsFor(it, s.editingId ?? null, cam.z)) {
+        ctx.save();
+        hiddenUnder(ctx, it, s, view);
+        drawTabs(ctx, it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
+        ctx.restore();
+      }
       if (!s.plusOn && !s.rootPlus?.ids.includes(it.id)) drawMindButtons(ctx, it, s);
     } else if (s.showHandle && s.editingId !== id && it.host) {
       // What's in an instance stays where the instance puts it.
@@ -1927,7 +1932,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     // Drawn the way it will run: straight or in right angles, as the last one was made to.
     // Pulled from a link dot, it starts at the dot (and ends on what it's led to, as it'll be made).
     // (Where along its side it starts, a link led on from a place of its own there.)
-    const dot = fromSide ? dotGap(from, fromSide) / cam.z : 0, along = fromAt ?? 0.5;
+    const along = fromAt ?? 0.5;
+    const dot = fromSide ? dotGap(from, fromSide) / cam.z - mindInset(from, fromSide, along) : 0;
     // Over an item: the side it's going into, and where along it (its middle when near that).
     const anchor = target ? anchorAt(target, to, 10 / cam.z) : null;
     if (style && style !== 'arc') {

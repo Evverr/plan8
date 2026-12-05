@@ -57,7 +57,7 @@ import { FIRST_STAGES, dropTarget, kanbanSize, newCardBox, snaps, tidyKanbans } 
 import { closeTask, fitTask, freshTask, refitTasks, renewTasks, taskTextPatch } from '../model/task';
 import { setTaskRedraw } from '../canvas/task';
 import { TouchInput } from './touch';
-import { aimsOut, outSide, setTabsRedraw, towardOffset, type TabAims } from '../labs/sideTabs';
+import { aimsOut, outSide, setTabsRedraw, tabAnchor, towardOffset, type TabAims } from '../labs/sideTabs';
 
 export { DRAW_TOOLS, INK_RANGE, INK_SIZES, SHAPE_TOOLS } from './tools';
 export type { InkStyle, PenSet, Pens, PenTool, Tool } from './tools';
@@ -875,7 +875,7 @@ export class Editor {
     let linkPreview = null;
     if (g?.type === 'link') {
       const from = this.board.get(g.from), target = g.target ? this.board.get(g.target) : undefined;
-      if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
+      if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(from, g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
     }
     // An arrow being led to another item is drawn from its start to the pointer (or the item under it).
     const relinked = g?.type === 'relink' ? this.board.getLink(g.id) : undefined;

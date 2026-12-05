@@ -204,6 +204,11 @@ export const checks = {
     expect(!!(await p.rect('.peek')), 'the look into it opens').toBeTruthy();
     await p.escape();
     expect(!!(await p.rect('.peek')), 'and closes on Esc').toBeFalsy();
+    await p.click(await screen(p, bar.x + bar.w - 32, bar.y + bar.h / 2));
+    await p.click(await p.at('.peek-head .btn'));
+    expect(!!await p.rect('.peek'), 'unfold closes preview').toBe(false);
+    expect(await p.ev(`planx.board.get('${ids.f}').w`), 'unfold restores original width').toBe(400);
+    await p.ev(`planx.editor.setFolded('${ids.f}', true)`);
     await sleep(400);
     await twice(await screen(p, bar.x + 40, bar.y + bar.h / 2));
     const f = await p.ev(`planx.board.get('${ids.f}')`);
@@ -923,6 +928,40 @@ export const checks = {
     await sleep(450);
     await p.click(await at(8, 45));
     expect(await tv(), 'the corner by its arrow: closed').toBe('closed');
+  },
+
+  async 'mind root links start beside the branch plus on mouse and touch'(p) {
+    const [x,y] = await p.ev(`(() => {
+      const { editor:e, board:b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('mind', 320, 320, {id:'root', text:'Central topic', w:200, h:56}));
+      b.add(e.newItem('rect', 750, 320, {id:'target'}));
+      e.setSelection(['root']);
+      const r=e.canvas.getBoundingClientRect(); return [r.left,r.top];
+    })()`);
+    await sleep(350);
+    const [right, mid, tab] = await p.ev("(() => { const r=planx.board.get('root'); return [r.x+r.w, r.y+r.h/2, r.y+r.h*0.84]; })()");
+    const at = (u,v) => [x+u,y+v];
+    await p.mouse('mouseMoved', ...at(right+11,mid));
+    expect(await p.ev('planx.editor.hotTab'), 'plus does not expand the tab').toBe(null);
+    await p.drag(at(right+1,tab), at(800,360));
+    expect(await p.ev("planx.board.linkList().some(l => l.from === 'root' && l.to === 'target' && l.fromAt > 0.5)"), 'offset connector').toBe(true);
+    await p.ev("planx.editor.setSelection(['root'])");
+    await sleep(300);
+    await p.cdp('Emulation.setTouchEmulationEnabled', {enabled:true,maxTouchPoints:2});
+    const tap = async (u,v) => {
+      await p.cdp('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:x+u,y:y+v}]});
+      await p.cdp('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+      await sleep(200);
+    };
+    try {
+      await tap(right+1,tab);
+      expect(await p.ev('planx.editor.touch.expanded'), 'lower tab expands').toBe('right');
+      await tap(right+11,mid);
+      expect(await p.ev("planx.board.list().some(i => i.parent === 'root')"), 'plus adds a branch').toBe(true);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', {enabled:false});
+    }
   },
 
   async 'touch link tabs expand on tap and connect directly or after tapping'(p) {

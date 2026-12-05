@@ -4,7 +4,7 @@ import { DEFAULTS, EDITABLE, ROTATABLE, textPad, textPadB, textPadR, textPadY } 
 import { fontOf, textBlockHeight, withList } from '../canvas/text';
 import { taskPartAt } from '../canvas/task';
 import type { Point } from '../canvas/geometry';
-import { nearTab, sameAims, tabAims, tabAt, tabsFor } from '../labs/sideTabs';
+import { nearTab, sameAims, tabAims, tabAnchor, tabAt, tabsFor } from '../labs/sideTabs';
 import { coveredAt, hitItem, hugsContents, linkBox, hitLink, instanceBounds, linkHandles, linkMiddleHandleHit, linkShape, onAudioButton, pointInRect, sidePoint, SIDES, toLocal } from '../canvas/geometry';
 import { DOT_GAP, dotGap, HANDLE, linkRectAt } from '../canvas/renderer';
 import { instanceGlyph, instancePlus } from '../model/components';
@@ -95,6 +95,8 @@ export function linkHandleAt(ed: Editor, w: Point): { id: string; node?: number;
 /** Which of a mind map node's buttons is under the point, once they're showing. */
 export function plusAt(ed: Editor, it: Item, w: Point): MindButtonAt | null {
   if (it.type !== 'mind' || it.host || (ed.alwaysPlus(it) ? ed.rootPlusFade() : ed.plusFade()) === 0) return null;
+  if (!it.parent && !ed.byFinger && ed.selection.size === 1 && ed.selection.has(it.id)
+    && tabsFor(it, ed.editingId, ed.cam.z) && tabAt(ed, it, w)) return null;
   // The nearest within reach: the "+" for a branch and the chevron past it are close.
   let best: MindButtonAt | null = null, near = Infinity;
   for (const b of mindButtons(it, (id) => ed.board.get(id), ed.cam.z)) {
@@ -142,6 +144,12 @@ export function ringAt(ed: Editor, w: Point): { id: string; way: Way; d: number 
 /** The link whose end (its arrowhead, or its start) is under the point: taken hold of there, that end's
  *  led to another item. `start`: it's the start. */
 export function linkEndAt(ed: Editor, w: Point): { link: Link; start: boolean } | null {
+  // A selected root owns its visible controls, even when a connector ends underneath.
+  const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
+  if (picked?.type === 'mind' && !picked.parent && tabsFor(picked, ed.editingId, ed.cam.z)) {
+    const tab = ed.byFinger ? ed.touch.tabAt(picked, w, ed.cam.z) : tabAt(ed, picked, w);
+    if (tab || plusAt(ed, picked, w)) return null;
+  }
   const links = ed.shownLinks(), reach = Math.max(9 / ed.cam.z, ed.reach(0));
   for (let i = links.length - 1; i >= 0; i--) {
     const shape = linkShape(links[i], (id) => ed.board.get(id)), tip = shape?.pts[shape.pts.length - 1], first = shape?.pts[0];
@@ -224,7 +232,7 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
   for (const side of SIDES) {
-    const p = sidePoint(it, side, dotGap(it, side) / ed.cam.z);
+    const p = sidePoint(it, side, dotGap(it, side) / ed.cam.z, tabAnchor(it, side));
     if (Math.hypot(w.x - p.x, w.y - p.y) <= r) return side;
   }
   return null;

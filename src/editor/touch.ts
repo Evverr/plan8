@@ -1,5 +1,5 @@
 import { linkBox, SIDES, type Point } from '../canvas/geometry';
-import { tabPoint } from '../labs/sideTabs';
+import { onBranchSide, tabPoint } from '../labs/sideTabs';
 import type { Item, Side } from '../model/types';
 
 /** Per-editor touch behavior. A hybrid device can switch input on every gesture. */
@@ -33,6 +33,7 @@ export class TouchInput {
     const corner = Math.hypot(w.x - box.x - box.w, w.y - box.y - box.h) * zoom;
     let best = Infinity, hit: Side | null = null;
     for (const side of SIDES) {
+      if (onBranchSide(box, side, w)) continue;
       const edge = tabPoint(box, side, zoom, false);
       const tip = tabPoint(box, side, zoom, this.expanded === side);
       const horizontal = side === 'left' || side === 'right';
@@ -45,7 +46,7 @@ export class TouchInput {
       const inward = Math.min(20, 3 + (horizontal ? box.w : box.h) * zoom / 4);
       if (depth < -inward || distance > 22 || distance >= best) continue;
       // Prefer a closer corner handle where the two finger targets overlap.
-      if (corner < distance) continue;
+      if (item.type !== 'mind' && corner < distance) continue;
       best = distance;
       hit = side;
     }
