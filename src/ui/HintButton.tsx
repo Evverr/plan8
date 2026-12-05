@@ -20,7 +20,18 @@ export function HintButton({ text, className = '' }: { text: string; className?:
     };
   }, [open]);
   useLayoutEffect(() => {
-    if (open && popRef.current && popRef.current.getBoundingClientRect().top < 8) setBelow(true);
+    const pop = popRef.current;
+    if (!open || !pop) return;
+    const place = () => {
+      pop.style.left = '';
+      const box = pop.getBoundingClientRect();
+      const shift = Math.max(8 - box.left, Math.min(0, window.innerWidth - 8 - box.right));
+      if (shift) pop.style.left = `calc(50% + ${shift}px)`;
+    };
+    place();
+    if (pop.getBoundingClientRect().top < 8) setBelow(true);
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [open]);
   return (
     <div ref={ref} className={'hint-button ' + className} onClick={(e) => e.stopPropagation()}>
