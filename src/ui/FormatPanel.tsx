@@ -249,7 +249,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     if (rich && richSize(n)) { setMenu(null); return true; }
     const now = caretIn();
     if (!now) return false;
-    editor.board.update(item.id, { text: now.text, rs: setPara(now.text, runsOf(now), now.s, now.e, 'z', n) });
+    editor.board.update(item.id, { text: now.text, rs: now.e > now.s ? setRun(runsOf(now), now.s, now.e, 'fs', true, n) : setPara(now.text, runsOf(now), now.s, now.e, 'z', n) });
     setMenu(null);
     return true;
   };
@@ -307,7 +307,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           <Pick value={level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" onClick={() => toggle('style')} />
         </Drop></span>,
         gap2: <div className="fsep" />,
-        // (In a document being typed in, the paragraphs picked alone: see sizePart.)
+        // (In a document being typed in, the selected text: see sizePart.)
         size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={FONT_SIZES.map((s) => (
           <button key={s} className={`tf-item num ${s === partSize ? 'on' : ''}`} onClick={() => sizePart(s) || set({ fs: s })}>{s}</button>
         ))}>

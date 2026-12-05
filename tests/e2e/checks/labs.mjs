@@ -1122,6 +1122,28 @@ export const checks = {
     expect(it, 'kept').toBe(JSON.stringify({ text: 'Договор\nПервое важное слово и обычный текст', rs: [{ s: 7, e: 8, h: 2 }, { s: 8, e: 14, c: 'red' }, { s: 15, e: 21, b: true }] }));
   },
 
+  async 'document word size survives reopening without resizing its neighbors'(p) {
+    await p.ev(`planx.editor.dropItem('page', { x: 420, y: 500 })`);
+    const id = await p.ev(`planx.board.list().find(i => i.type === 'page').id`);
+    await p.ev(`planx.board.update('${id}', { text: 'Один два три' }); planx.editor.startEditing('${id}', null, 'end')`);
+    await sleep(250);
+    await p.ev(`(() => { const t = document.querySelector('.rich-edit > div').firstChild;
+      getSelection().setBaseAndExtent(t, 5, t, 8); })()`);
+    await sleep(100);
+    await p.click(await p.at('.tfmt button[aria-label^="Размер"]'));
+    await sleep(150);
+    await p.ev(`[...document.querySelectorAll('.tf-menu .num')].find(b => b.textContent === '36').click()`);
+    const sizes = () => p.ev(`[...document.querySelector('.rich-edit > div').childNodes].filter(n => n.textContent)
+      .map(n => n.textContent + ':' + getComputedStyle(n.nodeType === 3 ? n.parentElement : n).fontSize).join('|')`);
+    expect(await sizes(), 'only the selected word').toBe('Один :16px|два:36px| три:16px');
+    expect(await p.ev('getSelection().toString()'), 'selection retained').toBe('два');
+    await p.ev(`document.querySelector('.rich-edit').blur()`);
+    await sleep(150);
+    await p.ev(`planx.editor.startEditing('${id}', null, 'end')`);
+    await sleep(250);
+    expect(await sizes(), 'after reopening').toBe('Один :16px|два:36px| три:16px');
+  },
+
   async '"Документ": a line picked given a size of its own, the others as they were'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 40, y: 20, z: 0.8 }; e.camChanged(); e.dropItem('page', { x: 420, y: 500 }); })()`);
     await sleep(200);

@@ -59,11 +59,11 @@ export function toHtml(it: Item, urls = false): string {
       const e = cuts[i + 1], r = runs.filter((k) => !k.h && k.s <= s0 + c && k.e >= s0 + e).reduce((m, k) => ({ ...m, ...k }), {} as RunStyle);
       const link = links.find((l) => l.s <= s0 + c && l.e >= s0 + e), hl = !r.c && !link ? tokens.find((t) => t.s <= c && t.e >= e)?.c : undefined;
       const css = [r.b && 'font-weight:700', r.i && 'font-style:italic', (r.u || r.x) && `text-decoration:${[r.u && 'underline', r.x && 'line-through'].filter(Boolean).join(' ')}`,
-        link ? `color:${TEXT_COLORS.blue}` : r.c ? `color:${cssColor(r.c)}` : hl && `color:${cssColor(hl)}`, r.m && k !== 'code' && CODE_CSS].filter(Boolean).join(';');
+        link ? `color:${TEXT_COLORS.blue}` : r.c ? `color:${cssColor(r.c)}` : hl && `color:${cssColor(hl)}`, r.m && k !== 'code' && CODE_CSS, r.fs && `font-size:${r.fs}px`].filter(Boolean).join(';');
       const t = esc(para.slice(c, e)), code = r.m && k !== 'code';
       // (Code marked so as well as by its look: a document all in the monospaced font has it too.)
       // (A link with its address, for it to be kept as one when pasted.)
-      return css ? `<span${code ? ' data-code=""' : ''}${link ? ` data-link=""${urls ? ` data-url="${esc(link.url).replace(/"/g, '&quot;')}"` : ''}` : ''}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
+      return css ? `<span${r.fs ? ' data-inline-size' : ''}${code ? ' data-code=""' : ''}${link ? ` data-link=""${urls ? ` data-url="${esc(link.url).replace(/"/g, '&quot;')}"` : ''}` : ''}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
     }).join('');
     return `<div data-h="${h}"${l ? ` data-l="${l}"` : ''}${z ? ` data-z="${z}"` : ''}${a ? ` data-a="${a}"` : ''}${k ? ` data-k="${k}"` : ''}${d ? ` data-d="${d}"` : ''}${g ? ` data-g="${esc(g)}"` : ''} style="${headingStyle(h, fs, n === 0, z, a)}">${inner || '<br>'}</div>`;
   }).join('');
@@ -187,6 +187,8 @@ export function fromDom(root: HTMLElement, ink: string, range?: Range): { text: 
   /** The look of a piece of text by the element it's in, up to its paragraph. */
   const look = (el: Element, para: Element, heading: boolean): RunStyle => {
     const cs = getComputedStyle(el), st: RunStyle = {};
+    const sized = el.closest<HTMLElement>('[data-inline-size]');
+    if (sized && para.contains(sized)) st.fs = parseFloat(cs.fontSize);
     // (A heading's text is bold as it is: bold in it only beyond that.)
     if (!heading && (parseInt(cs.fontWeight) || 400) >= 600) st.b = true;
     if (cs.fontStyle === 'italic') st.i = true;

@@ -124,7 +124,7 @@ function piecesOf(text: string, s: number, e: number, runs: TextRun[], links: Te
   return cuts.slice(0, -1).map((c, i) => {
     const end = cuts[i + 1], r = runs.filter((k) => k.s <= c && k.e >= end).reduce((acc, k) => ({ ...acc, ...k }), {} as Partial<TextRun>);
     const link = links.find((k) => k.s <= c && k.e >= end), tk = !r.c ? tokens.find((k) => k.s <= c && k.e >= end) : undefined;
-    const code = !!r.m && !o.block, mono = code || o.block, size = code ? o.size * CODE_SIZE : o.size, bold = o.bold || !!r.b, italic = o.italic || !!r.i;
+    const code = !!r.m && !o.block, mono = code || o.block, size = r.fs ?? (code ? o.size * CODE_SIZE : o.size), bold = o.bold || !!r.b, italic = o.italic || !!r.i;
     m.font = font(size, bold ? 700 : o.weight, mono ? 'mono' : o.family, italic);
     const t = text.slice(c, end);
     return { t, w: m.measureText(t).width, size, weight: bold ? 700 : o.weight, family: mono ? 'mono' : o.family, italic, code, color: link ? TEXT_COLORS.blue : r.c ? o.tint(r.c) : tk ? o.tint(tk.c) : o.ink,
@@ -138,7 +138,7 @@ function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocL
   const tint = (c: string) => (c.startsWith('#') ? c : TEXT_COLORS[c] || theme.ink), ink = it.tc ? tint(it.tc) : theme.ink, align = it.ta ?? 'left', alpha0 = it.to ?? 1;
   all.forEach((l, li) => {
     if (l.page !== n || l.o) return;
-    const top = area.y + l.y, tall = l.size * DOC_LINE, left = area.x, block = l.k === 'code';
+    const top = area.y + l.y, tall = l.tall ?? l.size * DOC_LINE, left = area.x, block = l.k === 'code';
     // A block of code: its lines on a grey across, rounded where it starts and ends (on this page).
     if (block) {
       const prev = all[li - 1], next = all[li + 1], q = l.indent - CODE_IN, opens = prev?.k !== 'code' || prev.page !== n, ends = next?.k !== 'code' || next.page !== n;
@@ -149,7 +149,7 @@ function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocL
     const faint = (l.k === 'quote' ? QUOTE_ALPHA : 1) * (done ? DONE_ALPHA : 1), alpha = alpha0 * faint;
     if (l.k === 'quote') pg.rect(left, top, 3, tall, ink, alpha * 0.2);
     const weight = l.h ? 700 : st.weight ?? 400;
-    m.font = font(l.size, weight, block ? 'mono' : st.family, st.italic);
+    m.font = font(tall / DOC_LINE, weight, block ? 'mono' : st.family, st.italic);
     const fm = m.measureText('Hg'), base = top + (tall - fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2 + fm.fontBoundingBoxAscent, mid = top + tall / 2;
     // A list's marker in the room on its left: a number as text, a bullet drawn (as its letter is on the sheet).
     const markX = left + l.indent - LIST_IN + 4;

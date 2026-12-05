@@ -52,7 +52,7 @@ export function drawnLinks<T extends { s: number; e: number }>(text: string, lis
  *  through, its colour (a key of TEXT_COLORS or '#rrggbb'), code (`m`: monospaced on grey, as Markdown's
  *  `…`). Kept by character as the links are, moving with the text as it's typed in (remapLinks). A block of
  *  code's first line may say its language (`g`, Markdown's ```json, «Markdown полностью»). */
-export interface TextRun { s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string; g?: string }
+export interface TextRun { s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string; g?: string }
 export type RunStyle = Omit<TextRun, 's' | 'e'>;
 
 /** The style on each character of s…e, from the runs. */
@@ -80,7 +80,7 @@ export function setRun(runs: TextRun[] | undefined, s: number, e: number, key: k
   const all = stylesIn(runs, Math.min(s, ...(runs ?? []).map((r) => r.s)), end, [s, e]).map((p) => {
     if (p.e <= s || p.s >= e) return p;
     const st = { ...p.st } as Record<string, unknown>;
-    if (on) st[key] = key === 'c' || key === 'h' || key === 'l' || key === 'z' || key === 'a' || key === 'k' || key === 'd' || key === 'o' || key === 'g' ? value : true; else delete st[key];
+    if (on) st[key] = key === 'c' || key === 'h' || key === 'l' || key === 'z' || key === 'fs' || key === 'a' || key === 'k' || key === 'd' || key === 'o' || key === 'g' ? value : true; else delete st[key];
     return { ...p, st: st as RunStyle };
   });
   // (Styles told apart by what's set in them, whatever the order.)
