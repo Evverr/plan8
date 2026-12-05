@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useSubmenu } from './useSubmenu';
 import { Glyph } from './glyphs';
 import { usePanelSize, type PanelSize } from './panels/size';
 import { setGridKind, useGridKind, type GridKind } from '../labs/boardGrid';
@@ -31,7 +32,7 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
   const labs = useLabs();
   // A row with an arrow opens a further level beside it (the same menu again, or the one it brings)
   // while the pointer is on it (or its menu); `sub` is that row's label.
-  const [sub, setSub] = useState<string | null>(null);
+  const { sub, hover, enter, page } = useSubmenu();
   // Icons: every row on the first level, none on the second, just the first row on the third (to
   // try out a menu where rows without one line their text up with the row that has one).
   let n = 0;
@@ -48,20 +49,20 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
   const row = (icon: ReactNode, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
     const withIcon = iconed(n++), open = !!more && sub === label;
     return (
-    <div className="menu-item" onPointerEnter={() => setSub(more ? label : null)}>
+    <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
       <button className={`menu-row ${light ? 'light' : ''} ${anyIcon && !withIcon ? 'indent' : ''}`} role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
-        onClick={more ? () => setSub(label) : onClick}>
+        onClick={more ? (e) => enter(label, e) : onClick}>
         {withIcon && (typeof icon === 'string' ? <Glyph id={icon} className="menu-icon" /> : icon)}
         <span>{label}</span>
         {end}
       </button>
-      {open && (more === true ? level < MAX_LEVEL && <BoardMenu level={level + 1} /> : more)}
+      {open && page(more === true ? level < MAX_LEVEL && <BoardMenu level={level + 1} /> : more)}
     </div>
     );
   };
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
-    <div ref={ref} className={`board-menu ${level ? 'sub' : ''} ${leftward ? 'leftward' : ''} ${anyIcon ? '' : 'plain'}`} role="menu" data-nosort>
+    <div ref={ref} className={`board-menu drill-menu ${level ? 'sub' : ''} ${leftward ? 'leftward' : ''} ${anyIcon ? '' : 'plain'}`} role="menu" data-nosort>
       {level === 0 && <>
         {row('share', 'Поделиться', { onClick: onShare })}
         <div className="menu-line" />
@@ -91,20 +92,20 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
 function InterfaceMenu({ onSave, onApplyPreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void; onFullReset?: () => void; dark: boolean; onDark?: () => void }) {
   const [panelSize, setPanelSize] = usePanelSize();
   const grid = useGridKind(), labs = useLabs(), customize = useCustomize(), rightPanel = useRightPanel();
-  const [sub, setSub] = useState<string | null>(null);
+  const { sub, hover, enter, page } = useSubmenu();
   const row = (label: string, end: ReactNode, onClick?: () => void, more?: ReactNode) => {
     const open = !!more && sub === label;
-    return <div className="menu-item" onPointerEnter={() => setSub(more ? label : null)}>
+    return <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
       <button className="menu-row" role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
-        onClick={more ? () => setSub(label) : onClick}><span>{label}</span>{end}</button>
-      {open && more}
+        onClick={more ? (e) => enter(label, e) : onClick}><span>{label}</span>{end}</button>
+      {open && page(more)}
     </div>
   };
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Интерфейс">
       {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onApply={onApplyPreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
-      {labs.customize && <div className="menu-item" onPointerEnter={() => setSub(null)}>
+      {labs.customize && <div className="menu-item" onPointerEnter={() => hover(null)}>
         <div className="menu-row has-hint" role="menuitem" tabIndex={0} onClick={() => setCustomize(!customize)}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCustomize(!customize); } }}>
           <span>Режим настройки меню</span>

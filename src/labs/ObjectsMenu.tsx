@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Editor, Tool } from '../editor/editor';
+import { useSubmenu } from '../ui/useSubmenu';
 import { Glyph } from '../ui/glyphs';
 import { dropMyObject, myObjects } from './myObjects';
 import { labOn } from './labs';
@@ -19,7 +20,7 @@ export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 
  */
 export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor; tool: Tool; onPick: (t: Tool) => void; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState<'mine' | 'doc' | null>(null);
+  const { sub: open, hover, enter, page } = useSubmenu();
   const [, redraw] = useState(0);
   const mine = myObjects(), kept = new Set(mine.map((o) => o.id));
   const doc = editor.objects().filter((c) => !c.lib || !kept.has(c.lib));
@@ -77,21 +78,21 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
     </div>
   );
   const level = (which: 'mine' | 'doc', label: string, rows: React.ReactNode[]) => rows.length > 0 && (
-    <div className="menu-item" onPointerEnter={() => setOpen(which)}>
-      <button className="menu-row" role="menuitem" aria-haspopup aria-expanded={open === which} onClick={() => setOpen(which)}>
+    <div className="menu-item" onPointerEnter={() => hover(which)}>
+      <button className="menu-row" role="menuitem" aria-haspopup aria-expanded={open === which} onClick={(e) => enter(which, e)}>
         <Glyph id="package" className="menu-icon" />
         <span>{label}</span>
         <i className="menu-more" aria-hidden="true" />
       </button>
-      {open === which && (
+      {open === which && page(
         <div className={`board-menu sub objects-mine ${leftward ? 'leftward' : ''}`} role="menu" aria-label={label}>{rows}</div>
       )}
     </div>
   );
   return (
-    <div ref={ref} className="board-menu objects-menu" role="menu" aria-label="Объекты">
+    <div ref={ref} className="board-menu objects-menu drill-menu" role="menu" aria-label="Объекты">
       {OBJECTS.filter(([t]) => (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'header' || labOn('headerObject'))).map(([t, icon, label]) => (
-        <div key={t} className="menu-item" onPointerEnter={() => setOpen(null)}>
+        <div key={t} className="menu-item" onPointerEnter={() => hover(null)}>
           <button className={`menu-row ${tool === t ? 'on' : ''}`} role="menuitem" title="Клик — выбрать, или перетащите на доску"
             onPointerDown={(e) => press((at) => (at ? editor.dropItem(t, at) : onPick(t)), e)}>
             <Glyph id={icon} className="menu-icon" />

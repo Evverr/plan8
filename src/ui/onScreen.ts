@@ -16,6 +16,9 @@ function shifted(el: HTMLElement): [number, number] {
 /** Moves it in as far as it has to be, from where it would stand by itself (measured with what it's
  *  moved by now taken back out). */
 function fit(el: HTMLElement, first = false): void {
+  // Phone submenus flow inside the parent. Only the outer window needs positioning.
+  if (el.closest('.phone-menu-page')) return;
+  const phoneMenu = document.documentElement.dataset.device === 'phone' && el.matches('.drill-menu');
   const running = el.getAnimations().some((a) => a.playState === 'running');
   // (Later, only once it's come in: not measured on its way, sliding.)
   if (running && !first) return;
@@ -25,12 +28,13 @@ function fit(el: HTMLElement, first = false): void {
   const r = el.getBoundingClientRect(), [tx, ty] = shifted(el);
   if (running) el.style.animation = '';
   if (!r.width && !r.height) return;
-  if (r.height > innerHeight - EDGE * 2) { el.style.maxHeight = `${innerHeight - EDGE * 2}px`; el.style.overflowY = 'auto'; }
+  if (!phoneMenu && r.height > innerHeight - EDGE * 2) { el.style.maxHeight = `${innerHeight - EDGE * 2}px`; el.style.overflowY = 'auto'; }
   const h = Math.min(r.height, innerHeight - EDGE * 2), w = r.width, left = r.left - tx, top = r.top - ty;
   // (The tool rail at the left, level with it: kept clear of, as of the edge.)
   const rail = document.querySelector('.tools')?.getBoundingClientRect();
-  const min = rail && rail.width && rail.bottom > top && rail.top < top + h && left < rail.right && !el.closest('.tools') ? rail.right + EDGE : EDGE;
-  const dy = top + h > innerHeight - EDGE ? innerHeight - EDGE - h - top : top < EDGE ? EDGE - top : 0;
+  const min = !phoneMenu && rail && rail.width && rail.bottom > top && rail.top < top + h && left < rail.right && !el.closest('.tools') ? rail.right + EDGE : EDGE;
+  const preferredTop = phoneMenu && el.dataset.pageTop ? Number(el.dataset.pageTop) : top;
+  const dy = Math.max(EDGE, Math.min(preferredTop, innerHeight - EDGE - h)) - top;
   const dx = left + w > innerWidth - EDGE ? Math.max(min - left, innerWidth - EDGE - w - left) : left < min ? min - left : 0;
   if (Math.round(dx) !== Math.round(tx) || Math.round(dy) !== Math.round(ty)) el.style.translate = dx || dy ? `${Math.round(dx)}px ${Math.round(dy)}px` : '';
 }

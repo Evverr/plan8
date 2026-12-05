@@ -94,3 +94,30 @@
 .menu-input input { width: var(--e40); padding: var(--s3) var(--s6); border: 1px solid var(--btn-line); border-radius: var(--s6); background: var(--surface);
   color: var(--ink); font: inherit; text-align: right; }
 .menu-input i { font-style: normal; }
+
+/* On phones the active level occupies the same window, including its scroll area. */
+:root[data-device="phone"] .board-menu.drill-menu:not(.sub) {
+  width: min(300px, 100vw - 16px);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+.board-menu:has(> .menu-item > .phone-menu-page) > :not(.menu-item:has(> .phone-menu-page)),
+.menu-item:has(> .phone-menu-page) > .menu-row,
+.phone-menu-page:has(> .board-menu > .menu-item > .phone-menu-page) > .phone-menu-back { display: none; }
+.phone-menu-page > .board-menu.sub {
+  position: static;
+  width: 100%;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+  animation: none;
+}
+.phone-menu-back { position: sticky; top: 0; z-index: 3; background: var(--surface); }
+:root[data-device="phone"] .drill-menu .menu-row > span:first-of-type:not(.menu-switch) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
