@@ -73,6 +73,16 @@
   .comment-writer textarea, .wish-form textarea, .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name)):focus {
   border-color: color-mix(in srgb, var(--field-border) 80%, #333); box-shadow: none; outline: none;
 }
+.select-field { position: relative; display: inline-flex; min-width: 0; }
+:is(.form-grid, .params-text) .select-field select {
+  appearance: none; min-width: 0; padding-right: 30px;
+}
+.select-field::after {
+  content: ""; position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 18px; height: 18px; pointer-events: none;
+  mask: url('../ui/panel-icons/chevron-down.svg') center / contain no-repeat;
+  background: var(--ink); opacity: .4;
+}
 .form-grid textarea, .comment-writer textarea, .wish-form textarea { height: auto; min-height: 84px; resize: vertical; }
 /* Move only the grip artwork, keeping the native resize target intact. */
 textarea::-webkit-resizer {

@@ -60,7 +60,7 @@ export function ProfileDialog({ name, onRename, onClose, page }: { name: string;
         <label>Имя<input value={me} maxLength={24} onChange={(e) => setMe(e.target.value)} /></label>
         <label>Должность<input placeholder="Например, продакт-менеджер" {...field('role')} /></label>
         <label>Команда<input placeholder="Например, Мобильная разработка" {...field('team')} /></label>
-        <label>Часовой пояс<select {...field('zone')}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></label>
+        <label>Часовой пояс<span className="select-field"><select {...field('zone')}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></span></label>
         <label>Почта<input type="email" placeholder="name@company.ru" {...field('email')} /></label>
         <label>Телефон<input type="tel" placeholder="+7 900 000-00-00" {...field('phone')} /></label>
         <label className="wide">О себе<textarea rows={3} placeholder="Пара слов о себе" {...field('about')} /></label>

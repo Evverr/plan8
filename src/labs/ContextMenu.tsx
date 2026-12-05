@@ -547,13 +547,13 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
         <div className="params-group">
           <div className="params-label">Текст</div>
           <div className="params-text">
-            <select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
+            <span className="select-field"><select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
-            </select>
-            <select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
+            </select></span>
+            <span className="select-field"><select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
               {!FONT_SIZES.includes(fs) && <option hidden disabled value={fs}>{fs}</option>}
               {FONT_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+            </select></span>
           </div>
           <div className="params-text">
             {toggle('bold', 'Жирный', bold, { fw: bold ? 400 : 700 })}
