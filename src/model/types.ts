@@ -290,11 +290,12 @@ export const textPad = (it: Item): number =>
 /** On the right: as on the left, but a document's sheet's narrower margin. */
 export const textPadR = (it: Item): number => (it.type === 'page' ? pageMargins(it).right : textPad(it));
 export const STICKY_AUTHOR_PAD = 6, STICKY_AUTHOR_SIZE = 10, STICKY_AUTHOR_LINE = 12;
+const STICKY_AUTHOR_GAP = 3;
 
 /** Reserve the byline for the first keystroke so the caret stays in place.
  * Existing notes without a recorded author keep their original text layout. */
 export function textPadY(it: Item): number {
-  if (it.type === 'sticky' && (it.stickyAuthor || !it.text?.trim())) return STICKY_AUTHOR_LINE + 2 * STICKY_AUTHOR_PAD;
+  if (it.type === 'sticky' && (it.stickyAuthor || !it.text?.trim())) return STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE + STICKY_AUTHOR_GAP;
   return ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it);
 }
 export const textPadB = (it: Item): number => it.type === 'page' ? pageMargins(it).bottom : it.type === 'sticky' ? textPad(it) : textPadY(it);
