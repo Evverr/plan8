@@ -13,7 +13,7 @@ import { HomePageView, PAGE_TITLES, type HomePage } from './Navigation';
 import arrowIcon from './assets/arrow-right.svg';
 import folderMoreIcon from './assets/folder-more.svg';
 import {
-  FOLDER_COLORS, SORTS, addFolder, arrange, boardUrl, boardsInside, folderUrl, nameOf, pathTo, placeOf, plural,
+  FOLDER_COLORS, MAX_ROOT_FOLDERS, rootFolderCount, SORTS, addFolder, arrange, boardUrl, boardsInside, folderUrl, nameOf, pathTo, placeOf, plural,
   fold, randomColor, readFolders, readShelf, readThumb, removeEntry, removeFolder, updateEntry, updateFolder, withInside, writeFolders, writeShelf,
   type BoardEntry, type FolderEntry, type SortBy,
 } from './boards';
@@ -43,7 +43,6 @@ interface Toast { text: string; undo?: () => void }
 
 const SORT_KEY = 'planx-shelf-sort';
 const FAVORITES_KEY = 'planx-shelf-favorites';
-const MAX_FOLDERS = 5;
 const UNTITLED_FOLDER = 'Без названия';
 const cardDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
 
@@ -158,8 +157,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const favoritesOnly = homeList && favorites;
   const shownBoards = searching ? arrange(all, query, 'opened', boardTime)
     : arrange(scopeBoards, '', sort, boardTime).filter((b) => favoritesOnly ? b.pinned : sort !== 'opened' || !recentIds.has(b.id));
-  const showFolderShelf = (!trash && !current) || levelFolders.length > 0;
-  const folderLimit = () => setToast({ text: 'На одном уровне можно разместить не больше пяти папок' });
+  const showFolderShelf = !trash || levelFolders.length > 0;
+  const folderLimit = () => setToast({ text: 'На главной можно разместить не больше пяти папок' });
 
   const placeName = (id: string | null) => (id ? nameOf(folders.find((f) => f.id === id) ?? { title: '' }, UNTITLED_FOLDER) : 'Мои доски');
   const pathText = (id: string | null) => ['Мои доски', ...pathTo(id, folders).map((f) => nameOf(f, UNTITLED_FOLDER))].join(' › ');
@@ -196,8 +195,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
     if (what.kind === 'folder') {
       if (to && withInside(what.id, folders).has(to)) return;
       const fs = readFolders();
-      if (fs.some((f) => f.id === what.id && placeOf(f.parent, fs) !== to)
-        && fs.filter((f) => !f.trashedAt && placeOf(f.parent, fs.filter((x) => !x.trashedAt)) === to).length >= MAX_FOLDERS) { folderLimit(); return; }
+      if (to === null && fs.some((f) => f.id === what.id && placeOf(f.parent, fs) !== to)
+        && rootFolderCount(fs) >= MAX_ROOT_FOLDERS) { folderLimit(); return; }
       updateFolder(what.id, { parent: to });
     } else {
       updateEntry(what.id, { folder: to });
@@ -285,7 +284,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
       if (!boardIds.has(b.id) || carried(b.folder) || placeOf(b.folder, fs) === to) return b;
       moved++; return { ...b, folder: to };
     });
-    if (nextFolders.some((f, i) => f !== fs[i]) && nextFolders.filter((f) => !f.trashedAt && placeOf(f.parent, nextFolders.filter((x) => !x.trashedAt)) === to).length > MAX_FOLDERS) {
+    if (to === null && nextFolders.some((f, i) => f !== fs[i]) && rootFolderCount(nextFolders) > MAX_ROOT_FOLDERS) {
       folderLimit(); return;
     }
     if (nextFolders.some((f, i) => f !== fs[i])) writeFolders(nextFolders);
@@ -524,7 +523,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
                     : <a href={shelfFolderUrl(f.id)} className={dropOn === f.id ? 'drop' : ''} onClick={(e) => { e.preventDefault(); go(f.id); }} {...dropInto(f.id)}>{nameOf(f, UNTITLED_FOLDER)}</a>}
                 </span>)}
               </nav>
-              {showFolderShelf && <FolderShelf>{shownFolders.map(folderTile)}{!trash && shownFolders.length < MAX_FOLDERS && newFolderTile}</FolderShelf>}
+              {showFolderShelf && <FolderShelf>{shownFolders.map(folderTile)}{!trash && (current || shownFolders.length < MAX_ROOT_FOLDERS) && newFolderTile}</FolderShelf>}
             </section>
             <section className="shelf-recent">
               <h2 className="shelf-title">Недавние</h2>
@@ -549,7 +548,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         if (dialog.folder) updateFolder(dialog.folder.id, { title, color });
         else {
           const fs = readFolders(), parent = current?.id ?? null;
-          if (fs.filter((f) => !f.trashedAt && placeOf(f.parent, fs.filter((x) => !x.trashedAt)) === parent).length >= MAX_FOLDERS) {
+          if (parent === null && rootFolderCount(fs) >= MAX_ROOT_FOLDERS) {
             reread(); setDialog(null); folderLimit(); return;
           }
           addFolder(newBoardId(), { title, color, parent });

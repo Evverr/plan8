@@ -2,6 +2,25 @@
 import { expect, sleep } from '../lib.mjs';
 
 export const checks = {
+  async 'only the home shelf stops at five folders'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await sleep(600);
+    const count = () => p.ev("document.querySelectorAll('.shelf a.book-cover').length");
+    const create = async () => {
+      await p.ev("document.querySelector('.folder-placeholder button').click()");
+      await p.ev("document.querySelector('.folder-dialog button[type=submit]').click()");
+    };
+    for (let i = await count(); i < 5; i++) await create();
+    expect(await count(), 'five home folders').toBe(5);
+    expect(!!await p.rect('.folder-placeholder'), 'home is full').toBe(false);
+    await p.ev("[...document.querySelectorAll('.shelf a.book-cover')].pop().click()");
+    await sleep(200);
+    const before = await count();
+    for (let i = 0; i < 6; i++) await create();
+    expect(await count(), 'six more subfolders').toBe(before + 6);
+    expect(!!await p.rect('.folder-placeholder'), 'can still create').toBe(true);
+  },
+
   async 'favorites include recent boards and update when the star is removed'(p) {
     await p.click(await p.at('.topbar .logo'));
     await sleep(600);

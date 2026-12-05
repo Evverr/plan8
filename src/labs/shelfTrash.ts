@@ -1,5 +1,5 @@
 import { readJSON, writeJSON, readText, writeText } from '../storage';
-import { readFolders, readShelf, writeFolders, writeShelf, writeThumb, withInside, placeOf } from '../shelf/boards';
+import { readFolders, readShelf, writeFolders, writeShelf, writeThumb, withInside, MAX_ROOT_FOLDERS, rootFolderCount } from '../shelf/boards';
 
 export type TrashItem = { kind: 'board' | 'folder'; id: string };
 
@@ -25,11 +25,8 @@ export function restoreTrash(items: TrashItem[]): boolean {
   const { folderIds, boardIds } = contents(items, true);
   const before = readFolders();
   const next = before.map((f) => folderIds.has(f.id) ? { ...f, trashedAt: undefined } : f);
-  const active = next.filter((f) => !f.trashedAt);
-  for (const f of active.filter((f) => folderIds.has(f.id))) {
-    const parent = placeOf(f.parent, active);
-    if (active.filter((x) => placeOf(x.parent, active) === parent).length > 5) return false;
-  }
+  const count = rootFolderCount(next);
+  if (count > MAX_ROOT_FOLDERS && count > rootFolderCount(before)) return false;
   writeFolders(next);
   writeShelf((readShelf() ?? []).map((b) => boardIds.has(b.id) ? { ...b, trashedAt: undefined } : b));
   return true;

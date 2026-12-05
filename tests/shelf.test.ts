@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, arrange, boardsInside, idFromLink, newEntry, pathTo, placeOf, plural, withInside, type FolderEntry } from '../src/shelf/boards';
+import { ago, arrange, boardsInside, idFromLink, newEntry, pathTo, placeOf, rootFolderCount, plural, withInside, type FolderEntry } from '../src/shelf/boards';
 
 describe('the shelf of boards', () => {
   const list = [
@@ -44,6 +44,13 @@ describe('the shelf of boards', () => {
 
 describe('folders', () => {
   const folder = (id: string, parent: string | null): FolderEntry => ({ id, title: id, color: '#000', parent, created: 0, opened: 0 });
+  it('counts only visible home folders toward the limit, including orphans', () => {
+    const roots = Array.from({ length: 5 }, (_, i) => folder(String(i), null));
+    const nested = Array.from({ length: 12 }, (_, i) => folder('child' + i, '0'));
+    expect(rootFolderCount([...roots, ...nested, folder('deep', 'child0')])).toBe(5);
+    expect(rootFolderCount([...roots, { ...folder('gone', null), trashedAt: 1 }, folder('orphan', 'gone')])).toBe(6);
+  });
+
   const folders = [folder('work', null), folder('sprints', 'work'), folder('s42', 'sprints'), folder('home', null)];
 
   it('gives the path from the top down', () => {
