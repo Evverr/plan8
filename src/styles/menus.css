@@ -1,10 +1,19 @@
-/* A bar's "more" button and the popover with what didn't fit, 8px outside the bar. */
+/* Overflow rows share their parent panel's scale, spacing and surface. */
 .more-wrap { position: relative; display: flex; flex: none; }
-.more-pop { position: absolute; right: calc(var(--s6) * -1); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); width: max-content;
-  max-width: calc(100vw - 24px); box-sizing: border-box; padding: var(--s6); white-space: nowrap; transform: translateX(var(--more-shift-x, 0px));
-  background: var(--panel-bg); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
-.more-pop.above { bottom: calc(100% + var(--s14)); }
-.more-pop.below { top: calc(100% + var(--s14)); }
+.more-pop {
+  position: absolute; right: calc(var(--s6) * -1); z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; align-content: center;
+  gap: calc(2 * var(--s6)) var(--gap); width: max-content; min-height: var(--panel-h);
+  max-width: calc(100vw - 24px); box-sizing: border-box; padding-block: var(--s6);
+  white-space: nowrap; transform: translateX(var(--more-shift-x, 0px));
+}
+/* Text buttons are smaller than bar buttons. Keep a full panel height for each wrapped row. */
+.tfmt .more-pop {
+  padding-block: calc((var(--panel-h) - var(--e30)) / 2);
+  row-gap: calc(var(--panel-h) - var(--e30));
+}
+.more-pop.above { bottom: calc(100% + var(--s6) + 12px); }
+.more-pop.below { top: calc(100% + var(--s6) + 12px); }
 
 /* The board's menu, 1:1 with the Figma "Mol / Menu right": 286 wide, rows of a 24px icon and
    Inter 13 text 11px apart, 14px between rows, a faint line between groups; under its button,

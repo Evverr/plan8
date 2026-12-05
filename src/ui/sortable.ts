@@ -408,6 +408,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     const el = moreOpen ? moreZone.current : null;
     if (!el || axis !== 'x') return;
     const parent = ref.current;
+    // End insets vary with the back button, item menu and selected object.
+    if (parent) {
+      const style = getComputedStyle(parent);
+      el.style.paddingInline = `${style.paddingLeft} ${style.paddingRight}`;
+    }
     const panels = [...document.querySelectorAll<HTMLElement>('.bar, .tfmt, .tools, .tools-more, .draw-panel, .more-pop')]
       .filter((p) => p !== el && p !== parent && !p.contains(el) && !p.classList.contains('gone'))
       .map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height);

@@ -8,7 +8,7 @@
   --panel-radius: var(--s12);
   --panel-h: var(--bar);
 }
-:is(.bar, .tfmt, .tools, .tools-more, .draw-panel, .panel-shell) { background: var(--panel-bg); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
+:is(.bar, .tfmt, .more-pop, .tools, .tools-more, .draw-panel, .panel-shell) { background: var(--panel-bg); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
 [data-transient-panel] { translate: var(--panel-drag-x, 0px) var(--panel-drag-y, 0px); }
 .panel-user-dragging { transition: none !important; user-select: none; }
 .panel-user-dragging, .panel-user-dragging * { cursor: grabbing !important; }
@@ -47,18 +47,20 @@
 .tools-more .fb::after { content: ""; position: absolute; left: round(calc(-9px * var(--k)), 1px); right: round(calc(-9px * var(--k)), 1px); top: round(calc(-9px * var(--k)), 1px); bottom: round(calc(-9px * var(--k)), 1px); }
 
 /* Tool panel, 1:1 with the Figma component "Mol / Bar vertical"; buttons share the format panel's styles. */
-.tools { position: fixed; z-index: 5; left: calc(12px + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
-  display: flex; flex-direction: column; align-items: center; width: var(--rail-w); padding: var(--s15) calc((var(--rail-w) - var(--e30)) / 2);
-  /* 18px gaps as in the mockup, whatever the screen: what doesn't fit goes under the "more" button. */
+.tools, .tools-more {
   --gap: var(--s18);
-  gap: var(--gap); }
+  gap: var(--gap);
+  padding: var(--s15) calc((var(--rail-w) - var(--e30)) / 2);
+}
+.tools { position: fixed; z-index: 5; left: calc(12px + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: center; width: var(--rail-w); }
 .tools.docked { left: 0; border-radius: 0 var(--panel-radius) var(--panel-radius) 0; }
 /* With the rail stuck to the edge, what opens beside it moves in with it (keeping its 12px gap). */
 .tools.docked ~ .tools-more:not(.labs-more), .tools.docked ~ .draw-panel, .tools.docked ~ .recorder, .tools.docked ~ .icon-pick { left: calc(12px + var(--rail-w) + env(safe-area-inset-left, 0px)); }
 /* The rail's buttons that didn't fit, upright beside it like the rail itself and level with its
    bottom, in as many columns as the screen's height needs (rows and place set in Toolbar.tsx). */
 .tools-more { position: fixed; z-index: 5; left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px));
-  display: grid; grid-auto-flow: column; grid-auto-columns: var(--e30); gap: var(--s18); padding: var(--s21) var(--s15); }
+  display: grid; grid-auto-flow: column; grid-auto-columns: var(--e30); }
 /* Panels whose buttons can be rearranged: holding one lifts it so it can be moved (see ui/sortable.ts). */
 .sortable { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sortable.sorting, .sortable.sorting * { cursor: grabbing !important; }
