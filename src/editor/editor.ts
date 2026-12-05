@@ -439,6 +439,14 @@ export class Editor {
       offs.push(() => el.removeEventListener(ev, fn as EventListener, opts));
     };
     on(canvas, 'pointerdown', (e) => press(this, e));
+    // Chrome reports the system click count on mousedown, after pointerdown (whose detail is 0).
+    // Keep the first press timestamp even when the OS allows a slower double click than our timer.
+    on(canvas, 'mousedown', (e) => {
+      const g = this.gesture;
+      if (e.button === 0 && e.detail === 2 && g?.type === 'drag' && g.pageMargin && g.pageDouble !== undefined) {
+        g.dbl = true;
+      }
+    });
     on(canvas, 'pointermove', (e) => this.onPointerMove(e));
     on(canvas, 'pointerleave', () => { this.pointerAt = null; if (this.tabAims) { this.tabAims = null; this.requestRender(); } });
     on(canvas, 'pointerup', (e) => this.onPointerUp(e));

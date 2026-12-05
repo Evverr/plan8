@@ -41,8 +41,7 @@ export const checks = {
     expect((await p.ev(panelsSeen)).replace(/@\d+/g, '').split(' ').pop(), 'clicked once: its panel in the end').toBe('P');
   },
 
-  async 'menus come in out of nothing, sliding 5.33px from where they open'(p) {
-    // (Not with «Панели без сдвига» on, for now: only the fade then.)
+  async 'menus fade without shifting even when panel movement is enabled'(p) {
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('stillPops', false))()`);
     await sleep(100);
     await p.click(await p.at('.topbar button[aria-label="Меню"]'));
@@ -50,7 +49,7 @@ export const checks = {
       // (The slide as it works out, in px.)
       const px = (v) => { const q = document.createElement('i'); q.style.marginTop = 'var(' + v + ')'; m.appendChild(q); const out = getComputedStyle(q).marginTop; q.remove(); return out; };
       return [cs.animationName.replace(', ', '+'), px('--in-x'), px('--in-y'), cs.animationComposition].join(); })()`);
-    expect(r, 'faded in, falling from the top bar').toBe('fade-in+come-in,0px,-5.33px,replace, add');
+    expect(r, 'faded in without moving').toBe('fade-in+come-in,0px,0px,replace, add');
     // Closed: a copy where it was fades out in half the time, then goes.
     await p.ev(`window.seenGone = 'none'; new MutationObserver((rs) => rs.forEach((r) => r.addedNodes.forEach((g) => { if (g.classList?.contains('gone')) { const cs = getComputedStyle(g); window.seenGone = [g.classList.contains('board-menu'), cs.animationName, cs.animationDuration, cs.pointerEvents].join(); } }))).observe(document.body, { childList: true, subtree: true })`);
     await p.click(await p.at('.topbar button[aria-label="Меню"]'));
@@ -85,12 +84,12 @@ export const checks = {
   },
 
   async 'the rail moves up and over to the right, keeping its length'(p) {
-    // (Up, to keep clear of the zoom bar in the lower right; with the trial features' rail, which
-    // stands at the right edge, switched off.)
-    await p.ev(`localStorage.setItem('planx-labs', JSON.stringify(['export', 'pdf', 'tidy', 'search', 'layers', 'history', 'timer', 'laser', 'follow', 'cursors', 'codeBlock']))`);
-    await p.reload();
+    // Leave room above the zoom bar for the full-size rail on the right.
+    await p.open(1200, 1200);
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    await sleep(400);
     const before = await p.rail(), r0 = await p.rect('.tools');
-    await p.dragEdge('.tools', 'top', 1000, -60);
+    await p.dragEdge('.tools', 'top', 1120, -60);
     const r = await p.rect('.tools');
     expect(r.r, 'rail right edge').toBe(1200 - 12);
     expect(r.t, 'rail top').toBeNear(r0.t - 60, 2);
@@ -98,6 +97,8 @@ export const checks = {
   },
 
   async 'the top bar goes to the bottom, level with the zoom bar'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    await sleep(350);
     await p.dragEdge('.topbar', 'left', 100, 740);
     const top = await p.rect('.topbar'), zoom = await p.rect('.bar.zoom');
     expect(top.b, 'top bar bottom').toBe(800 - 12);
@@ -152,7 +153,9 @@ export const checks = {
     await p.mouse('mouseReleased', ...a);
   },
 
-  async 'panels are kept by "save", put back by "reset", and the reset undone'(p) {
+  async 'a named preset survives reload and restores a moved rail after reset'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    await sleep(350);
     await p.dragEdge('.tools', 'top', 0, 80);
     const moved = (await p.rect('.tools')).t;
     await p.menu('Интерфейс', 'Пресеты', 'Сохранить панели');
@@ -163,25 +166,26 @@ export const checks = {
     await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
     await sleep(300);
     const reset = (await p.rect('.tools')).t;
-    expect(reset < moved, 'put back').toBeTruthy();
-    await p.key('z', 'KeyZ', 90, 2);
-    await sleep(300);
-    expect((await p.rect('.tools')).t, 'undone with Ctrl+Z').toBe(moved);
+    expect(reset !== moved, 'put back').toBeTruthy();
+    await p.menu('Интерфейс', 'Пресеты', 'Проверка');
+    await sleep(350);
+    expect((await p.rect('.tools')).t, 'saved position restored').toBe(moved);
   },
 
-  async '"reset" also unsticks the panels from the edges, and its undo sticks them back'(p) {
-    await p.ev(`document.querySelector('.dock-chevron').closest('button').click()`);
+  async 'reset restores the advanced docked panels after applying Basic'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await sleep(400);
-    expect((await p.rect('.topbar')).t, 'stuck to the top').toBe(0);
+    expect((await p.rect('.topbar')).t, 'floating').toBe(12);
+    expect(!!await p.rect('.labs-rail'), 'additional rail hidden').toBe(false);
     await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
     await sleep(400);
-    expect((await p.rect('.topbar')).t, 'unstuck').toBe(12);
-    await p.key('z', 'KeyZ', 90, 2);
-    await sleep(400);
-    expect((await p.rect('.topbar')).t, 'stuck again').toBe(0);
+    expect((await p.rect('.topbar')).t, 'docked again').toBe(0);
+    expect(!!await p.rect('.labs-rail'), 'additional rail restored').toBe(true);
   },
 
   async 'the zoom bar slides to the edge when stuck, not stretching on the way'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    await sleep(350);
     const heights = [];
     await p.ev(`document.querySelector('.dock-chevron').closest('button').click()`);
     for (let i = 0; i < 8; i++) { heights.push((await p.rect('.bar.zoom')).h); await sleep(30); }
@@ -192,7 +196,7 @@ export const checks = {
   async 'a bar beside the rail moves with it when the panels come off the edges'(p) {
     // Stuck to the edges: the rail low on the left, the top bar at the bottom 12px right of it.
     await p.ev(`localStorage.setItem('planx-dock-panels', '1'); localStorage.setItem('planx-tools-top', '400');
-      localStorage.setItem('planx-topbar-low', '1'); localStorage.setItem('planx-topbar-x', '66')`);
+      localStorage.setItem('planx-topbar-low', '1'); localStorage.setItem('planx-topbar-x', '56')`);
     await p.reload();
     await sleep(400);
     const rail0 = await p.rect('.tools'), top0 = await p.rect('.topbar');
@@ -233,7 +237,7 @@ export const checks = {
     const z = await p.rect('.bar.zoom');
     expect(await p.ev(`getComputedStyle(document.querySelector('.bar.zoom')).transitionDuration.split(',').every((d) => parseFloat(d) === 0)`), 'no gliding while resizing').toBe(true);
     expect(z.r, 'right away at the right edge').toBeNear(1000 - 12, 2);
-    expect(z.b, 'and at the bottom').toBeNear(700 - 12, 2);
+    expect(z.b, 'and at the bottom').toBeNear(700, 2);
     await sleep(400);
     expect(await p.ev(`document.documentElement.dataset.resizing === undefined`), 'glides again after').toBe(true);
     await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -1,6 +1,6 @@
 // Panel buttons rearranged by holding and dragging them: along a panel, in its "more" popover, and
 // from one to the other, never left hanging mid-air.
-import { expect, sleep } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
 
 const moreKeys = (p, pop) => p.ev(`[...document.querySelectorAll('${pop} [data-more-key]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.moreKey, Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })`);
 const mainKeys = (p, bar) => p.ev(`[...document.querySelector('${bar}').querySelectorAll(':scope > [data-key]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.key, Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })`);
@@ -42,7 +42,7 @@ export const checks = {
 
   async 'top bar buttons rearrange along the bar'(p) {
     const k0 = await mainKeys(p, '.topbar');
-    const from = k0.find((k) => k[0] === 'undo'), to = k0.find((k) => k[0] === 'new');
+    const from = k0.find((k) => k[0] === 'undo'), to = k0.find((k) => k[0] === 'ai');
     await carry(p, from.slice(1), [to.slice(1)]);
     const k1 = (await mainKeys(p, '.topbar')).map((k) => k[0]);
     expect(k1.indexOf('undo') < k0.findIndex((k) => k[0] === 'undo'), 'undo moved left').toBeTruthy();
@@ -95,13 +95,25 @@ export const checks = {
   },
 
   async 'holding the shapes button opens its variants, a click picks the tool'(p) {
-    const oval = await p.at('.tools [data-key="oval"]');
+    const button = '.tools [data-key="oval"] button';
+    const shapes = '.shape-panel[aria-label="Фигуры"]';
+    // Wait for the actual hit target after startup and rail layout, then hold until the menu opens.
+    await until(() => p.ev(`(() => {
+      const b = document.querySelector('${button}');
+      if (!b) return false;
+      const r = b.getBoundingClientRect();
+      return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`), 'shapes button ready', 3000);
+    const oval = await p.at(button);
     await p.mouse('mouseMoved', ...oval);
     await p.mouse('mousePressed', ...oval);
-    await sleep(400);
-    await p.mouse('mouseReleased', ...oval);
+    try {
+      await until(() => p.rect(shapes), 'shapes open while held', 2000);
+    } finally {
+      await p.mouse('mouseReleased', ...oval);
+    }
     await sleep(200);
-    expect(!!(await p.rect('.shape-panel')), 'shapes open').toBeTruthy();
+    expect(!!(await p.rect(shapes)), 'shapes stay open after release').toBeTruthy();
     await p.click(await p.at('.tools [data-key="text"]'));
     expect(await p.ev(`planx.editor.getUI().tool`), 'a click picks the text tool').toBe('text');
   },
@@ -119,16 +131,16 @@ export const checks = {
   async 'a button goes from "more" to the rail and back without getting stuck'(p) {
     await p.open(700, 420);
     await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
-    const from = await p.at('.tools-more [data-more-key="table"]'), rail = await p.at('.tools [data-key="hand"]');
-    const other = await p.at('.tools-more [data-more-key="frames"]');
+    const [first, second] = await moreKeys(p, '.tools-more');
+    const from = first.slice(1), other = second.slice(1), rail = await p.at('.tools [data-key="hand"]');
     await carry(p, from, [rail, other, [400, 250], other, rail, [400, 250], rail]);
     const s = await settled(p);
     expect(s.moved + s.lifted + s.ghost + s.sorting, 'nothing hanging').toBe(0);
-    expect((await mainKeys(p, '.tools')).some((k) => k[0] === 'table'), 'table on the rail').toBeTruthy();
+    expect((await mainKeys(p, '.tools')).some((k) => k[0] === first[0]), 'overflow tool on the rail').toBeTruthy();
   },
 
   async 'buttons in a bar\'s "more" popover rearrange'(p) {
-    await p.open(360, 800);
+    await p.dragEdge('.bar.zoom', 'right', -180, 0);
     await p.click(await p.at('.bar.zoom .more-wrap > button'));
     const k0 = await moreKeys(p, '.more-pop');
     await carry(p, k0[1].slice(1), [k0[3].slice(1)]);
@@ -137,7 +149,7 @@ export const checks = {
   },
 
   async 'a button dragged from a bar\'s "more" lands on the bar'(p) {
-    await p.open(360, 800);
+    await p.dragEdge('.bar.zoom', 'right', -180, 0);
     await p.click(await p.at('.bar.zoom .more-wrap > button'));
     const k0 = await moreKeys(p, '.more-pop'), m0 = await mainKeys(p, '.bar.zoom');
     await carry(p, k0[2].slice(1), [m0[1].slice(1)]);
@@ -164,16 +176,14 @@ export const checks = {
     await sleep(200);
     expect(await p.ev(`planx.board.list().length`), 'off: dragged onto the board, a sticky made').toBe(n + 1);
     expect((await mainKeys(p, '.tools')).map((k) => k[0]).join(), 'the rail as it was').toBe(rail);
-    // On, from the board menu.
-    await p.click(await p.at('.topbar button[aria-label="Меню"]'));
-    await p.ev(`[...document.querySelectorAll('.board-menu .menu-row')].find((r) => r.textContent.includes('Режим настройки меню')).click()`);
+    await p.menu('Интерфейс', 'Режим настройки меню');
     await sleep(100);
     await p.escape();
     await sleep(200);
     await carry(p, map, [[zin[0] - 30, zin[1]]]);
     expect(await keys() !== before, 'on: held, it moves').toBe(true);
-    const now = await keys(), m2 = await at('map'), share = await at('share');
-    await p.drag(m2, [share[0] + 30, share[1]], { steps: 16 });
+    const now = await keys(), m2 = await at('map'), help = await at('help');
+    await p.drag(m2, [help[0] + 20, help[1]], { steps: 16 });
     await sleep(400);
     expect(await keys() !== now, 'on: taken and moved at once, too').toBe(true);
     await p.ev(`(async () => { (await import('/src/labs/customize.ts')).setCustomize(false); (await import('/src/labs/labs.ts')).setLab('customize', false); })()`);

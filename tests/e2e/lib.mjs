@@ -12,7 +12,7 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const APP_PORT = 5199, DEBUG_PORT = 9339;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function until(fn, what, ms = 20000) {
+export async function until(fn, what, ms = 20000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     try { if (await fn()) return; } catch { /* not yet */ }
@@ -57,7 +57,7 @@ export async function start() {
     await until(async () => { await fetch(`http://localhost:${syncPort}/`); return true; }, 'test sync server');
     launch(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(APP_PORT), '--strictPort']);
     await until(async () => (await fetch(`http://localhost:${APP_PORT}`)).ok, 'the app');
-    const chrome = launch(CHROME, ['--headless=new', `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${join(root, 'profile')}`,
+    const chrome = launch(CHROME, ['--headless=new', '--log-level=3', `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${join(root, 'profile')}`,
       '--hide-scrollbars', '--window-size=1200,800', '--use-fake-ui-for-media-stream',
       '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank']);
     await Promise.race([
@@ -71,21 +71,47 @@ export async function start() {
   }
 }
 
-async function openPage() {
-  const tabs = await (await fetch(`http://localhost:${DEBUG_PORT}/json`)).json();
-  const ws = new WebSocket(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl);
-  await new Promise((r) => { ws.onopen = r; });
+// A lost Chrome connection must fail the check instead of hanging the entire run.
+async function connect(url, errors = []) {
+  const ws = new WebSocket(url);
+  const pending = new Map();
   let id = 0;
-  const wait = new Map(), errors = [];
+  const timeout = 30000;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { reject(new Error('Chrome connection timed out')); ws.close(); }, timeout);
+    ws.onopen = () => { clearTimeout(timer); resolve(); };
+    ws.onerror = () => { clearTimeout(timer); reject(new Error('Chrome connection failed')); };
+  });
+  ws.onclose = () => {
+    for (const finish of pending.values()) finish({ error: { message: 'Chrome disconnected' } });
+  };
   ws.onmessage = (m) => {
     const d = JSON.parse(m.data);
     if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description?.split('\n')[0]);
-    if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); }
+    pending.get(d.id)?.(d);
   };
   const cdp = (method, params = {}) => new Promise((resolve, reject) => {
-    wait.set(++id, (d) => (d.error ? reject(new Error(`${method}: ${d.error.message}`)) : resolve(d.result)));
-    ws.send(JSON.stringify({ id, method, params }));
+    if (ws.readyState !== WebSocket.OPEN) return reject(new Error('Chrome disconnected'));
+    const key = ++id;
+    const timer = setTimeout(() => {
+      pending.delete(key);
+      reject(new Error(`Chrome timed out on ${method}`));
+    }, timeout);
+    pending.set(key, (d) => {
+      clearTimeout(timer);
+      pending.delete(key);
+      if (d.error) reject(new Error(`${method}: ${d.error.message}`));
+      else resolve(d.result);
+    });
+    ws.send(JSON.stringify({ id: key, method, params }));
   });
+  return { ws, cdp };
+}
+
+async function openPage() {
+  const tabs = await (await fetch(`http://localhost:${DEBUG_PORT}/json`)).json();
+  const errors = [];
+  const { ws, cdp } = await connect(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl, errors);
   await cdp('Runtime.enable');
   let down = false;
   const p = {
@@ -208,23 +234,18 @@ async function openPage() {
   return p;
 }
 
-/** A failed check, with what was expected and what came. */
 /** Another tab on that address, as someone else on the board would be (the same browser: what's kept
  *  in it, the name too, shared): the value of an expression in it, and closing it. */
 export async function openTab(url) {
   const t = await (await fetch(`http://localhost:${DEBUG_PORT}/json/new?${url}`, { method: 'PUT' })).json();
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
-  await new Promise((r) => { ws.onopen = r; });
-  let id = 0;
-  const wait = new Map();
-  ws.onmessage = (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d); wait.delete(d.id); } };
-  const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const { ws, cdp } = await connect(t.webSocketDebuggerUrl);
   return {
-    ev: async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value,
+    ev: async (expr) => (await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.value,
     close: async () => { ws.close(); await fetch(`http://localhost:${DEBUG_PORT}/json/close/${t.id}`); },
   };
 }
 
+/** A failed check, with what was expected and what came. */
 export function expect(actual, label) {
   const fail = (what) => { throw new Error(`${label}: expected ${what}, got ${JSON.stringify(actual)}`); };
   return {

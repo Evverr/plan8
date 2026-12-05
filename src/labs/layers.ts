@@ -35,7 +35,7 @@ export function layersOf(b: Board): Layer[] {
   return out.sort((a, c) => a.n - c.n);
 }
 
-/** A board which has never used layers starts with four, deterministically for collaborators. */
+/** A board which has never used layers starts with three, deterministically for collaborators. */
 export function ensureDefaultLayers(b: Board): void {
   const m = map(b);
   if (!m.size) {
@@ -51,6 +51,7 @@ export function ensureDefaultLayers(b: Board): void {
 
 /** A new layer, "Слой" with the next number; gives back its id. */
 export function addLayer(b: Board): string {
+  if (!map(b).size) ensureDefaultLayers(b);
   const n = Math.max(0, ...layersOf(b).map((l) => l.n)) + 1, id = uid();
   map(b).set(id, { name: `Слой ${n}`, n });
   return id;

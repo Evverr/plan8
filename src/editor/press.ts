@@ -392,7 +392,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     const enter = entering && ed.lastTap.id === hit.host && !!swapKind(hit);
     // (Or as the system counts a double click, however slow it's set to be.)
     const dbl = (ed.lastTap.id === hit.id || enter) && (now - ed.lastTap.t < 380 || e.detail >= 2) && !e.shiftKey;
-    const pageDouble = dbl && hit.type === 'page' ? ed.lastTap.t : undefined;
+    const pageDouble = hit.type === 'page' && ed.lastTap.id === hit.id && !e.shiftKey ? ed.lastTap.t : undefined;
     ed.lastTap = { id: hit.id, t: now };
     // A slow click on the one item picked: let go without dragging, it may pick what's under it.
     const again = !dbl && !entering && !e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.id);

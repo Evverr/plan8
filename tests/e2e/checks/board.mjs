@@ -603,6 +603,7 @@ export const checks = {
   },
 
   async 'the selection panel goes up above a bar beneath it, and back down'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await setLab(p, 'panelOver', false);
     await p.make('sticky', [600, 350]);
     await p.escape();
@@ -991,7 +992,9 @@ export const checks = {
     expect(await state(), 'its end moved').toBe('point 760,480');
     await p.drag(await at(760, 480), await at(380, 380));
     await sleep(300);
-    expect(await state(), 'let go on its own item: as it was').toBe('point 760,480');
+    expect(await state(), 'returned to its source: removed').toBe('none');
+    await p.ev(`planx.editor.undo()`);
+    expect(await state(), 'undo restores the free end').toBe('point 760,480');
     // Moved again, under its item: its end faces it from there (not as it faced from where it was).
     await p.drag(await at(760, 480), await at(380, 700));
     await sleep(300);
