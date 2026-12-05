@@ -276,6 +276,21 @@ export const checks = {
     expect(f.members.join(), 'the topic in it').toBe(root);
     const outside = await p.ev(`planx.board.list().filter((i) => i.type === 'mind' && !(i.x > ${f.x} && i.y > ${f.y} && i.x + i.w < ${f.x + f.w} && i.y + i.h < ${f.y + f.h})).length`);
     expect(outside, 'all of them inside it').toBe(0);
+    // Sample the straight branch against the opaque frame just above it.
+    await p.ev(`(async () => {
+      const e = planx.editor, m = await import('/src/model/mind.ts'), parent = e.board.get('${kid}');
+      const child = e.board.list().find(i => i.parent === parent.id);
+      const pt = m.branchBase(parent, m.mindWay(child, parent));
+      e.setSelection([]); e.hotPlus = null;
+      e.cam = { x: 500 - pt.x, y: 350 - pt.y, z: 1 }; e.camChanged();
+    })()`);
+    await sleep(300);
+    expect(await p.ev(`(() => {
+      const canvas = planx.editor.canvas, k = canvas.width / canvas.clientWidth;
+      const pixel = y => canvas.getContext('2d').getImageData(Math.round(500*k), Math.round(y*k), 1, 1).data;
+      const line = pixel(350), paper = pixel(344);
+      return [0,1,2].some(i => Math.abs(line[i] - paper[i]) > 15);
+    })()`), 'branch visible over the frame').toBe(true);
   },
 
   async 'Tab while typing in a table cell goes on to the next cell, Shift+Tab back'(p) {

@@ -1014,26 +1014,43 @@ function drawFoldBadge(ctx: CanvasRenderingContext2D, it: Item, s: Scene, way: W
   ctx.globalAlpha = 1;
 }
 
-/** The branches of mind maps, under the nodes and half see-through (but for those to picked nodes):
- *  thicker near the centre, thinner further out. */
-function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
-  ctx.lineCap = 'round';
-  const edges = branchEdges(s.items, s.get);
-  // The ring where a node's branches leave it one way, under the pointer (see ringAt in editor/hover.ts):
-  // in their colour, the branches not seen inside it, nothing filling it.
-  ringDrawn = null;
-  const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
-  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z, s.byFinger);
-  let ringInk: string | null = null;
+type Branch = { it: Item; up: Item };
+
+/** Paint each branch after the last frame below both endpoints, before either
+ * node covers its ends. Branches with no frame below stay behind all items. */
+function branchLayers(s: Scene): Map<number, Branch[]> {
+  const floor = new Map<string, number>(), layers = new Map<number, Branch[]>();
+  let start = 0;
+  s.items.forEach((it, i) => {
+    if (it.type === 'frame' && !it.fold) start = i + 1;
+    if (it.type === 'mind') floor.set(it.id, start);
+  });
+  if (!floor.size) return layers;
   for (const it of s.items) {
     if (it.type !== 'mind' || !it.parent) continue;
     const up = s.get(s.mindDrop?.id === it.id ? s.mindDrop.parent : it.parent);
     if (!up) continue;
+    const index = Math.min(floor.get(it.id)!, floor.get(up.id) ?? 0);
+    const batch = layers.get(index);
+    if (batch) batch.push({ it, up });
+    else layers.set(index, [{ it, up }]);
+  }
+  return layers;
+}
+
+function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[], edges: Map<string, number>) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  // The ring where a node's branches leave it one way, under the pointer (see ringAt in editor/hover.ts):
+  // in their colour, the branches not seen inside it, nothing filling it.
+  const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
+  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z, s.byFinger);
+  for (const { it, up } of branches) {
     const [a, c1, c2, b] = branchCurve(up, it, edges);
     const ink = branchLineColor(branchColor(it, s.get), s.theme);
     const cut = ring && up.id === ringId && mindWay(it, up) === ringWay;
     if (cut) {
-      ringInk ??= ink;
+      ringDrawn ??= { ...ring, r: rr, ink, width: s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W };
       ctx.save();
       ctx.beginPath();
       ctx.rect(ring.x - 1e5, ring.y - 1e5, 2e5, 2e5);
@@ -1057,8 +1074,7 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
     ctx.stroke();
     if (cut) ctx.restore();
   }
-  ringDrawn = ring && ringInk ? { ...ring, r: rr, ink: ringInk, width: s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W } : null;
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /** The ring lit where a node's branches leave it (see drawBranches): drawn over the nodes, as its buttons are. */
@@ -1610,9 +1626,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
   const view: Rect = { x: -cam.x / cam.z - 50, y: -cam.y / cam.z - 50, w: s.width / cam.z + 100, h: s.height / cam.z + 100 };
 
-  drawBranches(ctx, s);
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 1;
+  ringDrawn = null;
+  const layers = branchLayers(s);
+  const edges = layers.size ? branchEdges(s.items, s.get) : null;
   const now0 = performance.now(), lifted = s.live && s.lifted?.length ? new Set(s.lifted) : null;
-  for (const it of s.items) {
+  for (let i = 0; i < s.items.length; i++) {
+    const it = s.items[i];
+    if (edges) {
+      const branches = layers.get(i);
+      if (branches) drawBranches(ctx, s, branches, edges);
+    }
     const b = it.inst ? instanceBounds(it, s.items) : boxOf(it), box = it.type === 'frame' ? { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 } : b;
     if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
     // Hidden («Скрыть объект», src/labs), or in an instance hidden: not drawn (its frame shows it, picked).
