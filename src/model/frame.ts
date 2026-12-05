@@ -29,10 +29,10 @@ const rgb = (color: string, change: (channel: number) => number): string =>
 /** The light-grey swatch is the frame's special almost-white default. The dark-grey swatch keeps the
  * former default; the remaining colours still mix with 70% white or black. */
 export function frameFillColor(color: string, dim: number): string {
-  const base = color === 'gray' ? FRAME_DEFAULT_FILL : color === 'graphite' ? FILLS.gray
-    : color.startsWith('#') ? color : FILLS[color] ?? color;
   const dark = dim < 1;
-  if (!dark && color === 'gray') return FRAME_DEFAULT_FILL;
+  if (color === 'gray') return dark ? '#1C2027' : FRAME_DEFAULT_FILL;
+  const base = color === 'graphite' ? FILLS.gray
+    : color.startsWith('#') ? color : FILLS[color] ?? color;
   return rgb(base, (channel) => dark ? channel * dim * 0.3 * FRAME_DARK_FILL_SCALE : channel * 0.3 + 255 * 0.7);
 }
 
