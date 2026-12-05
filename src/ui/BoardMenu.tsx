@@ -65,11 +65,11 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
       {level === 0 && <>
         {row('share', 'Поделиться', { onClick: onShare })}
         <div className="menu-line" />
-        {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
         {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
         {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
         {/* The boards opened here last. */}
         {row('clock-l', 'Недавнее', { more: <Recent />, end: arrow })}
+        {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
         <div className="menu-line" />
         {row('upload', 'Импорт', { onClick: onImport })}
         {row('cloud-download', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} />, end: arrow })}
