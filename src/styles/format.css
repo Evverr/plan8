@@ -36,16 +36,19 @@
 .tf-menu:has(> .tf-item.num) {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(6, auto);
+  grid-template-rows: repeat(5, auto);
   grid-auto-flow: column;
   column-gap: var(--s12);
-  width: max-content;
+  font-size: var(--panel-type-body);
+  font-variant-numeric: tabular-nums;
+  /* Two two-digit labels, button padding, column gap and menu padding. */
+  width: calc(1.2 * (4ch + 5 * var(--s12) + 2 * var(--s6)));
   max-height: calc(100dvh - 16px);
 }
 .tf-menu:has(> .tf-item.num)::after {
   content: "";
   position: absolute;
-  inset: 24px auto 24px 50%;
+  inset: 16px auto 16px 50%;
   width: 1px;
   background: var(--fmt-line);
   pointer-events: none;
