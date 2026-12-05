@@ -27,7 +27,7 @@ export function Discussion({ board }: { board: Board }) {
   useEffect(() => () => feed.destroy(), [feed]);
   useEffect(() => {
     if (!on) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.discussion textarea')) setDiscussionOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.discussion textarea, .discussion .shelf-sort-heading:has([role=menu])')) setDiscussionOpen(false); };
     const outside = (e: PointerEvent) => {
       if ((e.target as Element)?.closest?.('.discussion, [data-key="discussion"], [data-more-key="discussion"]')) return;
       setDiscussionOpen(false);

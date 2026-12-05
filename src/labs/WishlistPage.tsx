@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { SortHeading } from '../shelf/ShelfSort';
 import { ago } from '../shelf/boards';
 import { readText, writeText } from '../storage';
 import { emojiSrc } from '../emoji/emoji';
@@ -59,7 +60,8 @@ function WishReactions({ wishes, w }: { wishes: WishFeed; w: Wish }) {
 
 const SORT_KEY = 'planx-wish-sort';
 /** Wishes on a page; with more, page numbers under them. */
-const PAGE = 25;
+const PAGE = 40;
+const SORT_OPTIONS = [{ id: 'likes', label: 'По реакциям' }, { id: 'new', label: 'По дате' }] as const;
 
 /** "Wishlist" on the shelf page: a wish written in at the top, everyone's below, liked one each. */
 export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mode?: 'wishlist' | 'discussion' } = {}) {
@@ -72,12 +74,13 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   const [sort, setSort] = useState<WishSort>(() => (readText(sortKey) === 'new' ? 'new' : 'likes'));
   useEffect(() => writeText(sortKey, sort), [sort, sortKey]);
   const [page, setPage] = useState(0);
+  const heading = useRef<HTMLDivElement>(null);
   const discussion = mode === 'discussion';
 
   // A new wish is on the first page (by date, at its top).
   const add = () => { wishes.add(text); setText(''); setPage(0); };
   const list = wishes.list(sort), pages = Math.ceil(list.length / PAGE), at = Math.min(page, Math.max(0, pages - 1));
-  const turn = (n: number) => { setPage(n); document.querySelector('.wish-head')?.scrollIntoView({ block: 'start' }); };
+  const turn = (n: number) => { setPage(n); heading.current?.scrollIntoView({ block: 'start' }); };
   return (
     <div className="wishlist">
       <form className="wish-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
@@ -86,12 +89,10 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } }} />
         <button className="btn primary" type="submit" disabled={!text.trim()}>Отправить</button>
       </form>
-      <div className="wish-head">
-        <h2>{discussion ? 'Сообщения' : 'Пожелания'}{list.length ? ` · ${list.length}` : ''}</h2>
-        <select className="shelf-sort" aria-label="Порядок" value={sort} onChange={(e) => { setSort(e.target.value as WishSort); setPage(0); }}>
-          <option value="likes">По реакциям</option>
-          <option value="new">По дате</option>
-        </select>
+      <div className="wish-head" ref={heading}>
+        <SortHeading title={(discussion ? 'Сообщения' : 'Пожелания') + (list.length ? ` · ${list.length}` : '')}
+          label="Сортировка сообщений" options={SORT_OPTIONS} sort={sort}
+          onSort={(value) => { setSort(value); setPage(0); }} />
       </div>
       {!list.length && <p className="wish-empty">{discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
       <ul className="wish-list">

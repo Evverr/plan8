@@ -89,6 +89,7 @@
 }
 :root[data-size="m"] { --k: .9; }
 :root[data-size="s"] { --k: .8; }
+:root[data-size="s"] :is(.title-fit, .tfmt .fpick) { font-size: var(--type-small); }
 /* Only when scaled: lines the usual size leaves to the font, and fractions it keeps. */
 :root[data-compact] .logo { line-height: var(--s24); }
 :root[data-compact] .title-fit { line-height: var(--s21); }

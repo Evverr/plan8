@@ -49,28 +49,28 @@ export const checks = {
     expect(await p.ev(`document.querySelectorAll('.wish.hidden').length`), 'hidden, faint').toBe(1);
     await menu(0, 'Показать');
     expect(await p.ev(`document.querySelectorAll('.wish.hidden').length`), 'shown again').toBe(0);
+    await p.click(await at(p, '.wish-head .shelf-sort-trigger'));
+    await p.click(await p.row('По дате'));
+    await sleep(100);
     await say('Удалить меня');
-    await p.ev(`(() => { const s = document.querySelector('.wish-head select'); s.value = 'new'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(100);
     await menu(0, 'Удалить');
     expect((await texts()).includes('Удалить меня'), 'deleted').toBe(false);
-    await p.ev(`(() => { const s = document.querySelector('.wish-head select'); s.value = 'new'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(100);
     expect((await texts())[0], 'by date, the newest first').toBe('Экспорт в Figma');
     await p.click(await at(p, '.home-brand'));
     expect(await p.ev(`!!document.querySelector('.wishlist')`), 'back on the shelf').toBe(false);
     expect(await p.ev('location.search'), 'its address').toBe('');
-    // More than 25: in pages.
+    // More than 40: in pages.
     await p.click(await at(p, '.home-menu-button'));
     await p.click(await p.row('Фидбек'));
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 40; i++) {
       await p.ev(`(() => { const t = document.querySelector('.wish-form textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Пожелание ${'${i}'}'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(10);
       await p.ev(`document.querySelector('.wish-form button').click()`);
       await sleep(5);
     }
     await sleep(200);
-    expect(await p.ev(`document.querySelectorAll('.wish').length`), '25 on a page').toBe(25);
+    expect(await p.ev(`document.querySelectorAll('.wish').length`), '40 on a page').toBe(40);
     expect(await p.ev(`document.querySelectorAll('.wish-pages button').length`), 'two pages, back and on').toBe(4);
     await p.ev(`document.querySelector('.wish-pages [aria-label="Дальше"]').click()`);
     await sleep(100);

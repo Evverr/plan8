@@ -423,7 +423,6 @@
   --in-x: var(--slide); --in-y: 0px; animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
 .discussion-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; }
 .discussion .wishlist { max-width: none; margin: 0; }
-.discussion .wish-head h2 { font-size: var(--type-body); }
 
 /* "Панели тёмного цвета" (darkPanels.ts): the panels, menus and popups take the dark theme's colours, the
    board staying light (its own colours are the root's). */
