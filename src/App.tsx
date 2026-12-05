@@ -33,7 +33,7 @@ import { FramePeek } from './ui/FramePeek';
 import { ClearFx } from './ui/ClearFx';
 import { BoardMenu } from './ui/BoardMenu';
 import { ProfileDialog, SettingsDialog } from './ui/Dialogs';
-import { openBoardFile, saveBoardFile, saveBoardFileAs } from './collab/boardFile';
+import { openBoardFile, saveBoardFileAs } from './collab/boardFile';
 import { useBar } from './ui/panels/bar';
 import type { Item, Link } from './model/types';
 import { alignOf } from './model/types';
@@ -541,7 +541,7 @@ export function App({ boardId }: { boardId: string }) {
                 onDark={toggleTheme}
                 onSettings={() => { setMenuOpen(false); setDialog('settings'); }}
                 onShare={() => { setMenuOpen(false); void share(); }}
-                onSaveBoard={() => { saveBoardFile(editor); setMenuOpen(false); setToast('Доска сохранена в файл'); }}
+                onClearBoard={() => { setMenuOpen(false); setPop('clear'); }}
                 onSaveBoardAs={() => {
                   setMenuOpen(false);
                   void saveBoardFileAs(editor).then((saved) => { if (saved) setToast('Доска сохранена в файл'); })
@@ -570,10 +570,10 @@ export function App({ boardId }: { boardId: string }) {
           undo: <button className="ib" title="Отменить (Ctrl+Z)" aria-label="Отменить" disabled={!ui.canUndo} onClick={() => editor.undo()}><PanelIcon name="undo-on" /></button>,
           redo: <button className="ib" title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть" disabled={!ui.canRedo} onClick={() => editor.redo()}><PanelIcon name="redo-on" /></button>,
           ai: <button className="ib" title="AI" aria-label="AI" aria-disabled={!provider} onClick={() => { if (provider) { setPop(null); setDialog('ai'); } }}><PanelIcon name="ai-two-stars" /></button>,
-          // («Быстрое создание», src/labs: its lightning in the clearing's place.)
+          // Keep the legacy slot key so saved layouts retain the quick-create position.
           clear: labs.quickCreate
             ? <button className={`ib ${pop === 'quick' ? 'on' : ''}`} title="Быстрое создание" aria-label="Быстрое создание" onClick={() => toggle('quick')}><PanelIcon name="stress" /></button>
-            : <button className={`ib ${pop === 'clear' ? 'on' : ''}`} title="Очистить доску" aria-label="Очистить доску" onClick={() => toggle('clear')}><PanelIcon name="cross" /></button>,
+            : undefined,
         }, topBar.space, topBar.place)}
       </header>
 

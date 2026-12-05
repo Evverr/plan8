@@ -519,10 +519,10 @@ export const checks = {
     expect(await p.ev(`(async () => { const m = await import('/src/model/color.ts'); return m.autoInk(planx.board.get('${id}')); })()`), 'not by itself any more').toBe(null);
   },
 
-  async '"Сохранить доску" in the menu saves it in a file, which "Загрузить доску" opens as a new board just like it'(p) {
+  async '"Сохранить как…" in the menu saves it in a file, which "Загрузить доску" opens as a new board just like it'(p) {
     await put(p, `const a = e.newItem('sticky', X, Y, { text: 'Купить молоко' }), c = e.newItem('sticky', X + 260, Y, { text: 'Позвонить Ёжику' }); b.add(a); b.add(c);`);
-    await p.ev(`planx.board.setTitle('Доска для файла'); window.saved = null; URL.createObjectURL = (b) => { window.saved = b; return 'blob:x'; }`);
-    await p.menu('Сохранить доску');
+    await p.ev(`planx.board.setTitle('Доска для файла'); window.saved = null; window.showSaveFilePicker = undefined; URL.createObjectURL = (b) => { window.saved = b; return 'blob:x'; }`);
+    await p.menu('Сохранить как…');
     await sleep(200);
     expect(await p.ev(`(async () => new TextDecoder().decode(new Uint8Array(await window.saved.arrayBuffer()).subarray(0, 8)))()`), 'a board file').toBe('PLANPLNT');
     const was = await p.ev('location.search');
@@ -657,17 +657,13 @@ export const checks = {
   },
 
   async 'clearing the board plays the picture, and it goes'(p) {
-    // («Быстрое создание» takes its place on the top bar.)
-    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('quickCreate', false))()`);
-    await sleep(100);
     await p.make('sticky', [600, 380]);
-    await p.click(await p.at('.topbar button[aria-label="Очистить доску"]'));
+    await p.menu('Очистить доску');
     await p.click(await p.at('.confirm .btn.primary'));
     expect(!!(await p.rect('.clear-fx')), 'the picture shows').toBeTruthy();
     expect(await p.ev('planx.board.list().length'), 'the board is empty').toBe(0);
     await sleep(2300);
     expect(!!(await p.rect('.clear-fx')), 'and goes').toBeFalsy();
-    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('quickCreate', true))()`);
   },
 
   async 'text typed onto three lines keeps them all in sight when made bold while typing'(p) {

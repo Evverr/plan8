@@ -19,8 +19,8 @@ import { presetMenuRows } from './panels/presetMenu';
  * arrow for a further level, and a line splits the groups. Icons come from the set (picked at
  * random for now). The first rows' text is a shade lighter, as in the mockup.
  */
-export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onSaveBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
-  level?: number; onShare?: () => void; onSave?: () => void; onFullReset?: () => void; onSaveBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
+export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onClearBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
+  level?: number; onShare?: () => void; onSave?: () => void; onFullReset?: () => void; onClearBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
   onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void;
   onImport?: () => void;
   onExportPng?: () => void; onExportPdf?: () => void;
@@ -45,13 +45,13 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
     if (!el || !level || leftward) return;
     if (el.getBoundingClientRect().right > innerWidth - 8) setLeftward(true);
   }, [level, leftward]);
-  const row = (icon: string, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
+  const row = (icon: ReactNode, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
     const withIcon = iconed(n++), open = !!more && sub === label;
     return (
     <div className="menu-item" onPointerEnter={() => setSub(more ? label : null)}>
       <button className={`menu-row ${light ? 'light' : ''} ${anyIcon && !withIcon ? 'indent' : ''}`} role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
         onClick={more ? () => setSub(label) : onClick}>
-        {withIcon && <Glyph id={icon} className="menu-icon" />}
+        {withIcon && (typeof icon === 'string' ? <Glyph id={icon} className="menu-icon" /> : icon)}
         <span>{label}</span>
         {end}
       </button>
@@ -65,7 +65,7 @@ export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeleteP
       {level === 0 && <>
         {row('share', 'Поделиться', { onClick: onShare })}
         <div className="menu-line" />
-        {row('download', 'Сохранить доску', { onClick: onSaveBoard })}
+        {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
         {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
         {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
         {/* The boards opened here last. */}
