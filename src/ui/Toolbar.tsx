@@ -1,3 +1,4 @@
+import { DEFAULT_LEFT_RAIL } from './panels/catalog';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { SHAPE_TOOLS, type Editor, type Pens, type Tool } from '../editor/editor';
 import { readFiles } from '../labs/docx';
@@ -41,9 +42,6 @@ const SOLID: Partial<Record<PanelIconName, PanelIconName>> = {
   landscape: 'landscape-solid', star: 'star-solid', sticker: 'sticker-solid', 'circle-check': 'circle-check-solid', columns: 'columns-solid', branch: 'branch-solid',
   package: 'package-solid', 'pen-nib': 'pen-nib-solid', image: 'image-solid', smile: 'smile-solid', path: 'path-solid', comment: 'comment-solid',
 };
-
-/** Everything on the rail, top to bottom, until someone rearranges it. */
-const DEFAULT_ORDER = ['select', 'hand', 'sep', 'sticky', 'text', 'page', 'oval', 'task', 'table', 'mind', 'objects', 'frames', 'draw', 'image', 'audio', 'smile', 'lines'];
 
 /** Rail buttons that make something on the board when dragged off the rail, and their icons. */
 const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'landscape' };
@@ -191,7 +189,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     return null;
   };
   const ownItems: Record<string, RailItem> = {};
-  DEFAULT_ORDER.filter((key) => !isSeparator(key)).forEach((key) => {
+  DEFAULT_LEFT_RAIL.forEach((key) => {
     const item = ownItem(key);
     if (item) ownItems[key] = item;
   });

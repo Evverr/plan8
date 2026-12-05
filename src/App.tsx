@@ -52,6 +52,7 @@ import { readJSON, writeText } from './storage';
 import { useShelfTracking } from './shelf/track';
 import { requestFullReset } from './shelf/fullReset';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
+import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
 import { panelPresets } from './ui/panels/presets';
 
 /** Where a board copied into a new tab waits for it, followed by the new board's id. */
@@ -188,8 +189,8 @@ export function App({ boardId }: { boardId: string }) {
   // (The audio note's button dropped on the board: where, on the screen.)
   const [recAt, setRecAt] = useState<{ x: number; y: number } | null>(null);
   // Buttons in the top bar and the zoom panel can be rearranged by holding them.
-  const topSort = useSortable('planx-order-top2', ['logo', 'sep', 'title', 'menu', 'ai', 'clear', 'sep3', 'undo', 'redo'], 'x', { new: 'ai' });
-  const zoomSort = useSortable('planx-order-zoom', ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'call', 'comment', 'fit', 'dock', 'people'], 'x', { help: 'comment' });
+  const topSort = useSortable('planx-order-top2', [...PANEL_ORDER_DEFAULTS['planx-order-top2']], 'x', { new: 'ai' });
+  const zoomSort = useSortable('planx-order-zoom', [...PANEL_ORDER_DEFAULTS['planx-order-zoom']], 'x', { help: 'comment' });
 
   // The top bar and the zoom bar can be moved and made shorter by hand (see panels/bar.ts).
   const topBar = useBar(topSort, { name: 'topbar', home: 'top', from: 'left', docked, keys: { x: 'planx-topbar-x', w: 'planx-topbar-w', far: 'planx-topbar-low' } });
