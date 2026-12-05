@@ -39,7 +39,6 @@ export interface PanelPresetController {
   overwrite(id: string): void;
   apply(id: string): void;
   delete(id: string): void;
-  resetToAdvanced(): void;
   markDirty(): void;
 }
 
@@ -69,8 +68,8 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   const makeView = (): PanelPresetViewState => ({
     activeId: file.activeId,
     presets: [
-      { ...ADVANCED_PRESET, builtin: true },
       { ...BASIC_PRESET, builtin: true },
+      { ...ADVANCED_PRESET, builtin: true },
       ...file.custom.map((preset) => ({ ...preset, builtin: false })),
     ],
   });
@@ -114,10 +113,6 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
       replace({ ...file, activeId: id });
     },
     delete(id) { replace(removePreset(file, id)); },
-    resetToAdvanced() {
-      runtime.apply(ADVANCED_PRESET.snapshot);
-      replace({ ...file, activeId: ADVANCED_PRESET.id });
-    },
     markDirty() {
       if (file.activeId === null) return;
       replace({ ...file, activeId: null });

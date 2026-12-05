@@ -8,8 +8,8 @@ describe('preset menu rows', () => {
     const state: PanelPresetViewState = {
       activeId: 'user-1',
       presets: [
-        { ...ADVANCED_PRESET, builtin: true },
         { ...BASIC_PRESET, builtin: true },
+        { ...ADVANCED_PRESET, builtin: true },
         { id: 'user-1', name: 'Мой', snapshot: ADVANCED_PRESET.snapshot, builtin: false },
       ],
     };
@@ -17,7 +17,7 @@ describe('preset menu rows', () => {
 
     const rows = presetMenuRows(state, apply, remove);
 
-    expect(rows.map((row) => row.label)).toEqual(['Продвинутый', 'Базовый', 'Мой']);
+    expect(rows.map((row) => row.label)).toEqual(['Базовый', 'Компактный', 'Мой']);
     expect(rows.map((row) => row.deletable)).toEqual([false, false, true]);
     expect(rows.map((row) => row.active)).toEqual([false, false, true]);
     rows[2].apply();

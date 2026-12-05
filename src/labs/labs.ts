@@ -8,7 +8,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'export' | 'pdf' | 'tidy' | 'lock' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'lineTool' | 'boardImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'lineEnd' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'compWarn' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'export' | 'pdf' | 'tidy' | 'lock' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'lineEnd' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'compWarn' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string }
 
@@ -52,7 +52,8 @@ export const LABS: Lab[] = [
   { id: 'boardImport', label: 'Доски извне', icon: 'upload', hint: 'На «Моих досках»: загрузить доску из файла или по адресу, перетащить файл из Finder' },
   { id: 'linkTool', label: 'Связи инструментом', icon: 'path', hint: 'Точки для связей не у выбранного; кнопка «Связи» на дополнительной панели (или C) включает режим связей: у выбранного точки как обычно, наведение на линию или предмет со связями подсвечивает его линии синим, а связанные предметы — рамкой' },
   { id: 'lineTool', label: 'Линии', icon: 'path', hint: 'Инструмент линии на левой панели; линию можно тащить к другой цели за любое место' },
-  { id: 'contextMenu', label: 'Меню по правому клику', icon: 'more-l', hint: 'Скопировать, удалить, вверх, вниз, сделать компонентом; то же под тремя точками на нижней панели и панели текста' },
+  { id: 'contextMenu', label: 'Меню по правому клику', icon: 'more-l', hint: 'Действия с объектами по правому клику и через троеточие на панели' },
+  { id: 'extendedStylePaste', label: 'Распространять вставку стилей на другие объекты', icon: 'copy', hint: 'По умолчанию стили копируются только между фигурами. Включите, чтобы переносить совместимые параметры и между другими объектами.' },
   { id: 'objects', label: 'Объекты', icon: 'package', hint: 'Кнопка на левой панели (зажмите — меню объектов); первый — таймлайн' },
   { id: 'textLink', label: 'Ссылка в тексте', icon: 'link', hint: 'Кнопка-цепочка на панели текста. Ссылку на части текста открывает клик, на всём элементе — Cmd+клик (Ctrl+клик)' },
   { id: 'multi', label: 'Несколько сразу', icon: 'group', hint: 'Выбрано несколько: общий текст на панели и один уголок, чтобы масштабировать всё вместе' },
@@ -125,7 +126,7 @@ const KEY = 'planx-labs';
 const LINE_TOOL_RESTORED = 'planx-line-tool-restored-v1';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
-const START_OFF: LabId[] = ['panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'headerMore', 'stillPops', 'lineEnd'];
+const START_OFF: LabId[] = ['extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'headerMore', 'stillPops', 'lineEnd'];
 export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';
 const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);

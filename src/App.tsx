@@ -552,7 +552,6 @@ export function App({ boardId }: { boardId: string }) {
                 onExportPng={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'export' })); }}
                 onExportPdf={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'pdf' })); }}
                 onSave={savePanelPreset}
-                onReset={() => { panelPresets.resetToAdvanced(); setMenuOpen(false); setToast('Панели сброшены'); }}
                 onApplyPreset={(id) => { panelPresets.apply(id); setMenuOpen(false); setToast('Пресет применён'); }}
                 onDeletePreset={deletePanelPreset}
                 onFullReset={() => {

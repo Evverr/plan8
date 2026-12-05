@@ -1,15 +1,16 @@
 import { starRound } from '../canvas/geometry';
-import { isLocked } from '../labs/labs';
+import { isLocked, labOn } from '../labs/labs';
 import { penWidth, withPenWidth } from '../labs/paths';
 import { frameStrokeOpacity } from '../model/frame';
 import { fillOpacity, mindFillKey, mindFillPatch, mindStrokeKey } from '../model/mind';
-import { DEFAULTS, fillable, HAS_FONT, MARKER_OPACITY, strokable, type Item, type Link } from '../model/types';
+import { DEFAULTS, fillable, HAS_FONT, MARKER_OPACITY, STROKABLE, strokable, type Item, type Link } from '../model/types';
 import { readJSON, writeJSON } from '../storage';
 import type { Editor } from './editor';
 
 const KEY = 'planx-style-clipboard';
 type Paint = { color?: string; opacity?: number };
 interface Style {
+  fromShape?: boolean;
   fill?: Paint;
   stroke?: Paint;
   vertical?: Paint;
@@ -21,6 +22,7 @@ interface Style {
 }
 
 // A missing group leaves the destination alone. An unset field inside a group restores its default.
+const isShape = (i: Item) => STROKABLE.includes(i.type) && !i.hd && !i.code && !i.form && !i.poll;
 const rounded = (i: Item) => i.type === 'image' || i.type === 'polygon' || (i.type === 'rect' && !i.hd);
 const tinted = (i: Item) => i.type === 'icon' || i.type === 'ink' || i.hd;
 const textColors = (i: Item) => !i.hd && (HAS_FONT.includes(i.type) || i.type === 'task');
@@ -30,7 +32,7 @@ const supported = (i: Item) => !i.code && !i.form && !i.poll &&
 
 function fromItem(editor: Editor, i: Item): Style {
   const get = (id: string) => editor.board.get(id);
-  const s: Style = {};
+  const s: Style = { fromShape: isShape(i) };
   if (tinted(i)) s.stroke = { color: i.color ?? (i.hd ? 'blue' : 'ink'), opacity: i.fo ?? (i.hl ? MARKER_OPACITY : 1) };
   else if (fillable(i)) {
     const color = i.type === 'mind' ? mindFillKey(i, get) : i.color ?? DEFAULTS[i.type].color;
@@ -85,13 +87,15 @@ function itemPatch(i: Item, s: Style): Partial<Item> {
 }
 
 export function styleActions(editor: Editor) {
-  const items = editor.selectedItems().filter(supported), links = editor.selectedLinks();
+  const extended = labOn('extendedStylePaste');
+  const items = editor.selectedItems().filter(extended ? supported : isShape);
+  const links = extended ? editor.selectedLinks() : [];
   if (!items.length && !links.length) return null;
   const copy = editor.selection.size === 1 ? () => {
     writeJSON(KEY, items.length ? fromItem(editor, items[0]) : fromLink(links[0]));
   } : undefined;
   const s = readJSON<Style>(KEY);
-  if (!s) return { copy, paste: undefined };
+  if (!s || (!extended && !s.fromShape)) return { copy, paste: undefined };
 
   const targets = items.filter(i => !isLocked(i)).map(i => ({ i, patch: itemPatch(i, s) }))
     .filter(({ patch }) => Object.keys(patch).length > 0);

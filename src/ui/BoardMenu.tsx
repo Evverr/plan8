@@ -19,8 +19,8 @@ import { presetMenuRows } from './panels/presetMenu';
  * arrow for a further level, and a line splits the groups. Icons come from the set (picked at
  * random for now). The first rows' text is a shade lighter, as in the mockup.
  */
-export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, onDeletePreset, onFullReset, onSaveBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
-  level?: number; onShare?: () => void; onSave?: () => void; onReset?: () => void; onFullReset?: () => void; onSaveBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
+export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onSaveBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
+  level?: number; onShare?: () => void; onSave?: () => void; onFullReset?: () => void; onSaveBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
   onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void;
   onImport?: () => void;
   onExportPng?: () => void; onExportPdf?: () => void;
@@ -74,7 +74,7 @@ export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, 
         {row('upload', 'Импорт', { onClick: onImport })}
         {row('cloud-download', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} />, end: arrow })}
         <div className="menu-line" />
-        {row('apps', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onReset={onReset} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} />, end: arrow })}
+        {row('apps', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} />, end: arrow })}
         {row('settings-l', 'Настройки', { onClick: onSettings })}
       </>}
       {level === 0
@@ -88,7 +88,7 @@ export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, 
   );
 }
 
-function InterfaceMenu({ onSave, onReset, onApplyPreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onReset?: () => void; onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void; onFullReset?: () => void; dark: boolean; onDark?: () => void }) {
+function InterfaceMenu({ onSave, onApplyPreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void; onFullReset?: () => void; dark: boolean; onDark?: () => void }) {
   const [panelSize, setPanelSize] = usePanelSize();
   const grid = useGridKind(), labs = useLabs(), customize = useCustomize(), rightPanel = useRightPanel();
   const [sub, setSub] = useState<string | null>(null);
@@ -103,7 +103,7 @@ function InterfaceMenu({ onSave, onReset, onApplyPreset, onDeletePreset, onFullR
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Интерфейс">
-      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onReset={onReset} onApply={onApplyPreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
+      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onApply={onApplyPreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
       {labs.customize && <div className="menu-item" onPointerEnter={() => setSub(null)}>
         <div className="menu-row has-hint" role="menuitem" tabIndex={0} onClick={() => setCustomize(!customize)}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCustomize(!customize); } }}>
@@ -141,7 +141,7 @@ function ChoiceMenu<T extends string>({ label, now, of, onPick }: { label: strin
   );
 }
 
-function PresetsMenu({ onSave, onReset, onApply, onDelete, onFullReset }: { onSave?: () => void; onReset?: () => void; onApply?: (id: string) => void; onDelete?: (id: string) => void; onFullReset?: () => void }) {
+function PresetsMenu({ onSave, onApply, onDelete, onFullReset }: { onSave?: () => void; onApply?: (id: string) => void; onDelete?: (id: string) => void; onFullReset?: () => void }) {
   const ref = useRef<HTMLDivElement>(null), [leftward, setLeftward] = useState(false);
   const presets = usePanelPresets();
   useLayoutEffect(() => {
@@ -150,10 +150,7 @@ function PresetsMenu({ onSave, onReset, onApply, onDelete, onFullReset }: { onSa
   return (
     <div ref={ref} className={`board-menu sub plain check-menu ${leftward ? 'leftward' : ''}`} role="menu" aria-label="Пресеты">
       <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onSave}>
-        <span>Сохранить панели</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
-      </button></div>
-      <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onReset}>
-        <span>Сбросить панели</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
+        <span>Сохранить пресет</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
       </button></div>
       <div className="menu-line" />
       {presetMenuRows(presets, (id) => onApply?.(id), (id) => onDelete?.(id)).map((row) => (

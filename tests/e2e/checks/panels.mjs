@@ -158,12 +158,12 @@ export const checks = {
     await sleep(350);
     await p.dragEdge('.tools', 'top', 0, 80);
     const moved = (await p.rect('.tools')).t;
-    await p.menu('Интерфейс', 'Пресеты', 'Сохранить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Сохранить пресет');
     await p.cdp('Input.insertText', { text: 'Проверка' });
     await p.click(await p.at('.confirm .btn.primary'));
     await p.reload();
     expect((await p.rect('.tools')).t, 'kept after reload').toBe(moved);
-    await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Компактный');
     await sleep(300);
     const reset = (await p.rect('.tools')).t;
     expect(reset !== moved, 'put back').toBeTruthy();
@@ -186,7 +186,7 @@ export const checks = {
     expect(saved !== before, 'switches changed').toBe(true);
     await p.escape();
     const name = 'Мой длинный пресет для работы';
-    await p.menu('Интерфейс', 'Пресеты', 'Сохранить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Сохранить пресет');
     await p.cdp('Input.insertText', { text: name });
     await p.click(await p.at('.confirm .btn.primary'));
     await sleep(200);
@@ -229,7 +229,7 @@ export const checks = {
     await sleep(400);
     expect((await p.rect('.topbar')).t, 'floating').toBe(12);
     expect(!!await p.rect('.labs-rail'), 'additional rail hidden').toBe(false);
-    await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Компактный');
     await sleep(400);
     expect((await p.rect('.topbar')).t, 'docked again').toBe(0);
     expect(!!await p.rect('.labs-rail'), 'additional rail restored').toBe(true);

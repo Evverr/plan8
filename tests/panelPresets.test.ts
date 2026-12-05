@@ -15,7 +15,7 @@ import { DEFAULT_LEFT_RAIL, DEFAULT_RIGHT_RAIL, PANEL_NUMBER_KEYS, PANEL_ORDER_D
 
 describe('panel preset model', () => {
   it('defines stable first-launch and basic layouts', () => {
-    expect(ADVANCED_PRESET).toMatchObject({ id: 'advanced', name: 'Продвинутый' });
+    expect(ADVANCED_PRESET).toMatchObject({ id: 'advanced', name: 'Компактный' });
     expect(ADVANCED_PRESET.snapshot).toMatchObject({ size: 's', glass: true, docked: true, rightPanel: true });
     expect(BASIC_PRESET).toMatchObject({ id: 'basic', name: 'Базовый' });
     expect(BASIC_PRESET.snapshot).toMatchObject({ size: 'l', glass: false, docked: false, rightPanel: false });
@@ -82,7 +82,7 @@ describe('panel preset model', () => {
   });
 
   it('reserves built-in names after trimming and case folding', () => {
-    expect(isReservedPresetName(' Продвинутый ')).toBe(true);
+    expect(isReservedPresetName(' Компактный ')).toBe(true);
     expect(isReservedPresetName('бАзОвЫй')).toBe(true);
     expect(isReservedPresetName('Мой')).toBe(false);
   });

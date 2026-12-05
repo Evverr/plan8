@@ -36,4 +36,4 @@ export const PANEL_ORDER_DEFAULTS = {
   'planx-labs-order': [...DEFAULT_RIGHT_RAIL],
 } as const satisfies Readonly<Record<string, readonly string[]>>;
 
-export const BUILTIN_PANEL_PRESET_IDS = ['advanced', 'basic'] as const;
+export const BUILTIN_PANEL_PRESET_IDS = ['basic', 'advanced'] as const;

@@ -41,7 +41,7 @@ export interface UserPanelPreset {
 
 export interface BuiltinPanelPreset {
   id: typeof BUILTIN_PANEL_PRESET_IDS[number];
-  name: 'Продвинутый' | 'Базовый';
+  name: 'Компактный' | 'Базовый';
   snapshot: PanelSnapshot;
 }
 
@@ -129,7 +129,7 @@ const advancedSnapshot = normalizePanelSnapshot({ settings });
 
 export const ADVANCED_PRESET: BuiltinPanelPreset = {
   id: 'advanced',
-  name: 'Продвинутый',
+  name: 'Компактный',
   snapshot: advancedSnapshot,
 };
 
@@ -156,10 +156,20 @@ export function parsePanelPresetFile(value: unknown): PanelPresetFile {
   if (!input || input.version !== PANEL_PRESET_VERSION || !Array.isArray(input.custom)) return emptyPresetFile();
 
   const ids = new Set<string>(), names = new Set<string>(), custom: UserPanelPreset[] = [];
+  // Keep older user presets whose name now belongs to the built-in compact layout.
+  const taken = new Set(input.custom.map(entry => record(entry)?.name).filter((n): n is string => typeof n === 'string').map(foldedName));
   input.custom.forEach((entry) => {
     const item = record(entry);
     if (!item || typeof item.id !== 'string' || typeof item.name !== 'string') return;
-    const id = item.id.trim(), name = item.name.trim(), folded = foldedName(name);
+    const id = item.id.trim();
+    let name = item.name.trim();
+    if (foldedName(name) === foldedName(ADVANCED_PRESET.name)) {
+      let n = 2;
+      while (taken.has(foldedName(`${name} (${n})`))) n++;
+      name = `${name} (${n})`;
+      taken.add(foldedName(name));
+    }
+    const folded = foldedName(name);
     if (!id || !name || name.length > PANEL_PRESET_NAME_MAX || isReservedPresetName(name) || ids.has(id) || names.has(folded)) return;
     ids.add(id);
     names.add(folded);
