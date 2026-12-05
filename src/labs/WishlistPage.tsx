@@ -101,9 +101,11 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
             <div className="wish-body">
               <p>{w.text}</p>
               <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
+            </div>
+            <div className="wish-actions">
+              <WishMenu wishes={wishes} w={w} />
               <WishReactions wishes={wishes} w={w} />
             </div>
-            <WishMenu wishes={wishes} w={w} />
           </li>
         ))}
       </ul>

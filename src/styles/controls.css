@@ -74,6 +74,14 @@
   border-color: color-mix(in srgb, var(--field-border) 80%, #333); box-shadow: none; outline: none;
 }
 .form-grid textarea, .comment-writer textarea, .wish-form textarea { height: auto; min-height: 84px; resize: vertical; }
+/* Move only the grip artwork, keeping the native resize target intact. */
+textarea::-webkit-resizer {
+  --grip: color-mix(in srgb, currentColor 30%, transparent);
+  background: linear-gradient(135deg, transparent 48%, var(--grip) 48% 55%,
+    transparent 55% 68%, var(--grip) 68% 75%, transparent 75%)
+    right 3px bottom 3px / 9px 9px no-repeat;
+}
+
 .search-pop .search-field input { padding-left: var(--s34); }
 
 .color-choices { display: flex; flex-wrap: wrap; gap: 0; }

@@ -329,8 +329,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .wish-head .shelf-sort-trigger > .pi { width: 10px; height: 10px; }
 .wish-empty { color: var(--muted); }
 .wish-list { list-style: none; margin: 0; padding: 0; }
-.wish { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 14px 0 12px; }
-.wish + .wish { border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.wish { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
 /* Hidden («Скрыть»): faint. */
 .wish.hidden > .wish-body { opacity: .4; }
 .wish-body { flex: 1; min-width: 0; }
@@ -338,13 +337,14 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .wish-meta { font-size: var(--type-small); color: var(--muted); }
 /* Its reactions, as on the board: pills of an emoji and how many; a faint one with the pointer on the wish,
    all of them out with the pointer on it. */
-.wish-rx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; min-height: 26px; }
+.wish-actions { display: flex; flex-direction: column; align-items: flex-end; max-width: 42%; margin-top: -4px; }
+.wish-rx { display: flex; flex-flow: row-reverse wrap; align-items: center; gap: 4px; max-width: 100%; }
 .wish-pill { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 6px; border: 0; border-radius: 13px; background: var(--fmt-hover); cursor: pointer; font: var(--weight-semibold) var(--type-small)/1 var(--ui); color: var(--ink); }
 .wish-pill img, .wish-react img { width: 16px; height: 16px; display: block; }
-.wish-react { position: relative; display: flex; align-items: center; height: 26px; opacity: 0; transition: opacity .15s ease; }
+.wish-react { position: relative; order: -1; display: flex; justify-content: center; align-items: center; width: 28px; height: 26px; opacity: 0; transition: opacity .15s ease; }
 .wish:hover .wish-react, .wish-react:focus-within { opacity: 1; }
 .wish-react-faint { display: flex; align-items: center; padding: 0 5px; height: 26px; opacity: .35; }
-.wish-react-all { display: none; align-items: center; gap: 2px; padding: 0 4px; height: 30px; border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); }
+.wish-react-all { position: absolute; right: 0; z-index: 2; display: none; align-items: center; gap: 2px; padding: 0 4px; height: 30px; border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); }
 .wish-react:hover .wish-react-faint { display: none; }
 .wish-react:hover .wish-react-all { display: flex; }
 .wish-react-btn { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 13px; background: none; cursor: pointer; padding: 0; }
@@ -353,8 +353,8 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .wish-more-wrap { position: relative; flex: none; }
 .wish-more { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer; opacity: 0; transition: opacity .15s ease; }
 .wish-more .pi { width: 24px; height: 24px; background: var(--muted); }
-.wish:hover .wish-more, .wish-more-wrap.open .wish-more { opacity: 1; }
-.wish-more:hover { background: var(--fmt-hover); }
+.wish:hover .wish-more { opacity: .35; }
+.wish .wish-more:is(:hover, :focus-visible, [aria-expanded="true"]) { opacity: 1; }
 .board-menu.wish-menu { position: absolute; left: auto; right: 0; top: calc(100% + 4px); min-width: 160px; z-index: 5; }
 .wish-pages { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 20px; }
 .wish-pages button { min-width: 34px; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; cursor: pointer; font: var(--weight-semibold) var(--type-menu)/1 var(--ui); color: var(--muted); }
