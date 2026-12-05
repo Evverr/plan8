@@ -3,7 +3,7 @@ import type { Point } from '../canvas/geometry';
 import { colsOf, lineAt, rowsOf, withCellFormat, type TableLine } from '../model/table';
 import type { Editor } from './editor';
 import { labOn } from '../labs/labs';
-import { tablePlusAt } from '../labs/tableMove';
+import { showGrips, tablePlusAt } from '../labs/tableMove';
 
 /** How long the mouse rests on a table line before it's lit and can be dragged (its cursor at once), in ms. */
 const LINE_REST = 500;
@@ -28,6 +28,7 @@ export function pickCell(ed: Editor, i: number, how: 'one' | 'range' | 'toggle')
     ed.cells = [i];
     ed.cellAnchor = i;
   }
+  if (ed.byFinger && it?.type === 'table' && ed.cells.length && labOn('tableMove')) showGrips(ed, it.id);
   ed.emit();
   ed.requestRender();
 }
