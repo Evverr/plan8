@@ -199,7 +199,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .book .tile-more::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   background: linear-gradient(to bottom, #fff, rgba(255, 255, 255, .8)); box-shadow: 0 1px 3px rgba(0, 0, 0, .05); opacity: .06; transition: opacity .12s; }
 .book .tile-more:hover::before, .book .tile-more.on::before { opacity: .9; }
-.book:hover .tile-more { translate: 0 -2px; transition-duration: .36s, .18s; }
+.book:hover .tile-more { translate: 0 -2px; transition-duration: .72s, .18s; }
 .folder-more-icon { display: block; transform: rotate(-90deg); opacity: .7; pointer-events: none; transition: opacity .12s; }
 .book .tile-more:hover .folder-more-icon, .book .tile-more.on .folder-more-icon { opacity: 1; }
 .book:hover .tile-more, .book .tile-more.on { opacity: 1; }
