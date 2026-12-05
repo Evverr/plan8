@@ -150,7 +150,7 @@ export const checks = {
     const d = await p.rect('.discussion'), rail = await p.rect('.labs-rail');
     expect(d.l >= 0 && d.r <= rail.l && d.t >= 0 && d.b <= 1300, 'beside the rail and on screen').toBe(true);
     expect(await p.ev(`!!document.querySelector('.discussion .wish-form')`), 'its board discussion form').toBe(true);
-    await p.click(await p.at('.discussion-head h2'));
+    await p.click(await p.at('.discussion .panel-heading h2'));
     expect(!!await p.rect('.discussion'), 'stays open inside').toBe(true);
     await p.click([200, 400]);
     expect(!!await p.rect('.discussion'), 'closes on the canvas').toBe(false);

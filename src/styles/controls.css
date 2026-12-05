@@ -34,6 +34,21 @@
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary.danger::before { background: linear-gradient(to bottom, #F4594E, #ED1717); }
 
+/* Shared heading for canvas panels. Keep the same insets in popups and the discussion panel. */
+:is(.pop, .discussion):has(> .panel-heading) {
+  --panel-heading-height: 48px;
+  padding-top: var(--panel-heading-height);
+}
+.panel-heading { position: absolute; inset: 0 0 auto; height: var(--panel-heading-height); color: var(--menu-ink); }
+.panel-heading h2 { position: absolute; top: 14px; left: 21px; right: calc(24px + var(--e24)); margin: 0;
+  font: var(--weight-semibold) var(--panel-type-title)/var(--s21) var(--ui);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-heading-close { position: absolute; right: 12px; top: 12px; display: grid; place-items: center;
+  width: var(--e24); height: var(--e24); padding: 0; border: 0; border-radius: var(--s4);
+  background: none; color: inherit; cursor: pointer; opacity: .3; transition: opacity .12s ease-out; }
+.panel-heading-close:hover { opacity: .7; }
+.panel-heading-close .pi { width: var(--e24); height: var(--e24); }
+
 /* Shared surfaces; panel-specific placement, sizing and animations stay with their components. */
 .pop, .modal, .shelf-dialog, .tile-menu, .board-menu, .comment-menu, .color-picker, .tf-menu {
   border-radius: var(--popup-radius); background-color: var(--surface); box-shadow: var(--popup-shadow);

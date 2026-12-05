@@ -230,6 +230,7 @@
 /* "История": how points are made, then the points, the latest first. */
 .history-add { width: 100%; margin-top: var(--s12); }
 .labs-pop > .muted { margin: var(--s10) 0 0; }
+.labs-pop > .panel-heading + .muted { margin-top: 0; }
 .history-list { display: flex; flex-direction: column; margin-top: var(--s12); max-height: 50vh; overflow-y: auto; }
 .history-row { display: flex; align-items: center; gap: var(--s6); padding: var(--s6) 0; border-top: 1px solid var(--line); font-size: var(--panel-type-menu); color: var(--ink); }
 .history-when { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: var(--s4) var(--s6); border: 0; border-radius: var(--s6); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -249,12 +250,7 @@
 
 /* "Слои": room for four rows in the Figma popup; a new board starts with three. */
 .layers-pop { width: 304px; height: 314px; padding: 12px 14px 17px 15px; overflow: visible; }
-.layers-pop h3 { position: relative; top: -6px; margin: 0 0 15px 1px; }
-.layer-close { position: absolute; right: 12px; top: 12px; display: grid; place-items: center; width: var(--e24); height: var(--e24); padding: 0;
-  border: 0; background: none; color: var(--menu-ink); cursor: pointer; opacity: .3; transition: opacity .12s ease-out; }
-.layer-close:hover { opacity: .7; }
-.layer-close .pi { width: var(--e24); height: var(--e24); }
-.layers-list { --row-height: 42px; --row-gap: 6px; position: absolute; left: 9px; top: 40px;
+.layers-list { --row-height: 42px; --row-gap: 6px; position: absolute; left: 9px; top: calc(var(--panel-heading-height) - 8px);
   display: flex; flex-direction: column; gap: var(--row-gap); width: 289px; max-height: 202px;
   box-sizing: border-box; padding: 8px 0; margin: 0; overflow-y: auto; }
 .layers-list::-webkit-scrollbar { width: 4px; }
@@ -425,10 +421,6 @@
   top: calc(12px + var(--e30) + 12px + env(safe-area-inset-top, 0px)); bottom: calc(12px + var(--bar) + 12px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--shadow);
   --in-x: var(--slide); --in-y: 0px; animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
-.discussion-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 6px 18px; }
-.discussion-head h2 { margin: 0; font: var(--weight-semibold) var(--type-title) var(--ui); color: var(--ink); }
-.discussion-close { width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: var(--weight-regular) var(--type-page)/1 var(--ui); cursor: pointer; }
-.discussion-close:hover { background: var(--fmt-hover); color: var(--ink); }
 .discussion-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; }
 .discussion .wishlist { max-width: none; margin: 0; }
 .discussion .wish-head h2 { font-size: var(--type-body); }

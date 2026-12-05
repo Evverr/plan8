@@ -1,3 +1,4 @@
+import { PanelHeading } from '../ui/PanelHeading';
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Board } from '../model/board';
@@ -42,7 +43,7 @@ export function HistoryLookBar({ editor, onToast }: { editor: Editor; onToast: (
 /** "История" (src/labs): how the board's points are made, by hand or by themselves, and those it has: a press on one's
  *  time puts the board as it was then on the canvas (again, takes it off), a board goes back to one (asked first), the
  *  bin takes one off. */
-export function HistoryPop({ editor, board, onToast, style, side }: { editor: Editor; board: Board; onToast: (text: string) => void; style?: CSSProperties; side?: 'left' | 'right' }) {
+export function HistoryPop({ editor, board, onToast, onClose, style, side }: { onClose: () => void; editor: Editor; board: Board; onToast: (text: string) => void; style?: CSSProperties; side?: 'left' | 'right' }) {
   const auto = useSyncExternalStore(useCallback((fn: () => void) => subscribeAuto(board, fn), [board]), () => autoPoints(board));
   const looked = useLooked();
   const [points, setPoints] = useState<Point[] | null>(null);
@@ -61,7 +62,7 @@ export function HistoryPop({ editor, board, onToast, style, side }: { editor: Ed
   const remove = (p: Point) => void run(async () => { if (looked?.id === p.id) endLook(editor); await removePoint(p.id); });
   return (
     <div className="pop labs-pop history-pop" role="dialog" aria-label="История" data-rail-side={side} style={style}>
-      <h3>История</h3>
+      <PanelHeading title="История" onClose={onClose} />
       <div className="labs-seg" role="group" aria-label="Как ставятся точки">
         <button className={auto ? 'on' : ''} aria-pressed={auto} onClick={() => setAutoPoints(board, true)}>Автоматически</button>
         <button className={!auto ? 'on' : ''} aria-pressed={!auto} onClick={() => setAutoPoints(board, false)}>Вручную</button>

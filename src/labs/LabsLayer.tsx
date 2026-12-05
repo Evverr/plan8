@@ -1,3 +1,4 @@
+import { PanelHeading } from '../ui/PanelHeading';
 import { setDiscussionOpen, useDiscussionOpen } from './Discussion';
 import { drawMargins, endMargin, marginAt, marginDragging, moveMargin, setHotMargin, startMargin } from './docMargins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -355,10 +356,10 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       {rightPanel && <LabsRail docked={docked} />}
       {pop === 'export' && <ExportPop editor={editor} format="png" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'Картинка сохранена' : 'На доске пока пусто'); }} />}
       {pop === 'pdf' && <ExportPop editor={editor} format="pdf" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'PDF сохранён' : 'На доске пока пусто'); }} />}
-      {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} />}
+      {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} onClose={() => setPop(null)} />}
       {pop === 'layers' && <LayersPop editor={editor} onClose={() => setPop(null)} style={popupStyle} side={placement?.side} />}
-      {pop === 'history' && <HistoryPop editor={editor} board={realBoard} onToast={setToast} style={popupStyle} side={placement?.side} />}
-      {pop === 'timer' && <TimerPop placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
+      {pop === 'history' && <HistoryPop onClose={() => setPop(null)} editor={editor} board={realBoard} onToast={setToast} style={popupStyle} side={placement?.side} />}
+      {pop === 'timer' && <TimerPop onClose={() => setPop(null)} placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
       {labs.swap && <SwapPop editor={editor} />}
       {labs.docx && <DocViewer editor={editor} />}
       <ContextMenu editor={editor} onToast={setToast} />
@@ -422,7 +423,7 @@ function ExportPop({ editor, format, onCancel, onDone }: { editor: Editor; forma
   );
 }
 
-function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | null }) {
+function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: Editor; anchor: RailAnchor | null }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const found = useMemo(() => findOnBoard(editor.shown(), q), [q, editor.board.getVersion()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -467,6 +468,7 @@ function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | nu
   return (
     <div ref={popRef} className="pop labs-pop search-pop" role="dialog" aria-label="Поиск по доске"
       data-rail-side={anchor ? railPopupPlacement(anchor, innerWidth).side : undefined} style={at}>
+      <PanelHeading title="Поиск по доске" onClose={onClose} />
       <div className="search-field">
         <Glyph id="search" className="search-icon" />
         <input ref={input} id="labs-search" type="search" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
@@ -494,14 +496,14 @@ function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | nu
   );
 }
 
-function TimerPop({ onStart, placement }: { onStart: (minutes: number) => void; placement: RailPopupPlacement | null }) {
+function TimerPop({ onStart, placement, onClose }: { onClose: () => void; onStart: (minutes: number) => void; placement: RailPopupPlacement | null }) {
   const [custom, setCustom] = useState('');
   const minutes = Number(custom.replace(',', '.'));
   const ok = minutes > 0 && minutes <= 180;
   return (
     <div className="pop labs-pop timer-pop" role="dialog" aria-label="Общий таймер" data-rail-side={placement?.side}
       style={placement ? { left: placement.left, right: placement.right } : undefined}>
-      <h3>Общий таймер</h3>
+      <PanelHeading title="Общий таймер" onClose={onClose} />
       <p className="muted">Отсчёт увидят все, кто сейчас на доске.</p>
       <div className="timer-presets">
         {[1, 3, 5, 10, 15].map((m) => <button key={m} className="btn" onClick={() => onStart(m)}>{m} мин</button>)}

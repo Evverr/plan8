@@ -1,3 +1,4 @@
+import { PanelHeading } from '../ui/PanelHeading';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Board } from '../model/board';
 import { WishlistPage } from './WishlistPage';
@@ -43,10 +44,7 @@ export function Discussion({ board }: { board: Board }) {
   return (
     <aside className="discussion" aria-label="Обсуждение" data-rail-side={placement?.side}
       style={placement ? { left: placement.left, right: placement.right } : undefined}>
-      <div className="discussion-head">
-        <h2>Обсуждение</h2>
-        <button className="discussion-close" title="Закрыть" aria-label="Закрыть" onClick={() => setDiscussionOpen(false)}>×</button>
-      </div>
+      <PanelHeading title="Обсуждение" onClose={() => setDiscussionOpen(false)} />
       <div className="discussion-body"><WishlistPage feed={feed} mode="discussion" /></div>
     </aside>
   );

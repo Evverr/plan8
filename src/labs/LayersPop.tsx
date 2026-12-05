@@ -1,3 +1,4 @@
+import { PanelHeading } from '../ui/PanelHeading';
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import type { Editor } from '../editor/editor';
 import { PanelIcon } from '../ui/PanelIcon';
@@ -42,8 +43,7 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
   }, [scrollToEnd, layers.length]);
   return (
     <div className="pop labs-pop layers-pop" role="dialog" aria-label="Слои" data-rail-side={side} style={style}>
-      <h3>Слои</h3>
-      <button className="layer-close" title="Закрыть" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
+      <PanelHeading title="Слои" onClose={onClose} />
       <div ref={list} className={`layers-list ${scrollHot ? 'scroll-hot' : ''}`}
         onDragOver={(e) => {
           if (!dragging) return;
