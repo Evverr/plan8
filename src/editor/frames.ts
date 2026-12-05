@@ -1,7 +1,7 @@
 import type { Board } from '../model/board';
 import type { Item, Link } from '../model/types';
 import type { Point, Rect } from '../canvas/geometry';
-import { FRAME_LABEL, boxOf, center, fromLocal, nearestSide, pointInRect, rectContains, toLocal } from '../canvas/geometry';
+import { FRAME_LABEL, boxOf, center, fromLocal, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
 import type { Scene, Theme } from '../canvas/renderer';
 import { frameButtons, type FrameButton } from '../model/frame';
 import { descendants, foldedAway } from '../model/mind';
@@ -51,8 +51,7 @@ export function clampFrameResize(frame: Item, items: Item[], proposed: { w: numb
 /** What a frame holds: what was put in it, or, in a frame from before frames kept a list,
  *  everything lying inside. */
 export function membersOf(board: Board, f: Item, items: Item[]): string[] {
-  if (f.members) return f.members.filter((id) => board.get(id));
-  return items.filter((i) => i.type !== 'frame' && rectContains(boxOf(f), boxOf(i))).map((i) => i.id);
+  return frameMemberIds(f, items).filter((id) => board.get(id));
 }
 
 /**

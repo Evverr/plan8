@@ -134,7 +134,18 @@ describe('frame title plaque', () => {
     expect(isDark('rgb(211, 216, 224)')).toBe(false);
   });
 
-  it('puts ordinary visible frame titles on the front layer, except the one being edited', () => {
+  it('paints nested plaques after their last content and before an unrelated task', () => {
+    const outer = item('outer', { members: ['inner'] });
+    const inner = item('inner', { members: ['content'] });
+    const content = item('content', { type: 'task' });
+    const other = item('other', { type: 'task' });
+    const empty = item('empty', { members: [] });
+    const layers = frame.frameTitleLayers([outer, inner, content, other, empty], null);
+    expect(layers.get(3)).toEqual([inner, outer]);
+    expect(layers.get(5)).toEqual([empty]);
+  });
+
+  it('selects ordinary visible frame titles, except the one being edited', () => {
     expect(frontTitles).toBeTypeOf('function');
     const plain = item('plain');
     const editing = item('editing');

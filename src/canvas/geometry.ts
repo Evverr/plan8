@@ -67,6 +67,13 @@ export const normRect = (a: Point, b: Point): Rect => ({
 export const rectsIntersect = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
+/** Older frames did not store membership. Use the same containment rule for moving and painting. */
+export function frameMemberIds(f: Item, items: Item[]): string[] {
+  if (f.members) return f.members;
+  const bounds = boxOf(f);
+  return items.filter((it) => it.type !== 'frame' && rectContains(bounds, boxOf(it))).map((it) => it.id);
+}
+
 export const rectContains = (outer: Rect, inner: Rect): boolean =>
   inner.x >= outer.x && inner.y >= outer.y &&
   inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h;

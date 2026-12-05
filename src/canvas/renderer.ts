@@ -9,7 +9,7 @@ import { audioProgress, clock } from './audio';
 import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindRoot, mindWay, mindFillKey, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
 import type { Point, Rect } from './geometry';
 import type { Guide } from './guides';
-import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, fittedFrameTitleWidth, frameAppearance, frameStrokeColor, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frontFrameTitles } from '../model/frame';
+import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, fittedFrameTitleWidth, frameAppearance, frameStrokeColor, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frameTitleLayers } from '../model/frame';
 import { COMPONENT_COLOR, firstInstance, instancePlus } from '../model/components';
 import { labOn } from '../labs/labs';
 import { mdCell } from '../labs/mdInline';
@@ -567,7 +567,7 @@ function drawSticky(ctx: CanvasRenderingContext2D, it: Item, px: number, dim: nu
   ctx.restore();
 }
 
-function drawFrameTitle(ctx: CanvasRenderingContext2D, it: Item, s: Scene): void {
+function drawFrameTitle(ctx: CanvasRenderingContext2D, it: Item, s: Scene, mask?: Path2D): void {
   if (!frameTitleVisible(s.cam.z)) return;
   const { theme, cam } = s, sc = it.sc ?? it.color ?? 'gray';
   const labelColor = sc === 'none' ? theme.line : sc === 'ink' ? theme.ink : frameStrokeColor(sc, theme.dim);
@@ -581,9 +581,10 @@ function drawFrameTitle(ctx: CanvasRenderingContext2D, it: Item, s: Scene): void
   label.w = fittedFrameTitleWidth(ctx.measureText(shown).width, label.w, cam.z);
   ctx.globalAlpha = 1;
   ctx.fillStyle = labelColor;
-  ctx.beginPath();
-  ctx.roundRect(label.x, label.y, label.w, label.h, 4 * scale);
-  ctx.fill();
+  const plaque = new Path2D();
+  plaque.roundRect(label.x, label.y, label.w, label.h, 4 * scale);
+  ctx.fill(plaque);
+  mask?.addPath(plaque, ctx.getTransform());
   ctx.fillStyle = isDark(labelColor) ? '#FFFFFF' : TEXT_COLORS.graphite;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -1514,7 +1515,7 @@ function outlineOn(path: Path2D, it: Item): void {
  * holding their ends, each group cut through all but those. Instances and components show no card of
  * their own, so nothing fades through them but what's in them.
  */
-function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect) {
+function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, titleMask?: Path2D) {
   const { cam, dpr, theme } = s;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const layer = (c: HTMLCanvasElement | null) => {
@@ -1586,6 +1587,14 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect) {
     gc.fill(over);
     lc.drawImage(groupLayer, 0, 0);
   }
+  // Links are composited last. Keep them off plaques without repainting over higher objects.
+  if (titleMask) {
+    lc.save();
+    lc.globalCompositeOperation = 'destination-out';
+    lc.fillStyle = '#000';
+    lc.fill(titleMask);
+    lc.restore();
+  }
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(linkLayer, 0, 0);
@@ -1644,7 +1653,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   const layers = branchLayers(s);
   const edges = layers.size ? branchEdges(s.items, s.get) : null;
   const now0 = performance.now(), lifted = s.live && s.lifted?.length ? new Set(s.lifted) : null;
-  for (let i = 0; i < s.items.length; i++) {
+  const titles = frameTitleVisible(cam.z) ? frameTitleLayers(s.items, s.editingId) : undefined;
+  const titleMask = titles?.size && s.links.length ? new Path2D() : undefined;
+  for (let i = 0; i <= s.items.length; i++) {
+    for (const frame of titles?.get(i) ?? []) {
+      if (lifted?.has(frame.id) || s.docDrop?.id === frame.id) continue;
+      const b = boxOf(frame);
+      if (!rectsIntersect({ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }, view)) continue;
+      ctx.save();
+      turned(ctx, frame, () => drawFrameTitle(ctx, frame, s, titleMask));
+      ctx.restore();
+    }
+    if (i === s.items.length) break;
     const it = s.items[i];
     if (edges) {
       const branches = layers.get(i);
@@ -1707,14 +1727,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.restore();
     }
   }
-  if (s.links.length) drawLinks(ctx, s, view);
-  // An ordinary frame's title is UI for that frame rather than its contents: keep it above every
-  // object and link in the frame. Lifted frames draw their title with their own tilted layer.
-  for (const it of frontFrameTitles(s.items, s.editingId)) {
-    if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
-    const b = boxOf(it), titleView = { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 };
-    if (rectsIntersect(titleView, view)) turned(ctx, it, () => drawFrameTitle(ctx, it, s));
-  }
+  if (s.links.length) drawLinks(ctx, s, view, titleMask);
   // Every component's tick, right of it: an instance in its place, the component put away.
   for (const it of s.items) {
     // (Its title being typed in too: done with it there and then.)

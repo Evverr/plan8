@@ -1,3 +1,4 @@
+import { frameMemberIds } from '../canvas/geometry';
 import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
 
 /**
@@ -96,12 +97,41 @@ export function frameTitleBox(it: Pick<Item, 'x' | 'y' | 'w'>, textWidth: number
 export const fittedFrameTitleWidth = (textWidth: number, availableWidth: number, zoom: number): number =>
   Math.min(availableWidth, textWidth + FRAME_TITLE_PAD * 2 * frameTitleScale(zoom));
 
-/** Ordinary frame titles are painted once more at the front of the scene, after their contents and
- *  links. Special frames own their titles, and the title being edited is the DOM field instead. */
+/** Special frames paint their own titles. The title being edited lives in the DOM. */
 export function frontFrameTitles(items: Item[], editingId: string | null): Item[] {
   const hidden = new Set(items.filter((it) => it.hid).map((it) => it.id));
   return items.filter((it) => it.type === 'frame' && !!it.text && it.id !== editingId && !it.hid && !(it.host && hidden.has(it.host))
     && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb);
+}
+
+/** Insert each plaque just after its highest visible descendant in the actual paint order. */
+export function frameTitleLayers(items: Item[], editingId: string | null): Map<number, Item[]> {
+  const layers = new Map<number, Item[]>();
+  const titles = frontFrameTitles(items, editingId);
+  if (!titles.length) return layers;
+  const byId = new Map(items.map((it, i) => [it.id, { it, i }]));
+  const ends = new Map<string, number>();
+  function end(id: string): number {
+    const cached = ends.get(id);
+    if (cached !== undefined) return cached;
+    const entry = byId.get(id);
+    if (!entry) return -1;
+    const { it, i } = entry;
+    if (it.hid || (it.host && byId.get(it.host)?.it.hid)) return -1;
+    if (it.type !== 'frame' || it.fold) return i;
+    ends.set(id, i); // Guard against cyclic membership in imported boards.
+    const last = frameMemberIds(it, items).reduce((top, child) => Math.max(top, end(child)), i);
+    ends.set(id, last);
+    return last;
+  }
+  // When nested frames end together, paint the outer plaque last.
+  for (const title of titles.reverse()) {
+    const index = end(title.id) + 1;
+    const batch = layers.get(index);
+    if (batch) batch.push(title);
+    else layers.set(index, [title]);
+  }
+  return layers;
 }
 
 export type FrameButton = 'peek';
