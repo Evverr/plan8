@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { DRAW_TOOLS, INK_RANGE, type Editor, type Pens, type PenTool, type Tool } from '../editor/editor';
-import { INK_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, MARKER_OPACITY } from '../model/types';
+import { useDarkTheme } from '../labs/theme';
+import { penColor } from '../editor/tools';
+import { resolveInk, INK_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, MARKER_OPACITY } from '../model/types';
 import { useLabs } from '../labs/labs';
 import { ERASER_SIZES, eraserStyle, setEraserStyle, subscribeEraser } from '../labs/eraseArea';
 import { useSyncExternalStore } from 'react';
@@ -44,7 +46,11 @@ export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; 
   const labs = useLabs(), pens0 = PENS.filter(([t]) => t !== 'nib' || labs.nib);
   const sort = useSortable('planx-order-draw', pens0.map(([t]) => t), 'y');
   const pen = tool === 'nib' ? 'pen' : tool === 'pen' || tool === 'marker' ? tool : null;
-  const set = pen ? pens[pen] : null;
+  const dark = useDarkTheme();
+  const set = pen === 'pen' ? {
+    ...pens.pen,
+    presets: pens.pen.presets.map((p, i) => ({ ...p, color: resolveInk(penColor(p, i), dark) })),
+  } : pen ? pens[pen] : null;
   // "Ластик кружком" (src/labs): its size, or whole lines.
   const eraser = useSyncExternalStore(subscribeEraser, eraserStyle);
   const erasing = tool === 'eraser' && labs.softEraser;

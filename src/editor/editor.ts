@@ -28,7 +28,7 @@ import { CLIP_MARK, onKeyDown, onPaste } from './keys';
 import { addMindNode, mindFit, refitMind, removeMindNode, undoMindNode, type MindAdd } from './mindOps';
 import { press } from './press';
 import { formatCells, pickCell, restOn, sameLine, setTableLines } from './tables';
-import { DEFAULT_PENS, isPoly, MIND_TOPIC, PENS_KEY, readPens, type InkStyle, type Pens, type PenTool, type Tool } from './tools';
+import { penColor, DEFAULT_PENS, isPoly, MIND_TOPIC, PENS_KEY, readPens, type InkStyle, type Pens, type PenTool, type Tool } from './tools';
 import { pushedBelow } from '../labs/textPush';
 import { arrowCopyAt, foldedIn } from '../labs/arrowCopy';
 import { holdZoomBox } from '../labs/zoomBox';
@@ -1156,7 +1156,8 @@ export class Editor {
 
   penStyle(tool: PenTool): InkStyle {
     const set = this.pens[tool];
-    return set.presets[set.active] ?? DEFAULT_PENS[tool].presets[0];
+    const style = set.presets[set.active] ?? DEFAULT_PENS[tool].presets[0];
+    return tool === 'pen' ? { ...style, color: penColor(style, set.active) } : style;
   }
 
   /** Picks a cell of the selected table (see tables.ts). */
@@ -1185,6 +1186,7 @@ export class Editor {
   }
 
   setPenStyle(tool: PenTool, i: number, patch: Partial<InkStyle>): void {
+    if (patch.color && tool === 'pen' && i === 0) patch = { ...patch, explicitColor: true };
     const presets = this.pens[tool].presets.map((p, j) => (j === i ? { ...p, ...patch } : p));
     this.pens = { ...this.pens, [tool]: { ...this.pens[tool], presets } };
     writeJSON(PENS_KEY, this.pens);

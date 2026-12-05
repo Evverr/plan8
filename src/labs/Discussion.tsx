@@ -27,8 +27,16 @@ export function Discussion({ board }: { board: Board }) {
   useEffect(() => {
     if (!on) return;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element)?.closest?.('.discussion textarea')) setDiscussionOpen(false); };
+    const outside = (e: PointerEvent) => {
+      if ((e.target as Element)?.closest?.('.discussion, [data-key="discussion"], [data-more-key="discussion"]')) return;
+      setDiscussionOpen(false);
+    };
+    window.addEventListener('pointerdown', outside, true);
     window.addEventListener('keydown', esc);
-    return () => window.removeEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('keydown', esc);
+    };
   }, [on]);
   if (!on) return null;
   const placement = railAnchor ? railPopupPlacement(railAnchor, innerWidth) : null;

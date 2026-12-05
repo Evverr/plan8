@@ -41,6 +41,27 @@ const docTableOut = async (p, T, scr) => {
 };
 
 export const checks = {
+  async 'default pen follows the canvas theme while drawing and after release'(p) {
+    const theme = dark => p.ev(`import('/src/labs/theme.ts').then(m => m.setDarkTheme(${dark}))`);
+    const pixel = async () => {
+      await sleep(180);
+      return p.ev(`(() => {
+        const c = document.querySelector('.board-canvas'), r = c.getBoundingClientRect();
+        return [...c.getContext('2d').getImageData((440-r.left)*c.width/r.width, (350-r.top)*c.height/r.height, 1, 1).data].slice(0,3).join();
+      })()`);
+    };
+    await theme(true);
+    await p.ev("planx.editor.setTool('pen')");
+    await p.mouse('mousePressed', 400, 350);
+    await p.mouse('mouseMoved', 480, 350);
+    await p.mouse('mouseMoved', 520, 350);
+    expect(await pixel(), 'light grey preview').toBe('219,219,219');
+    await p.mouse('mouseReleased', 520, 350);
+    expect(await pixel(), 'light grey stroke').toBe('219,219,219');
+    await theme(false);
+    expect(await pixel(), 'graphite on light canvas').toBe('33,33,33');
+  },
+
   async '"Код": its copy button copies the code; a block too small for its code scrolls it by the wheel'(p) {
     const text = Array.from({ length: 14 }, (_, i) => `const line${i} = "очень длинная строка кода номер ${i}, чтобы не влезла";`).join('\\n');
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
@@ -129,7 +150,13 @@ export const checks = {
     const d = await p.rect('.discussion'), rail = await p.rect('.labs-rail');
     expect(d.l >= 0 && d.r <= rail.l && d.t >= 0 && d.b <= 1300, 'beside the rail and on screen').toBe(true);
     expect(await p.ev(`!!document.querySelector('.discussion .wish-form')`), 'its board discussion form').toBe(true);
-    await p.click(await p.at('.discussion-close'));
+    await p.click(await p.at('.discussion-head h2'));
+    expect(!!await p.rect('.discussion'), 'stays open inside').toBe(true);
+    await p.click([200, 400]);
+    expect(!!await p.rect('.discussion'), 'closes on the canvas').toBe(false);
+    await p.click(await p.at('.labs-rail [data-key="discussion"]'));
+    expect(!!await p.rect('.discussion'), 'opens again').toBe(true);
+    await p.click(await p.at('.labs-rail [data-key="discussion"]'));
     await sleep(200);
     expect(!!(await p.rect('.discussion')), 'closed').toBe(false);
     await p.click(await p.at('.zoom button[aria-label="Комментарии на доске"]'));

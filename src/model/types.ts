@@ -365,6 +365,9 @@ export const FILLS: Record<string, string> = { ...LIGHT_COLORS, none: 'transpare
 export const INK_LIGHT_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, color]) => [`light-${key}`, color]);
 export const INK_STRONG_SWATCHES: Array<[string, string]> = STRONG_SWATCHES.map(([key, color], i) => [i === 0 ? 'ink' : key, color]);
 export const INK_EXTRA_SWATCH: [string, string] = ['light-extra', '#EFEFEF'];
+// The default pen and nib follow the canvas theme. Keep the original nib key readable.
+export const resolveInk = (color: string, dark: boolean) =>
+  (color === 'pen-auto' || color === 'nib-auto') ? (dark ? 'light-gray' : 'ink') : color;
 export const INK_COLORS: Record<string, string> = Object.fromEntries([...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH, ...INK_STRONG_SWATCHES]);
 
 /** Shape outlines use the same ten strong colours; `ink` remains an alias for old boards. */

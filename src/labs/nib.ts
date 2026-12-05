@@ -1,3 +1,5 @@
+import { darkThemeOn } from './theme';
+import { INK_COLORS, resolveInk } from '../model/types';
 import type { Editor } from '../editor/editor';
 import { flattenPath, samePoint, type PathNode, type Point } from '../canvas/geometry';
 import { drawNodes } from './paths';
@@ -105,8 +107,10 @@ export function drawNib(ctx: CanvasRenderingContext2D, ed: Editor): void {
   const ahead = pressing ? null : shut ? nodes[0] : sp ? (() => { const p = snapped(ed.toWorld(sp.x, sp.y), shiftDown); return { p, i: p, o: p }; })() : null;
   const s = flattenPath(ahead ? [...nodes, ahead] : nodes, false).map((p) => ed.toScreen(p));
   ctx.save();
-  ctx.strokeStyle = '#4DA3FF';
-  ctx.lineWidth = ed.penStyle('pen').size;
+  const style = ed.penStyle('pen');
+  const color = resolveInk(style.color, darkThemeOn());
+  ctx.strokeStyle = INK_COLORS[color] ?? color;
+  ctx.lineWidth = style.size;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();

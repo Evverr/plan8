@@ -1,3 +1,5 @@
+import { darkThemeOn } from '../labs/theme';
+import { resolveInk } from '../model/types';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -205,7 +207,8 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
     : [...(mind ? MIND_STROKES : STRONG_SWATCHES), NONE_SWATCH];
   const opacity = Number(same(target === 'fill' ? colorable.map((i) => String(fillOpacity(i))) : target === 'text' ? colorable.map((i) => String(i.to ?? 1))
     : strokable.map((i) => String(i.sc === 'none' ? 0 : i.so ?? 1))) ?? 1);
-  const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => i.color ?? 'ink'));
+  const darkInk = darkThemeOn();
+  const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => resolveInk(i.color ?? 'ink', darkInk)));
   const lines = inks.filter(i => i.sharp);
   const inkOpacity = <OpacitySlider editor={editor} value={Number(same(inks.map((i) => String(i.fo ?? (i.hl ? MARKER_OPACITY : 1)))) ?? 1)} onChange={(v) => editor.setOpacity('icon', v)} />;
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);

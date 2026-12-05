@@ -1,6 +1,6 @@
 import './compat';
 import type { Item, Link, LinkStyle, Side } from '../model/types';
-import { MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
+import { resolveInk, MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
 import { drawIcon } from '../icons/icons';
 import { drawEmoji } from '../emoji/emoji';
 import { drawPicture } from './pictures';
@@ -1262,10 +1262,11 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
  *  from one to the next); as opaque as it's set, a highlighter's by default see-through. */
 function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl, op, sharp }: InkStroke, theme: Theme, nodes?: PathNode[]) {
   if (!pts.length) return;
-  const c = color.startsWith('#') ? color : INK_COLORS[color];
+  const key = resolveInk(color, theme.dim < 1);
+  const c = key.startsWith('#') ? key : INK_COLORS[key];
   ctx.save();
   ctx.globalAlpha = op ?? (hl ? MARKER_OPACITY : 1);
-  ctx.strokeStyle = c ? shade(c, theme.dim) : theme.ink;
+  ctx.strokeStyle = key !== color ? c : c ? shade(c, theme.dim) : theme.ink;
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
