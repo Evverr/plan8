@@ -255,7 +255,7 @@ export function ContextMenu({ editor }: { editor: Editor }) {
         {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.nameDocument(one.id)))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
         {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
-        {row('Скопировать', run(() => editor.copy()))}
+        {row('Копировать', run(() => editor.copy()))}
         {paste}
         {styleRows}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}

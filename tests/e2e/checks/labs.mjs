@@ -486,7 +486,7 @@ export const checks = {
     expect(await edge('.tfmt'), 'answers at the text panel\'s very edge').toBe(true);
     await p.click(await p.at('.tfmt .item-menu'));
     await sleep(150);
-    expect((await rows()).includes('Скопировать'), 'the menu').toBe(true);
+    expect((await rows()).includes('Копировать'), 'the menu').toBe(true);
     expect(await p.ev(`planx.editor.editingId`), 'still typing').toBe(ids.c);
     expect(!!(await p.rect('.tfmt:not(.leaving)')), 'the panel staying').toBe(true);
     await p.escape();
@@ -497,7 +497,7 @@ export const checks = {
     // A row pressed does it, the typing over.
     await p.click(await p.at('.tfmt .item-menu'));
     await sleep(150);
-    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Скопировать').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Копировать').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(150);
     expect(await rows(), 'done: closed').toBe('');
     expect(await p.ev(`planx.editor.editingId`), 'typing over').toBe(null);
@@ -3526,7 +3526,7 @@ export const checks = {
     await sleep(200);
     expect(await p.ev('[...planx.editor.selection].join()'), 'picked').toBe(a[2]);
     expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its rows')
-      .toBe('Комментарий, Ссылка на объект, Скопировать, Вставить, Сделать компонентом, Скрыть объект, Удалить, Параметры');
+      .toBe('Комментарий, Ссылка на объект, Копировать, Вставить, Сделать компонентом, Скрыть объект, Удалить, Параметры');
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Удалить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     expect(await p.ev(`planx.board.get('${a[2]}') ?? null`), 'deleted').toBe(null);
     expect(await p.ev(`document.querySelectorAll('.context-menu').length`), 'and the menu gone').toBe(0);
@@ -3610,7 +3610,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 300); planx.board.add(e.newItem('rect', x, y, { id: 'r', w: 200, h: 120, text: 'Фигура' })); })()`);
     const r = await p.ev(`(() => { const i = planx.board.get('r'), s = planx.editor.toScreen({ x: i.x + 30, y: i.y + 30 }); return [s.x, s.y]; })()`);
     await right(r);
-    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Скопировать, Вставить, Копировать стиль, Вставить стиль, Сделать компонентом, Скрыть объект, Удалить, Параметры');
+    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Копировать, Вставить, Копировать стиль, Вставить стиль, Сделать компонентом, Скрыть объект, Удалить, Параметры');
     await pick('Параметры');
     expect(await p.ev(`!!document.querySelector('.params-pop .params-colors')`), 'the popup: colours').toBe(true);
     // In a small window what's in it scrolls inside: the popup itself stays, and its glass with it.
