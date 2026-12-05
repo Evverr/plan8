@@ -11,8 +11,8 @@
       .boot > div { display: grid; justify-items: center; transform: translateY(-10vh); gap: 18px; max-width: calc(100vw - 32px); text-align: center; }
       .boot img { width: 180px; max-width: 100%; height: auto; }
       .boot .dark-logo { display: none; }
-      .boot span { font: 500 14px/1.2 Inter, -apple-system, system-ui, sans-serif; opacity: .3; }
-      .boot i { top: 18px; width: 180px; max-width: 100%; height: 3px; border-radius: 2px; background: rgba(27, 33, 48, .1); overflow: hidden; position: relative; }
+      .boot span { position: relative; top: -2px; font: 500 14px/1.2 Inter, -apple-system, system-ui, sans-serif; opacity: .3; }
+      .boot i { top: 23px; width: 180px; max-width: 100%; height: 3px; border-radius: 2px; background: rgba(27, 33, 48, .1); overflow: hidden; position: relative; }
       .boot i::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: #3E7BFA; animation: boot 1.1s ease-in-out infinite; }
       @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
       :root[data-theme="dark"] .boot { background: #14171C; color: white; }
