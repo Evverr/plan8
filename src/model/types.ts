@@ -313,9 +313,10 @@ export const LIGHT_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key,
 export const STRONG_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key, , strong]) => [key, strong]);
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
+const STICKY_GRAY = '#f9f9f9';
 export const STICKY_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, hex]) =>
   key === 'graphite' ? [STICKY_DEFAULT, STICKY_DEFAULT] :
-  key === 'gray' ? [FRAME_DEFAULT_FILL, FRAME_DEFAULT_FILL] : [key, hex]);
+  key === 'gray' ? [STICKY_GRAY, STICKY_GRAY] : [key, hex]);
 export const LIGHT_COLORS: Record<string, string> = Object.fromEntries(LIGHT_SWATCHES);
 export const STRONG_COLORS: Record<string, string> = Object.fromEntries(STRONG_SWATCHES);
 
