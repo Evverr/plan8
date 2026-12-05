@@ -444,7 +444,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
             </>}
           </span>
         </a>
-        {!trash && <button type="button" className="card-star" aria-pressed={!!b.pinned}
+        {!trash && b.pinned && <button type="button" className="card-star"
           aria-label={favoriteLabel} title={favoriteLabel} onClick={toggleFavorite}><PanelIcon name="star" /></button>}
         {moreButton(key)}
         {menu === key && (
