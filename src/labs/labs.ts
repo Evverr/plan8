@@ -126,6 +126,7 @@ const LINE_TOOL_RESTORED = 'planx-line-tool-restored-v1';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
 const START_OFF: LabId[] = ['panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'headerMore', 'stillPops', 'lineEnd'];
+export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';
 const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
 /** What's switched off; anything not listed is on, so a new feature shows up switched on (but START_OFF). */

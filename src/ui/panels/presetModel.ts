@@ -1,3 +1,5 @@
+import { SETTINGS_LABS, defaultLabOn } from '../../labs/labs';
+import { defaultDarkTheme } from '../../labs/theme';
 import type { PanelSize } from './size';
 import {
   BUILTIN_PANEL_PRESET_IDS,
@@ -114,7 +116,13 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
   };
 }
 
-const advancedSnapshot = normalizePanelSnapshot(null);
+const settings = {
+  dark: defaultDarkTheme,
+  darkPanels: false,
+  zoomWithKey: false,
+  ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, defaultLabOn(id)])),
+};
+const advancedSnapshot = normalizePanelSnapshot({ settings });
 
 export const ADVANCED_PRESET: BuiltinPanelPreset = {
   id: 'advanced',
@@ -126,7 +134,7 @@ export const BASIC_PRESET: BuiltinPanelPreset = {
   id: 'basic',
   name: 'Базовый',
   snapshot: normalizePanelSnapshot({
-    size: 'l', glass: false, docked: false, rightPanel: false,
+    settings, size: 'l', glass: false, docked: false, rightPanel: false,
     numbers: { 'planx-topbar-priority': 1 },
   }),
 };

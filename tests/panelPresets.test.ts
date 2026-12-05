@@ -1,3 +1,4 @@
+import { SETTINGS_LABS } from '../src/labs/labs';
 import { describe, expect, it } from 'vitest';
 import {
   ADVANCED_PRESET,
@@ -26,8 +27,16 @@ describe('panel preset model', () => {
     expect(ADVANCED_PRESET.snapshot.rails).toEqual({ left: [...DEFAULT_LEFT_RAIL], right: [...DEFAULT_RIGHT_RAIL] });
   });
 
+  it('includes the theme and every settings switch in both built-ins', () => {
+    for (const { snapshot } of [BASIC_PRESET, ADVANCED_PRESET]) {
+      for (const key of ['dark', 'darkPanels', 'zoomWithKey', ...SETTINGS_LABS.map(l => l.id)]) {
+        expect(typeof snapshot.settings?.[key], key).toBe('boolean');
+      }
+    }
+  });
+
   it('keeps both switch states on save, overwrite and reload, without inventing old settings', () => {
-    const old = ADVANCED_PRESET.snapshot;
+    const old = normalizePanelSnapshot(null);
     expect(normalizePanelSnapshot(old).settings).toBeUndefined();
     const saved = requestPresetSave(parsePanelPresetFile(null), 'Работа', {
       ...old, settings: { dark: true, follow: false },

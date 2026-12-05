@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { panelRuntime, type PanelRuntime } from './panelState';
 import {
+  normalizePanelSnapshot,
   ADVANCED_PRESET,
   BASIC_PRESET,
   overwritePreset,
@@ -48,10 +49,6 @@ export interface PanelPresetControllerDeps {
   createId: () => string;
 }
 
-// First launch compares layout only. Built-ins have no saved switch overrides.
-const sameLayout = (a: PanelSnapshot, b: PanelSnapshot): boolean =>
-  JSON.stringify({ ...a, settings: undefined }) === JSON.stringify({ ...b, settings: undefined });
-
 export function createPanelPresetController({ runtime, storage, createId }: PanelPresetControllerDeps): PanelPresetController {
   let raw: string | null = null;
   try { raw = storage.getItem(PANEL_PRESETS_KEY); } catch { raw = null; }
@@ -61,7 +58,7 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   }
   let file: PanelPresetFile = parsePanelPresetFile(parsed);
   // Existing users keep their current customized layout as an unsaved state after this feature appears.
-  if (raw === null && !sameLayout(runtime.capture(), ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
+  if (raw === null && JSON.stringify(normalizePanelSnapshot(runtime.capture())) !== JSON.stringify(ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
   if (raw !== null && file.activeId) {
     const active = file.activeId === ADVANCED_PRESET.id ? ADVANCED_PRESET : file.activeId === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((preset) => preset.id === file.activeId);
     if (active) runtime.apply(active.snapshot);

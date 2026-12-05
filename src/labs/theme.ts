@@ -3,7 +3,8 @@ import { readText, writeText } from '../storage';
 import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 
 const saved = readText('planx-theme');
-let dark = saved === 'dark' || (saved !== 'light' && typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches);
+export const defaultDarkTheme = typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+let dark = saved === 'dark' || (saved !== 'light' && defaultDarkTheme);
 const listeners = new Set<() => void>();
 const show = () => {
   if (typeof document !== 'undefined') document.documentElement.dataset.theme = dark ? 'dark' : 'light';
