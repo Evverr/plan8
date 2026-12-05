@@ -2,6 +2,35 @@
 import { expect, sleep } from '../lib.mjs';
 
 export const checks = {
+  async 'favorites include recent boards and update when the star is removed'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await sleep(600);
+    const choose = async (label) => {
+      const found = await p.ev(`(() => {
+        const b = [...document.querySelectorAll('.shelf-page [role^="menuitem"]')].find(x => x.textContent.trim() === ${JSON.stringify(label)});
+        if (!b) return false;
+        b.click();
+        return true;
+      })()`);
+      expect(found, label).toBe(true);
+      await sleep(100);
+    };
+    const recent = '.shelf-recent .card .tile-more';
+    await p.ev(`document.querySelector('${recent}').click()`);
+    await choose('В избранное');
+    await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
+    await choose('Избранное');
+    const star = '.shelf-all-boards .card-star .pi';
+    expect(!!await p.rect(star), 'a recent favorite is also in the list').toBe(true);
+    await p.ev(`document.querySelector('.shelf-all-boards .card .tile-more').click()`);
+    await choose('Убрать из избранного');
+    expect(!!await p.rect(star), 'removed from favorites').toBe(false);
+    expect(!!await p.rect(recent), 'still in recent boards').toBe(true);
+    await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
+    await choose('По названию');
+    expect(!!await p.rect('.shelf-all-boards .card'), 'back to all boards').toBe(true);
+  },
+
   async 'one page for all: the shelf from a board by its logo, a board from the shelf, back by the browser, never loaded again'(p) {
     await p.ev(`planx.board.add(planx.editor.newItem('sticky', 0, 0, { id: 's', text: 'Здесь' }))`);
     const first = await p.ev('planx.conn.boardId ?? new URLSearchParams(location.search).get("board")');

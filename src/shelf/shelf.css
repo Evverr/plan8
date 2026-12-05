@@ -164,7 +164,9 @@
 .book-name { position: absolute; top: 141px; left: 12px; width: 126px; font: var(--weight-semibold) var(--type-small)/13px var(--ui); opacity: .74;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .book-meta { position: absolute; top: 170px; left: 12px; right: 10px; font: var(--weight-regular) var(--type-meta)/12px var(--ui); opacity: .4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-star { position: absolute; top: 14px; right: 14px; color: #e6a72d; font-size: var(--type-title); text-shadow: 0 1px 1px rgba(0, 0, 0, .2); }
+.card-star { position: absolute; top: 14px; right: 14px; }
+.card-star .pi, .shelf-sort-menu .favorite-icon { width: 20px; height: 20px; background: #e6a72d; }
+:root[data-theme="dark"] :is(.card-star .pi, .shelf-sort-menu .favorite-icon) { background: #f9ce56; }
 .card-new { background: none; box-shadow: none; }
 .page-placeholder { position: relative; display: block; width: 172px; height: 192px; }
 .page-placeholder-base { position: absolute; inset: 0; border-radius: 12px; background: #fff; opacity: .53; box-shadow: 0 4px 6px rgba(0, 0, 0, .06); }

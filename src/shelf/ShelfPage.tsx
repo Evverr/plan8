@@ -7,6 +7,7 @@ import { Folder, FolderPlaceholder, folderColor } from './Folder';
 import { FolderShelf } from './FolderShelf';
 import { PagePreview, PagePlaceholder, PAGE_COLORS, PAGE_COLOR_NAMES, pageColor } from './Page';
 import { HomeHeader } from './HomeHeader';
+import { PanelIcon } from '../ui/PanelIcon';
 import { ShelfSort } from './ShelfSort';
 import { HomePageView, PAGE_TITLES, type HomePage } from './Navigation';
 import arrowIcon from './assets/arrow-right.svg';
@@ -41,6 +42,7 @@ type Dialog =
 interface Toast { text: string; undo?: () => void }
 
 const SORT_KEY = 'planx-shelf-sort';
+const FAVORITES_KEY = 'planx-shelf-favorites';
 const MAX_FOLDERS = 5;
 const UNTITLED_FOLDER = 'Без названия';
 const cardDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' });
@@ -65,6 +67,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const folders = storedFolders.filter((f) => !!f.trashedAt === trash);
   const [purging, setPurging] = useState(false);
   const [query, setQuery] = useState('');
+  const [favorites, setFavorites] = useState(() => readText(FAVORITES_KEY) === '1');
+  useEffect(() => writeText(FAVORITES_KEY, favorites ? '1' : null), [favorites]);
   const [sort, setSort] = useState<SortBy>(() => (SORTS.some((s) => s.id === readText(SORT_KEY)) ? readText(SORT_KEY) as SortBy : 'opened'));
   const [dialog, setDialog] = useState<Dialog>(null);
   const [menu, setMenu] = useState<string | null>(null);
@@ -150,8 +154,10 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const scopeBoards = current ? all.filter((b) => where(b) === current.id) : all;
   const recentBoards = arrange(scopeBoards, '', 'opened', boardTime).slice(0, 4);
   const recentIds = new Set(recentBoards.map((b) => b.id));
+  const homeList = !current && !trash;
+  const favoritesOnly = homeList && favorites;
   const shownBoards = searching ? arrange(all, query, 'opened', boardTime)
-    : arrange(scopeBoards, '', sort, boardTime).filter((b) => sort !== 'opened' || !recentIds.has(b.id));
+    : arrange(scopeBoards, '', sort, boardTime).filter((b) => favoritesOnly ? b.pinned : sort !== 'opened' || !recentIds.has(b.id));
   const showFolderShelf = (!trash && !current) || levelFolders.length > 0;
   const folderLimit = () => setToast({ text: 'На одном уровне можно разместить не больше пяти папок' });
 
@@ -427,7 +433,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         <a className="card-cover" data-shelf-item={itemKey} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
           onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} title={`Открыть «${nameOf(b)}»`} {...dragFrom({ kind: 'board', id: b.id })}>
           <PagePreview color={b.color} thumb={thumb} />
-          {b.pinned && <span className="card-star" title="В избранном">★</span>}
+          {b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
           <span className="book-name" title={nameOf(b)}>{nameOf(b)}</span>
           <span className="book-meta">
             {searching ? pathText(where(b)) : <>
@@ -522,7 +528,11 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
                 : <div className="cards">{recentBoards.map(boardTile('recent'))}{newBoardTile}</div>}
             </section>
             <section className="shelf-all-boards">
-              <ShelfSort sort={sort} onSort={setSort} inFolder={!!current} />
+              <ShelfSort sort={sort} inFolder={!!current} favorites={favoritesOnly}
+                onFavorites={homeList ? () => setFavorites(!favorites) : undefined}
+                onSort={(value) => { setSort(value); if (homeList) setFavorites(false); }} />
+              {favoritesOnly && boards !== null && !shownBoards.length &&
+                <p className="shelf-none">Здесь пока нет досок. В меню доски выберите «В избранное».</p>}
               <div className="cards">{shownBoards.map(boardTile('here'))}</div>
             </section>
           </>}
