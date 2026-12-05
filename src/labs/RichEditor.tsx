@@ -3,7 +3,7 @@ import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { fontOf, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { remapLinks, setRun, type TextRun } from '../model/textLinks';
-import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
+import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setEmptyEditor, setLivePages, showPage, textArea } from './docPage';
 import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
@@ -471,6 +471,16 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       requestAnimationFrame(() => { toPage(); target = el.scrollTop; });
     }
     el.addEventListener('scroll', settle);
+    const updateHint = () => {
+      const empty = el.childNodes.length <= 1 && !el.textContent && !el.querySelector('.rich-obj, [data-k], [data-l]');
+      if (empty === el.classList.contains('show-doc-hint')) return;
+      el.classList.toggle('show-doc-hint', empty);
+      setEmptyEditor(id, empty);
+      editor.requestRender();
+    };
+    updateHint();
+    const hint = new MutationObserver(updateHint);
+    hint.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-k', 'data-l'] });
     // Numbered lists counted at each depth as they're changed (numberLists).
     numberLists(el);
     const counted = new MutationObserver(() => numberLists(el));
@@ -601,6 +611,8 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       el.removeEventListener('beforeinput', typedOver);
       el.removeEventListener('scroll', settle);
       counted.disconnect();
+      hint.disconnect();
+      setEmptyEditor(id, false);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('click', offObject);
       window.removeEventListener('pointerup', up);

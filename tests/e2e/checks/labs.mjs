@@ -1050,6 +1050,23 @@ export const checks = {
     expect(await p.ev(`!!document.querySelector('.stage-pop:not(.gone)')`), 'no menu once dragged').toBe(false);
   },
 
+  async 'empty document hint stays outside editable and saved text'(p) {
+    await p.ev(`planx.editor.dropItem('page', { x: 420, y: 500 })`);
+    await sleep(200);
+    const id = await p.ev(`planx.board.list().find(i => i.type === 'page').id`);
+    await p.ev(`planx.editor.startEditing('${id}', null, 'end')`);
+    await sleep(200);
+    const visible = () => p.ev(`!!document.querySelector('.rich-edit.show-doc-hint')`);
+    expect(await visible(), 'empty editor shows the hint').toBe(true);
+    expect(await p.ev(`document.querySelector('.rich-edit').textContent`), 'hint is not editable').toBe('');
+    await p.cdp('Input.insertText', { text: 'Текст' });
+    expect(await visible(), 'typing hides the hint').toBe(false);
+    await p.ev(`document.execCommand('selectAll'); document.execCommand('delete')`);
+    expect(await visible(), 'clearing restores the hint').toBe(true);
+    await p.ev(`document.querySelector('.rich-edit').blur()`);
+    expect(await p.ev(`planx.board.get('${id}').text`), 'hint is not saved').toBe('');
+  },
+
   async '"Документ": a sheet of A4 from the rail, its text from the top; what doesn\'t fit on a page goes on, the pager under it turning them'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 40, y: 20, z: 0.6 }; e.camChanged(); e.dropItem('page', { x: 300, y: 380 }); })()`);
     await sleep(200);

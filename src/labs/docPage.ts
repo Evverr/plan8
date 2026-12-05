@@ -373,6 +373,27 @@ export function docBoxAt(items: Item[], w: Point): { it: Item; at: number } | nu
 
 /** How many pages it has (one at least). */
 export const pageCount = (it: Item): number => Math.max(1, ...docLines(it).map((l) => l.page + 1));
+// The editor holds uncommitted text. Draw the hint on the live canvas only,
+// behind the transparent empty editor, so it never becomes selectable content.
+const emptyEditors = new Set<string>();
+export function setEmptyEditor(id: string, empty: boolean): void {
+  if (empty) emptyEditors.add(id);
+  else emptyEditors.delete(id);
+}
+
+export function needsDocHint(it: Item, editing: boolean): boolean {
+  return editing ? emptyEditors.has(it.id) : !it.text && !it.rs?.some(r => r.o || r.k || r.l);
+}
+
+export function drawDocHint(ctx: CanvasRenderingContext2D, it: Item, dark: boolean): void {
+  const ink = dark ? '#858B95' : '#B5B5B5';
+  const hint: Item = {
+    ...it, id: 'doc-placeholder', text: 'Заголовок\nЗдесь будет находиться текст',
+    rs: [{ s: 0, e: 1, h: 1 }], links: undefined, tc: undefined, to: 1, ta: 'left', fw: 400, fi: false,
+  };
+  drawDocPage(ctx, hint, 0, { ink, link: ink, tint: () => ink });
+}
+
 /** How many pages a sheet being typed in has as it's typed (its pager counting them as they come, before
  *  it's done with), by id. */
 const livePages = new Map<string, number>();

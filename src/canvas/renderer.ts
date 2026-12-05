@@ -22,7 +22,7 @@ import { drawForm } from '../labs/formObject';
 import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../labs/header';
 import { drawPoll } from '../labs/poll';
 import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox } from '../labs/kanban';
-import { drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
+import { drawDocHint, needsDocHint, drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
 import { pageFlip } from '../labs/pageSwipe';
 import { drawPadHolder, padSticker } from '../labs/stickyPad';
 import { drawTaskCard, oneLine, TASK_RAD, taskShown } from './task';
@@ -787,7 +787,9 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       // (Being typed in: its pages as they come, «Документ».)
       const of = pagerCount(it), n = pageShown(it, of);
       // (Its letters while they come out 4 px at least, 25% at its usual size; smaller, its skeleton.)
-      if (!editing && (it.fs ?? 16) * s.cam.z >= DOC_SKELETON) {
+      if (s.live && needsDocHint(it, editing)) {
+        drawDocHint(ctx, it, theme.dim < 1);
+      } else if (!editing && (it.fs ?? 16) * s.cam.z >= DOC_SKELETON) {
         // (Its page turned by a swipe, «Листать документ правой кнопкой»: the one before going out, its own coming in.)
         const flip = pageFlip(it.id);
         drawDocPage(ctx, it, flip?.page ?? n, {
