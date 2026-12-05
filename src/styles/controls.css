@@ -100,10 +100,10 @@ textarea::-webkit-resizer {
 }
 :is(.shelf-search, .search-field):focus-within .search-lens { opacity: .9; }
 :is(.shelf-search, .search-field) input::-webkit-search-cancel-button { display: none; }
-.search-clear { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: #333; opacity: .34; cursor: pointer; }
-.search-clear > .pi { width: 24px; height: 24px; background: currentColor; }
+:is(.search-clear, .preset-delete) { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: #333; opacity: .34; cursor: pointer; }
+:is(.search-clear, .preset-delete) > .pi { width: 24px; height: 24px; background: currentColor; }
 :is(.shelf-search, .search-field):focus-within .search-clear { opacity: .55; }
-:root[data-theme="dark"] .search-clear { color: #fff; }
+:root[data-theme="dark"] :is(.search-clear, .preset-delete) { color: #fff; }
 .search-field .search-clear { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); color: var(--field-ink); }
 .search-pop .search-field input { padding-right: 40px; }
 .search-pop .search-field:has(.search-clear) input { padding-right: 66px; }

@@ -59,7 +59,8 @@
 .home-menu.board-menu { left: auto; right: -10px; top: calc(100% + var(--s12) - 8px); background-color: var(--surface); }
 :root[data-glass] .home-menu.board-menu { background-color: var(--surface) !important; }
 :root[data-glass] .home-menu.board-menu::before { display: none; }
-.home-sort-check { position: absolute; left: calc(100% + var(--s4)); }
+.home-sort-check { position: absolute; right: 0; }
+.shelf-sort-menu .favorite-icon { margin-left: calc(var(--menu-label-gap) - var(--s11)); }
 .shelf-sort-heading { position: relative; margin-bottom: 25px; width: fit-content; }
 .shelf-sort-heading:has(.shelf-sort-menu), .wish-more-wrap:has([role="menu"]) { z-index: 20; }
 .shelf-sort-heading .shelf-title { margin: 0; }

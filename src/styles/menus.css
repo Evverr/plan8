@@ -10,9 +10,9 @@
    Inter 13 text 11px apart, 14px between rows, a faint line between groups; under its button,
    6px below the top bar. */
 .menu-wrap { position: relative; display: flex; }
-/* As wide as its longest row: as much room after its text as before it, the icon's included (--menu-pad-r). */
+/* Keep the label gap separate from the outer inset and the trailing controls. */
 .board-menu { position: absolute; left: round(calc(-6px * var(--k)), 1px); top: calc(100% + var(--s12)); z-index: 7; width: max-content; box-sizing: border-box;
-  --menu-pad-r: calc(var(--s14) + var(--e24) + var(--s11));
+  --menu-pad-r: var(--s14); --menu-label-gap: 24px; --menu-tail: 0px;
   display: flex; flex-direction: column; gap: 0; padding: var(--s7) var(--menu-pad-r) var(--s11) var(--s14);
   background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 6px rgba(0, 0, 0, .15); }
 .menu-item { position: relative; width: 100%; }
@@ -25,8 +25,7 @@
 .menu-row { box-sizing: border-box; min-height: var(--e38); padding: var(--s7) 0; }
 /* A menu without icons sits 4px further in; in one with some, a row without lines its text up with
    theirs (an icon's 24px and the 11px after it). */
-/* (Without icons: twice the room after its text as before it.) */
-.board-menu.plain { padding-left: var(--s18); --menu-pad-r: calc(var(--s18) * 2); }
+.board-menu.plain { padding-left: var(--s18); --menu-pad-r: var(--s18); }
 .menu-row.indent { padding-left: var(--s35); }
 /* Rows touch (the 14px between them is 7px of each), so the pointer lights them up edge to edge. */
 .menu-more { position: absolute; right: calc(var(--s13) - var(--menu-pad-r)); top: var(--s8); width: 24px; height: 24px; background: var(--fmt-ink);
@@ -35,14 +34,16 @@
 /* A line between groups: a little further in from the menu's left side than its rows, the same from its right. */
 .menu-line { flex: none; height: 1px; margin: var(--s4) calc(var(--s14) + var(--s2) - var(--menu-pad-r)) var(--s4) var(--s2); background: #6E6E6E; opacity: .1; }
 .board-menu.plain .menu-line { margin-right: calc(var(--s18) + var(--s2) - var(--menu-pad-r)); }
-/* A menu with switches or dots at its rows' ends: those make its right edge, the usual room after them
-   (not as much as before the text), 20 between a switch and the longest row's text, 30 for dots. */
-.board-menu:has(> .menu-item > .menu-row > :is(.menu-switch, .size-dots)) { --menu-pad-r: var(--s18); }
-.menu-row > span:has(+ .menu-switch) { margin-right: calc(var(--s20) - var(--s11)); }
-.menu-row > span:has(+ .size-dots) { margin-right: calc(var(--s20) + var(--s10) - var(--s11)); }
+/* Reserve the same trailing column even when the longest row has no arrow or check. */
+.board-menu:has(> .menu-item > .menu-row > .menu-more), .board-menu.shelf-sort-menu { --menu-tail: 24px; }
+.board-menu > .menu-item > .menu-row:not(.task-check):not(:has(> :is(.menu-switch, .size-dots, .menu-input, .menu-x))) {
+  padding-right: calc(var(--menu-label-gap) + var(--menu-tail));
+}
+.menu-row > span:has(+ :is(.menu-switch, .size-dots, .menu-input)) { margin-right: calc(var(--menu-label-gap, 24px) - var(--s11)); }
 .menu-row.has-hint { gap: 0; }
 .menu-row.has-hint > span:first-child { margin-right: var(--s6); }
-.menu-row.has-hint > .menu-switch { margin-left: var(--s10); }
+.menu-row.has-hint > .menu-switch { margin-left: auto; }
+.menu-row.has-hint > .hint-button { margin-right: var(--menu-label-gap); }
 /* The switch: a 24×14 track, grey with the knob at its left, blue with it at its right when on. */
 .menu-switch { position: relative; flex: none; margin-left: auto; width: var(--e24); height: var(--e24); }
 /* The panels' size: three dots at the row's end (a stand-in till they're drawn), the chosen one blue. */
@@ -66,7 +67,8 @@
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
 .hint-pop p { margin: 0; font: var(--weight-regular) var(--panel-type-menu)/1.45 var(--ui); white-space: normal; overflow-wrap: anywhere; }
 /* A further level opens beside its row, 3px over the menu's edge, its first row level with it. */
-.board-menu.sub { left: calc(100% + var(--s15)); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
+.board-menu > .menu-item { --submenu-offset: calc(var(--menu-pad-r) - 3px); }
+.board-menu.sub { left: calc(100% + var(--submenu-offset, var(--s15))); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
 /* Where the screen ends, it opens to the left instead, 3px over the menu's other edge. */
 .board-menu.sub.leftward { left: auto; right: calc(100% + var(--s11)); }
 .board-menu.plain > .menu-item > .board-menu.sub.leftward { right: calc(100% + var(--s15)); }

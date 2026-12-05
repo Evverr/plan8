@@ -142,7 +142,7 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 .board-menu.task-pop { position: fixed; min-width: var(--e220, 220px); }
 .task-pop .menu-row.on { color: var(--fmt-on-ink); }
 /* The task's menu, and choice menus that use its ticks at the right of a row. */
-:is(.task-pop, .check-menu) .menu-row.task-check { justify-content: space-between; gap: var(--s20); }
+:is(.task-pop, .check-menu) .menu-row.task-check { justify-content: space-between; gap: var(--menu-label-gap); }
 /* (Its ticks at the right, 10 from its edge, not the room the other menus keep there for an arrow.) */
 .board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu { --menu-pad-r: var(--s10); padding-left: var(--s16); padding-bottom: var(--s9); }
 /* (Its rows lit under the pointer from its very left edge, as its padding is.) */
@@ -150,12 +150,10 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 :is(.task-pop, .check-menu) .menu-row.task-check.on { color: var(--ink); }
 :is(.task-pop, .check-menu) .menu-row.task-check .pi { width: var(--e24); height: var(--e24); background: var(--fmt-on-ink); }
 .preset-menu-item .task-check > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.preset-menu-item.deletable .task-check > span { margin-right: var(--s32); }
+.check-menu:has(> .preset-menu-item.deletable) > .menu-item > .task-check > span { margin-right: 28px; }
 .preset-menu-item .task-check > .pi { flex: none; }
-.preset-delete { position: absolute; z-index: 1; right: var(--s28); top: 50%; translate: 0 -50%; width: var(--e24); height: var(--e24); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: transparent; cursor: pointer; }
-.preset-delete:hover { background: var(--fmt-hover); }
-.preset-delete .pi { width: var(--s16); height: var(--s16); background: var(--icon-faint); }
-.preset-delete:hover .pi { background: var(--menu-ink); }
+.preset-delete { position: absolute; z-index: 1; right: calc(var(--e24) + 4px); top: 50%; translate: 0 -50%; }
+.preset-delete:is(:hover, :focus-visible) { opacity: .55; }
 .task-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: var(--weight-semibold) var(--type-small) var(--ui); font-style: normal; }
 .task-pop :is(.task-name, .task-due) { display: block; width: 100%; box-sizing: border-box; margin: var(--s6) 0; padding: var(--s7) var(--s10); border: 1px solid var(--line); border-radius: var(--s8); background: transparent; color: var(--ink); font: var(--weight-regular) var(--panel-type-body) var(--ui); outline: none; }
 .task-pop :is(.task-name, .task-due):focus { border-color: var(--fmt-on-ink); }
