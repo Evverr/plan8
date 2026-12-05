@@ -18,7 +18,7 @@ describe('panel preset model', () => {
     expect(ADVANCED_PRESET.snapshot).toMatchObject({ size: 's', glass: true, docked: true, rightPanel: true });
     expect(BASIC_PRESET).toMatchObject({ id: 'basic', name: 'Базовый' });
     expect(BASIC_PRESET.snapshot).toMatchObject({ size: 'l', glass: false, docked: false, rightPanel: false });
-    expect(BASIC_PRESET.snapshot.numbers).toEqual(ADVANCED_PRESET.snapshot.numbers);
+    expect(BASIC_PRESET.snapshot.numbers).toEqual({ ...ADVANCED_PRESET.snapshot.numbers, 'planx-topbar-priority': 1 });
     expect(BASIC_PRESET.snapshot.orders).toEqual(ADVANCED_PRESET.snapshot.orders);
     expect(BASIC_PRESET.snapshot.rails).toEqual(ADVANCED_PRESET.snapshot.rails);
     expect(PANEL_NUMBER_KEYS.every((key) => ADVANCED_PRESET.snapshot.numbers[key] === null)).toBe(true);

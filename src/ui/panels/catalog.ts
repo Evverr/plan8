@@ -3,6 +3,7 @@ export const PANEL_NUMBER_KEYS = [
   'planx-topbar-x',
   'planx-topbar-w',
   'planx-topbar-low',
+  'planx-topbar-priority',
   'planx-zoom-x',
   'planx-zoom-w',
   'planx-zoom-high',

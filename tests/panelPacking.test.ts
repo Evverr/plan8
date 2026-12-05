@@ -40,3 +40,18 @@ it('keeps adjacent rails clear of each other and both bars at every corner', () 
     for (const height of [800, 320, 210, 800]) check(items, 480, height);
   }
 });
+
+it('keeps the preferred top-left corner and restores the rail when height returns', () => {
+  const basic: Wish[] = [
+    { id: 'topbar', side: 'top', at: 'start', inset: 12, thickness: 52, lengths: [160, 466], preferStart: true },
+    { id: 'rail', side: 'left', at: 'center', inset: 12, thickness: 54, lengths: [100, 530, 757] },
+  ];
+  const tall = check(basic, 1200, 1100);
+  expect(tall.rail.length).toBe(757);
+  const short = check(basic, 1200, 800);
+  expect(short.topbar.at).toBe(12);
+  expect(short.rail.length).toBe(530);
+  expect(short.rail.at).toBeGreaterThanOrEqual(76);
+  expect(check(basic, 1200, 1100)).toEqual(tall);
+  expect(check(basic, 1200, 150).topbar.at).toBeGreaterThan(12);
+});

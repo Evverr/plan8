@@ -1,5 +1,5 @@
 export type Side = 'top' | 'bottom' | 'left' | 'right';
-export type Wish = { id: string; side: Side; inset: number; thickness: number; at: number | 'start' | 'end' | 'center'; lengths: number[] };
+export type Wish = { id: string; side: Side; inset: number; thickness: number; at: number | 'start' | 'end' | 'center'; lengths: number[]; preferStart?: boolean };
 export type Slot = { at: number; length: number; inset: number };
 type Plan = { cost: number; slots: Record<string, Slot> };
 const horizontal = (p: Wish) => p.side === 'top' || p.side === 'bottom';
@@ -32,6 +32,7 @@ function row(items: Wish[], size: number, lo: number, hi: number, gap: number): 
 
 export function packPanels(items: Wish[], width: number, height: number): Plan['slots'] {
   const sides: Side[] = ['top', 'bottom', 'left', 'right'];
+  const preferred = items.find(p => p.preferStart);
   const groups = sides.map(side => items.filter(p => p.side === side));
   const depth = groups.map(g => Math.max(0, ...g.map(p => p.inset + p.thickness)));
   // Each corner belongs either to its horizontal or to its vertical edge.
@@ -45,13 +46,20 @@ export function packPanels(items: Wish[], width: number, height: number): Plan['
         bits & 1 && depth[j] ? depth[j] + gap : pad,
         size - (bits & 2 && depth[j + 1] ? depth[j + 1] + gap : pad), gap));
     });
+    // In Basic, reserve the top-left corner before comparing how many buttons fit.
+    // If even a collapsed rail cannot fit below it, keep the collision-free fallback.
     let best: Plan | undefined;
+    let leastShift = Infinity;
     for (let mask = 0; mask < 16; mask++) {
       const indices = [mask & 3, mask >> 2, 3 - ((mask & 1) | ((mask >> 1) & 2)), 3 - (((mask >> 1) & 1) | ((mask >> 2) & 2))];
       const rows = options.map((o, i) => o[indices[i]]);
       if (!rows.every((r): r is Plan => !!r)) continue;
       const cost = rows.reduce((sum, r) => sum + r.cost, 0);
-      if (!best || cost < best.cost) best = { cost, slots: Object.assign({}, ...rows.map(r => r.slots)) };
+      const shift = preferred ? rows[sides.indexOf(preferred.side)].slots[preferred.id].at : 0;
+      if (!best || shift < leastShift || (shift === leastShift && cost < best.cost)) {
+        leastShift = shift;
+        best = { cost, slots: Object.assign({}, ...rows.map(r => r.slots)) };
+      }
     }
     if (best) return best.slots;
   }

@@ -27,6 +27,7 @@ export interface BarSetup {
  */
 export function useBar(sort: ReturnType<typeof useSortable>, s: BarSetup) {
   const { ref } = sort;
+  const [topPriority] = usePanelNumber('planx-topbar-priority');
   const [x, setX] = usePanelNumber(s.keys.x);
   const [w, setW] = usePanelNumber(s.keys.w);
   const [far, setFar] = usePanelNumber(s.keys.far);
@@ -61,6 +62,7 @@ export function useBar(sort: ReturnType<typeof useSortable>, s: BarSetup) {
     if (!el || !el.offsetHeight || !widths.length) return null;
     const lengths = widths.filter(n => w === null || n <= Math.ceil(w));
     return { id: s.name, side: onTop ? 'top' : 'bottom', inset, thickness: el.offsetHeight,
+      preferStart: !!topPriority && s.name === 'topbar' && onTop && (x === null || x <= EDGE),
       at: x ?? (s.from === 'right' ? 'end' : 'start'), lengths: lengths.length ? lengths : [widths[0]] };
   });
 

@@ -125,7 +125,10 @@ export const ADVANCED_PRESET: BuiltinPanelPreset = {
 export const BASIC_PRESET: BuiltinPanelPreset = {
   id: 'basic',
   name: 'Базовый',
-  snapshot: { ...normalizePanelSnapshot(advancedSnapshot), size: 'l', glass: false, docked: false, rightPanel: false },
+  snapshot: normalizePanelSnapshot({
+    size: 'l', glass: false, docked: false, rightPanel: false,
+    numbers: { 'planx-topbar-priority': 1 },
+  }),
 };
 
 const foldedName = (name: string) => name.trim().toLocaleLowerCase('ru-RU');

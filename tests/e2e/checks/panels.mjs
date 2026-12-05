@@ -209,6 +209,21 @@ export const checks = {
     expect(!!await p.rect('.confirm'), 'delete asks for confirmation').toBe(true);
   },
 
+  async 'Basic keeps the top bar on the left when the tool rail needs more space'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    const resize = async (height) => {
+      await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(450);
+      const top = await p.rect('.topbar'), rail = await p.rect('.tools');
+      expect(top.l, 'top bar keeps its left margin').toBe(12);
+      expect(rail.t >= top.b + 12, 'rail stays below the bar').toBe(true);
+      return p.rail();
+    };
+    const tall = await resize(1200);
+    expect((await resize(520)).more, 'extra tools under more').toBe(true);
+    expect((await resize(1200)).n, 'tools return').toBe(tall.n);
+  },
+
   async 'reset restores the advanced docked panels after applying Basic'(p) {
     await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await sleep(400);
