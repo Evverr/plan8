@@ -15,7 +15,7 @@ const PENS: Array<[Tool, PanelIconName, string]> = [
   ['marker', 'highlighter', 'Маркер (M)'],
   ['eraser', 'eraser', 'Ластик (E)'],
   // "Перо" (src/labs), while it's switched on.
-  ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter или двойной клик — линия'],
+  ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter, двойной клик или повторное касание последней точки — линия'],
 ];
 
 /** How opaque a pen's lines come out unless set otherwise. */

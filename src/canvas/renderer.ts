@@ -902,7 +902,7 @@ function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
       // half as far from white as it would at the circle's strength.
       ctx.globalAlpha = (hot ? 1 : 0.75) * s.plusFade;
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = (hot ? 2 : 1.5) / cam.z;
+      ctx.lineWidth = (hot ? 2 : 1.5) * b.r / 9;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();

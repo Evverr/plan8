@@ -117,6 +117,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     const grip = penGripAt(ed, picked, w);
     if (grip) { pressPenGrip(ed, picked, grip, w); return; }
   }
+  // A path handle can sit over empty canvas. Give it the touch before starting a pan.
+  if (ed.byFinger && ed.tool === 'select' && !ed.spaceDown && !zoomBoxHeld() && nodeEditing() && pressNode(ed, sp, w)) return;
   if (ed.byFinger) {
     const side = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
       && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
@@ -242,6 +244,8 @@ export function press(ed: Editor, e: PointerEvent): void {
   const ring = ed.byFinger ? touchRing : e.button === 0 && !ed.editingId ? ringAt(ed, w) : null;
   const ringKey = ring ? `ring:${ring.id}:${ring.way}` : null;
   const plusDistance = plus ? Math.hypot(w.x - plus.x, w.y - plus.y) : Infinity;
+  // At low zoom the enlarged touch target of the plus can cover the adjacent count.
+  if (ed.byFinger && plus && plusDistance > plus.r && foldBadgeAt(ed, w, 0)) plus = null;
   // An exposed ring replaces the nearby plus. Otherwise keep a visible plus tappable.
   if (ring && ringKey && (previousRing === ringKey || (ring.d < plusDistance && !(ed.byFinger && plus && plusDistance <= plus.r)))) {
     if (ed.byFinger) {

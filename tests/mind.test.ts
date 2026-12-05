@@ -242,6 +242,11 @@ describe('mind map: folding a node\'s branches away', () => {
     // At 4× zoom the badge doubles on screen. At ¼ zoom it halves.
     expect(foldBadge(a, 'right', 4, 3).h * 4).toBe(36);
     expect(foldBadge(a, 'right', 0.25, 3).h * 0.25).toBe(9);
+    for (const z of [0.1, 0.25, 1, 4, 12]) {
+      const plus = mindButtons(a, get, z)[0], badge = foldBadge(a, 'right', z, 3, 1);
+      expect(plus.r * 2).toBeCloseTo(badge.h);
+      expect((badge.x - badge.w / 2 - plus.x - plus.r) * z).toBeCloseTo(4);
+    }
   });
 });
 

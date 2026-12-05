@@ -41,7 +41,9 @@ export class TouchInput {
       const along = Math.abs(horizontal ? w.y - edge.y : w.x - edge.x) * zoom;
       const extent = Math.hypot(tip.x - edge.x, tip.y - edge.y) * zoom;
       const distance = Math.hypot(along, Math.max(0, -depth, depth - extent));
-      if (depth < -8 || distance > this.reach(0) || distance >= best) continue;
+      // Allow a fingertip to land just inside the outline, but leave the centre free to drag.
+      const inward = Math.min(20, 3 + (horizontal ? box.w : box.h) * zoom / 4);
+      if (depth < -inward || distance > 22 || distance >= best) continue;
       // Prefer a closer corner handle where the two finger targets overlap.
       if (corner < distance) continue;
       best = distance;

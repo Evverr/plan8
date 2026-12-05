@@ -46,6 +46,12 @@ export function nibPress(ed: Editor, w: Point, sp: Point, shift: boolean): void 
   lastClick = { t: twice ? 0 : now, x: sp.x, y: sp.y };
   if (ed.selection.size) ed.setSelection([]);
   if (twice && nodes) { finishNib(ed); return; }
+  // A second tap on the last corner finishes an open path, even after a pause.
+  if (ed.byFinger && nodes && nodes.length >= 2) {
+    const last = ed.toScreen(nodes[nodes.length - 1].p), first = ed.toScreen(nodes[0].p);
+    const d = Math.hypot(sp.x - last.x, sp.y - last.y);
+    if (d <= 16 && d < Math.hypot(sp.x - first.x, sp.y - first.y)) { finishNib(ed); return; }
+  }
   if (closing(ed, sp)) pressing = { index: 0, closing: true, from: sp, dragged: false };
   else {
     const p = snapped(w, shift);

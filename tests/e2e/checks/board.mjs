@@ -950,7 +950,7 @@ export const checks = {
     try {
       await tap(380, 320);
       expect(await p.ev("planx.editor.selection.has('a')"), 'tap selects').toBe(true);
-      await tap(462, 320);
+      await tap(448, 320);
       expect(await p.ev('planx.editor.touch.expanded'), 'ball stays out after lifting finger').toBe('right');
       expect(await p.ev('planx.board.list().length'), 'no copy').toBe(3);
       await drag(478, 320, 710, 320);
@@ -963,6 +963,15 @@ export const checks = {
       await tap(600, 520);
       expect(await p.ev('planx.editor.selection.size'), 'blank tap deselects').toBe(0);
       expect(await p.ev('planx.editor.touch.expanded'), 'clears the ball').toBe(null);
+
+      await p.ev("planx.editor.setTool('nib')");
+      await tap(540, 460);
+      await tap(740, 460);
+      await sleep(450);
+      await tap(748, 466);
+      expect(await p.ev('planx.editor.tool'), 'tap the last point to finish').toBe('select');
+      await drag(640, 474, 640, 540);
+      expect(await p.ev("!!planx.board.list().find(i => i.type === 'ink')?.bends?.[0]"), 'finger can grab the bend near its dot').toBe(true);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
     }

@@ -193,8 +193,7 @@ export function offComponent(ed: Editor, w: Point, hit: Item | null): boolean {
 }
 
 /** The folded mind map node whose count is under the point, picked or not, and the way it's on. */
-export function foldBadgeAt(ed: Editor, w: Point): { id: string; way: Way } | null {
-  const pad = ed.reach(4);
+export function foldBadgeAt(ed: Editor, w: Point, pad = ed.reach(4)): { id: string; way: Way } | null {
   for (const [id, ways] of ed.folded()) {
     const it = ed.board.get(id);
     if (!it || ed.hidden().has(id) || !zoomShows('fold', ed.cam.z, ed.selection.has(id))) continue;

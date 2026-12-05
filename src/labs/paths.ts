@@ -84,7 +84,7 @@ function hasGrips(it?: Item): it is Item {
 export function penGripAt(ed: Editor, it: Item | undefined, w: Point): Grip | undefined {
   if (!hasGrips(it) || editing === it.id) return;
   const local = toLocal(it, w);
-  let closest: Grip | undefined, distance = 8 / ed.cam.z;
+  let closest: Grip | undefined, distance = ed.reach(8);
   for (const grip of grips(it)) {
     const d = Math.hypot(grip.p.x - local.x, grip.p.y - local.y);
     if (d < distance) { closest = grip; distance = d; }
@@ -131,13 +131,16 @@ export function stopNodeEdit(ed: Editor): void {
 
 /** What of the path being changed is at screen point `sp`: a handle (of a smooth corner) or a corner. */
 function partAt(ed: Editor, it: Item, sp: Point): { index: number; part: 'p' | 'i' | 'o' } | null {
-  const nodes = nodesOf(it), near = (q: Point) => { const s = ed.toScreen(q); return Math.hypot(s.x - sp.x, s.y - sp.y) <= 7; };
-  for (const [index, n] of nodes.entries()) {
-    if (!samePoint(n.o, n.p) && near(n.o)) return { index, part: 'o' };
-    if (!samePoint(n.i, n.p) && near(n.i)) return { index, part: 'i' };
+  let best: { index: number; part: 'p' | 'i' | 'o' } | null = null;
+  let distance = ed.touch.reach(7);
+  for (const [index, n] of nodesOf(it).entries()) {
+    for (const part of ['p', 'i', 'o'] as const) {
+      if (part !== 'p' && samePoint(n[part], n.p)) continue;
+      const s = ed.toScreen(n[part]), d = Math.hypot(s.x - sp.x, s.y - sp.y);
+      if (d <= distance) { best = { index, part }; distance = d; }
+    }
   }
-  for (const [index, n] of nodes.entries()) if (near(n.p)) return { index, part: 'p' };
-  return null;
+  return best;
 }
 
 /** A press while nodes are being changed: a corner or a handle taken to drag (a corner pressed twice

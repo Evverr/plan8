@@ -38,7 +38,7 @@ it('keeps independent bends, bounds and hit testing through save and resize', ()
 it('drags the midpoint as one undo step and preserves the arc when changing thickness', () => {
   const board = new Board(), it = { ...line([node(p), node(q)]), id: 'stroke', z: 1 };
   board.add(it);
-  const ed = { board, cam: { z: 1 } } as Editor;
+  const ed = { board, cam: { z: 1 }, reach: (px: number) => px } as Editor;
   const mid = { x: 50, y: 0 }, grip = penGripAt(ed, it, mid)!;
   expect(grip.part).toBe('bend');
   pressPenGrip(ed, it, grip, mid);
