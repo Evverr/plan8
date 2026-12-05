@@ -1531,11 +1531,16 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, titleMas
   // Right-angled ones kept off one another, a line's width apart.
   const shapes = s.links.map((l) => linkShape(l, s.get));
   spreadElbows(shapes.filter((sh, k): sh is LinkShape => !!sh && !s.links[k].via?.length), (linkWidth(cam.z) * 2) / cam.z);
-  // What fades links: every item in sight but drawings and the frames of instances and components.
+  // Solid cards fade links across their bounds. Transparent text and headers mask only painted pixels.
   const seen = s.items.filter((it) => it.type !== 'ink' && !it.inst && !it.comp && rectsIntersect(boxOf(it), view));
   const frames = seen.filter((it) => it.type === 'frame' && !it.fold);
   const items = new Path2D();
-  for (const it of seen) if (!frames.includes(it)) outlineOn(items, it);
+  const textMasks: Item[] = [];
+  for (const it of seen) {
+    if (it.type === 'text' || it.hd) {
+      if (!it.hid && !(it.host && s.get(it.host)?.hid)) textMasks.push(it);
+    } else if (it.type !== 'frame' || it.fold) outlineOn(items, it);
+  }
   // The frames holding a link's ends (the middle of the item it's from or to inside the frame), not
   // the ends themselves: a line between two timelines fades crossing either.
   // (By what holds it, a frame in a frame too; else, held by none, those it's in the middle of: one over
@@ -1586,6 +1591,19 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, titleMas
     gc.globalAlpha = 1;
     gc.fill(over);
     lc.drawImage(groupLayer, 0, 0);
+  }
+  // Reuse the actual glyphs, highlights and header icons as a cutout on the link layer.
+  // This keeps whitespace transparent even for wrapped, rotated or mixed-style text.
+  if (textMasks.length) {
+    lc.save();
+    lc.globalCompositeOperation = 'destination-out';
+    lc.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
+    for (const it of textMasks) {
+      lc.save();
+      turned(lc, it, () => drawItem(lc, it, s));
+      lc.restore();
+    }
+    lc.restore();
   }
   // Links are composited last. Keep them off plaques without repainting over higher objects.
   if (titleMask) {
