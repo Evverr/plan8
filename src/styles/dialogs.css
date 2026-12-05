@@ -27,8 +27,6 @@
 .settings-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
 @media (max-width: 640px) { .settings-list { grid-template-columns: 1fr; } }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-/* The menu's switch, in the row's flow here. */
-.settings-row .menu-switch { position: relative; right: auto; top: auto; transform: none; flex: none; }
-.settings-row span { display: flex; flex-direction: column; gap: 2px; }
+.settings-row > span:first-child { display: flex; flex-direction: column; gap: 2px; }
 .settings-row b { font-size: var(--type-body); font-weight: var(--weight-medium); }
-.settings-row i { font-style: normal; font-size: var(--type-small); color: var(--muted); }
+.settings-row > span:first-child > i { font-style: normal; font-size: var(--type-small); color: var(--muted); }

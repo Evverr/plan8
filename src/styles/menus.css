@@ -52,7 +52,7 @@
 .size-dot:hover { background: var(--menu-control-off-hover); }
 .size-dot.on { background: #4DA3FF; }
 .menu-switch::before { content: ""; position: absolute; left: 0; top: var(--s5); width: var(--e24); height: var(--e14); border-radius: var(--s220); background: var(--menu-control-off); transition: background-color .15s ease-out; }
-.menu-row:hover .menu-switch:not(.on)::before { background: var(--menu-control-off-hover); }
+:is(.menu-row, .settings-row):hover .menu-switch:not(.on)::before { background: var(--menu-control-off-hover); }
 .menu-switch.on::before { background: #007CFF; }
 .menu-switch i { position: absolute; top: 29.17%; bottom: 29.17%; left: 12.5%; right: 45.83%; border-radius: var(--s220); background: #fff;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .07); transition: left .15s ease-out, right .15s ease-out; }
