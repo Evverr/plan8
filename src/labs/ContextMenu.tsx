@@ -2,6 +2,7 @@ import { PenWidth } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
+import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { center, hitItem, hitLink, starRound } from '../canvas/geometry';
 import { linkInTextAt } from '../canvas/renderer';
@@ -183,6 +184,11 @@ export function ContextMenu({ editor }: { editor: Editor }) {
     if (at.from) editor.paste();
     else editor.paste(0, at.w);
   }), !editor.hasClipboard());
+  const style = at.params || at.board ? null : styleActions(editor);
+  const styleRows = style && <>
+    {row('Копировать стиль', () => { style.copy?.(); setAt(null); }, !style.copy)}
+    {row('Вставить стиль', () => { style.paste?.(); setAt(null); }, !style.paste)}
+  </>;
   const parameters = <>
     <div className="menu-line" />
     {row('Параметры', () => setAt({ ...at, params: true }))}
@@ -194,6 +200,7 @@ export function ContextMenu({ editor }: { editor: Editor }) {
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
           {paste}
+          {styleRows}
           {row('Удалить', run(() => editor.deleteSelection()))}
           {parameters}
         </>}
@@ -250,6 +257,7 @@ export function ContextMenu({ editor }: { editor: Editor }) {
         {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
         {row('Скопировать', run(() => editor.copy()))}
         {paste}
+        {styleRows}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
         {!(editor.selection.size === 1 && (one?.comp || inOne?.inst)) && row('Сделать компонентом', run(() => editor.makeComponent()))}
         {editInst && row('Редактировать компонент', run(() => editor.editComponentAt(editInst)))}
