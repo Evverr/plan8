@@ -5,6 +5,16 @@ import { Glyph } from '../ui/glyphs';
 import { addLayer, deleteLayer, ensureDefaultLayers, layerCounts, layersOf, moveToLayer, pickLayer, renameLayer, reorderLayer, setLayerShown, useLayersMine } from './layers';
 import { renderLayerPreview } from './layerPreview';
 
+// The whole list accepts drops, including the gaps and the space above the first row.
+function insertionIndex(list: HTMLDivElement, y: number): number {
+  const rows = list.querySelectorAll('.layer-row');
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i].getBoundingClientRect();
+    if (y < r.top + r.height / 2) return i;
+  }
+  return rows.length;
+}
+
 /** "Слои" (src/labs): blue ticks mark every shown layer; a click picks the destination for new items,
  *  a double click renames it, the hover arrow moves picked items, and the bin deletes it after confirmation. */
 export function LayersPop({ editor, onClose, style, side }: { editor: Editor; onClose: () => void; style?: CSSProperties; side?: 'left' | 'right' }) {
@@ -35,34 +45,37 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
       <h3>Слои</h3>
       <button className="layer-close" title="Закрыть" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
       <div ref={list} className={`layers-list ${scrollHot ? 'scroll-hot' : ''}`}
+        onDragOver={(e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          const edge = insertionIndex(e.currentTarget, e.clientY);
+          const from = layers.findIndex(l => l.id === dragging);
+          setDropAt(edge === from || edge === from + 1 ? null : edge);
+        }}
+        onDragLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDropAt(null);
+        }}
+        onDrop={(e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          reorderLayer(editor, dragging, insertionIndex(e.currentTarget, e.clientY));
+          setDragging(null); setDropAt(null);
+        }}
         onPointerMove={(e) => {
           const hot = e.clientX >= e.currentTarget.getBoundingClientRect().right - 12;
           setScrollHot((was) => was === hot ? was : hot);
         }} onPointerLeave={() => setScrollHot(false)}>
-        {layers.map((l, index) => (
+        {layers.map((l) => (
           <div key={l.id} draggable={renaming !== l.id}
-            className={`layer-row ${!mine.hidden.includes(l.id) ? 'on' : ''} ${l.id === active ? 'active' : ''} ${picked ? 'has-picked' : ''} ${dragging === l.id ? 'dragging' : ''} ${dropAt === 0 && index === 0 ? 'drop-before' : ''} ${dropAt === index + 1 ? 'drop-after' : ''}`}
+            className={`layer-row ${!mine.hidden.includes(l.id) ? 'on' : ''} ${l.id === active ? 'active' : ''} ${picked ? 'has-picked' : ''} ${dragging === l.id ? 'dragging' : ''}`}
             onClick={() => activate(l.id)}
             onDragStart={(e) => {
               if ((e.target as Element).closest('button, input')) { e.preventDefault(); return; }
-              setDragging(l.id); setDropAt(index);
+              setDragging(l.id); setDropAt(null);
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/plain', l.id);
               e.dataTransfer.setDragImage(e.currentTarget, e.currentTarget.offsetWidth / 2, e.currentTarget.offsetHeight / 2);
-            }}
-            onDragOver={(e) => {
-              if (!dragging) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
-              const r = e.currentTarget.getBoundingClientRect();
-              setDropAt(e.clientY < r.top + r.height / 2 ? index : index + 1);
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              const r = e.currentTarget.getBoundingClientRect();
-              const boundary = e.clientY < r.top + r.height / 2 ? index : index + 1;
-              if (dragging) reorderLayer(editor, dragging, boundary);
-              setDragging(null); setDropAt(null);
             }}
             onDragEnd={() => { setDragging(null); setDropAt(null); }}>
             <button className="layer-visibility" role="checkbox" aria-checked={!mine.hidden.includes(l.id)} aria-label={`Показывать «${l.name}»`}
@@ -92,6 +105,8 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
               onClick={(e) => { e.stopPropagation(); moveToLayer(editor, l.id); }}><Glyph id="log-in" /></button>}
           </div>
         ))}
+        {dropAt !== null && <div className="layer-insertion" aria-hidden="true"
+          style={{ top: `calc(4px + ${dropAt} * (var(--row-height) + var(--row-gap)))` }} />}
       </div>
       <button className="btn layers-add" onClick={() => { activate(addLayer(editor.board)); setScrollToEnd((n) => n + 1); }}>Новый слой</button>
     </div>
@@ -100,5 +115,5 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
 
 function LayerThumbnail({ editor, layerId, version }: { editor: Editor; layerId: string; version: number }) {
   const src = useMemo(() => renderLayerPreview(editor, layerId), [editor, layerId, version]);
-  return <span className="layer-preview" aria-hidden="true">{src && <img src={src} alt="" />}</span>;
+  return <span className="layer-preview" aria-hidden="true">{src && <img src={src} alt="" draggable={false} />}</span>;
 }

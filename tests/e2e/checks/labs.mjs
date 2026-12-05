@@ -403,6 +403,23 @@ export const checks = {
     expect(await p.ev(`(async () => (await import('/src/labs/paths.ts')).nodeEditing())()`), 'done with Esc').toBe(null);
   },
 
+  async 'layers can be dropped above the first row and in the gaps'(p) {
+    await p.click(await p.at('.labs-rail button[aria-label="Слои"]'));
+    const row = n => p.at(`.layer-row:nth-child(${n}) .layer-name`);
+    const order = () => p.ev("[...document.querySelectorAll('.layer-row .layer-name')].map(el => el.textContent).join()");
+    const [x] = await row(1), top = (await p.rect('.layer-row')).t;
+    await p.ev(`document.addEventListener('drop', () => {
+      const list = document.querySelector('.layers-list'), line = list.querySelector(':scope > .layer-insertion');
+      const y = line?.getBoundingClientRect().top;
+      window.layerMarkerVisible = y >= list.getBoundingClientRect().top && y < list.querySelector('.layer-row').getBoundingClientRect().top;
+    }, { capture: true, once: true })`);
+    await p.drag(await row(3), [x, top - 4]);
+    expect(await p.ev('window.layerMarkerVisible'), 'insertion line is visible above the first row').toBe(true);
+    expect(await order(), 'last to first').toBe('Слой 3,Слой 1,Слой 2');
+    await p.drag(await row(1), [x, (await p.rect('.layer-row:nth-child(3)')).t - 3]);
+    expect(await order(), 'first into gap').toBe('Слой 1,Слой 3,Слой 2');
+  },
+
   async '"Слои": a new layer, the picked items put in it, hidden by its tick (not seen, not picked); new items go in the layer picked'(p) {
     const ids = await stickers(p);
     await select(p, ids.a);
