@@ -31,6 +31,7 @@ const rgb = (color: string, change: (channel: number) => number): string =>
 export function frameFillColor(color: string, dim: number): string {
   const dark = dim < 1;
   if (color === 'gray') return dark ? '#1C2027' : FRAME_DEFAULT_FILL;
+  if (dark && color === 'graphite') return '#181C22';
   const base = color === 'graphite' ? FILLS.gray
     : color.startsWith('#') ? color : FILLS[color] ?? color;
   return rgb(base, (channel) => dark ? channel * dim * 0.3 * FRAME_DARK_FILL_SCALE : channel * 0.3 + 255 * 0.7);

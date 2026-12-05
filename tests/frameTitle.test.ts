@@ -102,6 +102,7 @@ describe('frame title plaque', () => {
     expect(fillColor!('blue', 1)).toBe('rgb(238, 247, 255)');
     expect(fillColor!('blue', 0.75)).toBe('rgb(27, 31, 34)');
     expect(fillColor!('gray', 0.75)).toBe('#1C2027');
+    expect(fillColor!('graphite', 0.75)).toBe('#181C22');
     expect(strokeColor!('gray', 0.75)).toBe('rgb(75, 86, 98)');
     expect(fillColor!('#E0572E', 1)).toBe('rgb(246, 205, 192)');
   });
