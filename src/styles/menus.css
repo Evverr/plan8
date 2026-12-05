@@ -68,12 +68,12 @@
 .hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
 .hint-pop p { margin: 0; font: var(--weight-regular) var(--panel-type-menu)/1.45 var(--ui); white-space: normal; overflow-wrap: anywhere; }
-/* A further level opens beside its row, 3px over the menu's edge, its first row level with it. */
+/* A further level opens beside its row, 6px over the menu's edge, its first row level with it. */
 .board-menu > .menu-item { --submenu-offset: calc(var(--menu-pad-r) - 3px); }
-.board-menu.sub { left: calc(100% + var(--submenu-offset, var(--s15))); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
-/* Where the screen ends, it opens to the left instead, 3px over the menu's other edge. */
-.board-menu.sub.leftward { left: auto; right: calc(100% + var(--s11)); }
-.board-menu.plain > .menu-item > .board-menu.sub.leftward { right: calc(100% + var(--s15)); }
+.board-menu.sub { left: calc(100% + var(--submenu-offset, var(--s15)) - 3px); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
+/* Where the screen ends, it opens to the left instead, overlapping the other edge. */
+.board-menu.sub.leftward { left: auto; right: calc(100% + var(--s11) - 3px); }
+.board-menu.plain > .menu-item > .board-menu.sub.leftward { right: calc(100% + var(--s15) - 3px); }
 /* A row lights up under the pointer, and while its further level is open. */
 .menu-row { isolation: isolate; }
 .menu-row::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--menu-pad-r)) 0 round(calc(-14px * var(--k)), 1px); z-index: -1; transition: background-color .12s ease-out; }
