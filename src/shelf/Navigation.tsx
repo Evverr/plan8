@@ -27,6 +27,6 @@ export function HomePageView({ page, dark, onDark }: { page: HomePage; dark: boo
   }
   return <section className="page-view help-page" aria-label="Помощь">
     <h1>Помощь</h1>
-    <HelpContent />
+    <HelpContent onLastRow={() => document.querySelector<HTMLDialogElement>('dialog.boot')?.showModal()} />
   </section>;
 }

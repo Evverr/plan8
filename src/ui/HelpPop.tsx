@@ -21,20 +21,22 @@ export function HelpPop() {
   </div>;
 }
 
-export function HelpContent() {
+export function HelpContent({ onLastRow }: { onLastRow?: () => void }) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const keyText = (k: string) => (k === 'Колесо, щипок' ? zoomHelp() : mac ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : k);
   const keys = (k: string) => keyText(k).split(/(\[[^\]]+\])/).filter(Boolean)
     .map((part, i) => (part.startsWith('[') ? <kbd key={i}>{part.slice(1, -1)}</kbd> : <span key={i}>{part}</span>));
   return (
     <div className="keys-grid">
-      {KEYS.map(([group, rows]) => (
+      {KEYS.map(([group, rows], section) => (
         <section key={group}>
           <h4>{group}</h4>
           <dl>
-            {rows.map(([k, what]) => (
+            {rows.map(([k, what], row) => (
               <div key={k + what} className="keys-row">
-                <dt>{what}</dt>
+                <dt>{onLastRow && section === KEYS.length - 1 && row === rows.length - 1
+                  ? <button className="help-preview" onClick={onLastRow}>{what}</button>
+                  : what}</dt>
                 <dd>{keys(k)}</dd>
               </div>
             ))}

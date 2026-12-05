@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
@@ -12,6 +12,19 @@ import { FULL_RESET_KEY, runBrowserFullReset } from './shelf/fullReset';
 
 /** The canvas or the home page, with profile, settings and help under the same header. */
 function Root() {
+  // Keep the original loading screen available for the hidden preview in Help.
+  useLayoutEffect(() => {
+    const boot = document.querySelector<HTMLDialogElement>('dialog.boot');
+    if (!boot) return;
+    const close = () => boot.close();
+    close();
+    boot.addEventListener('click', close);
+    window.addEventListener('popstate', close);
+    return () => {
+      boot.removeEventListener('click', close);
+      window.removeEventListener('popstate', close);
+    };
+  }, []);
   const [boardId, setBoardId] = useState(boardIdFromUrl);
   const [page, setPage] = useState(homePageFromUrl);
   useEffect(() => {

@@ -231,6 +231,9 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 
 .page-view { max-width: 640px; margin: 0 auto; padding: 45px 24px; color: var(--ink); }
 .page-view h1 { margin: 0 0 24px; font: var(--weight-semibold) var(--type-page) var(--ui); }
+.help-page .keys-row:has(.help-preview) { position: relative; }
+.help-preview { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; }
+.help-preview::after { content: ""; position: absolute; inset: 0; }
 .help-page .keys-grid { margin-inline: 3px; font: var(--weight-regular) var(--type-body)/1.5 var(--ui); }
 .page-view:is(.settings, .help-page) { width: min(1126px, calc(100% - 48px)); max-width: none; padding: 45px 0; }
 .page-view:is(.settings, .help-page) > h1 { margin-left: 3px; }

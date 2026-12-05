@@ -22,6 +22,13 @@ export const checks = {
       })()`);
       await tap('[data-test-tap="help"]');
       expect(!!await p.rect('.help-page .keys-grid kbd'), 'keyboard reference on the help page').toBe(true);
+      const last = '.help-page section:last-child .keys-row:last-child kbd';
+      await p.ev(`document.querySelector('${last}').scrollIntoView({block:'center'})`);
+      await tap(last);
+      expect(!!await p.rect('dialog.boot[open] span'), 'last shortcut shows the loading screen').toBe(true);
+      await tap('dialog.boot[open] span');
+      expect(!!await p.rect('dialog.boot[open]'), 'tap dismisses the preview').toBe(false);
+      expect(!!await p.rect(last), 'back in help').toBe(true);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
     }

@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/src/fonts.css" />
     <title>Plan</title>
     <style>
-      .boot { position: fixed; inset: 0; display: grid; place-items: center; background: #F5F6F7; color: black; }
+      .boot[open] { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; display: grid; place-items: center; background: #F5F6F7; color: black; }
       .boot > div { display: grid; justify-items: center; transform: translateY(-10vh); gap: 18px; max-width: calc(100vw - 32px); text-align: center; }
       .boot img { width: 180px; max-width: 100%; height: auto; }
       .boot .dark-logo { display: none; }
@@ -28,16 +28,15 @@
     </script>
   </head>
   <body>
-    <div id="root">
-      <div class="boot" role="status" aria-label="Загрузка">
-        <div>
-          <img class="light-logo" src="/src/shelf/assets/plan-logo.svg" alt="Plan" />
-          <img class="dark-logo" src="/src/shelf/assets/plan-logo-dark.svg" alt="Plan" />
-          <span>ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
-          <i aria-hidden="true"></i>
-        </div>
+    <dialog class="boot" open aria-label="Загрузка">
+      <div>
+        <img class="light-logo" src="/src/shelf/assets/plan-logo.svg" alt="Plan" />
+        <img class="dark-logo" src="/src/shelf/assets/plan-logo-dark.svg" alt="Plan" />
+        <span>ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
+        <i aria-hidden="true"></i>
       </div>
-    </div>
+    </dialog>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
