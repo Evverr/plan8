@@ -1,3 +1,4 @@
+import { device } from '../device';
 import { zoomHelp } from '../labs/wheelZoom';
 
 /** Keys in [brackets] are drawn as keys. */
@@ -22,7 +23,7 @@ export function HelpPop() {
 }
 
 export function HelpContent({ onLastRow }: { onLastRow?: () => void }) {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const mac = device.apple;
   const keyText = (k: string) => (k === 'Колесо, щипок' ? zoomHelp() : mac ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : k);
   const keys = (k: string) => keyText(k).split(/(\[[^\]]+\])/).filter(Boolean)
     .map((part, i) => (part.startsWith('[') ? <kbd key={i}>{part.slice(1, -1)}</kbd> : <span key={i}>{part}</span>));

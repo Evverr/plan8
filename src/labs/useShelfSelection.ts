@@ -1,3 +1,4 @@
+import { pointerKind } from '../device';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -81,7 +82,7 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     frame.current = requestAnimationFrame(scroll);
   };
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!enabled || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || gesture.current) return;
+    if (!enabled || e.button !== 0 || !e.isPrimary || pointerKind(e.pointerType) === 'touch' || gesture.current) return;
     const target = e.target as Element;
     if (target.closest('a, button, input, textarea, select, [role="menu"], .shelf-head, .shelf-backdrop, .page-view')) return;
     const el = e.currentTarget, r = el.getBoundingClientRect();

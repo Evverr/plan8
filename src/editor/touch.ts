@@ -1,3 +1,4 @@
+import { pointerKind } from '../device';
 import { linkBox, SIDES, type Point } from '../canvas/geometry';
 import { onBranchSide, tabPoint } from '../labs/sideTabs';
 import type { Item, Side } from '../model/types';
@@ -9,7 +10,7 @@ export class TouchInput {
   expanded: Side | null = null;
 
   use(e: PointerEvent): void {
-    this.active = e.pointerType === 'touch';
+    this.active = pointerKind(e.pointerType) === 'touch';
     if (!this.active) this.clear();
   }
 

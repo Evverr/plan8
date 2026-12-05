@@ -1,3 +1,4 @@
+import { device } from '../device';
 import { useSyncExternalStore } from 'react';
 import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import { readJSON, writeJSON } from '../storage';
@@ -11,7 +12,7 @@ let on = readJSON<boolean>(KEY) === true;
 const listeners = new Set<() => void>();
 
 export const zoomsWithKey = () => on;
-export const zoomKeyName = () => (/Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl');
+export const zoomKeyName = () => (device.apple ? 'Cmd' : 'Ctrl');
 export const useZoomsWithKey = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, zoomsWithKey);
 
 export function setZoomsWithKey(v: boolean, options?: ChangeOptions): void {
