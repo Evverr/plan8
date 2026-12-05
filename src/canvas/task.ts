@@ -711,7 +711,7 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
       ctx.stroke();
     }
     ctx.font = font(BUTTON_FONT.size, BUTTON_FONT.weight, FAMILY);
-    ctx.fillStyle = solid ? '#fff' : look.dark ? look.ink : '#2F2F2F';
+    ctx.fillStyle = solid ? '#fff' : look.ink;
     ctx.textAlign = 'center';
     ctx.fillText(text, x + r.x + r.w / 2, y + r.y + r.h / 2);
     ctx.textAlign = 'left';

@@ -15,7 +15,7 @@ import { embedFont, PdfWriter, pdfText, TtfFont } from './pdfFont';
  * «PDF с текстом» (src/labs): a «Документ» saved as a PDF we write ourselves, straight to a file: its text real
  * text (picked, copied, searched), its links links, its pages line for line as the sheet's. Each piece of text
  * stands where the sheet draws it, as wide as it comes out there (measured as the sheet measures it: its
- * letters stretched or squeezed by a hair if the font's file has them a little otherwise), in Onest and
+ * letters stretched or squeezed by a hair if the font's file has them a little otherwise), in Inter and
  * JetBrains Mono a file each weight (public/fonts/print), put in the PDF whole; its tables, code, lists and
  * checklists drawn as the sheet draws them. In the light theme's colours whatever the board's.
  */
@@ -30,9 +30,12 @@ const fetchFont = (file: string) => {
   if (!f) { f = fetch(`/fonts/print/${file}.ttf`).then((r) => r.arrayBuffer()).then((b) => new Uint8Array(b)); files.set(file, f); }
   return f;
 };
-/** Which file a style of text is drawn from: JetBrains Mono for code, Onest (the nearest weight) for the rest. */
-const fileFor = (mono: boolean, weight: number) => (mono ? `jetbrains-mono-${weight >= 600 ? 700 : 400}` : `onest-${weight >= 650 ? 700 : weight >= 550 ? 600 : weight >= 450 ? 500 : 400}`);
-const ALL_FILES = ['onest-400', 'onest-500', 'onest-600', 'onest-700', 'jetbrains-mono-400', 'jetbrains-mono-700'];
+// Keep explicitly selected Onest in older documents. Other proportional faces use Inter.
+const fileFor = (family: string | undefined, weight: number) => family === 'mono'
+  ? `jetbrains-mono-${weight >= 600 ? 700 : 400}`
+  : `${family === 'onest' ? 'onest' : 'inter'}-${weight >= 650 ? 700 : weight >= 550 ? 600 : weight >= 450 ? 500 : 400}`;
+const ALL_FILES = ['inter', 'onest'].flatMap(f => [400, 500, 600, 700].map(w => fileFor(f, w)))
+  .concat(['jetbrains-mono-400', 'jetbrains-mono-700']);
 
 /** A colour '#rrggbb' as PDF's three numbers 0…1. */
 const rgb = (hex: string) => {
@@ -79,7 +82,7 @@ class Doc {
   fonts = new Map<string, TtfFont>();
   alphas = new Map<string, string>();
   constructor(readonly loaded: Map<string, TtfFont>) {}
-  font(mono: boolean, weight: number): TtfFont { return this.loaded.get(fileFor(mono, weight))!; }
+  font(family: string | undefined, weight: number): TtfFont { return this.loaded.get(fileFor(family, weight))!; }
   fontName(f: TtfFont): string { for (const [k, v] of this.loaded) if (v === f) { this.fonts.set(k, f); return `F${ALL_FILES.indexOf(k)}`; } return 'F0'; }
   gs(alpha: number): string {
     const a = Math.max(0, Math.min(1, alpha)).toFixed(3);
@@ -92,16 +95,16 @@ let measure: CanvasRenderingContext2D | null = null;
 const ctx = () => (measure ??= document.createElement('canvas').getContext('2d')!);
 
 /** A piece of text in its style, measured as the sheet measures it. */
-interface Piece { t: string; w: number; size: number; bold: boolean; mono: boolean; italic: boolean; color: string; under: boolean; strike: boolean; code: boolean; link?: string }
+interface Piece { t: string; w: number; size: number; weight: number; family?: string; italic: boolean; color: string; under: boolean; strike: boolean; code: boolean; link?: string }
 
 /** Draws pieces from `x` on a line, `mid` its middle and `base` its baseline: code on its grey, links noted. */
 function drawPieces(pg: Page, doc: Doc, pieces: Piece[], x: number, base: number, mid: number, size: number, descent: number, alpha: number, ink: string): void {
   const rule = Math.max(1, size / 14);
   for (const p of pieces) {
     if (p.code) pg.rect(x - 2, mid - size * 0.65, p.w + 4, size * 1.3, ink, alpha * 0.07, 4);
-    const f = doc.font(p.mono, p.bold ? 700 : 400);
+    const f = doc.font(p.family, p.weight);
     // (A letter the font hasn't, the other's.)
-    const g = f.has(p.t) ? f : doc.font(!p.mono, p.bold ? 700 : 400);
+    const g = f.has(p.t) ? f : doc.font(p.family === 'mono' ? 'inter' : 'mono', p.weight);
     pg.text(p.t, x, base, p.size, g, p.color, alpha, p.italic, p.w);
     if (p.under) pg.rect(x, mid + size * 0.42, p.w, rule, p.color, alpha);
     if (p.strike) pg.rect(x, mid + size * 0.04 - rule / 2, p.w, rule, p.color, alpha);
@@ -124,7 +127,7 @@ function piecesOf(text: string, s: number, e: number, runs: TextRun[], links: Te
     const code = !!r.m && !o.block, mono = code || o.block, size = code ? o.size * CODE_SIZE : o.size, bold = o.bold || !!r.b, italic = o.italic || !!r.i;
     m.font = font(size, bold ? 700 : o.weight, mono ? 'mono' : o.family, italic);
     const t = text.slice(c, end);
-    return { t, w: m.measureText(t).width, size, bold: bold || o.weight >= 600, mono, italic, code, color: link ? TEXT_COLORS.blue : r.c ? o.tint(r.c) : tk ? o.tint(tk.c) : o.ink,
+    return { t, w: m.measureText(t).width, size, weight: bold ? 700 : o.weight, family: mono ? 'mono' : o.family, italic, code, color: link ? TEXT_COLORS.blue : r.c ? o.tint(r.c) : tk ? o.tint(tk.c) : o.ink,
       under: !!r.u || o.under, strike: !!r.x || o.strike, ...(link && { link: link.url }) };
   });
 }
@@ -151,7 +154,7 @@ function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocL
     // A list's marker in the room on its left: a number as text, a bullet drawn (as its letter is on the sheet).
     const markX = left + l.indent - LIST_IN + 4;
     if (l.mark && /^\d/.test(l.mark)) piecesOf(l.mark, 0, l.mark.length, [], [], [], { size: l.size, bold: false, block: false, italic: !!st.italic, family: st.family, weight, ink, tint, strike: false, under: false })
-      .forEach((p) => pg.text(p.t, markX, base, p.size, doc.font(false, weight), ink, alpha, p.italic, p.w));
+      .forEach((p) => pg.text(p.t, markX, base, p.size, doc.font(st.family, weight), ink, alpha, p.italic, p.w));
     else if (l.mark) bullet(pg, l.mark, markX, mid, l.size, ink, alpha);
     if (l.box) box(pg, markX, mid, l.size, l.box === 'done', ink, theme.pick, alpha0);
     const ps = block && labOn('mdFull') ? text.lastIndexOf('\n', l.s - 1) + 1 : -1;
@@ -229,7 +232,12 @@ function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: strin
 export async function docPdfBytes(ed: Editor, it: Item, name: string): Promise<Uint8Array> {
   // (Fonts fresh for each file, their files fetched once: the letters each uses noted anew.)
   const loaded = new Map<string, TtfFont>();
-  await Promise.all(ALL_FILES.map(async (f) => loaded.set(f, new TtfFont(await fetchFont(f), f))));
+  const needsOnest = it.ff === 'onest' || objectsIn(it).some(id => {
+    const table = ed.board.get(id);
+    return table?.ff === 'onest' || table?.cellFmt?.some(cell => cell?.ff === 'onest');
+  });
+  const filesToLoad = ALL_FILES.filter(f => needsOnest || !f.startsWith('onest-'));
+  await Promise.all(filesToLoad.map(async (f) => loaded.set(f, new TtfFont(await fetchFont(f), f))));
   const doc = new Doc(loaded), all = docLines(it);
   const pages = pagesOf(it).map((n) => { const pg = new Page(doc); drawPage(ed, pg, doc, it, n, all); return pg; });
   const pdf = new PdfWriter(), W = PAGE.W * PT, H = PAGE.H * PT;

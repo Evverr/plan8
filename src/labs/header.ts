@@ -1,7 +1,7 @@
 import type { Item } from '../model/types';
 import type { Board } from '../model/board';
 import type { Point, Rect } from '../canvas/geometry';
-import { font, LINE_HEIGHT, textBlockHeight, wrapText } from '../canvas/text';
+import { DEFAULT_FONT, font, LINE_HEIGHT, textBlockHeight, wrapText } from '../canvas/text';
 import { labOn } from './labs';
 
 /**
@@ -115,7 +115,7 @@ export function moreBox(it: Item): Rect | null {
 /** Where a part's typed in (null its title, 0 its description), for the text overlay. */
 export function headerFieldBox(it: Item, cell: number | null): Rect & { fs: number; weight: number; family: string } {
   const l = headerLayout(it), r = cell === 0 ? l.desc : l.title;
-  return { x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h, fs: cell === 0 ? DESC_FS : l.fs, weight: cell === 0 ? 400 : l.weight, family: 'onest' };
+  return { x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h, fs: cell === 0 ? DESC_FS : l.fs, weight: cell === 0 ? 400 : l.weight, family: DEFAULT_FONT };
 }
 
 /** Draws it: its icon by `icon`, its title and description in `ink`, but the part being typed in (`cell`). */

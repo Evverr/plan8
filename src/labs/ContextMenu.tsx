@@ -6,7 +6,7 @@ import type { Point } from '../canvas/geometry';
 import { center, hitItem, hitLink, starRound } from '../canvas/geometry';
 import { linkInTextAt } from '../canvas/renderer';
 import { alignOf, baseWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
-import { fitHeight, FONTS } from '../canvas/text';
+import { fitHeight, DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, MIND_STROKES, fillOpacity, mindFillKey, mindFillPatch, mindStrokeKey, mindWays } from '../model/mind';
 import { Glyph } from '../ui/glyphs';
@@ -420,7 +420,6 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, opacit
   );
 }
 
-const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 
 /** A central topic's parameters' tabs: «Цвет» and «Конфигурация». */
 function MindTabs({ tab, setTab }: { tab: 'color' | 'ways'; setTab: (t: 'color' | 'ways') => void }) {
@@ -548,11 +547,12 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
         <div className="params-group">
           <div className="params-label">Текст</div>
           <div className="params-text">
-            <select aria-label="Шрифт" value={it.ff ?? 'onest'} onChange={(e) => text({ ff: e.target.value === 'onest' ? undefined : e.target.value })}>
+            <select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
             </select>
             <select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
-              {[...new Set([...SIZES, fs])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
+              {!FONT_SIZES.includes(fs) && <option hidden disabled value={fs}>{fs}</option>}
+              {FONT_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
           <div className="params-text">

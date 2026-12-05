@@ -6,7 +6,7 @@ import type { Editor } from '../editor/editor';
 import { alignOf, baseWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, type Rect } from '../canvas/geometry';
-import { FONTS } from '../canvas/text';
+import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
 import { PanelIcon as Icon, type PanelIconName as IconName } from './PanelIcon';
 import { useSortable } from './sortable';
@@ -89,7 +89,6 @@ function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet:
   );
 }
 
-const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 /** Text styles set size and weight together; "Обычный" is the type's own size and weight. */
 const HEADINGS: Array<[string, number]> = [['Заголовок 1', 40], ['Заголовок 2', 30], ['Заголовок 3', 22]];
 const ALIGN_ICONS: Record<TextAlign, IconName> = { left: 'align-left', center: 'align-center', right: 'align-right' };
@@ -194,7 +193,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const set = (patch: Partial<Item>, keepOpen = false) => { editor.setTextStyle(patch); if (!keepOpen) setMenu(null); };
 
   // (A task's for its description, as the card has it by default: Inter 14, on the left; see descLook.)
-  const task = item.type === 'task', baseFont = task ? 'inter' : 'onest';
+  const task = item.type === 'task', baseFont = DEFAULT_FONT;
   const fs = task ? item.dfs ?? 14 : item.fs ?? DEFAULTS[item.type].fs ?? 16;
   const bold = (item.fw ?? (task ? 400 : baseWeight(item.type))) >= 600;
   const heading = HEADINGS.find(([, size]) => size === fs && bold);
@@ -285,7 +284,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           <button key={k} className={`tf-item ${(item.ff ?? baseFont) === k ? 'on' : ''}`} style={{ fontFamily: f.css }}
             onClick={() => set({ ff: k === baseFont ? undefined : k })}>{f.label}</button>
         ))}>
-          <Pick value={FONTS[item.ff ?? baseFont]?.label ?? 'Onest'} label="Шрифт" onClick={() => toggle('font')} />
+          <Pick value={FONTS[item.ff ?? baseFont]?.label ?? FONTS[DEFAULT_FONT].label} label="Шрифт" onClick={() => toggle('font')} />
         </Drop></span>,
         gap: <div className="fsep" />,
         style: <span className="sort-wrap"><Drop open={menu === 'style'} menu={<>
@@ -309,7 +308,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         gap2: <div className="fsep" />,
         // (In a document being typed in, the paragraphs picked alone: see sizePart.)
-        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={SIZES.map((s) => (
+        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={FONT_SIZES.map((s) => (
           <button key={s} className={`tf-item num ${s === partSize ? 'on' : ''}`} onClick={() => sizePart(s) || set({ fs: s })}>{s}</button>
         ))}>
           {/* Several picked of different sizes (fs 0): none to show. */}

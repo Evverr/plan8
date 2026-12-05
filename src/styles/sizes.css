@@ -7,6 +7,14 @@
    "more" buttons) scales with it. */
 :root, .board-menu, .pop, .op-pop:not(.align-pop), .tf-menu:not(:has(> .tf-row)), .peek {
   --k: 1;
+  /* Scale text independently of spacing. Menus reset --k in this same scope. */
+  --panel-type-meta: round(calc(var(--type-meta) * var(--k)), 1px);
+  --panel-type-small: round(calc(var(--type-small) * var(--k)), 1px);
+  --panel-type-menu: round(calc(var(--type-menu) * var(--k)), 1px);
+  --panel-type-body: round(calc(var(--type-body) * var(--k)), 1px);
+  --panel-type-title: round(calc(var(--type-title) * var(--k)), 1px);
+  --panel-type-section: round(calc(var(--type-section) * var(--k)), 1px);
+  --panel-type-page: round(calc(var(--type-page) * var(--k)), 1px);
   --s2: round(calc(2px * var(--k)), 1px);
   --s3: round(calc(3px * var(--k)), 1px);
   --s4: round(calc(4px * var(--k)), 1px);

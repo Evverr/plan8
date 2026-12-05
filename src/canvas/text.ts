@@ -2,13 +2,15 @@ import { baseWeight, type Item, type ListKind } from '../model/types';
 import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
 
-export const FONT_FAMILY = 'Onest, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const DEFAULT_FONT = 'inter';
+export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64, 96];
+export const FONT_FAMILY = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const LINE_HEIGHT = 1.28;
 
-/** Fonts for text on the board, all with Cyrillic, loaded from Google Fonts in index.html. */
+/** Fonts for text on the board, all with Cyrillic, served locally. */
 export const FONTS: Record<string, { label: string; css: string }> = {
-  onest: { label: 'Onest', css: FONT_FAMILY },
-  inter: { label: 'Inter', css: 'Inter, system-ui, sans-serif' },
+  inter: { label: 'Inter', css: FONT_FAMILY },
+  onest: { label: 'Onest', css: 'Onest, system-ui, sans-serif' },
   montserrat: { label: 'Montserrat', css: 'Montserrat, system-ui, sans-serif' },
   serif: { label: 'PT Serif', css: '"PT Serif", Georgia, serif' },
   mono: { label: 'JetBrains Mono', css: '"JetBrains Mono", ui-monospace, monospace' },
@@ -17,7 +19,7 @@ export const FONTS: Record<string, { label: string; css: string }> = {
 
 export interface FontStyle { weight?: number; family?: string; italic?: boolean }
 
-export const font = (size: number, weight = 400, family = 'onest', italic = false): string =>
+export const font = (size: number, weight = 400, family: string = DEFAULT_FONT, italic = false): string =>
   `${italic ? 'italic ' : ''}${weight} ${size}px ${FONTS[family]?.css ?? FONT_FAMILY}`;
 
 export const fontOf = (it: Item): FontStyle => ({ weight: it.fw ?? baseWeight(it.type), family: it.ff, italic: it.fi });

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { fontOf, FONTS } from '../canvas/text';
+import { fontOf, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { remapLinks, setRun, type TextRun } from '../model/textLinks';
 import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
 import { docTableLook, objectsIn } from './docObjects';
@@ -628,7 +628,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         // (Room under its text a page tall: a last page half full scrolled to its first line at the top too.)
         left: p.x, top: p.y, width: area.w, height: area.h, paddingBottom: area.h, transform: `scale(${z})`,
         fontSize: fs, lineHeight: DOC_LINE, fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined,
-        fontFamily: FONTS[st.family ?? 'onest']?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
+        fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
       }}
       onBlur={commit}
       onPaste={(e) => {

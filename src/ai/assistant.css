@@ -3,7 +3,7 @@
 .plan-assistant .ai-log { max-height: 38vh; min-height: 64px; overflow: auto; user-select: text; }
 .plan-assistant p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .plan-assistant p:last-child { margin-bottom: 0; }
-.plan-assistant strong { display: block; margin-bottom: 4px; font-size: 12px; }
+.plan-assistant strong { display: block; margin-bottom: 4px; font-size: var(--type-small); }
 .plan-assistant .ai-user { padding: 12px; border-radius: 12px; background: rgb(82 151 255 / 12%); }
 .plan-assistant small { opacity: .72; line-height: 1.45; }
 .plan-assistant textarea { box-sizing: border-box; width: 100%; min-height: 68px; resize: vertical; padding: 12px; color: inherit; background: transparent; font: inherit; border: 1px solid color-mix(in srgb,currentColor 22%,transparent); border-radius: 12px; }

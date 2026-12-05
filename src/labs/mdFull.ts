@@ -102,7 +102,7 @@ export function tableItems(t: MdTable, w: number, maxH: number, firstH = maxH): 
   // (Code's letters wider than the text's: a tenth more room for a cell with any.)
   const wide = (s: string, bold: boolean, code: boolean) => {
     if (!ctx) return s.length * CELL_FS * 0.55;
-    ctx.font = font(CELL_FS, bold ? 700 : 400, 'onest');
+    ctx.font = font(CELL_FS, bold ? 700 : 400);
     return ctx.measureText(s).width * (code ? 1.1 : 1);
   };
   // (A header, its first row, bold: not an HTML table's without one, see htmlTableAt.)

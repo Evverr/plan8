@@ -1116,13 +1116,14 @@ export const checks = {
     await sleep(150);
     await p.click(await p.at('.tfmt button[aria-label^="Размер"]'));
     await sleep(150);
-    // (Its menu low on the screen here, 32 under the panel: pressed as it is.)
-    await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].find((x) => x.textContent === '32').click()`);
+    expect(await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].map(b => b.textContent).join()`), 'size choices')
+      .toBe('10,12,13,14,16,18,24,36,48,64,96');
+    await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].find((x) => x.textContent === '36').click()`);
     await sleep(150);
-    expect(await p.ev(`[...document.querySelector('.rich-edit').children].map((d) => getComputedStyle(d).fontSize).join()`), 'that line alone bigger as it\'s typed in').toBe('16px,32px,16px');
+    expect(await p.ev(`[...document.querySelector('.rich-edit').children].map((d) => getComputedStyle(d).fontSize).join()`), 'that line alone bigger as it\'s typed in').toBe('16px,36px,16px');
     await p.ev(`document.querySelector('.rich-edit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
     await sleep(200);
-    expect(await p.ev(`JSON.stringify([planx.board.get('${id}').fs ?? 16, planx.board.get('${id}').rs])`), 'kept: its own size on it alone').toBe(JSON.stringify([16, [{ s: 8, e: 9, z: 32 }]]));
+    expect(await p.ev(`JSON.stringify([planx.board.get('${id}').fs ?? 16, planx.board.get('${id}').rs])`), 'kept: its own size on it alone').toBe(JSON.stringify([16, [{ s: 8, e: 9, z: 36 }]]));
   },
 
   async '"Документ": typed in with its second page shown: scrolled to where that page starts, not the top'(p) {
@@ -1210,8 +1211,8 @@ export const checks = {
       await p.key('Escape', 'Escape', 27);
       await sleep(250);
       const after = await p.ev(`JSON.stringify([planx.board.get('${id}').text, planx.board.get('${id}').rs])`);
-      expect(after, `${ff ?? 'onest'} ${fs}: typed in and done with, unchanged`).toBe(before);
-      expect(cmp, `${ff ?? 'onest'} ${fs}: its lines in the field as on the sheet`).toBe(JSON.stringify({ diff: [], off: 'ok' }));
+      expect(after, `${ff ?? 'inter'} ${fs}: typed in and done with, unchanged`).toBe(before);
+      expect(cmp, `${ff ?? 'inter'} ${fs}: its lines in the field as on the sheet`).toBe(JSON.stringify({ diff: [], off: 'ok' }));
     }
   },
 
@@ -1732,9 +1733,9 @@ export const checks = {
     const got = await p.ev(`(async () => { const { docPdfBytes } = await import('/src/labs/docPdf.ts'), { pagesOf } = await import('/src/labs/docPage.ts'), d = planx.board.list().find((i) => i.type === 'page');
       const bytes = await docPdfBytes(planx.editor, d, 'Имя'); let s = ''; for (const b of bytes) s += String.fromCharCode(b);
       return JSON.stringify({ pdf: s.startsWith('%PDF-'), pages: (s.match(/\\/Type \\/Page /g) ?? []).length === pagesOf(d).length, title: s.includes('/Title <FEFF0418043C044F>'),
-        link: s.includes('/URI (https://example.com/a)'), fonts: (s.match(/\\/FontFile2/g) ?? []).length >= 2, letters: (s.match(/\\/ToUnicode/g) ?? []).length >= 2 }); })()`);
+        link: s.includes('/URI (https://example.com/a)'), fonts: s.includes('/BaseFont /inter-') && (s.match(/\\/FontFile2/g) ?? []).length >= 2, letters: (s.match(/\\/ToUnicode/g) ?? []).length >= 2 }); })()`);
     expect(got, 'a PDF of its pages, its name, its link, its fonts and what its letters stand for').toBe(JSON.stringify({ pdf: true, pages: true, title: true, link: true, fonts: true, letters: true }));
-    expect(await p.ev(`fetch('/fonts/print/onest-700.ttf').then((r) => r.ok)`), 'the fonts there').toBe(true);
+    expect(await p.ev(`fetch('/fonts/print/inter-700.ttf').then((r) => r.ok)`), 'the fonts there').toBe(true);
   },
 
   async '"Markdown полностью": Markdown pasted in a document as it\'s typed in: its table ours in it, its link a link'(p) {
@@ -3239,7 +3240,7 @@ export const checks = {
     await p.ev('planx.editor.stopEditing()');
     await sleep(300);
     expect(await p.ev(`JSON.stringify(planx.board.get('tx').links.map((l) => [l.s, l.e]))`), 'moved along').toBe('[[11,23]]');
-    const at = await p.ev(`(() => { const e = planx.editor, t = planx.board.get('tx'), c = e.canvas.getContext('2d'); c.font = '400 20px Onest'; const s = e.toScreen({ x: t.x + c.measureText('Ну, Смотри докум').width, y: t.y + 13 }); return [s.x, s.y]; })()`);
+    const at = await p.ev(`(() => { const e = planx.editor, t = planx.board.get('tx'), c = e.canvas.getContext('2d'); c.font = '400 20px Inter'; const s = e.toScreen({ x: t.x + c.measureText('Ну, Смотри докум').width, y: t.y + 13 }); return [s.x, s.y]; })()`);
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', buttons: 1, clickCount: 1, modifiers: 4 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
     await sleep(200);

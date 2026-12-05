@@ -17,8 +17,8 @@
   background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 6px rgba(0, 0, 0, .15); }
 .menu-item { position: relative; width: 100%; }
 .menu-row { position: relative; display: flex; align-items: center; gap: var(--s11); width: 100%; border: 0; background: none; padding: 0;
-  font: 400 var(--s13)/normal "Inter", var(--ui); color: var(--menu-ink); text-align: left; white-space: nowrap; cursor: pointer; }
-.menu-row.light { color: var(--fmt-ink); }
+  font: var(--weight-regular) var(--panel-type-menu)/normal var(--ui); color: var(--menu-ink); text-align: left; white-space: nowrap; cursor: pointer; }
+.menu-row.light { color: var(--ink); }
 .menu-row img { flex: none; display: block; }
 .menu-icon { flex: none; width: var(--e24); height: var(--e24); color: var(--icon-faint); }
 .pi.menu-icon { background: currentColor; }
@@ -64,7 +64,7 @@
 .menu-setting-hint { z-index: 2; }
 .hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
-.hint-pop p { margin: 0; font: 400 var(--s13)/1.45 "Inter", var(--ui); white-space: normal; overflow-wrap: anywhere; }
+.hint-pop p { margin: 0; font: var(--weight-regular) var(--panel-type-menu)/1.45 var(--ui); white-space: normal; overflow-wrap: anywhere; }
 /* A further level opens beside its row, 3px over the menu's edge, its first row level with it. */
 .board-menu.sub { left: calc(100% + var(--s15)); top: round(calc(-7px * var(--k)), 1px); bottom: auto; }
 /* Where the screen ends, it opens to the left instead, 3px over the menu's other edge. */
