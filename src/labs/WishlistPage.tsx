@@ -85,14 +85,10 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
       <ul className="wish-list">
         {list.slice(at * PAGE, (at + 1) * PAGE).map((w) => (
           <li key={w.id} className={`wish ${w.hidden ? 'hidden' : ''}`}>
-            <div className="wish-body">
-              <p>{w.text}</p>
-              <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
-            </div>
-            <div className="wish-actions">
-              <WishMenu wishes={wishes} w={w} />
-              <WishLike wishes={wishes} w={w} />
-            </div>
+            <p className="wish-body">{w.text}</p>
+            <WishMenu wishes={wishes} w={w} />
+            <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
+            <WishLike wishes={wishes} w={w} />
           </li>
         ))}
       </ul>

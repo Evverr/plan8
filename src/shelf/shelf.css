@@ -322,16 +322,21 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .wish-head .shelf-sort-trigger > .pi { width: 10px; height: 10px; }
 .wish-empty { color: var(--muted); }
 .wish-list { list-style: none; margin: 0; padding: 0; }
-.wish { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
-/* Hidden («Скрыть»): faint. */
+.wish {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start; column-gap: 12px; padding: 12px 0 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+}
 .wish.hidden > .wish-body { opacity: .4; }
-.wish-body { flex: 1; min-width: 0; }
-.wish-body p { margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.wish-meta { font-size: var(--type-small); color: var(--muted); opacity: .6; }
-.wish-actions { display: flex; flex-direction: column; align-items: flex-end; margin-top: -4px; }
+.wish.hidden > .wish-meta { opacity: .24; }
+.wish-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wish-meta {
+  align-self: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--type-small); color: var(--muted); opacity: .6;
+}
 .wish-like {
-  display: flex; align-items: center; gap: 3px; height: 26px; padding: 0 5px;
-  border: 0; background: none; cursor: pointer; color: var(--fmt-on-ink);
+  display: flex; align-items: center; gap: 3px; height: 26px; padding: 0 3px 0 7px;
+  justify-self: end; align-self: center; border: 0; background: none; cursor: pointer; color: var(--fmt-on-ink);
   font: var(--weight-medium) var(--type-small)/1 var(--ui);
   opacity: 0; transition: opacity .4s ease;
 }
@@ -340,7 +345,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .wish .wish-like:has(.wish-count) { opacity: .7; }
 .wish .wish-like:is(:hover, :focus-visible, [aria-pressed="true"]) { opacity: 1; }
 /* Its three dots, with the pointer on it; its menu under them. */
-.wish-more-wrap { position: relative; flex: none; }
+.wish-more-wrap { position: relative; justify-self: end; margin-top: -4px; }
 .wish-more { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; cursor: pointer; opacity: 0; transition: opacity .4s ease; }
 .wish-more .pi { width: 24px; height: 24px; background: var(--muted); }
 .wish:hover .wish-more { opacity: .35; }
