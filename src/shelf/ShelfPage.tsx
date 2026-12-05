@@ -428,12 +428,14 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   // Recent boards also appear in the full list; each menu opens on its own tile.
   const boardTile = (shelf: string) => (b: BoardEntry) => {
     const key = `${shelf}:${b.id}`, itemKey = `board:${b.id}`, thumb = readThumb(b.id);
+    const favoriteLabel = b.pinned ? 'Убрать из избранного' : 'В избранное';
+    const toggleFavorite = () => { setMenu(null); changeBoard(b.id, { pinned: !b.pinned }); };
     return (
       <div className={`card ${selection.selected.has(itemKey) ? 'selected' : ''} ${dragKeys.has(itemKey) ? 'is-dragging' : ''}`} key={key}>
         <a className="card-cover" data-shelf-item={itemKey} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
           onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} title={`Открыть «${nameOf(b)}»`} {...dragFrom({ kind: 'board', id: b.id })}>
           <PagePreview color={b.color} thumb={thumb} />
-          {b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
+          {trash && b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
           <span className="book-name" title={nameOf(b)}>{nameOf(b)}</span>
           <span className="book-meta">
             {searching ? pathText(where(b)) : <>
@@ -442,6 +444,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
             </>}
           </span>
         </a>
+        {!trash && <button type="button" className="card-star" aria-pressed={!!b.pinned}
+          aria-label={favoriteLabel} title={favoriteLabel} onClick={toggleFavorite}><PanelIcon name="star" /></button>}
         {moreButton(key)}
         {menu === key && (
           <div className="tile-menu" role="menu">
@@ -455,7 +459,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'rename', board: b }); }}>Переименовать</button>
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'color', board: b }); }}>Цвет уголка…</button>
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'move', what: { kind: 'board', id: b.id } }); }}>Переместить…</button>
-            <button role="menuitem" onClick={() => { setMenu(null); changeBoard(b.id, { pinned: !b.pinned }); }}>{b.pinned ? 'Убрать из избранного' : 'В избранное'}</button>
+            <button role="menuitem" onClick={toggleFavorite}>{favoriteLabel}</button>
             <button role="menuitem" onClick={() => { setMenu(null); void copyLink(b); }}>Скопировать ссылку</button>
             <hr />
             <button role="menuitem" className="danger" onClick={() => { setMenu(null); setDialog({ kind: 'remove', board: b }); }}>{labs.shelfTrash ? 'В корзину' : 'Убрать с полки'}</button>

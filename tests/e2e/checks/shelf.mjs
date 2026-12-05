@@ -15,15 +15,20 @@ export const checks = {
       expect(found, label).toBe(true);
       await sleep(100);
     };
-    const recent = '.shelf-recent .card .tile-more';
-    await p.ev(`document.querySelector('${recent}').click()`);
-    await choose('В избранное');
+    const recent = '.shelf-recent .card button.card-star';
+    const clickStar = async (selector) => {
+      await p.ev(`document.querySelector('${selector}').scrollIntoView({block:'center'})`);
+      await p.mouse('mouseMoved', ...await p.at(selector));
+      await sleep(220);
+      await p.click(await p.at(selector));
+      await sleep(100);
+    };
+    await clickStar(recent);
     await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
     await choose('Избранное');
-    const star = '.shelf-all-boards .card-star .pi';
+    const star = '.shelf-all-boards button.card-star[aria-pressed="true"]';
     expect(!!await p.rect(star), 'a recent favorite is also in the list').toBe(true);
-    await p.ev(`document.querySelector('.shelf-all-boards .card .tile-more').click()`);
-    await choose('Убрать из избранного');
+    await clickStar(star);
     expect(!!await p.rect(star), 'removed from favorites').toBe(false);
     expect(!!await p.rect(recent), 'still in recent boards').toBe(true);
     await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
