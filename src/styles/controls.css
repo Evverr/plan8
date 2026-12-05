@@ -82,7 +82,14 @@ textarea::-webkit-resizer {
     right 3px bottom 3px / 9px 9px no-repeat;
 }
 
-.search-pop .search-field input { padding-left: var(--s34); }
+/* The SVG already has 24% alpha. Tint the same silhouette for both themes. */
+.search-lens {
+  flex: none; width: 24px; height: 24px; pointer-events: none;
+  mask: url('../shelf/assets/search.svg') center / contain no-repeat;
+  background: var(--field-ink); opacity: .65;
+}
+:is(.shelf-search, .search-field):focus-within .search-lens { opacity: .9; }
+.search-pop .search-field input { padding-right: 40px; }
 
 .color-choices { display: flex; flex-wrap: wrap; gap: 0; }
 .color-choice { position: relative; display: grid; place-items: center; width: 36px; height: 36px; flex: none;

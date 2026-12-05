@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
 import { navigate } from '../route';
-import searchIcon from './assets/search.svg';
 import menuIcon from './assets/menu.svg';
 import planLogo from './assets/plan-logo.svg';
 import planLogoDark from './assets/plan-logo-dark.svg';
@@ -56,7 +55,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
           <input ref={searchRef} type="search" aria-label="Найти доску или папку" value={query} onChange={(e) => onQuery(e.target.value)} />
           {query && <button className="shelf-search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
-          <img src={searchIcon} alt="" />
+          <span className="search-lens" aria-hidden="true" />
         </div>
         <div className="home-menu-wrap" ref={wrap}>
           <button ref={trigger} className="home-menu-button" aria-label="Меню" title="Меню" aria-expanded={open} aria-haspopup="menu"
