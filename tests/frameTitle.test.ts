@@ -145,6 +145,14 @@ describe('frame title plaque', () => {
     expect(layers.get(5)).toEqual([empty]);
   });
 
+  it('keeps a dropped task over the plaque even when its centre lands on the frame edge', () => {
+    const f = item('frame', { x: 440, y: 20, w: 400, h: 460, members: ['inside', 'task'] });
+    const inside = item('inside', { type: 'sticky', x: 464, y: 92 });
+    const task = item('task', { type: 'task', x: 464, y: -6, w: 293, h: 52 });
+    expect(frame.frameTitleLayers([f, inside, task], null).get(2)).toEqual([f]);
+    expect(frame.frameTitleLayers([f, inside, { ...task, y: 20 }], null).get(3)).toEqual([f]);
+  });
+
   it('selects ordinary visible frame titles, except the one being edited', () => {
     expect(frontTitles).toBeTypeOf('function');
     const plain = item('plain');

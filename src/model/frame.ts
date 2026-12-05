@@ -1,4 +1,4 @@
-import { frameMemberIds } from '../canvas/geometry';
+import { angleOf, center, frameMemberIds, toLocal } from '../canvas/geometry';
 import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
 
 /**
@@ -104,7 +104,16 @@ export function frontFrameTitles(items: Item[], editingId: string | null): Item[
     && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb);
 }
 
-/** Insert each plaque just after its highest visible descendant in the actual paint order. */
+// Membership follows the centre on drop. An item straddling the top edge can therefore
+// belong to the frame while still covering its plaque. Compare in the frame's own axes.
+function crossesTop(frame: Item, child: Item): boolean {
+  if (!frame.rot && !child.rot) return child.y < frame.y;
+  const angle = angleOf(child) - angleOf(frame);
+  const halfHeight = (Math.abs(Math.sin(angle)) * child.w + Math.abs(Math.cos(angle)) * child.h) / 2;
+  return toLocal(frame, center(child)).y - halfHeight < frame.y - 1e-6;
+}
+
+/** Insert each plaque just after the highest content below its top edge. */
 export function frameTitleLayers(items: Item[], editingId: string | null): Map<number, Item[]> {
   const layers = new Map<number, Item[]>();
   const titles = frontFrameTitles(items, editingId);
@@ -120,7 +129,11 @@ export function frameTitleLayers(items: Item[], editingId: string | null): Map<n
     if (it.hid || (it.host && byId.get(it.host)?.it.hid)) return -1;
     if (it.type !== 'frame' || it.fold) return i;
     ends.set(id, i); // Guard against cyclic membership in imported boards.
-    const last = frameMemberIds(it, items).reduce((top, child) => Math.max(top, end(child)), i);
+    let last = i;
+    for (const child of frameMemberIds(it, items)) {
+      const member = byId.get(child)?.it;
+      if (member && !crossesTop(it, member)) last = Math.max(last, end(child));
+    }
     ends.set(id, last);
     return last;
   }
