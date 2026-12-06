@@ -13,7 +13,7 @@ import { placeMdTables, type MdTable } from './mdFull';
  */
 
 /** (Markdown's links and tables too, «Markdown полностью»: see mdFull.ts.) */
-export type DocText = { text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[] };
+export type DocText = { fw?: number; text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[] };
 
 const ext = (f: File) => f.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
 /** Whether a file is one made a document of. */
@@ -24,7 +24,7 @@ export async function readTextDoc(f: File): Promise<DocText> {
   const e = ext(f);
   if (e === 'rtf') return fromRtf(new Uint8Array(await f.arrayBuffer()));
   const raw = (await f.text()).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-  if (e === 'md' || e === 'markdown') return fromMarkdown(raw);
+  if (e === 'md' || e === 'markdown') return { ...fromMarkdown(raw), fw: 400 };
   if (e === 'html' || e === 'htm') return fromHtml(raw);
   return { text: raw.replace(/\n+$/, ''), rs: undefined };
 }
@@ -139,7 +139,7 @@ export async function placeTextDocs(ed: Editor, files: File[], at: { x: number; 
   read.forEach((r, k) => {
     if (r.status !== 'fulfilled') return;
     const x = w.x - PAGE.W / 2 + ids.length * (PAGE.W + GAP), y = w.y - PAGE.H / 4;
-    let it = ed.newItem('page', x, y, { text: r.value.text, ...(r.value.rs && { rs: r.value.rs }), ...(r.value.links && { links: r.value.links }) });
+    let it = ed.newItem('page', x, y, { text: r.value.text, ...(r.value.fw && { fw: r.value.fw }), ...(r.value.rs && { rs: r.value.rs }), ...(r.value.links && { links: r.value.links }) });
     ed.addItem(it);
     ids.push(it.id);
     // Its tables («Markdown полностью»), ours in its text where they were.

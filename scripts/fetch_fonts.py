@@ -20,7 +20,7 @@ OUT_DIR = ROOT / 'public' / 'fonts'
 CSS = ROOT / 'src' / 'fonts.css'
 FAMILIES = (
     'family=Onest:wght@400;500;600;700&family=Unbounded:wght@600'
-    '&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700'
+    '&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,700'
     '&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700'
     '&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700'
     '&family=JetBrains+Mono:ital,wght@0,400;0,700;1,400;1,700'

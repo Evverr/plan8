@@ -29,8 +29,16 @@ const rgb = (color: string, change: (channel: number) => number): string =>
 
 /** The light-grey swatch is the frame's special almost-white default. The dark-grey swatch keeps the
  * former default; the remaining colours still mix with 70% white or black. */
-export function frameFillColor(color: string, dim: number): string {
+export function frameFillColor(color: string, dim: number, contrast = false): string {
   const dark = dim < 1;
+  if (!contrast && FILLS[color]) {
+    const light = FILLS[color];
+    if (dark) {
+      const tint = channels(light);
+      return 'rgb(' + [21, 24, 29].map((base, i) => Math.round(base * 0.6 + tint[i] * dim * 0.072)).join(', ') + ')';
+    }
+    return rgb(color === 'gray' ? FRAME_DEFAULT_FILL : light, v => 255 * 0.88 + v * 0.12);
+  }
   if (color === 'gray') return dark ? '#1C2027' : FRAME_DEFAULT_FILL;
   if (dark && color === 'graphite') return '#181C22';
   const base = color === 'graphite' ? FILLS.gray
@@ -46,13 +54,35 @@ export function frameStrokeColor(color: string, dim: number): string {
   return dim === 1 ? base : rgb(base, (channel) => channel * dim);
 }
 
+/** The upper row has a theme-aware, outlined title even while editing. */
+export function lightFrameTitle(it: Item, dim: number) {
+  const key = it.color ?? 'gray';
+  if (it.frameContrast || key === 'none' || !FILLS[key]) return null;
+  const tint = key === 'gray' ? '#DCE2E9' : FILLS[key];
+  if (dim < 1) {
+    const base = channels(frameFillColor(key, dim));
+    const accent = channels(frameStrokeColor(key, 1));
+    return {
+      background: 'rgb(' + base.map((v, i) => Math.round(v * 0.82 + accent[i] * 0.18 + 8)).join(', ') + ')',
+      border: 'rgba(255, 255, 255, 0.15)',
+      text: '#FFFFFF',
+    };
+  }
+  const amount = 0.48;
+  return {
+    background: rgb(tint, v => 255 * (1 - amount) + v * amount),
+    border: 'rgba(0, 0, 0, 0.13)',
+    text: '#000000',
+  };
+}
+
 /** One canvas unit divided by zoom is always one pixel on screen. */
 export const frameStrokeWidth = (zoom: number): number => 1 / zoom;
 
 /** Picking a frame fill pairs it with its outline. The special light-grey pair alone starts at 25%;
  * every other automatic pair starts at 30%. */
-export const frameColorPatch = (color: string): Partial<Item> => color === 'none' ? { color }
-  : { color, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
+export const frameColorPatch = (color: string, contrast = false): Partial<Item> => color === 'none' ? { color, frameContrast: undefined }
+  : { color, frameContrast: contrast || undefined, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
 
 /** Old frames without saved colours receive the new default outline too. An explicitly selected
  * outline without an opacity remains fully visible, as it was before. */
@@ -61,10 +91,10 @@ export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): numbe
 
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so' | 'frameContrast'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = it.sc ?? it.color ?? 'gray';
   return {
-    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim),
+    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim, it.frameContrast),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dim),
     opacity: frameStrokeOpacity(it),
     radius: FRAME_RADIUS,

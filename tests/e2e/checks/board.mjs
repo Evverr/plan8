@@ -21,6 +21,52 @@ const dblClick = async (p, [x, y]) => {
 };
 
 export const checks = {
+  async 'opacity digit shortcuts'(p) {
+    await put(p, `
+      const a=e.newItem('rect',X,Y), t=e.newItem('text',X+200,Y,{text:'A'}),
+        s=e.newItem('ellipse',X,Y+200,{smartShape:true,color:'none',sc:'blue'}),
+        m=e.newItem('ink',X+300,Y+200,{hl:true,pts:[0,0,10,10],iw:10,w:10,h:10});
+      for (const i of [a,t,s,m]) b.add(i);
+      b.addLink({id:'test-line',from:a.id,to:t.id});
+      e.setSelection([a.id,t.id,s.id,m.id,'test-line']);
+    `);
+    const digit = n => p.key(String(n), 'Digit'+n, 48+n);
+    const values = () => p.ev(`(()=>{const b=planx.board, get=t=>b.list().find(i=>i.type===t);
+      return [get('rect').fo??1,get('text').to??1,get('ellipse').so??1,get('ink').fo,b.getLink('test-line').lo??1].join()})()`);
+    for (const n of [4,5,6,7,8,9,0]) {
+      await digit(n);
+      const v = n === 4 ? .1 : n === 0 ? 1 : n/10;
+      expect(await values(), 'opacity for '+n).toBe(Array(5).fill(v).join());
+    }
+    await p.ev('planx.editor.undo();true');
+    expect(await values(), 'one undo restores the whole selection').toBe('0.9,0.9,0.9,0.9,0.9');
+  },
+
+  async 'wide finger taps in stylus mode'(p) {
+    await setLab(p, 'stylusOnly', true);
+    await put(p, "const it = e.newItem('rect', X, Y); b.add(it); e.setTool('smart'); e.setSelection([it.id]);");
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const tap = async (...points) => {
+      // Some tablets report a finger contact wider than 45 CSS pixels.
+      const touchPoints = points.map(([x, y], id) => ({ x, y, id, radiusX: 26, radiusY: 27 }));
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(100);
+    };
+    const burger = '.menu-wrap button[aria-label="Меню"]';
+    const expanded = () => p.ev(`document.querySelector('${burger}').getAttribute('aria-expanded')`);
+    await tap(await p.at(burger));
+    expect(await expanded(), 'menu opens').toBe('true');
+    await tap([760, 420]);
+    expect(await expanded(), 'one tap closes menu').toBe('false');
+    expect(await p.ev('planx.editor.selection.size'), 'selection cleared').toBe(0);
+    await tap([680, 410], [760, 410]);
+    expect(await p.ev("document.querySelector('.context-menu')?.getAttribute('aria-label')"), 'board menu').toBe('Доска');
+    await tap([510, 320]);
+    expect(await p.ev("!!document.querySelector('.context-menu')"), 'context menu dismissed').toBe(false);
+    expect(await p.ev('planx.board.list().length'), 'no accidental ink').toBe(1);
+  },
+
   async 'a task: put opened to its description, title then description typed in, closed on Ctrl+Enter; its ring makes it done or to do; opened by its arrow and a double click on its header (to its description first, «Задача сразу целиком» off); subtasks; closed by Esc or a click elsewhere, unless «Не сворачивать»; with subtasks, done by them; «Завершить»'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); e.setTool('task'); })()`);
     // (Low enough to be all on screen closed: it's put opened, by its middle.)
@@ -1197,7 +1243,7 @@ export const checks = {
     expect([l.menu.x, l.pin, l.buttons].join(), 'its burger at its right, nothing else at its foot').toBe(`${l.w - 35},false,false`);
     await open();
     expect(await p.ev(`[...document.querySelectorAll('.task-pop .menu-row')].map((b) => b.textContent).join()`), 'its menu')
-      .toBe('Закрепить подробности,Описание,Подзадачи,Блок с ответственными,Дата завершения,Кнопки,Тег,Чекбокс,Заголовок в одну строку');
+      .toBe('Закрепить подробности,Описание,Подзадачи,Блок с ответственными,Дата завершения,Кнопки,Важное,Чекбокс,Заголовок в одну строку');
     await pick('Закрепить подробности');
     await open();
     await pick('Кнопки');

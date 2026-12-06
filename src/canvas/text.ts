@@ -1,4 +1,4 @@
-import { baseWeight, type Item, type ListKind } from '../model/types';
+import { itemWeight, type Item, type ListKind } from '../model/types';
 import { LINE_HEIGHT, MIND_PAD_Y } from './mindMetrics';
 import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
@@ -20,10 +20,10 @@ export const FONTS: Record<string, { label: string; css: string }> = {
 
 export interface FontStyle { weight?: number; family?: string; italic?: boolean }
 
-export const font = (size: number, weight = 400, family: string = DEFAULT_FONT, italic = false): string =>
+export const font = (size: number, weight = 500, family: string = DEFAULT_FONT, italic = false): string =>
   `${italic ? 'italic ' : ''}${weight} ${size}px ${FONTS[family]?.css ?? FONT_FAMILY}`;
 
-export const fontOf = (it: Item): FontStyle => ({ weight: it.fw ?? baseWeight(it.type), family: it.ff, italic: it.fi });
+export const fontOf = (it: Item): FontStyle => ({ weight: itemWeight(it), family: it.ff, italic: it.fi });
 
 /** The text as drawn: in a list, each paragraph starts with a bullet or its number. */
 export function withList(text: string, list?: ListKind): string {
@@ -109,6 +109,18 @@ export const itemTextHeight = (it: Item, text = it.text ?? '', width = it.w): nu
   measureTextHeight(withList(text || ' ', it.ls), width, it.fs ?? 20, fontOf(it));
 
 
+// Keep a line label centred as it grows in either direction.
+export function lineLabelBox(it: Item, text: string) {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return {};
+  const st = fontOf(it);
+  measureCtx.font = font(it.fs ?? 20, st.weight, st.family, st.italic);
+  let w = 24;
+  for (const line of text.split('\n')) w = Math.max(w, Math.ceil(measureCtx.measureText(line).width) + 6);
+  const h = itemTextHeight(it, text, w);
+  return { w, h, x: it.x + (it.w - w) / 2, y: it.y + (it.h - h) / 2 };
+}
+
 /** Narrowest a mind map node gets (it grows as wide as its text, lines breaking only where it's typed so). */
 const MIND_MIN_W = 48;
 
@@ -136,7 +148,7 @@ export function mindSize(it: Item, text = it.text ?? ''): { w: number; h: number
 export function foldedSize(title: string): { w: number; h: number } {
   measureCtx ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
   let tw = title.length * 10;
-  if (measureCtx) { measureCtx.font = font(FOLD_FS, 600); tw = measureCtx.measureText(title).width; }
+  if (measureCtx) { measureCtx.font = font(FOLD_FS, 500); tw = measureCtx.measureText(title).width; }
   return { w: Math.ceil(FOLD_PAD + Math.min(FOLD_TITLE_MAX, tw) + FOLD_TITLE_GAP + FOLD_ICON + FOLD_RIGHT), h: FOLD_H };
 }
 

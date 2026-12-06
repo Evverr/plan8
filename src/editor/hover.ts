@@ -1,12 +1,12 @@
-import { penGripAt } from '../labs/paths';
+import { hasGrips, penGripAt, straightEdgeAt } from '../labs/paths';
 import type { Item, Link, Side } from '../model/types';
 import { DEFAULTS, EDITABLE, ROTATABLE, textPad, textPadB, textPadR, textPadY } from '../model/types';
 import { fontOf, textBlockHeight, withList } from '../canvas/text';
 import { taskPartAt } from '../canvas/task';
 import type { Point } from '../canvas/geometry';
 import { nearTab, sameAims, tabAims, tabAnchor, tabAt, tabsFor } from '../labs/sideTabs';
-import { coveredAt, hitItem, hugsContents, linkBox, hitLink, instanceBounds, linkHandles, linkMiddleHandleHit, linkShape, onAudioButton, pointInRect, sidePoint, SIDES, toLocal } from '../canvas/geometry';
-import { DOT_GAP, dotGap, HANDLE, linkRectAt } from '../canvas/renderer';
+import { smartFrame, smartSelectionFrame, coveredAt, hitItem, hugsContents, linkBox, hitLink, instanceBounds, linkHandles, linkMiddleHandleHit, linkShape, onAudioButton, pointInRect, sidePoint, SIDES, toLocal } from '../canvas/geometry';
+import { DOT_GAP, dotGap, HANDLE, smartHandleOffset, smartRotateOffset, linkRectAt } from '../canvas/renderer';
 import { instanceGlyph, instancePlus } from '../model/components';
 import { taskButtonAt } from './tasks';
 import { onCodeCopy, onCodeText } from '../labs/codeBlock';
@@ -26,7 +26,7 @@ import { offPad } from '../labs/stickyPad';
 import { dotsOn, relatedAt } from '../labs/linkTool';
 import { linkPartAt } from '../labs/textLink';
 import { boardTip, linkTip } from '../labs/itemLink';
-import { pillAt, reactionNames } from '../labs/overlays';
+import { lockAt, pillAt, reactionNames } from '../labs/overlays';
 import { zoomShows, zoomSize } from '../labs/zoomFade';
 
 /** How far outside a corner (in screen pixels) the pointer turns the item. */
@@ -34,6 +34,7 @@ const ROTATE_ZONE = 18;
 
 /** Whether the point is on the item's resize handle, at its lower right corner (or `more` round it). */
 export function onHandle(ed: Editor, it: Item, w: Point, more = 0): boolean {
+  it = smartFrame(it);
   // What's in an instance is as big as the instance makes it; the instance's handle is at its contents' corner.
   // A folded frame keeps the corner handle, but it stretches across only (see press.ts).
   if (it.type === 'mind' || it.host) return false;
@@ -47,6 +48,7 @@ export function onHandle(ed: Editor, it: Item, w: Point, more = 0): boolean {
 /** Whether the point is on the picked item's top left corner (or with `bottom`, its bottom left one):
  *  stretched from there as by its handle (nothing drawn there, the pointer says so). */
 export function onTopLeft(ed: Editor, it: Item, w: Point, bottom = false): boolean {
+  it = smartFrame(it);
   if (it.type === 'mind' || it.fold || it.host || it.inst || it.comp || ed.editingId) return false;
   const hs = ed.reach((HANDLE + 6) / 2) * 2, off = 3 / ed.cam.z, y = bottom ? it.y + it.h + off : it.y - off;
   return pointInRect(toLocal(it, w), { x: it.x - off - hs / 2, y: y - hs / 2, w: hs, h: hs });
@@ -58,6 +60,7 @@ export const onBottomLeft = (ed: Editor, it: Item, w: Point): boolean => onTopLe
  *  (onHandle) does both. Not for what keeps its proportions or sizes itself, nor what's locked. An
  *  instance by its contents. */
 export function sideAt(ed: Editor, it: Item, w: Point): 'w' | 'h' | 'l' | 't' | null {
+  it = smartFrame(it);
   if (it.fold || it.host || ed.editingId || ['mind', 'icon', 'emoji', 'ink', 'audio', 'image'].includes(it.type)) return null;
   // Near a ball on the frame («Полукруги на рамке»), it's the ball's, not the side's.
   // (Not a timeline's with Cmd held, «Масштаб таймлайна»: none then.)
@@ -97,11 +100,15 @@ export function plusAt(ed: Editor, it: Item, w: Point): MindButtonAt | null {
   if (it.type !== 'mind' || it.host || (ed.alwaysPlus(it) ? ed.rootPlusFade() : ed.plusFade()) === 0) return null;
   if (!it.parent && !ed.byFinger && ed.selection.size === 1 && ed.selection.has(it.id)
     && tabsFor(it, ed.editingId, ed.cam.z) && tabAt(ed, it, w)) return null;
-  // The nearest within reach: the "+" for a branch and the chevron past it are close.
+  // Enlarge the target in screen pixels, without taking over the text inside small nodes.
+  const z = ed.cam.z, inset = (ed.byFinger ? 8 : 4) / z;
+  if (w.x > it.x + inset && w.x < it.x + it.w - inset &&
+      w.y > it.y + inset && w.y < it.y + it.h - inset) return null;
   let best: MindButtonAt | null = null, near = Infinity;
   for (const b of mindButtons(it, (id) => ed.board.get(id), ed.cam.z)) {
     const d = Math.hypot(w.x - b.x, w.y - b.y);
-    if (d <= Math.max(b.r * 1.5, ed.reach(0)) && d < near) { best = b; near = d; }
+    const reach = Math.max(b.r * 1.5, (ed.byFinger ? 28 : 18) / z);
+    if (d <= reach && d < near) { best = b; near = d; }
   }
   return best;
 }
@@ -215,6 +222,7 @@ export function foldBadgeAt(ed: Editor, w: Point, pad = ed.reach(4)): { id: stri
 
 /** Whether the point is just outside the item's top right corner, where it is turned. */
 export function onRotate(ed: Editor, it: Item, w: Point): boolean {
+  it = smartFrame(it);
   if (!ROTATABLE.includes(it.type) || it.fold || it.inst || it.host) return false;
   const p = toLocal(it, w);
   return !pointInRect(p, it) && Math.hypot(p.x - (it.x + it.w), p.y - it.y) <= ed.reach(ROTATE_ZONE);
@@ -230,6 +238,7 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
 
 /** The same, for any item (with the line tool, every item has its dots). */
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
+  it = smartFrame(it);
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
   for (const side of SIDES) {
     const p = sidePoint(it, side, dotGap(it, side) / ed.cam.z, tabAnchor(it, side));
@@ -303,7 +312,8 @@ export function pickedUnder(ed: Editor, w: Point): Item | null {
   const picked = ed.selectedItems().filter((it) => it.type !== 'frame' && !isLocked(it));
   for (let i = picked.length - 1; i >= 0; i--) {
     const it = picked[i];
-    if (!pointInRect(it.rot ? toLocal(it, w) : w, it)) continue;
+    const frame = smartFrame(it);
+    if (!pointInRect(toLocal(frame, w), frame)) continue;
     // (Not from under something solid over it there, a task or a sticker say: that's what's seen, and taken.)
     const top = hitItem(ed.shown(), w, ed.cam.z);
     return top && top.id !== it.id && top.z > it.z && solid(top) ? null : it;
@@ -313,6 +323,50 @@ export function pickedUnder(ed: Editor, w: Point): Item | null {
 
 /** With the pointer over the board and nothing being done: what's under it lights up (a link dot,
  *  a table line it has rested on, a mind map button) and the cursor says what a press would do. */
+// Use the same targets for the cursor and pointer down. The selection outline
+// sits three screen pixels outside the object, even on a rotated ellipse.
+export function smartTarget(ed: Editor, w: Point, hit: Item | null) {
+  const it = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
+  if (it && hasGrips(it)) {
+    const frame = smartSelectionFrame(it, ed.cam.z), p = toLocal(frame, w), z = ed.cam.z;
+    const x = (p.x - frame.x) * z, y = (p.y - frame.y) * z;
+    const right = frame.w * z + 3, bottom = frame.h * z + 3;
+    const offset = smartHandleOffset(ed.byFinger) - 3;
+    const radius = ed.byFinger ? 15 : 9;
+    const rotateOffset = smartRotateOffset(ed.byFinger);
+    if (Math.max(Math.abs(x + rotateOffset), Math.abs(y + rotateOffset)) <= radius + 1)
+      return { kind: 'rotate', it, cursor: rotateCursor(0) } as const;
+    if (Math.max(Math.abs(x - right - offset), Math.abs(y - bottom - offset)) <= radius)
+      return { kind: 'resize', it, only: undefined, cursor: 'nwse-resize' } as const;
+    const grip = penGripAt(ed, it, w);
+    if (grip) return { kind: 'grip', it, grip, cursor: 'grab' } as const;
+    const pad = ed.byFinger ? 9 : 4;
+    // Give the nearer
+    // line priority so the side and the resize frame both remain reachable.
+    const inFrame = x >= -3-pad && x <= right+pad && y >= -3-pad && y <= bottom+pad;
+    const frameDistance = Math.min(Math.abs(x+3), Math.abs(x-right), Math.abs(y+3), Math.abs(y-bottom));
+    const edge = straightEdgeAt(ed, it, w, inFrame && frameDistance <= pad ? frameDistance / z : Infinity);
+    if (edge) return { kind: 'grip', it, grip: edge, cursor: 'grab' } as const;
+    if (inFrame) {
+      const l = Math.abs(x+3) <= pad, r = Math.abs(x-right) <= pad;
+      const t = Math.abs(y+3) <= pad, b = Math.abs(y-bottom) <= pad;
+      // A thin pen line needs its stroke available as a drag target.
+      if ((l || r || t || b) && !(it.type === 'ink' && hit?.id === it.id && Math.min(right,bottom) < pad*2+6)) {
+        const only = l ? (t ? 'tl' : b ? 'bl' : 'l') : r ? (t ? 'tr' : b ? undefined : 'w') : t ? 't' : 'h';
+        const cursor = (l || r) && (t || b) ? (l === t ? 'nwse-resize' : 'nesw-resize') : l || r ? 'ew-resize' : 'ns-resize';
+        return { kind: 'resize', it, only, cursor } as const;
+      }
+      // Empty corners inside the selected outline belong to the same drag target.
+      if (pointInRect(p, frame)) return { kind: 'move', it, cursor: 'move' } as const;
+    }
+  }
+  if (hit && hasGrips(hit)) {
+    const edge = straightEdgeAt(ed, hit, w);
+    if (edge) return { kind: 'grip', it: hit, grip: edge, cursor: 'grab' } as const;
+    return { kind: 'move', it: hit, cursor: 'move' } as const;
+  }
+}
+
 export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   // A link in a text under the pointer: its hint, what it leads to («Ссылка на объект», src/labs).
   // (Over its line of text, however big it is: at the pointer across, at the line's top.)
@@ -320,7 +374,16 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const tipRect = tipUrl ? linkRectAt(w) : null;
   // A reaction under an item: who put it («Реакции», src/labs), over its pill.
   const sp = ed.toScreen(w), pill = !tipUrl && !ed.gesture && labOn('reactions') ? pillAt(sp) : undefined;
+  const lock = !ed.gesture && ed.tool === 'select' && !ed.byFinger ? lockAt(ed, sp) : undefined;
+  if (ed.hotLock !== lock) { ed.hotLock = lock; ed.requestRender(); }
   boardTip(tipUrl ? linkTip(ed, tipUrl) : pill ? reactionNames(ed, pill) || null : null, tipUrl ? ed.toScreen({ x: w.x, y: tipRect?.y ?? w.y }) : pill ? { x: pill.x + pill.w / 2, y: pill.y } : sp);
+  if (ed.canvas && !ed.gesture && ed.tool === 'smart') {
+    const target = smartTarget(ed, w, tipHit);
+    const hot = target?.kind === 'rotate' && !ed.byFinger ? target.it.id : undefined;
+    if (hot !== ed.hotSmartRotate) { ed.hotSmartRotate = hot; ed.requestRender(); }
+    ed.canvas.style.cursor = target?.cursor ?? 'crosshair';
+    return;
+  }
   if (ed.canvas && !ed.gesture && ed.tool === 'link') { lineToolHover(ed, w); return; }
   if (!ed.canvas || ed.gesture || ed.tool !== 'select') return;
   if (labOn('linkTool') && dotsOn()) relatedHover(ed, w);
@@ -389,7 +452,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ?? (labOn('docPage') && ed.editingId !== over?.id ? ((b) => (b ? `box:${b.it.id}:${b.at}` : null))(docBoxAt(ed.board.list(), w)) : null);
   if (hot !== ed.hotPlus) { ed.hotPlus = hot; ed.requestRender(); }
   if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
-  else if (hot || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
+  else if (hot || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
   else if (linkHandleAt(ed, w)) cursor = 'move';
   else if (tab) cursor = 'pointer';
   else if (dot) cursor = 'crosshair';

@@ -1,40 +1,42 @@
-/* Popups, as the Figma "Clear the board" one: 20px in from every edge, a 16px corner, a soft
-   shadow, Inter 13 on 21px lines; buttons 28px under the text, 10px apart, at the right. */
+/* Base popup styles. */
 .pop { position: fixed; z-index: 6; background: var(--surface); box-shadow: 0 6px 12px rgba(0, 0, 0, .15); border-radius: var(--popup-radius); padding: var(--s20);
-  font: var(--weight-regular) var(--panel-type-menu)/var(--s21) var(--ui); color: var(--menu-ink); }
+  font: var(--weight-medium) var(--panel-type-menu)/var(--s21) var(--ui); color: var(--menu-ink); }
 .pop p { margin: 0 0 var(--s10); }
 .pop p:has(+ .row) { margin-bottom: 0; }
 .pop .row { display: flex; gap: var(--s10); justify-content: flex-end; margin-top: var(--s18); }
 .pop p + .row { margin-top: var(--s28); }
+
+/* Shared message dialogs: text uses the full inner width. Each popup keeps its bottom inset. */
+.pop.message-pop { padding-top: 20px; padding-inline: 22px; }
+.pop.message-pop > p + .row { margin-top: 20px; }
 /* Audio note recorder beside the tool rail. */
 .recorder { left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%); width: 303px; max-width: calc(100vw - var(--e96)); box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; gap: var(--s20); text-align: center; padding: 12px 16px 17px; }
-/* As in Figma: the title at the top left in Inter Bold 14, the grey cross 11px in from the top right
-   corner, the microphone in its pale blue circle 7px under the title, the button 20px under it. */
-.recorder-head { align-self: stretch; display: flex; align-items: center; margin: 0; }
-.recorder-head h3 { margin: 0; font: var(--weight-semibold) var(--panel-type-title)/var(--s21) var(--ui); color: var(--menu-ink); }
-.rec-close { position: absolute; top: 12px; right: 12px; width: var(--e24); height: var(--e24); padding: 0; border: 0; background: none; cursor: pointer; }
-.rec-close img { display: block; opacity: .3; transition: opacity .12s ease-out; }
-.rec-close:hover img { opacity: .6; }
-.rec-mic { margin-top: -7px; width: 89px; height: 89px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform .15s ease; }
+.recorder .panel-heading { text-align: left; }
+.recorder:has(.rec-mic), .recorder.recording, .recorder.recorded { height: 205px; }
+.recorder > .btn.primary { position: absolute; bottom: 17px; }
+.rec-mic { position: absolute; top: 46px; left: calc(50% - 44.5px); width: 89px; height: 89px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; transition: transform .15s ease; }
 .rec-mic img { display: block; border-radius: 50%; background: #EBF3FF; }
 .rec-mic:hover:not(:disabled) { transform: scale(1.04); }
 .recorder p { margin: 0; }
-.recorder.recording { display: block; height: 205px; padding: 12px 16px 17px; }
-.rec-live-mic { position: absolute; left: 107px; top: 46px; display: block; width: 89px; height: 89px; border-radius: 50%; background: #EBF3FF; pointer-events: none; }
+.recorder.recording, .recorder.recorded { display: block; }
+.rec-live-mic { position: absolute; left: calc(50% - 44.5px); top: 46px; display: block; width: 89px; height: 89px; border-radius: 50%; background: #EBF3FF; pointer-events: none; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) :is(.rec-mic img, .rec-live-mic) { background: #293D5D; }
 }
 :root[data-theme="dark"] :is(.rec-mic img, .rec-live-mic) { background: #293D5D; }
-.rec-meter { position: absolute; top: 80px; display: flex; align-items: center; justify-content: space-between; width: 77px; height: 19px; }
-.rec-meter-left { left: 23px; }
-.rec-meter-right { right: 23px; }
+.rec-meter { position: absolute; top: 80px; display: flex; align-items: center; justify-content: space-between; width: min(77px, calc(50% - 67px)); height: 19px; }
+.rec-meter-left { right: calc(50% + 51px); }
+.rec-meter-right { left: calc(50% + 51px); }
 .rec-meter i { display: block; width: 2px; min-height: 3px; max-height: 19px; border-radius: 1px; background: #A6D4FF; }
-.rec-clock { position: absolute; left: 115px; top: 121px; display: grid; place-items: center; width: 74px; height: 25px; box-sizing: border-box;
-  border: 1px solid rgba(33, 122, 247, .11); border-radius: 40px; background: rgba(255, 255, 255, .7); color: #333;
-  font: var(--weight-semibold) var(--type-body)/21px var(--ui); font-variant-numeric: tabular-nums; }
-.recorder.recording .rec-stop-btn { position: absolute; left: 102px; top: 155px; }
-.recorder.recorded { display: block; width: 303px; height: 205px; padding: 12px 16px 17px; }
+.rec-clock { position: absolute; left: calc(50% - 37px); top: 121px; display: grid; place-items: center; width: 74px; height: 25px; box-sizing: border-box;
+  border: 1px solid rgba(33, 122, 247, .11); border-radius: 40px; background: color-mix(in srgb, var(--surface) 70%, transparent); color: light-dark(#333, #eee);
+  font: var(--weight-medium) var(--type-body)/21px var(--ui); font-variant-numeric: tabular-nums; }
+.recorder.recording .rec-actions { position: absolute; left: 0; right: 0; bottom: 17px; margin: 0; justify-content: center; }
+.recorder.recording .rec-actions .btn { flex: none; }
+.recorder .rec-pause-btn { display: inline-grid; }
+.rec-pause-btn span { grid-area: 1 / 1; text-align: center; }
+.rec-pause-btn span[aria-hidden] { visibility: hidden; }
 .recorder.recorded .row { position: absolute; left: 0; right: 0; bottom: 17px; margin-top: 0; justify-content: center; }
 .recorder.recorded .row .btn { flex: none; }
 .rec-preview-control { position: relative; width: 231px; height: 49px; box-sizing: border-box; flex: none; overflow: hidden;
@@ -52,7 +54,7 @@
 .recorder .row { align-self: stretch; justify-content: space-between; }
 .recorder .row .btn { flex: 1; white-space: nowrap; }
 .confirm { left: var(--topbar-l, calc(12px + env(safe-area-inset-left, 0px))); top: calc(18px + var(--bar) + env(safe-area-inset-top, 0px)); width: var(--e286); box-sizing: border-box; }
-.confirm p { max-width: 207px; }
+.confirm:where(:not(.message-pop)) p { max-width: 207px; }
 .confirm-check { display: flex; align-items: center; gap: var(--s8); margin: 0 0 var(--s12); font-size: var(--panel-type-menu); color: var(--muted); cursor: pointer; }
 .confirm-check input { margin: 0; accent-color: #007CFF; }
 .namepop { right: var(--zoom-r, calc(12px + env(safe-area-inset-right, 0px))); bottom: calc(20px + var(--bar) + env(safe-area-inset-bottom, 0px)); width: var(--e240); }
@@ -67,7 +69,7 @@
 /* Icons: outline and, under them, filled, scrolled together. */
 .icon-scroll { max-height: min(var(--e340), 55vh); overflow-y: auto; }
 .icon-scroll .icon-grid { max-height: none; overflow: visible; }
-.icon-sub { margin: var(--s12) 0 var(--s6); padding-top: var(--s10); border-top: 1px solid var(--line); font-size: var(--panel-type-small); font-weight: var(--weight-semibold); color: var(--muted); }
+.icon-sub { margin: var(--s12) 0 var(--s6); padding-top: var(--s10); border-top: 1px solid var(--line); font-size: var(--panel-type-small); font-weight: var(--weight-medium); color: var(--muted); }
 .icon-grid button { aspect-ratio: 1; border: 0; background: transparent; border-radius: var(--s6); cursor: pointer; color: var(--fmt-ink); display: grid; place-items: center; padding: 0; transition: background-color .12s ease-out; }
 .icon-grid button:hover { background: var(--fmt-hover); }
 .icon-grid svg { width: var(--e26); height: var(--e26); }
@@ -76,6 +78,7 @@
 /* An emoji's square; its picture is placed in it as in the Figma set, and may stick out of it. */
 .pick-emoji { position: relative; display: block; pointer-events: none; }
 .pick-emoji img { position: absolute; display: block; }
+:root[data-theme="dark"] :is(.icon-grid, .pick-ghost) :is(.pick-emoji img, .pick-doodle) { filter: brightness(84%); }
 /* An emoji or icon being dragged out of the picker: twice its size in the picker, under the pointer. */
 .pick-ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); color: var(--ink); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .2)); }
 .pick-ghost .pick-emoji { width: 27px; height: 27px; }
@@ -87,14 +90,14 @@
 .icon-grid button.dragging { opacity: .25; }
 /* Previews of what a rail tool makes, while it's dragged onto the board (ui/ToolPreview.tsx). */
 .tp-sticky { display: block; box-shadow: 0 2px 4px rgba(0, 0, 0, .15); }
-.tp-mind { display: block; white-space: nowrap; background: #fff; color: var(--ink); font-weight: var(--weight-semibold); box-shadow: inset 3px 0 0 var(--tp-mind-color), 0 1px 2px rgba(0, 0, 0, .07); }
+.tp-mind { display: block; white-space: nowrap; background: #fff; color: var(--ink); font-weight: var(--weight-medium); box-shadow: inset 3px 0 0 var(--tp-mind-color), 0 1px 2px rgba(0, 0, 0, .07); }
 .tp-text { display: block; color: var(--ink); white-space: nowrap; }
 /* A task closed, as canvas/task.ts draws it: its ring, its title. */
 .tp-task { display: flex; align-items: center; box-sizing: border-box; border: 2px solid rgba(0, 60, 255, .3); background: #F2F5FF; color: #000; font: var(--weight-medium) var(--type-title) var(--ui); }
 .tp-task i { flex: none; border-radius: 50%; border: 1.5px solid #D3D8DE; box-sizing: border-box; }
 .tp-code { display: block; box-sizing: border-box; background: #1F1F2A; border-top: 0 solid #191922; }
 .tp-frame { display: block; box-sizing: border-box; position: relative; background: var(--frame); border: 1px solid var(--line); border-radius: 8px; }
-.tp-frame b { position: absolute; left: 2px; bottom: 100%; margin-bottom: 4px; color: var(--muted); font-weight: var(--weight-semibold); white-space: nowrap; }
+.tp-frame b { position: absolute; left: 2px; bottom: 100%; margin-bottom: 4px; color: var(--muted); font-weight: var(--weight-medium); white-space: nowrap; }
 .tp-svg { display: block; overflow: visible; fill: var(--surface); stroke: var(--line); stroke-width: 1; }
 .tp-svg.shape { stroke: var(--shape-stroke); stroke-width: 2; stroke-linejoin: round; }
 .tp-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--fmt-bg); box-shadow: var(--fmt-shadow); }
@@ -119,14 +122,14 @@
 .keys-grid dl { margin: 0; }
 .keys-row { display: flex; justify-content: space-between; gap: var(--s12); padding: var(--s6) 0; border-bottom: 1px solid var(--fmt-line); }
 .keys-row dd { margin: 0; display: flex; align-items: center; justify-content: flex-end; gap: 3px; white-space: nowrap; color: var(--muted); font-size: var(--panel-type-small); }
-.keys-grid kbd { min-width: 1.4em; text-align: center; font: var(--weight-semibold) var(--type-small)/18px var(--ui); color: var(--menu-ink); background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
+.keys-grid kbd { min-width: 1.4em; text-align: center; font: var(--weight-medium) var(--type-small)/18px var(--ui); color: var(--menu-ink); background: var(--surface); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; }
 kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
 
 .text-edit { position: fixed; z-index: 4; margin: 0; border: 0; outline: none; resize: none; overflow: hidden; background: transparent; font-family: var(--ui); transform-origin: 0 0; padding: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-edit.sticky, .text-edit.rect, .text-edit.ellipse, .text-edit.polygon, .text-edit.task { text-align: center; color: var(--sticky-ink); }
 .text-edit.text, .text-edit.table { color: var(--ink); }
 .text-edit.mind { text-align: center; color: var(--ink); }
-.text-edit.frame { color: var(--muted); font-weight: var(--weight-semibold); background: color-mix(in srgb, var(--surface) 50%, transparent); border-radius: 4px; }
+.text-edit.frame { color: var(--muted); font-weight: var(--weight-medium); background: color-mix(in srgb, var(--surface) 50%, transparent); border-radius: 4px; }
 .text-edit.frame.folded { color: var(--ink); background: transparent; }
 .text-edit.nofill { color: var(--ink); }
 
@@ -144,7 +147,7 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 /* The task's menu, and choice menus that use its ticks at the right of a row. */
 :is(.task-pop, .check-menu) .menu-row.task-check { justify-content: space-between; gap: var(--menu-label-gap); }
 /* (Its ticks at the right, 10 from its edge, not the room the other menus keep there for an arrow.) */
-.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu { --menu-pad-r: var(--s10); padding-left: var(--s16); padding-bottom: var(--s9); }
+.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu { --menu-pad-r: var(--s10); padding-left: var(--s16); --menu-bottom-pad: var(--s9); padding-bottom: var(--menu-bottom-pad); }
 /* (Its rows lit under the pointer from its very left edge, as its padding is.) */
 :is(.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu) .menu-row::before { left: calc(-1 * var(--s16)); }
 :is(.task-pop, .check-menu) .menu-row.task-check.on { color: var(--ink); }
@@ -152,10 +155,11 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 .preset-menu-item .task-check > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .check-menu:has(> .preset-menu-item.deletable) > .menu-item > .task-check > span { margin-right: 28px; }
 .preset-menu-item .task-check > .pi { flex: none; }
-.preset-delete { position: absolute; z-index: 1; right: calc(var(--e24) + 4px); top: 50%; translate: 0 -50%; }
+.preset-delete { position: absolute; z-index: 1; right: 0; top: 50%; translate: 0 -50%; }
+.task-check[aria-checked="true"] + .preset-delete { right: calc(var(--e24) + 4px); }
 .preset-delete:is(:hover, :focus-visible) { opacity: .55; }
-.task-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: var(--weight-semibold) var(--type-small) var(--ui); font-style: normal; }
-.task-pop :is(.task-name, .task-due) { display: block; width: 100%; box-sizing: border-box; margin: var(--s6) 0; padding: var(--s7) var(--s10); border: 1px solid var(--line); border-radius: var(--s8); background: transparent; color: var(--ink); font: var(--weight-regular) var(--panel-type-body) var(--ui); outline: none; }
+.task-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: var(--weight-medium) var(--type-small) var(--ui); font-style: normal; }
+.task-pop :is(.task-name, .task-due) { display: block; width: 100%; box-sizing: border-box; margin: var(--s6) 0; padding: var(--s7) var(--s10); border: 1px solid var(--line); border-radius: var(--s8); background: transparent; color: var(--ink); font: var(--weight-medium) var(--panel-type-body) var(--ui); outline: none; }
 .task-pop :is(.task-name, .task-due):focus { border-color: var(--fmt-on-ink); }
 /* «Не сворачивать» on a task asked about by its box (ui/TaskPop.tsx): 1.6 times as wide, its text across all of it. */
 .confirm.task-keep { width: calc(var(--e286) * 1.6); }

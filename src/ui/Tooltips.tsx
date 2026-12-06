@@ -19,7 +19,7 @@ let measure: CanvasRenderingContext2D | null = null;
 function tipWidth(text: string): number {
   measure ??= document.createElement('canvas').getContext('2d');
   if (!measure) return text.length * 7 + 31;
-  measure.font = '600 12px Inter, sans-serif';
+  measure.font = '500 12px Inter, sans-serif';
   return Math.ceil(measure.measureText(text).width) + 31;
 }
 

@@ -123,6 +123,7 @@ const settings = {
   dark: defaultDarkTheme,
   darkPanels: false,
   zoomWithKey: false,
+  hideComments: false,
   ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, defaultLabOn(id)])),
 };
 const advancedSnapshot = normalizePanelSnapshot({ settings });

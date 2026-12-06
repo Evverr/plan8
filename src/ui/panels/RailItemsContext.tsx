@@ -8,6 +8,7 @@ export interface RailItem {
   source: 'tools' | 'labs';
   icon: PanelIconName;
   solid?: boolean;
+  count?: number;
   title: string;
   active?: boolean;
   disabled?: boolean;
@@ -41,7 +42,7 @@ let version = 0;
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const changed = () => { version++; listeners.forEach((listener) => listener()); };
 const visualSignature = (items: Record<string, RailItem>) => Object.values(items)
-  .map((item) => [item.id, item.icon, item.title, !!item.active, !!item.disabled, !!item.expanded, !!item.solid].join('|')).join('\n');
+  .map((item) => [item.id, item.icon, item.title, item.count, !!item.active, !!item.disabled, !!item.expanded, !!item.solid].join('|')).join('\n');
 
 /** Registers one rail's live actions. Handlers stay current without forcing the other rail to rerender. */
 export function useRegisterRailItems(source: RailItem['source'], items: Record<string, RailItem>): void {

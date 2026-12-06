@@ -9,9 +9,7 @@
   --type-title: 16px;
   --type-section: 18px;
   --type-page: 24px;
-  --weight-regular: 400;
   --weight-medium: 500;
-  --weight-semibold: 600;
   --weight-bold: 700;
   --bg: #F5F6F7; --link: #A9B0BB; --surface: #FFFFFF; --ink: var(--ink-light); --muted: #5D6575; --line: #D3D8E0;
   --accent: #0F7C8A; --accent-soft: rgba(15, 124, 138, .13); --frame: rgba(255, 255, 255, .6); --danger: #C2412D;

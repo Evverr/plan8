@@ -96,7 +96,7 @@ export function docLines(it: Item): DocLine[] {
   if (typeof document !== 'undefined') measure ??= document.createElement('canvas').getContext('2d');
   // Its fonts asked for (a font not in yet measured as another: laid out again once it is, see clearDocLines).
   if (typeof document !== 'undefined' && document.fonts) {
-    for (const f of [font(fs, st.weight, st.family, st.italic), font(fs, 700, st.family, st.italic), font(fs, 400, 'mono')]) if (!document.fonts.check(f)) void document.fonts.load(f);
+    for (const f of [font(fs, st.weight, st.family, st.italic), font(fs, 700, st.family, st.italic), font(fs, 500, 'mono')]) if (!document.fonts.check(f)) void document.fonts.load(f);
   }
   const styled = runs.filter((r) => r.b || r.i || r.m || r.fs);
   /** How wide s…e is at `size`, `bold` (a heading) or as each piece's style has it (in a block of code, all
@@ -396,7 +396,7 @@ export function drawDocHint(ctx: CanvasRenderingContext2D, it: Item, dark: boole
   const title = 'Заголовок';
   const hint: Item = {
     ...it, id: 'doc-placeholder', fs: 18, text: `${title}\nЗдесь будет находиться текст`,
-    rs: [{ s: title.length, e: title.length + 1, h: 1, z: 36 }], links: undefined, tc: undefined, to: 1, ta: 'left', fw: 400, fi: false,
+    rs: [{ s: title.length, e: title.length + 1, h: 1, z: 36 }], links: undefined, tc: undefined, to: 1, ta: 'left', fw: 500, fi: false,
   };
   drawDocPage(ctx, hint, 0, { ink, link: ink, tint: () => ink });
 }

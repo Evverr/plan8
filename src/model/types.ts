@@ -19,7 +19,7 @@ export interface Item {
   color?: string;
   /** Font size in board units. */
   fs?: number;
-  /** Font weight; unset means the type's own (see baseWeight). */
+  /** Font weight. See itemWeight for defaults and legacy documents. */
   fw?: number;
   /** How the text looks: font (a key of FONTS in canvas/text.ts), italic, underline, strikethrough,
    *  text colour and highlight (keys of TEXT_COLORS and MARK_COLORS, or '#rrggbb'), alignment and list. */
@@ -57,6 +57,13 @@ export interface Item {
   vx?: number[];
   /** An ink line through its points straight, corner to corner ("Перо"), not smoothed. */
   sharp?: boolean;
+  /** Recognized polygon or ellipse: direct grips and a pen-style outline (sc, so, sw). */
+  smartShape?: boolean;
+  smartArrow?: boolean;
+  inkDash?: boolean;
+  inkHeads?: 'start' | 'end' | 'both';
+  /** Origin of open strokes. False distinguishes new pen paths from legacy smart lines. */
+  smartInk?: boolean;
   /** Handles of the curves at a figure's corners (`vx`, in the same box) or a line's points (`pts`, likewise):
    *  in x, y, out x, y for each; none, all sharp. */
   vh?: number[];
@@ -80,6 +87,8 @@ export interface Item {
   so?: number;
   /** Put into a line ("Узел на линии", src/labs): its lines stop a little short of it. */
   joint?: boolean;
+  /** Text inserted from the line menu grows around its centre while attached. */
+  lineLabel?: boolean;
   /** Tables: the colour (as sc) and opacity of the lines down between columns; unset, as sc and so. */
   vc?: string;
   vo?: number;
@@ -134,7 +143,7 @@ export interface Item {
   pm?: number[];
   /** Hidden («Скрыть объект», src/labs): not drawn, but picked as ever (its frame shows it then). */
   hid?: boolean;
-  /** A task without its «ВАЖНОЕ» pill at the right of its top edge («Тег» unticked in its menu). */
+  /** A task without its «ВАЖНОЕ» pill at the right of its top edge («Важное» unticked in its menu). */
   ntag?: boolean;
   /** A task's title on one line («Заголовок в одну строку» ticked in its menu); else up to three. */
   t1?: boolean;
@@ -199,6 +208,7 @@ export interface Item {
   /** A timeline's months and day numbers grow as the board's zoomed out («Адаптивный текст»; see canvas/timeline.ts). */
   tfa?: boolean;
   /** A folded frame's unfolded size (see model/frame.ts). */
+  frameContrast?: boolean;
   fold?: { w: number; h: number };
   /** Components (see model/components.ts): a frame that's a component; a frame that's an instance of
    *  one (its id); an instance's copy of a component's item: what it's a copy of, the instance it's in,
@@ -276,8 +286,10 @@ export const PAGE = { W: 794, H: 1123, LEFT: 113, RIGHT: 57, TOP: 76, BOTTOM: 76
 export const pageMargins = (it: Pick<Item, 'pm'>): { top: number; right: number; bottom: number; left: number } =>
   ({ top: it.pm?.[0] ?? PAGE.TOP, right: it.pm?.[1] ?? PAGE.RIGHT, bottom: it.pm?.[2] ?? PAGE.BOTTOM, left: it.pm?.[3] ?? PAGE.LEFT });
 
-/** Font weight of text left as it was made: plain for text, heavier on stickers and shapes. */
-export const baseWeight = (type: ItemType): number => (type === 'text' || type === 'table' || type === 'page' ? 400 : type === 'sticky' ? 500 : 600);
+/** Preserve explicit document formatting. Other board items use Medium or Bold
+ * without rewriting saved boards that still contain Regular or SemiBold. */
+export const itemWeight = (it: Pick<Item, 'type' | 'fw' | 'inDoc'>): number =>
+  (it.type === 'page' || (it.type === 'table' && !!it.inDoc)) && it.fw !== undefined ? it.fw : (it.fw ?? 500) >= 700 ? 700 : 500;
 /** An ordinary rectangle shape has roomier text on its left and top. Cards built on rectangles
  *  (code blocks and headers) keep their own compact geometry. */
 const ordinaryRectangle = (it: Item): boolean => it.type === 'rect' && !it.code && !it.hd && !it.form && !it.poll && !it.pt;
@@ -394,7 +406,7 @@ export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }
   emoji: { w: 27, h: 27 },
   ink: { w: 1, h: 1 },
   image: { w: 200, h: 150 },
-  // (A new one without its «ВАЖНОЕ» pill: «Тег» ticked in its menu shows it.)
+  // (A new one without its «ВАЖНОЕ» pill: «Важное» ticked in its menu shows it.)
   task: { w: 293, h: 52, color: 'blue', fs: 16, text: '', ntag: true },
   table: { w: 360, h: 120, fs: 14 },
   audio: { w: 231, h: 49 },

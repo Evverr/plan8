@@ -100,6 +100,6 @@
 :root[data-compact] .fsep { width: round(calc(5px * var(--k)), 2px); }
 :root[data-compact] .recorder { width: round(calc(303px * var(--k)), 2px); }
 :root[data-compact] .rec-meter i { min-height: round(calc(3px * var(--k)), 2px); }
-:root[data-compact] .confirm p { max-width: round(calc(207px * var(--k)), 2px); }
+:root[data-compact] .confirm:where(:not(.message-pop)) p { max-width: round(calc(207px * var(--k)), 2px); }
 :root[data-compact] .emoji-grid .pick-emoji { width: round(calc(27px * var(--k)), 2px); }
 :root[data-compact] .emoji-grid .pick-emoji { height: round(calc(27px * var(--k)), 2px); }

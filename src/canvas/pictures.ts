@@ -1,3 +1,4 @@
+import { dimArtwork } from './dimArtwork';
 import { doodle } from './doodles';
 import type { Item } from '../model/types';
 
@@ -19,7 +20,7 @@ export function onPictureLoad(fn: () => void): () => void {
 }
 
 /** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */
-export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string): void {
+export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false): void {
   // A game sticker, with its white outline.
   const src = (it.doodle && doodle(it.doodle)?.outlined) || it.src || '';
   let c = images.get(it.id);
@@ -43,7 +44,7 @@ export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder
     ctx.roundRect(it.x, it.y, it.w, it.h, rad);
     ctx.clip();
   }
-  ctx.drawImage(c.img, it.x, it.y, it.w, it.h);
+  ctx.drawImage(dark && it.doodle ? dimArtwork(c.img) : c.img, it.x, it.y, it.w, it.h);
   if (rad) ctx.restore();
 }
 

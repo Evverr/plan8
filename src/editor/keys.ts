@@ -1,3 +1,5 @@
+import { opacityKey } from './opacity';
+import { styleActions } from './styleClipboard';
 import type { Tool } from './tools';
 import { readPictures } from '../canvas/pictures';
 import type { Editor } from './editor';
@@ -7,16 +9,15 @@ import { zoomKey } from '../labs/zoomKeys';
 import { cancelNib, finishNib, nibPoints, undoNibCorner } from '../labs/nib';
 import { nodeEditing, stopNodeEdit } from '../labs/paths';
 import { cutLines } from '../labs/tableCut';
-import { toggleDots } from '../labs/linkTool';
 import { withTies } from '../labs/header';
 
 /** Keys a tool is picked with. */
-const TOOL_KEYS: Record<string, Tool> = { KeyV: 'select', KeyH: 'hand', KeyN: 'sticky', KeyS: 'sticky', KeyT: 'text', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'link', KeyL: 'link', KeyF: 'frame', KeyP: 'pen', KeyM: 'marker', KeyE: 'eraser' };
+const TOOL_KEYS: Record<string, Tool> = { KeyV: 'select', KeyH: 'hand', KeyN: 'sticky', KeyS: 'sticky', KeyT: 'text', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'comment', KeyL: 'link', KeyF: 'frame', KeyP: 'pen', KeyM: 'marker', KeyE: 'eraser' };
 
 /** The keyboard on the board (not while typing in a field). */
 export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   const t = e.target as HTMLElement | null;
-  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { e.preventDefault(); ed.setSpace(true); return; }
   // A point in the history being looked at ("История", src/labs): nothing to do on it.
@@ -35,6 +36,16 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   // A path's nodes being changed: Esc or Enter, done.
   if (nodeEditing() && !mod && (e.key === 'Escape' || e.key === 'Enter')) { e.preventDefault(); stopNodeEdit(ed); return; }
   if (mod) {
+    if (e.altKey && !e.shiftKey && (e.code === 'KeyC' || e.code === 'KeyV')) {
+      // Keep the object clipboard untouched even when no style can be applied.
+      e.preventDefault();
+      if (!e.repeat) {
+        const actions = styleActions(ed);
+        if (e.code === 'KeyC') actions?.copy?.();
+        else actions?.paste?.();
+      }
+      return;
+    }
     switch (e.code) {
       case 'KeyZ': e.preventDefault(); if (e.shiftKey) ed.redo(); else ed.undo(); return;
       case 'KeyY': e.preventDefault(); ed.redo(); return;
@@ -42,7 +53,13 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
       case 'KeyX': if (ed.copy()) ed.deleteSelection(); return;
       // Ctrl+V comes as the browser's paste (see onPaste): a picture copied anywhere, or what was copied here.
       case 'KeyV': return;
-      case 'KeyD': e.preventDefault(); ed.duplicate(); return;
+      case 'KeyK':
+        if (e.shiftKey && !e.altKey && ed.canMakeComponent()) {
+          e.preventDefault();
+          if (!e.repeat) ed.makeComponent();
+        }
+        return;
+      case 'KeyD': e.preventDefault(); if (ed.tool !== 'smart') ed.duplicate(); return;
       // Cmd+Enter while a component's being changed: done with it.
       case 'Enter': case 'NumpadEnter': if (ed.finishComponent()) e.preventDefault(); return;
       // Ctrl+↑ / Ctrl+↓: a layer up or down.
@@ -71,6 +88,12 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   if (e.code === 'KeyZ' && !e.altKey) { holdZoomBox(true); return; }
   // Held down, it deletes once: what's left picked (a mind map node's parent) waits for the next press.
   if (e.key === 'Delete' || e.key === 'Backspace') { if (ed.selection.size) { e.preventDefault(); if (!e.repeat) ed.deleteSelection(); } return; }
+  if (e.key === 'Escape' && ed.pickForLink) {
+    e.preventDefault();
+    ed.pickForLink = null;
+    ed.requestRender();
+    return;
+  }
   if (e.key === 'Escape' && ed.cells.length) { ed.cells = []; ed.emit(); ed.requestRender(); return; }
   // A table's cell picked, a letter (or any character) pressed: typed into it, at the end of its text, not a
   // tool's key (F framing the table, say). (The key goes into the field it opens.)
@@ -89,10 +112,19 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     return;
   }
   if (e.key === 'Enter' && ed.selection.size === 1) { e.preventDefault(); ed.startEditing([...ed.selection][0]); return; }
+  if (ed.selection.size && !ed.editingId && !e.isComposing && opacityKey(e, value => {
+    if (!e.repeat) ed.setSelectionOpacity(value);
+  })) return;
   if (e.shiftKey && e.code === 'Digit1') { ed.fit(); return; }
   // 1: everything, 2: what's picked ("Зум на 1 и 2", src/labs).
   if (labOn('zoomKeys') && zoomKey(ed, e)) return;
-  if (e.shiftKey && e.code === 'Digit0') { ed.zoomCenter(1 / ed.cam.z); return; }
+  // Keep Shift+0 available for people used to the previous shortcut.
+  if ((!e.shiftKey && !e.altKey && (e.code === 'Digit3' || (e.code === 'Numpad3' && e.key === '3'))) ||
+      (e.shiftKey && e.code === 'Digit0')) {
+    e.preventDefault();
+    ed.zoomCenter(1 / ed.cam.z);
+    return;
+  }
   if (e.key === '+' || e.key === '=') { ed.zoomCenter(1.2); return; }
   if (e.key === '-' || e.key === '_') { ed.zoomCenter(1 / 1.2); return; }
   if (e.key.startsWith('Arrow') && ed.selection.size) {
@@ -101,7 +133,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     const dx = e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0;
     const dy = e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0;
     // «Копия стрелками» (src/labs): with Alt, a copy that way instead.
-    if (e.altKey && labOn('arrowCopy')) { ed.duplicateArrow(dx, dy); return; }
+    if (e.altKey && labOn('arrowCopy')) { if (ed.tool !== 'smart') ed.duplicateArrow(dx, dy); return; }
     // (No panel then, its frame faint, as dragged: see Editor.nudged.)
     ed.setNudged(true);
     // (A header tied to one, src/labs/header.ts, with it.)
@@ -110,8 +142,8 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     return;
   }
   if (e.code === 'KeyI') { window.dispatchEvent(new CustomEvent('planx:toggle-icons')); return; }
-  // ("Связи инструментом", src/labs: C puts the link dots out, or away, instead of the line tool.)
-  if (TOOL_KEYS[e.code] === 'link' && labOn('linkTool')) { toggleDots(ed); return; }
+  if (e.code === 'KeyC' && (!labOn('comments') || e.altKey || e.shiftKey)) return;
+  if (e.code === 'KeyL' && (labOn('linkTool') || !labOn('lineTool'))) return;
   // (The key itself not typed into what the tool opens for typing: F, what's picked framed, its title.)
   if (TOOL_KEYS[e.code]) { e.preventDefault(); ed.setTool(TOOL_KEYS[e.code]); }
 }

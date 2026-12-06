@@ -13,9 +13,15 @@ export function Discussion({ board, placement, onClose }: {
 }) {
   const feed = useMemo(() => new DiscussionFeed(board), [board]);
   useEffect(() => () => feed.destroy(), [feed]);
+  // Leave room for the rail on one side and the screen inset on the other.
+  const offset = placement?.side === 'left' ? placement.left : placement?.right;
+  const edge = placement?.side === 'left' ? 'right' : 'left';
   return (
     <aside className="discussion" aria-label="Обсуждение" data-rail-side={placement?.side}
-      style={placement ? { left: placement.left, right: placement.right } : undefined}>
+      style={placement ? {
+        left: placement.left, right: placement.right,
+        maxWidth: `calc(100% - ${offset}px - 12px - env(safe-area-inset-${edge}, 0px))`,
+      } : undefined}>
       <PanelHeading title="Обсуждение" onClose={onClose} />
       <div className="discussion-body"><WishlistPage feed={feed} mode="discussion" /></div>
     </aside>

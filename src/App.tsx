@@ -1,3 +1,4 @@
+import { popupText } from './ui/popupText';
 import { toggleTheme, useDarkTheme } from './labs/theme';
 import { getProvider, type ProviderInfo } from './ai/session';
 import { lazy, Suspense } from 'react';
@@ -16,7 +17,6 @@ import { cellAnchor } from './ui/cellAnchor';
 import { TaskKeepPop, TaskMenu, TaskPop, TaskTipBubble } from './ui/TaskPop';
 import { noteBoard } from './shelf/Navigation';
 import { navigate } from './route';
-import { CallButton } from './labs/CallButton';
 import { PanelIcon } from './ui/PanelIcon';
 import { asOne } from './labs/multi';
 import { DockButton, useDock } from './ui/panels/dock';
@@ -216,6 +216,33 @@ export function App({ boardId }: { boardId: string }) {
 
   const [title, setTitle] = useState(board.title);
   const [menuOpen, setMenuOpen] = useState(false);
+  const burger = useRef<HTMLButtonElement>(null);
+  const clearDialog = useRef<HTMLDivElement>(null);
+  const burgerAnchor = useRef<{ x: number; panel: DOMRect } | null>(null);
+  // Keep the last visible position when closing the overflow panel hides the burger.
+  const rememberBurger = useCallback(() => {
+    const box = burger.current?.getBoundingClientRect();
+    const panel = burger.current?.closest('.more-pop, .topbar')?.getBoundingClientRect();
+    if (box?.width && panel?.height) burgerAnchor.current = { x: box.left + box.width / 2, panel };
+  }, []);
+  useLayoutEffect(() => {
+    const dialog = clearDialog.current;
+    if (!dialog) return;
+    const place = () => {
+      rememberBurger();
+      if (!burgerAnchor.current) return;
+      const { x, panel } = burgerAnchor.current;
+      const width = dialog.offsetWidth, height = dialog.offsetHeight;
+      // Measure the actual bar edge, including its docked or floating offset.
+      const top = panel.top > innerHeight / 2 ? panel.top - 6 - height : panel.bottom + 6;
+      dialog.style.left = Math.max(8, Math.min(x - width / 2, innerWidth - width - 8)) + 'px';
+      dialog.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px';
+      dialog.style.bottom = 'auto';
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [pop, topBar.style, docked, title, rememberBurger]);
   // "Загрузить доску": a board file picked opens as a new board.
   const boardFileInput = useRef<HTMLInputElement>(null);
   const importFileInput = useRef<HTMLInputElement>(null);
@@ -398,7 +425,26 @@ export function App({ boardId }: { boardId: string }) {
   const tShape = tMode ? { dock: textMode?.dock } : lastT.current;
   // Asked to say yes (and, with `input`, a name first).
   // `only`: a note with just its button (no «Отмена»); `check`: a box under it, its state given to `ok`.
-  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; at?: { x: number; y: number } } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; messageLayout?: boolean; anchor?: DOMRect; at?: { x: number; y: number } } | null>(null);
+  const askDialog = useRef<HTMLDivElement>(null);
+  const askAnchor = ask?.anchor;
+  const preferAbove = ask?.messageLayout;
+  useLayoutEffect(() => {
+    const dialog = askDialog.current;
+    if (!dialog || !askAnchor) return;
+    const place = () => {
+      const width = dialog.offsetWidth, height = dialog.offsetHeight;
+      const x = askAnchor.left + (askAnchor.width - width) / 2;
+      const below = askAnchor.bottom + 8;
+      const above = askAnchor.top - 8 - height;
+      const y = preferAbove && above >= 8 ? above : below + height <= innerHeight - 8 ? below : above;
+      dialog.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
+      dialog.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [askAnchor, preferAbove]);
   const [askValue, setAskValue] = useState('');
   const [askChecked, setAskChecked] = useState(false);
   useEffect(() => {
@@ -490,10 +536,10 @@ export function App({ boardId }: { boardId: string }) {
       },
     });
   };
-  const deletePanelPreset = (id: string) => {
+  const deletePanelPreset = (id: string, anchor: DOMRect) => {
     setMenuOpen(false);
     setAsk({
-      text: 'Вы действительно хотите удалить пресет?', action: 'Удалить', danger: true,
+      text: 'Вы действительно хотите удалить пресет?', anchor, action: 'Удалить', danger: true,
       ok: () => { panelPresets.delete(id); setToast('Пресет удалён'); },
     });
   };
@@ -533,7 +579,7 @@ export function App({ boardId }: { boardId: string }) {
           // The board's menu, after its name; a click opens it under the button.
           menu: (
             <div className="menu-wrap">
-              <button className={`ib ${menuOpen ? 'on' : ''}`} title="Меню" aria-label="Меню" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+              <button ref={burger} className={`ib ${menuOpen ? 'on' : ''}`} title="Меню" aria-label="Меню" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
                 <PanelIcon name="burger" />
               </button>
               {menuOpen && <BoardMenu
@@ -541,7 +587,7 @@ export function App({ boardId }: { boardId: string }) {
                 onDark={toggleTheme}
                 onSettings={() => { setMenuOpen(false); setDialog('settings'); }}
                 onShare={() => { setMenuOpen(false); void share(); }}
-                onClearBoard={() => { setMenuOpen(false); setPop('clear'); }}
+                onClearBoard={() => { rememberBurger(); setMenuOpen(false); setPop('clear'); }}
                 onSaveBoardAs={() => {
                   setMenuOpen(false);
                   void saveBoardFileAs(editor).then((saved) => { if (saved) setToast('Доска сохранена в файл'); })
@@ -554,10 +600,11 @@ export function App({ boardId }: { boardId: string }) {
                 onSave={savePanelPreset}
                 onApplyPreset={(id) => { panelPresets.apply(id); setMenuOpen(false); }}
                 onDeletePreset={deletePanelPreset}
-                onFullReset={() => {
+                onFullReset={(anchor) => {
                   setMenuOpen(false);
                   window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-                    text: 'Данный пункт удаляет все файлы и папки, будьте осторожны, вернуть все данный уже будет невозможно!',
+                    anchor, messageLayout: true,
+                    text: 'Все файлы и папки будут удалены, а настройки вернутся к исходным значениям. Восстановить данные будет невозможно.',
                     action: 'Удалить все',
                     danger: true,
                     ok: requestFullReset,
@@ -596,14 +643,12 @@ export function App({ boardId }: { boardId: string }) {
       {/* The others on the board: in the top right corner, faint till the pointer comes over them; five,
           and the rest behind a "+N" that opens them all. */}
       {peers.length > 0 && <div className={`peers ${peersOpen ? 'open' : ''}`} aria-label="Участники">
-        {(peersOpen ? peers : peers.slice(0, 5)).map((p) => labs.follow ? (
+        {(peersOpen ? peers : peers.slice(0, 5)).map((p) => (
           <button key={p.id} className={`avatar follow ${following?.id === p.id ? 'following' : ''}`} style={{ borderColor: following?.id === p.id ? p.color : undefined }}
-            title={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`} aria-label={`Следовать за ${p.name}`}
+            title={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`} aria-label={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`}
             onClick={() => window.dispatchEvent(new CustomEvent('planx:follow', { detail: p.id }))}>
             <img src={catFor(p.id)} alt="" draggable={false} />
           </button>
-        ) : (
-          <span key={p.id} className="avatar" title={p.name}><img src={catFor(p.id)} alt="" draggable={false} /></span>
         ))}
         {!peersOpen && peers.length > 5 && (
           <button className="avatar peers-more" title="Показать всех" aria-label={`Ещё ${peers.length - 5}`} onClick={() => setPeersOpen(true)}>+{peers.length - 5}</button>
@@ -621,16 +666,14 @@ export function App({ boardId }: { boardId: string }) {
             <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />
           </button>
         </div>,
-        // «Аудиозвонок» (src/labs): into the board's call, its popup by it. (In a wrapper, to take the ref.)
-        call: labs.call ? <span className="sort-wrap"><CallButton conn={conn} /></span> : undefined,
         sep: <div className="sep" />,
         map: <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} data-minimap-toggle
           onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button>,
         'zoom-out': <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button>,
-        zoom: <button className="zpct" title="Масштаб 100%" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
+        zoom: <button className="zpct" title="Масштаб 100% (3)" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
         fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}><PanelIcon name="screen" /></button>,
-        comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on' : ''}`} title="Комментарии на доске" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
+        comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
           onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name="message" /></button> : undefined,
         // A component can't take the ref, so the dock button sits in a wrapper.
         dock: <span className="sort-wrap"><DockButton edge="bottom" docked={docked} onToggle={toggleDock} /></span>,
@@ -676,8 +719,8 @@ export function App({ boardId }: { boardId: string }) {
       <TaskMenu editor={editor} />
 
       {pop === 'clear' && (
-        <div className="pop confirm" role="dialog" aria-label="Очистить доску">
-          <p>Удалить всё с доски у всех участников? Отменить можно через <b>Ctrl+Z</b></p>
+        <div ref={clearDialog} className="pop confirm message-pop" style={{ maxWidth: 'calc(100vw - 16px)' }} role="dialog" aria-label="Очистить доску">
+          <p>{popupText('Удалить всё с доски у всех участников? Отменить можно через')} <b>Ctrl+Z</b></p>
           <div className="row">
             <button className="btn" onClick={() => setPop(null)}>Отмена</button>
             <button className="btn primary" onClick={() => { editor.clearBoard(); setPop(null); setCleared(Date.now()); }}>Очистить</button>
@@ -695,7 +738,8 @@ export function App({ boardId }: { boardId: string }) {
 
       {/* Asked before something goes that takes more with it (a component's last instance). */}
       {ask && (
-        <div className="pop confirm" role="alertdialog" aria-label="Подтверждение" style={ask.at ? {
+        <div ref={askDialog} key={askAnchor ? 'anchored' : 'regular'} className={ask.messageLayout ? 'pop confirm message-pop' : 'pop confirm'} role="alertdialog" aria-label="Подтверждение"
+          style={askAnchor ? { bottom: 'auto', maxWidth: 'calc(100vw - 16px)' } : ask.at ? {
           left: Math.min(Math.max(8, ask.at.x + 8), innerWidth - 302),
           top: Math.min(Math.max(8, ask.at.y + 12), innerHeight - 180),
         } : undefined}>
@@ -704,9 +748,9 @@ export function App({ boardId }: { boardId: string }) {
               onChange={(e) => setAskValue(e.target.value)} onFocus={(e) => e.currentTarget.select()}
               onKeyDown={(e) => { if (e.key === 'Enter') { ask.ok(askValue); setAsk(null); } else if (e.key === 'Escape') setAsk(null); }} />
           )}
-          <p>{ask.text}</p>
+          <p>{popupText(ask.text)}</p>
           {ask.check && (
-            <label className="confirm-check"><input type="checkbox" checked={askChecked} onChange={(e) => setAskChecked(e.target.checked)} />{ask.check}</label>
+            <label className="confirm-check"><input type="checkbox" checked={askChecked} onChange={(e) => setAskChecked(e.target.checked)} />{popupText(ask.check)}</label>
           )}
           <div className="row">
             {!ask.only && <button className="btn" onClick={() => setAsk(null)}>Отмена</button>}
@@ -762,7 +806,7 @@ function NamePopover({ name, onSave }: { name: string; onSave: (n: string) => vo
   const [v, setV] = useState(name);
   return (
     <form className="pop namepop" onSubmit={(e) => { e.preventDefault(); onSave(v); }}>
-      <p>Как вас подписать для остальных?</p>
+      <p>{popupText('Как вас подписать для остальных?')}</p>
       <input id="my-name" autoFocus value={v} maxLength={24} onChange={(e) => setV(e.target.value)} aria-label="Ваше имя" />
       <div className="row"><button className="btn primary" type="submit">Сохранить</button></div>
     </form>

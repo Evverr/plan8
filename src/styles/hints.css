@@ -4,7 +4,7 @@
    button; over or under a flat bar, the same bubble without the pointer. */
 .tip { position: fixed; z-index: 60; pointer-events: none; box-sizing: border-box; height: 37px; display: flex; align-items: center;
   --tip-bg: rgba(0, 95, 228, .9);
-  white-space: nowrap; font: var(--weight-semibold) var(--type-small)/1 var(--ui); color: #fff; animation: fade-in .6s ease-out;
+  white-space: nowrap; font: var(--weight-medium) var(--type-small)/1 var(--ui); color: #fff; animation: fade-in .6s ease-out;
   background: var(--tip-bg); border-radius: 9px; padding: 0 15.5px;
   /* A faint shadow under the bubble and its pointer alike. */
   filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .1)); }

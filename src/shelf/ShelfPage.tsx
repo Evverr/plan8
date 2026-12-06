@@ -1,3 +1,4 @@
+import { popupText } from '../ui/popupText';
 import { toggleTheme, useDarkTheme } from '../labs/theme';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { ColorChoices } from '../ui/ColorChoices';
@@ -573,8 +574,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         onClose={() => setDialog(null)} onMove={(to) => { move(dialog.what, to); setDialog(null); }} />}
       {dialog?.kind === 'remove' && (
         <Modal label="Убрать доску с полки" onClose={() => setDialog(null)}>
-          <h3>Убрать «{nameOf(dialog.board)}» с полки?</h3>
-          <p>{labs.shelfTrash ? 'Доска переместится в корзину. Оттуда её можно восстановить.' : 'Доска пропадёт из списка, но не удалится: по ссылке её можно открыть снова, и она вернётся на полку.'}</p>
+          <h3>Убрать «{nameOf(dialog.board)}» {popupText('с полки?')}</h3>
+          <p>{popupText(labs.shelfTrash ? 'Доска переместится в корзину. Оттуда её можно восстановить.' : 'Доска пропадёт из списка, но не удалится: по ссылке её можно открыть снова, и она вернётся на полку.')}</p>
           <div className="row">
             <button className="btn" onClick={() => setDialog(null)}>Отмена</button>
             <button className="btn primary danger" onClick={() => { removeBoard(dialog.board); setDialog(null); }}>Убрать</button>
@@ -584,7 +585,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
       {dialog?.kind === 'delete-folder' && (
         <Modal label="Удалить папку" onClose={() => setDialog(null)}>
           <h3>Удалить папку «{nameOf(dialog.folder, UNTITLED_FOLDER)}»?</h3>
-          <p>{labs.shelfTrash ? 'Папка вместе с содержимым переместится в корзину. Оттуда её можно восстановить.' : <>Доски и папки из неё не удалятся, а переедут в «{placeName(parentOf(dialog.folder))}».</>}</p>
+          <p>{labs.shelfTrash ? popupText('Папка вместе с содержимым переместится в корзину. Оттуда её можно восстановить.') : <>{popupText('Доски и папки из неё не удалятся, а переедут в «')}{placeName(parentOf(dialog.folder))}».</>}</p>
           <div className="row">
             <button className="btn" onClick={() => setDialog(null)}>Отмена</button>
             <button className="btn primary danger" onClick={() => { const f = dialog.folder; setDialog(null); if (here === f.id) go(parentOf(f)); deleteFolder(f); }}>Удалить</button>
@@ -648,7 +649,7 @@ function FromElsewhere({ onFile }: { onFile: (f: File) => void }) {
         <form className="from-address" onSubmit={(e) => { e.preventDefault(); if (id) navigate(boardUrl(id)); }}>
           <input className="shelf-input" autoFocus placeholder="Адрес доски, которой поделились" aria-label="Адрес доски"
             value={address} onChange={(e) => setAddress(e.target.value)} />
-          {address.trim() && !id && <p className="from-hint">Не похоже на адрес доски Plan</p>}
+          {address.trim() && !id && <p className="from-hint">{popupText('Не похоже на адрес доски Plan')}</p>}
           <div className="row">
             <button type="button" className="btn" onClick={() => setPasting(false)}>Назад</button>
             <button type="submit" className="btn primary" disabled={!id}>Открыть</button>
@@ -709,7 +710,7 @@ function MoveDialog({ what, folders, from, onClose, onMove }:
             <i className="crumb-dot" style={{ background: folderColor(f.color) }} />{nameOf(f, UNTITLED_FOLDER)}
           </button>
         ))}
-        {!rows.length && <p className="move-none">Папок пока нет: создайте папку, и сюда можно будет перемещать.</p>}
+        {!rows.length && <p className="move-none">{popupText('Папок пока нет: создайте папку, и сюда можно будет перемещать.')}</p>}
       </div>
       <div className="row"><button className="btn" onClick={onClose}>Отмена</button></div>
     </Modal>

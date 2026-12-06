@@ -178,7 +178,7 @@ export function drawNewCard(ctx: CanvasRenderingContext2D, b: { x: number; y: nu
   ctx.strokeStyle = look.line;
   ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.font = font(NEW_FS, 400);
+  ctx.font = font(NEW_FS, 500);
   ctx.textBaseline = 'middle';
   // (Too narrow for its words, a narrow timeline's: its «+» alone.)
   const tw = ctx.measureText(label).width, words = 12 + 8 + tw + 16 <= b.w, x0 = b.x + (b.w - (words ? 12 + 8 + tw : 12)) / 2, cy = b.y + b.h / 2;
@@ -342,7 +342,7 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     ctx.fillStyle = '#1C1F26';
     ctx.textAlign = 'left';
     ctx.fillText(name, c.x + PILL_PAD, py);
-    ctx.font = font(PILL_FS, 400);
+    ctx.font = font(PILL_FS, 500);
     ctx.fillStyle = look.muted;
     ctx.fillText(String(counts[i]), c.x + pw + 12, py);
   });

@@ -5,14 +5,16 @@ import { railAnchorFromButton } from './railPopup';
 
 export function VerticalRailButton({ item, onUsed }: { item: RailItem; onUsed?: () => void }) {
   return (
-    <button className={`fb ${item.active ? 'on' : ''} ${item.solid ? 'solid-on' : ''}`}
-      data-rail-source={item.source} title={item.title} aria-label={item.title.replace(/ \(.*\)$/, '')} aria-pressed={item.active}
+    <button className={`fb ${item.id === 'call' ? 'call-btn' : ''} ${item.active ? 'on' : ''} ${item.solid ? 'solid-on' : ''}`}
+      data-rail-source={item.source} title={item.title} aria-label={item.id === 'call' ? 'Звонок' : item.title.replace(/ \(.*\)$/, '')} aria-pressed={item.active}
       aria-expanded={item.expanded} disabled={item.disabled}
       onClick={(event) => {
         (railItemNow(item.id) ?? item).onClick(railAnchorFromButton(event.currentTarget));
         onUsed?.();
       }}>
       <PanelIcon name={item.icon} />
+      {item.id === 'call' && item.solid && <span className="call-signal" aria-hidden="true" />}
+      {!!item.count && <span className="call-count">{item.count}</span>}
     </button>
   );
 }

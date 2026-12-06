@@ -6,16 +6,16 @@ export interface PresetMenuRow {
   active: boolean;
   deletable: boolean;
   apply(): void;
-  remove?: () => void;
+  remove?: (anchor: DOMRect) => void;
 }
 
-export function presetMenuRows(state: PanelPresetViewState, apply: (id: string) => void, remove: (id: string) => void): PresetMenuRow[] {
+export function presetMenuRows(state: PanelPresetViewState, apply: (id: string) => void, remove: (id: string, anchor: DOMRect) => void): PresetMenuRow[] {
   return state.presets.map((preset) => ({
     id: preset.id,
     label: preset.name,
     active: state.activeId === preset.id,
     deletable: !preset.builtin,
     apply: () => apply(preset.id),
-    remove: preset.builtin ? undefined : () => remove(preset.id),
+    remove: preset.builtin ? undefined : anchor => remove(preset.id, anchor),
   }));
 }

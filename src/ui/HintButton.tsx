@@ -1,3 +1,4 @@
+import { popupText } from './popupText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PanelIcon } from './PanelIcon';
 
@@ -40,8 +41,8 @@ export function HintButton({ text, className = '' }: { text: string; className?:
         <PanelIcon name="question" />
       </button>
       {open && (
-        <div ref={popRef} className={'pop hint-pop ' + (below ? 'below' : '')} role="dialog" aria-label="Подсказка">
-          <p>{text}</p>
+        <div ref={popRef} className={'pop hint-pop message-pop ' + (below ? 'below' : '')} role="dialog" aria-label="Подсказка">
+          <p>{popupText(text)}</p>
           <div className="row"><button type="button" className="btn primary" onClick={close}>Понятно</button></div>
         </div>
       )}

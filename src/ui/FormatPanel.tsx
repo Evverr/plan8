@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, baseWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, itemWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, type Rect } from '../canvas/geometry';
 import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
@@ -195,7 +195,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   // (A task's for its description, as the card has it by default: Inter 14, on the left; see descLook.)
   const task = item.type === 'task', baseFont = DEFAULT_FONT;
   const fs = task ? item.dfs ?? 14 : item.fs ?? DEFAULTS[item.type].fs ?? 16;
-  const bold = (item.fw ?? (task ? 400 : baseWeight(item.type))) >= 600;
+  const bold = itemWeight(item) >= 600;
   const heading = HEADINGS.find(([, size]) => size === fs && bold);
   const align = task ? item.ta ?? 'left' : alignOf(item);
   const textColor = hex(item.tc, TEXT_COLORS);
@@ -315,7 +315,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           <Pick value={partSize ? String(partSize) : '—'} label="Размер" onClick={() => toggle('size')} />
         </Drop></span>,
         gap3: <div className="fsep" />,
-        bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 400 : 700 })} /></span>,
+        bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,
         italic: <span className="sort-wrap"><Btn icon="italic" label="Курсив" on={picked || rich ? partHas('i') : item.fi} onClick={() => stylePart('i') || set({ fi: item.fi ? undefined : true })} /></span>,
         underline: <span className="sort-wrap"><Btn icon="underline" label="Подчёркнутый" on={picked || rich ? partHas('u') : item.fu} onClick={() => stylePart('u') || set({ fu: item.fu ? undefined : true })} /></span>,
         strike: <span className="sort-wrap"><Btn icon="strike" label="Зачёркнутый" on={picked || rich ? partHas('x') : item.fx} onClick={() => stylePart('x') || set({ fx: item.fx ? undefined : true })} /></span>,

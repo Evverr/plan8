@@ -37,9 +37,13 @@ export function pickCell(ed: Editor, i: number, how: 'one' | 'range' | 'toggle')
 export function formatCells(ed: Editor, fields: Record<string, unknown>): void {
   const it = ed.selectedItems()[0];
   if (it?.type !== 'table') return;
+  formatTableCells(ed, it, ed.cells, fields);
+}
+
+export function formatTableCells(ed: Editor, it: Item, cells: number[], fields: Record<string, unknown>): void {
   const all = Array.from({ length: colsOf(it).length * rowsOf(it).length }, (_, i) => i);
   let patch: Partial<Item> = {};
-  for (const i of ed.cells.length ? ed.cells : all) patch = withCellFormat({ ...it, ...patch }, i, fields as Partial<Item>);
+  for (const i of cells.length ? cells : all) patch = withCellFormat({ ...it, ...patch }, i, fields as Partial<Item>);
   ed.board.update(it.id, patch);
 }
 

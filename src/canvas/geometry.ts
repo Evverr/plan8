@@ -60,6 +60,46 @@ export function boxOf(it: Turned): Rect {
   return { x: it.x + it.w / 2 - w / 2, y: it.y + it.h / 2 - h / 2, w, h };
 }
 
+// Ellipses retain their own axes. Only the selection box follows the board.
+// During a turn, rotate the box that was visible when the pointer went down.
+export function smartFrame(it: Item, startAngle?: number): Item {
+  if (!it.smartShape || it.type !== 'ellipse') return it;
+  const angle = startAngle ?? it.rot ?? 0, a = angle * Math.PI / 180;
+  const c = Math.cos(a), s = Math.sin(a), centerPoint = center(it);
+  const w = Math.hypot(it.w * c, it.h * s), h = Math.hypot(it.w * s, it.h * c);
+  return { ...it, x: centerPoint.x - w / 2, y: centerPoint.y - h / 2, w, h,
+    rot: startAngle === undefined ? undefined : (it.rot ?? 0) - startAngle };
+}
+
+export const VERTEX_RADIUS = 5, GRIP_STROKE = 1.5;
+
+/** Display and hit testing only. Keep the actual resize geometry independent of zoom.
+ * The renderer already adds 3 px. Ink boxes also include half the stroke. */
+export function smartSelectionFrame(it: Item, zoom: number, startAngle?: number): Item {
+  const frame = smartFrame(it, startAngle);
+  if (!it.smartShape && !(it.type === 'ink' && it.sharp)) return frame;
+  const inkPad = it.type === 'ink' ? (it.sw ?? 2) * it.w / (it.iw || it.w || 1) / 2 : 0;
+  // Half of each 1.5 px outline plus one clear pixel between them.
+  const extra = Math.max(0, (VERTEX_RADIUS + GRIP_STROKE + 1 - 3) / zoom - inkPad);
+  return { ...frame, x: frame.x - extra, y: frame.y - extra, w: frame.w + 2 * extra, h: frame.h + 2 * extra };
+}
+
+// Scaling a tilted ellipse along the board axes can change its inclination.
+// Recover the principal axes of the scaled ellipse from its symmetric matrix.
+export function resizeSmartEllipse(it: Item, frame: Rect, next: Rect): Partial<Item> {
+  const sx = next.w / frame.w, sy = next.h / frame.h, a = angleOf(it);
+  const c = Math.cos(a), s = Math.sin(a), u = it.w ** 2, v = it.h ** 2;
+  const xx = sx*sx*(u*c*c + v*s*s), yy = sy*sy*(u*s*s + v*c*c), xy = sx*sy*(u-v)*c*s;
+  const delta = Math.hypot(xx-yy, 2*xy);
+  let angle = Math.atan2(2*xy, xx-yy) / 2;
+  let w = Math.sqrt((xx+yy+delta)/2), h = Math.sqrt(Math.max(0, (xx+yy-delta)/2));
+  // Keep the diameter grip on the same axis as before the resize.
+  if (Math.abs(Math.cos(angle-a)) < Math.SQRT1_2) { angle += Math.PI/2; [w,h] = [h,w]; }
+  if (Math.cos(angle-a) < 0) angle += Math.PI;
+  const mid = center(next);
+  return { x: mid.x-w/2, y: mid.y-h/2, w, h, rot: angle*180/Math.PI || undefined };
+}
+
 export const normRect = (a: Point, b: Point): Rect => ({
   x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y),
 });
@@ -479,7 +519,7 @@ export function linkHandles(link: Link, shape: LinkShape): { nodes: Point[]; mid
   const via = link.via ?? [], all = [shape.pts[0], ...via, shape.pts[shape.pts.length - 1]];
   // Without nodes yet, the middle is on the line as it's drawn (a curve's own, not its chord's).
   // On a smooth one, halfway along each stretch of its curve (16 points each, see throughSmoothly).
-  const middles = !via.length ? [{ p: halfway(shape.pts), at: 0 }]
+  const middles = !via.length ? [{ p: pathMiddle(shape.pts).p, at: 0 }]
     : all.slice(1).map((q, i) => ({ p: link.style && link.style !== 'arc' ? { x: (all[i].x + q.x) / 2, y: (all[i].y + q.y) / 2 } : shape.pts[i * 16 + 8], at: i }));
   return { nodes: via, middles };
 }
@@ -511,14 +551,14 @@ export function linkMiddleHandleHit(link: Link, shape: LinkShape, middle: { p: P
 }
 
 /** The point halfway along a line through the points. */
-function halfway(pts: Point[]): Point {
+export function pathMiddle(pts: Point[]): { p: Point; segment: number } {
   const lengths = pts.slice(1).map((q, i) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y));
   let left = lengths.reduce((a, b) => a + b, 0) / 2;
   for (let i = 0; i < lengths.length; i++) {
-    if (left <= lengths[i]) { const k = lengths[i] ? left / lengths[i] : 0; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * k, y: pts[i].y + (pts[i + 1].y - pts[i].y) * k }; }
+    if (left <= lengths[i]) { const k = lengths[i] ? left / lengths[i] : 0; return { segment: i, p: { x: pts[i].x + (pts[i + 1].x - pts[i].x) * k, y: pts[i].y + (pts[i + 1].y - pts[i].y) * k } }; }
     left -= lengths[i];
   }
-  return pts[pts.length - 1];
+  return { p: pts[pts.length - 1], segment: Math.max(0, pts.length - 2) };
 }
 
 /** How far clear of its two items a right-angled route keeps (see around). */
@@ -663,6 +703,18 @@ export function distToSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
+// One continuous native pen path. Retrace one wing so both wings meet the tip.
+export function arrowPoints(a: Point, b: Point): Point[] {
+  const halfAngle = 37.5 * Math.PI / 180;
+  // Wing length is in board units, independent of shaft length and viewport zoom.
+  const length = Math.hypot(a.x - b.x, a.y - b.y);
+  const depth = length ? 24 * Math.cos(halfAngle) / length : 0;
+  const dx = (a.x - b.x) * depth, dy = (a.y - b.y) * depth;
+  const spread = Math.tan(halfAngle);
+  const wing = (sign: number) => ({ x: b.x + dx - sign * dy * spread, y: b.y + dy + sign * dx * spread });
+  return [a, b, wing(1), b, wing(-1)];
+}
+
 /** Audio notes: the play button's centre and radius, scaled with the card's height (drawn 64 high). */
 export const audioButton = (it: Rect): Point & { r: number } => {
   const k = it.h / 64;
@@ -676,6 +728,8 @@ export function onAudioButton(it: Item, p: Point): boolean {
 export function inkNodes(it: Item): PathNode[] {
   const k = it.w / (it.iw || it.w || 1);
   const nodes = pathNodes(it.pts ?? [], it.ph, (x, y) => ({ x: it.x + x * k, y: it.y + y * k }));
+  if (it.smartArrow && nodes.length >= 2)
+    return arrowPoints(nodes[0].p, nodes[1].p).map(p => ({ p, i: p, o: p }));
   it.bends?.forEach((bend, i) => { if (bend && nodes[i]) nodes[i].bend = bend; });
   return nodes;
 }
@@ -684,6 +738,7 @@ export function inkNodes(it: Item): PathNode[] {
 export function inkPoints(it: Item): Point[] {
   const pts = it.pts ?? [], k = it.w / (it.iw || it.w || 1), out: Point[] = [];
   // A line drawn with "Перо" with curves: along them.
+  if (it.smartArrow) return inkNodes(it).map(n => n.p);
   if (it.ph || it.bends) return flattenPath(inkNodes(it), false);
   for (let i = 0; i + 1 < pts.length; i += 2) out.push({ x: it.x + pts[i] * k, y: it.y + pts[i + 1] * k });
   return out;

@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Connection } from '../collab/connection';
 import type { Rect } from '../canvas/geometry';
-import { labOn } from './labs';
 import { cameraFor, flyTo } from './camera';
 import { laser, LASER_FADE } from './overlays';
 
@@ -64,17 +63,12 @@ export class LabsPresence {
   /** What another person shares changed. */
   private heard(id: number, st: Shared | undefined): void {
     if (!st) return;
-    if (following?.id === id) {
-      if (!labOn('follow')) setFollowingState(null);
-      else if (st.view) this.lookAt(st.view);
-    }
+    if (following?.id === id && st.view) this.lookAt(st.view);
     const s = st.summon;
     if (s && this.seenSummons.get(id) !== s.t) {
       this.seenSummons.set(id, s.t);
-      if (labOn('follow')) {
-        flyTo(this.ed, cameraFor(this.ed, s.view, 1), 600);
-        this.say(`${st.user?.name ?? 'Участник'} позвал всех к себе`);
-      }
+      flyTo(this.ed, cameraFor(this.ed, s.view, 1), 600);
+      this.say(`${st.user?.name ?? 'Участник'} позвал всех к себе`);
     }
     if (st.laser?.pts.length) {
       const now = performance.now();
@@ -92,13 +86,13 @@ export class LabsPresence {
     this.ed.camChanged();
   }
 
-  /** Tells the others where you're looking (a few times a second at most), while following is on. */
+  /** Tells the others where you're looking (a few times a second at most). */
   private shareView(): void {
     if (this.viewTimer) return;
     this.viewTimer = window.setTimeout(() => {
       this.viewTimer = 0;
       const v = this.ed.viewRect(), r = (n: number) => Math.round(n);
-      this.set('view', labOn('follow') ? { x: r(v.x), y: r(v.y), w: r(v.w), h: r(v.h) } : null);
+      this.set('view', { x: r(v.x), y: r(v.y), w: r(v.w), h: r(v.h) });
     }, 80);
   }
 

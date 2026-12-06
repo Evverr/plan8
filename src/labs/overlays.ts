@@ -7,7 +7,7 @@ import { drawEmoji } from '../emoji/emoji';
 import { drawIcon } from '../icons/icons';
 import { labOn, myId } from './labs';
 import { readJSON } from '../storage';
-import { zoomFade, zoomFading, zoomSize } from './zoomFade';
+import { zoomFade, zoomFading, zoomShows, zoomSize } from './zoomFade';
 
 /**
  * What the features on trial draw over the board, at screen scale: a lock on locked items, the
@@ -19,10 +19,23 @@ export const REACTIONS = ['emoji-27', 'emoji-24', 'emoji-23', 'emoji-25', 'emoji
 
 const dark = () => document.documentElement.dataset.theme === 'dark';
 
+type LockBadge = Point & { id: string; radius: number };
+const badges = new WeakMap<Editor, LockBadge[]>();
+
+export function lockAt(ed: Editor, p: Point): string | undefined {
+  const locks = badges.get(ed);
+  if (!locks?.length || !zoomShows('lock', ed.cam.z)) return;
+  for (let i = locks.length - 1; i >= 0; i--) {
+    const { id, x, y, radius } = locks[i];
+    if (Math.hypot(p.x - x, p.y - y) <= radius && ed.board.get(id)?.lock) return id;
+  }
+}
+
 /** A small round badge with our padlock, at the item's top right corner. */
 function drawLock(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, fade: number, k: number) {
   const b = boxOf(it), p = ed.toScreen({ x: b.x + b.w, y: b.y });
   const x = Math.round(p.x) + 2, y = Math.round(p.y) - 2, r = 10;
+  badges.get(ed)?.push({ id: it.id, x, y, radius: r * k });
   // k times its size, about its middle.
   ctx.save();
   ctx.translate(x, y);
@@ -38,7 +51,8 @@ function drawLock(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, fade: num
   ctx.fill();
   ctx.shadowColor = 'transparent';
   // Our padlock (lock-l-solid: square, no keyhole), 16 across in the middle.
-  drawIcon(ctx, 'lock-l-solid', x - 8, y - 8, 16, dark() ? '#D5D9E0' : '#5D6575');
+  ctx.globalAlpha = (ed.hotLock === it.id ? 1 : 0.5) * fade;
+  drawIcon(ctx, 'lock-l-solid', x - 8, y - 8, 16, dark() ? '#4DA3FF' : '#0080FF');
   ctx.restore();
   ctx.globalAlpha = 1;
 }
@@ -63,7 +77,7 @@ function drawReactions(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, k: n
   let x = 0;
   // (1 off its edge.)
   const y = 1, h = 24;
-  ctx.font = font(12, 600);
+  ctx.font = font(12, 500);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
   for (const emoji of REACTIONS) {
@@ -165,6 +179,7 @@ export const LASER_COLOR = '#FF3B30';
 /** Locks and reactions on items: drawn under the selection frames (see Editor.underlays). */
 export function drawMarks(ctx: CanvasRenderingContext2D, ed: Editor): void {
   pills = [];
+  badges.set(ed, []);
   const lock = labOn('lock'), reactions = labOn('reactions');
   if (lock || reactions) {
     const view = ed.viewRect();

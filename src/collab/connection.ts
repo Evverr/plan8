@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { IndexeddbPersistence } from 'y-indexeddb';
+import { STRONG_SWATCHES, STRONG_COLORS } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import type { Peer } from '../canvas/renderer';
 import type { Presence } from '../editor/editor';
@@ -10,7 +11,15 @@ export type Status = 'connecting' | 'online' | 'offline';
 
 export interface Me { name: string; color: string }
 
-export const PEER_COLORS = ['#E5484D', '#F76B15', '#2F9E44', '#1C7ED6', '#7048E8', '#D6409F', '#0C8599', '#AD7F00'];
+export const PEER_COLORS = STRONG_SWATCHES.filter(([key]) => key !== 'gray' && key !== 'graphite').map(([, color]) => color);
+const legacy: Record<string, string> = {
+  '#E5484D': 'red', '#F76B15': 'orange', '#2F9E44': 'green', '#1C7ED6': 'blue',
+  '#7048E8': 'purple', '#D6409F': 'pink', '#0C8599': 'teal', '#AD7F00': 'yellow',
+};
+function peerColor(color: string, id = 0): string {
+  const hex = color?.toUpperCase();
+  return PEER_COLORS.includes(hex) ? hex : STRONG_COLORS[legacy[hex]] ?? PEER_COLORS[id % PEER_COLORS.length];
+}
 const ANIMALS = ['Ёж', 'Лис', 'Барсук', 'Сова', 'Енот', 'Бобр', 'Кит', 'Рысь', 'Выдра', 'Лось', 'Тюлень', 'Сокол'];
 
 /** Board id from the address (?board=…); null when there is none, and the shelf of boards opens instead. */
@@ -25,7 +34,11 @@ export function newBoardId(): string {
 
 function loadMe(): Me {
   const saved = readJSON<Me>('planx-me');
-  if (saved?.name && saved.color) return saved;
+  if (saved?.name && saved.color) {
+    const color = peerColor(saved.color);
+    if (color !== saved.color) writeJSON('planx-me', { ...saved, color });
+    return { ...saved, color };
+  }
   const me = {
     name: ANIMALS[Math.floor(Math.random() * ANIMALS.length)],
     color: PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)],
@@ -62,7 +75,7 @@ export class Connection implements Presence {
       this.peerCache = [];
       aw.getStates().forEach((st, id) => {
         if (id === aw.clientID || !st.user) return;
-        this.peerCache.push({ id, name: st.user.name, color: st.user.color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
+        this.peerCache.push({ id, name: st.user.name, color: peerColor(st.user.color, id), cursor: st.cursor ?? null, selection: st.selection ?? [] });
       });
       this.notify();
     });

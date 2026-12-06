@@ -1,3 +1,4 @@
+import { popupText } from '../ui/popupText';
 import { PanelHeading } from '../ui/PanelHeading';
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import type { Editor } from '../editor/editor';
@@ -68,11 +69,11 @@ export function HistoryPop({ editor, board, onToast, onClose, style, side }: { o
         <button className={!auto ? 'on' : ''} aria-pressed={!auto} onClick={() => setAutoPoints(board, false)}>Вручную</button>
       </div>
       {auto
-        ? <p className="muted">Точка раз в 30 минут, если доска менялась, и когда все с неё ушли.</p>
+        ? <p className="muted">{popupText('Точка раз в 30 минут, если доска менялась, и когда все с неё ушли.')}</p>
         : <button className="btn history-add" disabled={!!looked} onClick={() => void run(() => addPoint())}>Поставить точку</button>}
-      {failed && <p className="muted history-failed">Нет связи с сервером, попробуйте ещё раз.</p>}
+      {failed && <p className="muted history-failed">{popupText('Нет связи с сервером, попробуйте ещё раз.')}</p>}
       <div className="history-list">
-        {points?.length === 0 && <p className="muted">Точек пока нет.</p>}
+        {points?.length === 0 && <p className="muted">{popupText('Точек пока нет.')}</p>}
         {points?.map((p) => (
           <div key={p.id} className={`history-row ${looked?.id === p.id ? 'on' : ''}`}>
             <button className="history-when" title="Посмотреть, что было" aria-pressed={looked?.id === p.id} onClick={() => look(p)}><b>{when(p.t)}</b><i>{KIND[p.kind]}</i></button>

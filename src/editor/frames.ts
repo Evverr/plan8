@@ -224,6 +224,46 @@ export function frameButtonAt(items: Item[], w: Point, pad: number): { id: strin
   return null;
 }
 
+// Kanbans and timelines also use the frame model, but remain valid containers.
+type ContainerKind = 'frame' | 'component';
+function kindOf(it: Item): ContainerKind | undefined {
+  if (it.type !== 'frame') return undefined;
+  if (it.comp || it.inst) return 'component';
+  return it.kb || it.tl ? undefined : 'frame';
+}
+
+function ancestorsAllow(board: Board, parents: Map<string, string>, id: string | undefined, kinds: Set<ContainerKind>): boolean {
+  const seen = new Set<string>();
+  while (id) {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const item = board.get(id);
+    const kind = item && kindOf(item);
+    if (kind && kinds.has(kind)) return false;
+    id = parents.get(id);
+  }
+  return true;
+}
+
+/** Check both the selection's contents and the containers it already belongs to. */
+export function canWrap(board: Board, selected: Item[], kind: ContainerKind): boolean {
+  if (!selected.length) return false;
+  const items = board.list(), parents = pileParents(board, items), kinds = new Set([kind]);
+  for (const id of carried(board, selected, items).keys()) {
+    const it = board.get(id);
+    if (it && (kindOf(it) === kind || !ancestorsAllow(board, parents, it.host ?? parents.get(id), kinds))) return false;
+  }
+  return true;
+}
+
+/** Drawing a frame inside another, or around one, would create a nested frame. */
+export function overlapsFrame(candidate: Item, visible: Item[]): boolean {
+  return visible.some(f => f.id !== candidate.id && kindOf(f) === 'frame' && !f.fold &&
+    (f.w * f.h >= candidate.w * candidate.h
+      ? pointInRect(toLocal(f, center(candidate)), f)
+      : pointInRect(toLocal(candidate, center(f)), candidate)));
+}
+
 /**
  * The frames' lists after putting each of these items in the innermost frame its middle lies in, or
  * taking it out of frames when it lies in none (`fresh`, a frame just made, starts empty): the new
@@ -237,6 +277,7 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string): Ma
   // Out of sight (a component put away, what it holds, a folded frame's): takes nothing in, loses nothing,
   // or what's let go over the place it stood would go out of sight with it.
   const away = hiddenIn(board, items);
+  let parents: Map<string, string> | undefined;
   const changed = new Set<string>();
   for (const id of ids) {
     const it = board.get(id);
@@ -244,9 +285,23 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string): Ma
     if (!it || it.host || (it.type === 'mind' && it.parent)) continue;
     const c = center(it);
     const inside = it.type === 'frame' ? new Set(carried(board, [it], items).keys()) : new Set([id]);
+    const kinds = new Set<ContainerKind>();
+    if (it.type === 'frame') {
+      for (const child of inside) {
+        const item = board.get(child), kind = item && kindOf(item);
+        if (kind) kinds.add(kind);
+      }
+    }
     const home = frames
       .filter((f) => !f.fold && !f.inst && !away.has(f.id) && !inside.has(f.id) && pointInRect(toLocal(f, c), f) && (it.type !== 'frame' || f.w * f.h > it.w * it.h))
+      // Keep existing nested boards intact, but never add a new same-kind parent.
+      .filter(f => !kinds.size || held.get(f.id)!.includes(id) ||
+        ancestorsAllow(board, parents ??= pileParents(board, items), f.id, kinds))
       .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    if (parents && it.type === 'frame') {
+      if (home) parents.set(id, home.id);
+      else parents.delete(id);
+    }
     for (const f of frames) {
       if (away.has(f.id)) continue;
       const list = held.get(f.id)!, has = list.includes(id);

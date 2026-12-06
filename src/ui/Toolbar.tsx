@@ -62,7 +62,7 @@ function savedShape(): Tool {
 }
 
 const DRAW_KEY = 'planx-last-draw';
-const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib' };
+const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'magic-wand' };
 function savedDraw(): Tool {
   const t = readText(DRAW_KEY) as Tool | null;
   return t && isDrawTool(t) && (t !== 'nib' || labOn('nib')) ? t : 'pen';
@@ -180,7 +180,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
     if (key === 'oval') return makeItem(key, shaping, 'Фигуры', shapeIcon, () => editor.setTool(shaping ? 'select' : lastShape.current), false, variants === 'oval');
     if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => editor.setTool(drawing ? 'select' : lastDraw.current), false, variants === 'draw');
-    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (C; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
+    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (L; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });
     if (key === 'audio') return makeItem(key, recorderOpen, 'Аудиозаметка', 'microphone', onToggleRecorder, false, recorderOpen);
@@ -244,11 +244,16 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     const el = document.querySelector<HTMLElement>('.draw-panel');
     if (!btn || !el) return;
     const rail = document.querySelector('.tools')?.getBoundingClientRect();
-    const lo = rail ? rail.top : 12, hi = rail ? rail.bottom : innerHeight - 12, h = el.offsetHeight;
+    const lo = rail ? rail.top : 12, hi = rail ? rail.bottom : innerHeight - 12;
+    // Anchor drawing tools using the tallest variant. Changing the visible
+    // preset count then moves only the bottom edge, even during transitions.
+    const drawingPanel = variants === 'draw';
+    const h = el.offsetHeight + (drawingPanel ? el.querySelector<HTMLElement>('.draw-missing')?.offsetHeight ?? 0 : 0);
     const y = h >= hi - lo ? lo + h / 2 : Math.max(lo + h / 2, Math.min(hi - h / 2, btn.top + btn.height / 2));
     const first = placed.current !== variants;
     if (first) el.style.transition = 'none';
-    el.style.top = `${y}px`;
+    el.style.transform = drawingPanel ? 'none' : '';
+    el.style.top = `${drawingPanel ? Math.max(8, Math.min(y - h / 2, innerHeight - 8 - h)) : y}px`;
     if (first) { void el.offsetHeight; el.style.transition = ''; }
     placed.current = variants;
   });

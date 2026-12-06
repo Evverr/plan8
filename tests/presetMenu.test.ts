@@ -21,8 +21,9 @@ describe('preset menu rows', () => {
     expect(rows.map((row) => row.deletable)).toEqual([false, false, true]);
     expect(rows.map((row) => row.active)).toEqual([false, false, true]);
     rows[2].apply();
-    rows[2].remove?.();
+    const anchor = { left: 300, bottom: 200 } as DOMRect;
+    rows[2].remove?.(anchor);
     expect(apply).toHaveBeenCalledWith('user-1');
-    expect(remove).toHaveBeenCalledWith('user-1');
+    expect(remove).toHaveBeenCalledWith('user-1', anchor);
   });
 });

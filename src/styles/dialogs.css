@@ -3,7 +3,7 @@
 .modal { width: min(560px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); color: var(--ink);
   border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, .22); overflow: hidden; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 6px 24px; }
-.modal-head h2 { margin: 0; font-size: var(--type-title); font-weight: var(--weight-semibold); }
+.modal-head h2 { margin: 0; font-size: var(--type-title); font-weight: var(--weight-medium); }
 .modal-close { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: var(--type-page); line-height: 1; cursor: pointer; }
 .modal-close:hover { background: var(--fmt-hover); color: var(--ink); }
 .modal-body { padding: 10px 24px 22px; overflow-y: auto; }
@@ -11,18 +11,40 @@
 
 /* Profile: the character and name on top, then the fields two by two. */
 .profile-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
-.profile-avatar { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; object-position: center 20%; background: var(--bg); }
-.profile-name { font-size: var(--type-section); font-weight: var(--weight-semibold); }
+.profile-avatar-button { position: relative; display: block; border: 0; padding: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.profile-avatar-button span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / 20%); opacity: 0; transition: opacity .15s; }
+.profile-avatar-button span::before { content: ""; width: 24px; height: 24px; background: white; mask: url('../ui/panel-icons/pen.svg') center / contain no-repeat; }
+.profile-avatar-button:is(:hover, :focus-visible) span { opacity: 1; }
+.profile-avatar { display: block; width: 88px; height: 88px; border-radius: 50%; object-fit: cover; object-position: center 20%; background: var(--bg); }
+.profile-name { font-size: var(--type-section); font-weight: var(--weight-medium); }
 .profile-role { margin-top: 2px; font-size: var(--type-body); color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
 .form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: var(--type-small); color: var(--muted); }
 .form-grid label.wide { grid-column: 1 / -1; }
+/* Keep field geometry identical when switching into edit mode. */
+.profile .form-grid.profile-view :is(input, select, textarea) {
+  background: transparent; border-color: transparent; border-bottom-color: var(--line);
+  border-radius: 0; box-shadow: none; resize: none; opacity: 1; -webkit-text-fill-color: currentColor;
+}
+.profile .form-grid.profile-view :is(input, select, textarea) {
+  padding-left: 0; border-left-width: 0;
+  padding-top: calc(var(--field-padding-y, 8px) - 5px);
+  padding-bottom: calc(var(--field-padding-y, 8px) + 5px);
+}
+@media (min-width: 521px) {
+  .profile .form-grid.profile-view label:nth-child(odd):not(.wide) input {
+    border-bottom-color: transparent;
+    background: linear-gradient(var(--line), var(--line)) left bottom / calc(100% - 14px) 1px no-repeat border-box;
+  }
+}
+.profile .profile-view :is(input, textarea)::placeholder { color: var(--muted); opacity: .5; }
+.profile .profile-view .select-field::after { display: none; }
 .form-grid :is(input, select, textarea) { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: var(--type-body); resize: vertical; }
 @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
 
 /* Settings: each feature on trial, its name and what it does, its switch. */
 .modal.settings .settings-list + .settings-title { margin-top: 16px; }
-.settings-title { margin: 4px 0 8px; font-size: var(--type-menu); font-weight: var(--weight-semibold); color: var(--muted); }
+.settings-title { margin: 4px 0 8px; font-size: var(--type-menu); font-weight: var(--weight-medium); color: var(--muted); }
 .modal.settings { width: min(820px, 100%); }
 .settings-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
 @media (max-width: 640px) { .settings-list { grid-template-columns: 1fr; } }

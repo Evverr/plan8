@@ -140,7 +140,7 @@ const linesOf = (text: string) => text.replace(/\t/g, '  ').split('\n');
 let measure: CanvasRenderingContext2D | null = null;
 const charWidth = (fs: number) => {
   measure ??= document.createElement('canvas').getContext('2d')!;
-  measure.font = font(fs, 400, 'mono');
+  measure.font = font(fs, 500, 'mono');
   return measure.measureText('0').width;
 };
 const asked = new Set<string>();
@@ -241,7 +241,7 @@ export function drawCode(ctx: CanvasRenderingContext2D, it: Item, z: number, edi
     ctx.globalAlpha = done || hot === `code:${it.id}` ? 1 : 0.6;
     drawIcon(ctx, done ? 'check-m' : 'copy', c.x - COPY / 2, c.y - COPY / 2, COPY, CARD.name);
     ctx.globalAlpha = 1;
-    const f = font(fs, 400, 'mono');
+    const f = font(fs, 500, 'mono');
     ensure(f);
     ctx.font = f;
     // On each line's baseline as the browser sets it in the overlay (see drawText in the renderer).

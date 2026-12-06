@@ -595,7 +595,7 @@ export const checks = {
     await sleep(300);
   },
 
-  async '"Связи инструментом": no dots on what\'s picked; «Связи» on the right rail (or C): the picked one\'s dots as ever, the pointer on a line or on something with lines lights them and frames what they join'(p) {
+  async '"Связи инструментом": no dots on what\'s picked; «Связи» on the right rail: the picked one\'s dots as ever, the pointer on a line or on something with lines lights them and frames what they join'(p) {
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('linkTool', true))()`);
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('sideTabs', false))()`);
     await sleep(100);
@@ -613,8 +613,8 @@ export const checks = {
     await p.drag(d, [d[0] + 40, d[1]]);
     expect(await links(), 'no link from a picked one').toBe(0);
     await p.ev(`planx.board.update('${a}', { x: planx.board.get('${a}').x - 40 })`);
-    // C: on, the cursor still the tool; the button lit.
-    await p.key('c', 'KeyC', 67);
+    // Rail button: on, the cursor still the tool; the button lit.
+    await p.click(await p.at('button[aria-label="Связи"]'));
     await sleep(100);
     expect(await p.ev(`(() => { const b = document.querySelector('button[aria-label="Связи"]'); return [planx.editor.tool, b?.getAttribute('aria-pressed') === 'true'].join(); })()`), 'on, the cursor kept, the switch on blue').toBe('select,true');
     // The picked one's dots as ever: a link from its right dot.
@@ -646,7 +646,7 @@ export const checks = {
     await p.click(await mid('m'));
     await sleep(100);
     expect(await p.ev(`planx.editor.plusNode()?.id ?? 'no buttons'`), 'the node\'s buttons').toBe('m');
-    await p.key('c', 'KeyC', 67);
+    await p.click(await p.at('button[aria-label="Связи"]'));
     await sleep(50);
     await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); l.setLab('linkTool', false); l.setLab('sideTabs', true); })()`);
   },

@@ -96,13 +96,13 @@ const CELL_FS = 14, PAD_X = 16, PAD_Y = 8;
  *  least as its longest word, the rest shared by how much more each would take), its rows as tall as their
  *  text comes to, its header in our tables' look. Taller than `maxH`, cut into parts that fit, each with
  *  the header over it. */
-export function tableItems(t: MdTable, w: number, maxH: number, firstH = maxH): Array<Partial<Item>> {
+export function tableItems(t: MdTable, w: number, maxH: number, firstH = maxH, weight = 500): Array<Partial<Item>> {
   const n = t.rows[0].length, cells = t.rows.map((r) => r.map(plainCell));
   const ctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
   // (Code's letters wider than the text's: a tenth more room for a cell with any.)
   const wide = (s: string, bold: boolean, code: boolean) => {
     if (!ctx) return s.length * CELL_FS * 0.55;
-    ctx.font = font(CELL_FS, bold ? 700 : 400);
+    ctx.font = font(CELL_FS, bold ? 700 : weight);
     return ctx.measureText(s).width * (code ? 1.1 : 1);
   };
   // (A header, its first row, bold: not an HTML table's without one, see htmlTableAt.)
@@ -121,7 +121,7 @@ export function tableItems(t: MdTable, w: number, maxH: number, firstH = maxH): 
     cols = cols.map((v) => v * k);
   }
   cols = cols.map((v) => Math.floor(v * 10) / 10);
-  const rowH = cells.map((r, k) => Math.max(ROW_H, Math.ceil(Math.max(...r.map((cell, c) => measureTextHeight(cell.shown || ' ', Math.max(1, (cols[c] - PAD_X * 2) / (cell.code ? 1.1 : 1)), CELL_FS, { weight: bold(k) ? 700 : 400 }))) + PAD_Y * 2)));
+  const rowH = cells.map((r, k) => Math.max(ROW_H, Math.ceil(Math.max(...r.map((cell, c) => measureTextHeight(cell.shown || ' ', Math.max(1, (cols[c] - PAD_X * 2) / (cell.code ? 1.1 : 1)), CELL_FS, { weight: bold(k) ? 700 : weight }))) + PAD_Y * 2)));
   // Parts a page tall at most, each with the header over it; the first as tall as `firstH` (what's left of the
   // page it starts on: no room left empty under what's before it), unless not even a row would fit there.
   const headH = hd ? rowH[0] : 0, from = hd ? 1 : 0;
@@ -141,7 +141,7 @@ export function tableItems(t: MdTable, w: number, maxH: number, firstH = maxH): 
       return Object.keys(f).length ? f : null;
     }));
     return {
-      ...newTable(n, m), ...look, fs: CELL_FS, cols, rows: rows.map((k) => rowH[k]), w: cols.reduce((a, b) => a + b, 0), h: rows.reduce((s, k) => s + rowH[k], 0),
+      ...newTable(n, m), ...look, ...(weight === 400 && { fw: weight }), fs: CELL_FS, cols, rows: rows.map((k) => rowH[k]), w: cols.reduce((a, b) => a + b, 0), h: rows.reduce((s, k) => s + rowH[k], 0),
       cells: rows.flatMap((k) => cells[k].map((cell) => cell.text)), cellFmt: fmt.some(Boolean) ? fmt : undefined,
     };
   });
@@ -161,7 +161,7 @@ export function placeMdTables(ed: Editor, doc: Item, tables: MdTable[]): { text:
     // (What's left of the page where it starts, with those before it in: its first part as tall as that.)
     const at = docLines({ ...doc, text: t.text, rs: t.rs, links: t.links }).find((l) => l.s === place.s);
     const room = at ? area.h - at.y - OBJ_GAP * 2 : max.h;
-    const ids = tableItems(table, area.w, max.h, room).map((fields) => {
+    const ids = tableItems(table, area.w, max.h, room, doc.fw === 400 ? 400 : 500).map((fields) => {
       const it = ed.newItem('table', doc.x + area.x, doc.y + area.y, { ...fields, inDoc: doc.id });
       ed.addItem(it);
       return it.id;

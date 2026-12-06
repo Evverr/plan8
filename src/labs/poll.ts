@@ -46,7 +46,7 @@ function titleLines(it: Item): string[] {
   if (typeof document === 'undefined') return wrapText(text, w, (s) => s.length * TITLE_FS * 0.55);
   measure ??= document.createElement('canvas').getContext('2d');
   if (!measure) return [text];
-  measure.font = font(TITLE_FS, 600);
+  measure.font = font(TITLE_FS, 500);
   return wrapText(text, w, (s) => measure!.measureText(s).width);
 }
 
@@ -150,7 +150,7 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
       const value = i === 0 ? it.pq ?? '' : answers[i - 1];
       ctx.save();
       ctx.clip();
-      text(value || (i === 0 ? 'Вопрос' : `Вариант ${i}`), f.x + POLL_FIELD_PAD, f.y + f.h / 2, POLL_FS, i === 0 ? 600 : 400, value ? look.ink : look.muted);
+      text(value || (i === 0 ? 'Вопрос' : `Вариант ${i}`), f.x + POLL_FIELD_PAD, f.y + f.h / 2, POLL_FS, 500, value ? look.ink : look.muted);
       ctx.restore();
     });
     ctx.globalAlpha = hot === 'add' ? 1 : 0.8;
@@ -161,7 +161,7 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
     drawButton(ctx, l.start, 'Запустить', true, look, hot === 'start', !ready);
     return;
   }
-  l.lines.forEach((line, i) => text(line, l.rows[0]?.x ?? it.x + PAD, it.y + PAD + i * TITLE_LH + TITLE_LH / 2, TITLE_FS, 600, look.ink));
+  l.lines.forEach((line, i) => text(line, l.rows[0]?.x ?? it.x + PAD, it.y + PAD + i * TITLE_LH + TITLE_LH / 2, TITLE_FS, 500, look.ink));
   const votes = votesOf(it), voters = votes.size, picked = mine(it), seen = picked.length > 0;
   const counts = answersOf(it).map((_, i) => [...votes.values()].filter((v) => v.includes(i)).length);
   answersOf(it).forEach((a, i) => {
@@ -183,18 +183,18 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w - (seen ? 76 : 16), r.h);
     ctx.clip();
-    text(a, r.x + 16, r.y + r.h / 2, OPT_FS, picked.includes(i) ? 600 : 400, look.ink);
+    text(a, r.x + 16, r.y + r.h / 2, OPT_FS, 500, look.ink);
     ctx.restore();
     if (seen) {
       const pct = String(Math.round(share * 100));
-      ctx.font = font(SMALL_FS, 400);
+      ctx.font = font(SMALL_FS, 500);
       const sign = ctx.measureText(' %').width;
-      text(' %', r.x + r.w - 14, r.y + r.h / 2 + 1, SMALL_FS, 400, look.muted, 'right');
-      text(pct, r.x + r.w - 14 - sign, r.y + r.h / 2, 18, 600, look.ink, 'right');
+      text(' %', r.x + r.w - 14, r.y + r.h / 2 + 1, SMALL_FS, 500, look.muted, 'right');
+      text(pct, r.x + r.w - 14 - sign, r.y + r.h / 2, 18, 500, look.ink, 'right');
     }
   });
   text(`${voters} ${plural(voters, 'голос', 'голоса', 'голосов')}`, l.total.x + l.total.w / 2, l.total.y + l.total.h / 2, POLL_FS, 500, look.accent, 'center');
-  text('Можно выбрать несколько', l.foot.x, l.foot.y + l.foot.h / 2, SMALL_FS, 400, look.muted);
+  text('Можно выбрать несколько', l.foot.x, l.foot.y + l.foot.h / 2, SMALL_FS, 500, look.muted);
   if (isAuthor(it)) {
     ctx.globalAlpha = hot === 'edit' ? 1 : 0.8;
     text('Редактировать', l.foot.x + l.foot.w, l.foot.y + l.foot.h / 2, SMALL_FS, 500, look.accent, 'right');

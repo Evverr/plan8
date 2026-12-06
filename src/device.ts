@@ -26,6 +26,22 @@ export function detectDevice(hints: BrowserHints) {
   return { kind, os, apple: os === 'macos' || os === 'ios' || os === 'ipados', touch: maxTouchPoints > 0 } as const;
 }
 
+export const SELECTION_HOLD_MS = 500;
+export const SELECTION_PREVIEW_PX = 60;
+
+/** Ease only the initial touch preview into the live rectangle. Hit testing stays exact. */
+export function selectionPreview(start: { x: number; y: number }, target: { x: number; y: number; w: number; h: number }, since: number, zoom = 1) {
+  const t = (performance.now() - since) / 100;
+  if (t >= 1) return null;
+  const remaining = (1 - t) ** 2;
+  const size = SELECTION_PREVIEW_PX / zoom;
+  const mix = (from: number, to: number) => to + (from - to) * remaining;
+  return {
+    x: mix(start.x - size / 2, target.x), y: mix(start.y - size / 2, target.y),
+    w: mix(size, target.w), h: mix(size, target.h),
+  };
+}
+
 export function pointerKind(type: string) {
   return type === 'touch' || type === 'mouse' || type === 'pen' ? type : 'unknown';
 }

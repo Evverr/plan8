@@ -1,4 +1,4 @@
-import { DEFAULT_LEFT_RAIL, DEFAULT_RIGHT_RAIL } from './catalog';
+import { DEFAULT_LEFT_RAIL, DEFAULT_RIGHT_RAIL, previousRightDefault } from './catalog';
 import type { RailLayout, RailSide } from './presetModel';
 import { useSyncExternalStore } from 'react';
 import { readJSON, readText, writeJSON } from '../../storage';
@@ -42,6 +42,10 @@ export function normalizeRailLayout(value: unknown, catalog: RailCatalog = DEFAU
     return [entry];
   }) : [];
   const left = read('left'), right = read('right');
+  if (catalog.right === DEFAULT_RIGHT_RAIL && previousRightDefault(right) && !left.includes('call')) {
+    right.splice(0, right.length, ...rightDefaults);
+    rightDefaults.forEach(id => assigned.add(id));
+  }
   addMissingDefaults(left, leftDefaults, assigned);
   addMissingDefaults(right, rightDefaults, assigned);
   return { left, right };

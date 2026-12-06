@@ -9,7 +9,7 @@ export function PenWidth({ editor, lines, set }: { editor: Editor; lines: Item[]
   const change = (width: number) => editor.board.transact(() => {
     for (const line of lines) {
       const it = editor.board.get(line.id);
-      if (!it?.sharp) continue;
+      if (!it || (!it.sharp && !it.smartShape)) continue;
       const patch = withPenWidth(it, width);
       if (set) set(patch);
       else editor.board.update(it.id, patch);

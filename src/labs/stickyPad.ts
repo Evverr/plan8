@@ -49,7 +49,7 @@ export function tearOff(ed: Editor, pad: Item, d: Point): Item {
 export const padStart = (pad: Item): Point => { const r = padSticker(pad); return { x: r.x, y: r.y }; };
 
 /** Its holder, as a folded frame is drawn (its fill, a hairline round it, round corners), «Стикеры» along
- *  its top; then the stickers under its top one: two, lower and further right each, a shade darker. */
+ *  its top; then one darker sticker below and to the right of the top sticker. */
 export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { frame: string; line: string; hot: string; glow: number; ink: string; z: number }, under: string): void {
   ctx.save();
   ctx.fillStyle = look.frame;
@@ -67,7 +67,7 @@ export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { f
     ctx.stroke();
     ctx.globalAlpha = a;
   }
-  ctx.font = font(12, 600);
+  ctx.font = font(12, 500);
   ctx.fillStyle = look.ink;
   ctx.globalAlpha = 0.45;
   ctx.textAlign = 'center';
@@ -75,14 +75,11 @@ export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { f
   ctx.fillText(PAD_NAME, it.x + it.w / 2, it.y + PAD_TOP / 2);
   ctx.globalAlpha = 1;
   const r = padSticker(it);
-  for (const [k, a] of [[2, 0.55], [1, 0.8]] as const) {
-    const o = k * 4;
-    ctx.fillStyle = under;
-    ctx.globalAlpha = a;
-    ctx.fillRect(r.x + o, r.y + o, r.w, r.h);
-    ctx.fillStyle = '#000';
-    ctx.globalAlpha = 0.06 * k;
-    ctx.fillRect(r.x + o, r.y + o, r.w, r.h);
-  }
+  ctx.fillStyle = under;
+  ctx.globalAlpha = 0.8;
+  ctx.fillRect(r.x + 4, r.y + 4, r.w, r.h);
+  ctx.fillStyle = '#000';
+  ctx.globalAlpha = 0.06;
+  ctx.fillRect(r.x + 4, r.y + 4, r.w, r.h);
   ctx.restore();
 }

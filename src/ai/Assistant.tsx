@@ -1,3 +1,4 @@
+import { popupText } from '../ui/popupText';
 import {LABS,labOn} from '../labs/labs';
 import {FILLS,STICKY_DEFAULT,STICKY_SWATCHES,STROKE_COLORS,TEXT_COLORS} from '../model/types';
 import {dayKey} from '../canvas/timeline';
@@ -107,9 +108,9 @@ export default function Assistant({editor,boardId,profile,onClose,provider}:{
   }
   return <Modal title="AI" className="plan-assistant" onClose={()=>{requests.stop();onClose();}}>
     <div ref={log} className="ai-log" role="log" aria-label="Диалог по доске">
-      {!messages.length && <p>Что сделать на доске? Например, «Составь бизнес-план кофейни» или «Разложи запуск продукта по этапам».</p>}
+      {!messages.length && <p>{popupText('Что сделать на доске? Например, «Составь бизнес-план кофейни» или «Разложи запуск продукта по этапам».')}</p>}
       {messages.map((m,i)=><p key={i} className={'ai-'+m.role}><strong>{m.role==='user'?'Вы':'Plan AI'}</strong>{m.text}</p>)}
-      {busy && <p>Обдумываю запрос…</p>}
+      {busy && <p>{popupText('Обдумываю запрос…')}</p>}
       {notice && <p role="status">{notice}</p>}
     </div>
     <small>В {provider.label} уйдут запрос, последние сообщения и данные {editor.selection.size?'выделенных объектов':'видимой части доски'} (до 40 объектов), палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>

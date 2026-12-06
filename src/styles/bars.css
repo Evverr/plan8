@@ -73,10 +73,10 @@
 .op-pop { position: absolute; bottom: calc(100% + var(--s18)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s10); height: var(--e52); box-sizing: border-box; padding: 0 var(--s16); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); white-space: nowrap; }
 /* The slider drawn by hand: a plain grey track (no outline), blue up to the knob, and a knob 2px
    bigger than the browser's. --p is how far along it is. */
-:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"] { -webkit-appearance: none; appearance: none; width: var(--e150); height: var(--e4); margin: 0; border-radius: var(--s2); cursor: pointer;
+:is(.op-pop, .tf-any, .ink-style, .drawing-settings, .params-row, .params-opacity) input[type="range"] { -webkit-appearance: none; appearance: none; width: var(--e150); height: var(--e4); margin: 0; border-radius: var(--s2); cursor: pointer;
   background: linear-gradient(to right, var(--fmt-on-ink) var(--p), var(--op-track) var(--p)); }
-:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
-:is(.op-pop, .tf-any, .ink-style, .params-row, .params-opacity) input[type="range"]::-moz-range-thumb { width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
+:is(.op-pop, .tf-any, .ink-style, .drawing-settings, .params-row, .params-opacity) input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
+:is(.op-pop, .tf-any, .ink-style, .drawing-settings, .params-row, .params-opacity) input[type="range"]::-moz-range-thumb { width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
 /* The palette's popover: the fill/outline switch, the colours, the opacity slider, lines between. */
 .op-pop.palette-pop { gap: 0; padding: 0 var(--s12); }
 .op-pop.palette-pop.ink-palette-pop { height: auto; min-height: calc(var(--e52) + var(--s24)); padding-top: var(--s8); padding-bottom: var(--s8); }
@@ -114,7 +114,7 @@
   display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s4); max-width: calc(50vw); }
 .peers .avatar { opacity: .5; transition: opacity .12s ease-out; box-shadow: var(--shadow); }
 .peers .avatar:hover, .peers .avatar.following { opacity: 1; }
-.peers-more { display: grid; place-items: center; cursor: pointer; font: var(--weight-semibold) var(--panel-type-small)/1 var(--ui); color: var(--ink); background: var(--surface); }
+.peers-more { display: grid; place-items: center; cursor: pointer; font: var(--weight-medium) var(--panel-type-small)/1 var(--ui); color: var(--ink); background: var(--surface); }
 
 .pen-controls { display: grid; gap: var(--s8); }
 .pen-width, .pen-controls > div {

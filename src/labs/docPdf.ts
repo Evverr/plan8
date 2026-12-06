@@ -148,7 +148,7 @@ function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocL
     const pe = text.indexOf('\n', l.s) < 0 ? text.length : text.indexOf('\n', l.s), done = runs.find((r) => r.l && r.s <= pe && r.e > pe)?.l === 'done';
     const faint = (l.k === 'quote' ? QUOTE_ALPHA : 1) * (done ? DONE_ALPHA : 1), alpha = alpha0 * faint;
     if (l.k === 'quote') pg.rect(left, top, 3, tall, ink, alpha * 0.2);
-    const weight = l.h ? 700 : st.weight ?? 400;
+    const weight = l.h ? 700 : st.weight ?? 500;
     m.font = font(tall / DOC_LINE, weight, block ? 'mono' : st.family, st.italic);
     const fm = m.measureText('Hg'), base = top + (tall - fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2 + fm.fontBoundingBoxAscent, mid = top + tall / 2;
     // A list's marker in the room on its left: a number as text, a bullet drawn (as its letter is on the sheet).
@@ -215,7 +215,7 @@ function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: strin
       const at = text.indexOf(ln, from);
       from = at + ln.length;
       const base = ly + (lay.lineHeight - fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2 + fm.fontBoundingBoxAscent, mid = ly + lay.lineHeight / 2;
-      const pieces = piecesOf(text, at, at + ln.length, (shown.rs ?? []) as TextRun[], shown.links ?? [], [], { size: lay.size, bold: false, block: false, italic: !!st.italic, family: st.family, weight: st.weight ?? 400, ink: color, tint, strike: !!c.fx, under: !!c.fu });
+      const pieces = piecesOf(text, at, at + ln.length, (shown.rs ?? []) as TextRun[], shown.links ?? [], [], { size: lay.size, bold: false, block: false, italic: !!st.italic, family: st.family, weight: st.weight ?? 500, ink: color, tint, strike: !!c.fx, under: !!c.fu });
       const lw = pieces.reduce((s, p) => s + p.w, 0), room = r.w - padX * 2;
       drawPieces(pg, doc, pieces, rx + padX + (al === 'center' ? (room - lw) / 2 : al === 'right' ? room - lw : 0), base, mid, lay.size, fm.fontBoundingBoxDescent, t.to ?? 1, color);
       ly += lay.lineHeight;
