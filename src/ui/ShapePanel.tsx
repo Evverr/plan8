@@ -1,3 +1,4 @@
+import { NumberField } from './NumberField';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor, Tool } from '../editor/editor';
 import { setShapeStyle, shapePatch, useShapeStyle, type ShapeStyle } from '../editor/shapeStyle';
@@ -75,11 +76,8 @@ function ShapeMenu({ editor, onClose }: { editor: Editor; onClose: () => void })
   return (
     <div ref={ref} className="board-menu shape-menu" role="menu" data-nosort>
       {row('collapse-l', 'Скругление', (
-        <span className="menu-input" onClick={(e) => e.stopPropagation()}>
-          <input type="number" min={0} max={200} step={1} value={s.rad} aria-label="Скругление углов"
-            onChange={(e) => change({ rad: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })} />
-          <i>px</i>
-        </span>
+        <NumberField smart={editor.tool === 'smart'} label="Скругление углов" min={0} max={200} unit="px" value={s.rad}
+          onChange={rad => change({ rad })} />
       ))}
       {row('broom', 'Обводка', <Switch on={s.stroke} />, () => change({ stroke: !s.stroke }))}
       {row('server-settings', 'Без заливки', <Switch on={s.noFill} />, () => change({ noFill: !s.noFill }))}

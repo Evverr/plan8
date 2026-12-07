@@ -5,8 +5,16 @@
    (but for the bars' height and the rail's width, which they stand by). What goes on from a panel as
    a part of it (a row of buttons dropped from it: the text's alignment, its lists; either panel's
    "more" buttons) scales with it. */
-:root, .board-menu, .pop, .op-pop:not(.align-pop), .tf-menu:not(:has(> .tf-row)), .peek {
+:root, .board-menu, .settings-row .menu-switch, .panel-heading, .pop, .op-pop:not(.align-pop), .tf-menu:not(:has(> .tf-row)), .peek {
   --k: 1;
+  /* Scale text independently of spacing. Menus reset --k in this same scope. */
+  --panel-type-meta: round(calc(var(--type-meta) * var(--k)), 1px);
+  --panel-type-small: round(calc(var(--type-small) * var(--k)), 1px);
+  --panel-type-menu: round(calc(var(--type-menu) * var(--k)), 1px);
+  --panel-type-body: round(calc(var(--type-body) * var(--k)), 1px);
+  --panel-type-title: round(calc(var(--type-title) * var(--k)), 1px);
+  --panel-type-section: round(calc(var(--type-section) * var(--k)), 1px);
+  --panel-type-page: round(calc(var(--type-page) * var(--k)), 1px);
   --s2: round(calc(2px * var(--k)), 1px);
   --s3: round(calc(3px * var(--k)), 1px);
   --s4: round(calc(4px * var(--k)), 1px);
@@ -81,6 +89,7 @@
 }
 :root[data-size="m"] { --k: .9; }
 :root[data-size="s"] { --k: .8; }
+:root[data-size="s"] :is(.title-fit, .tfmt .fpick) { font-size: var(--type-small); }
 /* Only when scaled: lines the usual size leaves to the font, and fractions it keeps. */
 :root[data-compact] .logo { line-height: var(--s24); }
 :root[data-compact] .title-fit { line-height: var(--s21); }
@@ -91,6 +100,6 @@
 :root[data-compact] .fsep { width: round(calc(5px * var(--k)), 2px); }
 :root[data-compact] .recorder { width: round(calc(303px * var(--k)), 2px); }
 :root[data-compact] .rec-meter i { min-height: round(calc(3px * var(--k)), 2px); }
-:root[data-compact] .confirm p { max-width: round(calc(207px * var(--k)), 2px); }
+:root[data-compact] .confirm:where(:not(.message-pop)) p { max-width: round(calc(207px * var(--k)), 2px); }
 :root[data-compact] .emoji-grid .pick-emoji { width: round(calc(27px * var(--k)), 2px); }
 :root[data-compact] .emoji-grid .pick-emoji { height: round(calc(27px * var(--k)), 2px); }

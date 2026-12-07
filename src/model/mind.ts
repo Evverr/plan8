@@ -561,28 +561,6 @@ function lineUpNodes(kids: Item[], a: Axis, on: number, block: (k: Item) => Item
   for (const k of kids) { shift(block(k), a, at - k[a.at]); at += k[a.size] + a.gap; }
 }
 /** The rounded place of every item the working copies moved. */
-/**
- * After node `id`'s branches are folded away or out again: its map laid out afresh as «Авторасположение»
- * lays it out (see tidyBranches), by the nodes in sight alone, what's folded going along with the node
- * folding it: one family folded, its cousins close up where it was; out again, they make room.
- */
-export function regroup(id: string, items: Item[]): Map<string, Point> {
-  const get = (k: string) => items.find((i) => i.id === k), n = get(id);
-  if (!n) return new Map();
-  const root = mindRoot(n, get), hidden = new Set<string>();
-  for (const it of items) if (it.type === 'mind') for (const ids of foldedAway(it, items, get).values()) ids.forEach((k) => hidden.add(k));
-  const moves = tidyBranches(root.id, items.filter((k) => !hidden.has(k.id)));
-  // What's folded: as far as the node it's folded under.
-  for (const k of items) {
-    if (!hidden.has(k.id)) continue;
-    let up = k.parent ? get(k.parent) : undefined;
-    while (up && hidden.has(up.id)) up = up.parent ? get(up.parent) : undefined;
-    const to = up && moves.get(up.id);
-    if (up && to) moves.set(k.id, { x: k.x + to.x - up.x, y: k.y + to.y - up.y });
-  }
-  return moves;
-}
-
 function moved(items: Item[], byId: Map<string, Item>): Map<string, Point> {
   const out = new Map<string, Point>();
   for (const i of items) {
@@ -661,8 +639,9 @@ export function moveBranch(id: string, to: string, items: Item[], toward: Toward
   return out;
 }
 
-/** How far the buttons' centres sit from the node, in screen pixels: their radius and 2 more. */
-const BUTTON_OFF = 11;
+/** Buttons and counts grow together, more slowly than the canvas. */
+const controlScale = (zoom: number) => Math.max(0.5, Math.min(3, Math.sqrt(zoom)));
+const buttonRadius = (zoom: number) => 9 * controlScale(zoom);
 
 /**
  * The buttons round a selected node: "+" on its far side for a branch of its own (the node holding
@@ -678,9 +657,6 @@ export type MindButton = 'child' | 'left' | 'down' | 'up' | 'fold' | 'above' | '
 export type MindButtonAt = Point & { kind: MindButton; r: number; way?: Way };
 /** A button's name among a node's: its kind, and for a chevron its way too (a central topic has one each way). */
 export const buttonKey = (b: { kind: MindButton; way?: Way }): string => (b.kind === 'fold' ? `fold:${b.way}` : b.kind);
-
-/** How far past the "+" for a branch the chevron (or the count) sits, in screen pixels: a button across and 4 more. */
-const FOLD_OFF = 22;
 
 /** The ways a node's branches are folded away: a central topic's each on its own, another's all at once (its one way). */
 export function foldedWays(it: Item, up: Item | undefined): Way[] {
@@ -738,7 +714,7 @@ export function branchBase(it: Item, way: Way): Point {
 
 /** The ring folding a node's branches growing one way: where they leave it, its radius as a button's,
  *  in screen pixels whatever the zoom. */
-export const ringRadius = (zoom: number): number => Math.min(7 / zoom, 10);
+export const ringRadius = (zoom: number, touch = false): number => touch ? 8 / zoom : Math.min(7 / zoom, 10);
 
 /** A point `off` screen pixels out from a node's side facing `way`, halfway along it. */
 function spot(it: Item, way: Way, off: number, zoom: number): Point {
@@ -747,12 +723,13 @@ function spot(it: Item, way: Way, off: number, zoom: number): Point {
   return { x: way === 'right' ? it.x + it.w + d : it.x - d, y: it.y + it.h / 2 };
 }
 
-/** Where each of a node's buttons is and its radius, sized in screen pixels whatever the zoom. */
+/** Where each of a node's buttons is and its radius, in board coordinates. */
 export function mindButtons(it: Item, get: Get, zoom: number): MindButtonAt[] {
   const up = it.parent ? get(it.parent) : undefined;
-  const off = BUTTON_OFF / zoom, r = 9 / zoom, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+  const radius = buttonRadius(zoom), gap = 2 + radius;
+  const off = gap / zoom, r = radius / zoom, cx = it.x + it.w / 2, cy = it.y + it.h / 2;
   // The "+" for a branch growing that way (folded by the ring where the branches leave it, see foldRing).
-  const own = (kind: MindButton, way: Way): MindButtonAt[] => [{ kind, ...spot(it, way, BUTTON_OFF, zoom), r }];
+  const own = (kind: MindButton, way: Way): MindButtonAt[] => [{ kind, ...spot(it, way, gap, zoom), r }];
   // A central topic's: only the ways it's set to grow (see mindWays).
   if (!up) {
     const on = mindWays(it), kinds: Record<Way, MindButton> = { right: 'child', left: 'left', down: 'down', up: 'up' };
@@ -764,12 +741,12 @@ export function mindButtons(it: Item, get: Get, zoom: number): MindButtonAt[] {
   return [...own('child', way), upright(way) ? { kind: 'below', x: it.x + it.w + off, y: cy, r } : { kind: 'below', x: cx, y: it.y + it.h + off, r }];
 }
 
-// Grow more slowly than the canvas. Keep the sliding badge clear of the fixed-size plus.
+// Slide the badge past the plus, leaving four screen pixels between them.
 export function foldBadge(it: Item, way: Way, zoom: number, count: number, out = 0): Point & { w: number; h: number } {
-  const scale = Math.max(0.5, Math.min(3, Math.sqrt(zoom)));
+  const scale = controlScale(zoom);
   const w = Math.max(18, String(count).length * 6 + 10) * scale, h = 18 * scale;
   const along = upright(way) ? h : w;
-  const off = 4 + along / 2 + (FOLD_OFF - 2) * out;
+  const off = 4 + along / 2 + (2 * buttonRadius(zoom) + 2) * out;
   return { ...spot(it, way, off, zoom), w: w / zoom, h: h / zoom };
 }
 

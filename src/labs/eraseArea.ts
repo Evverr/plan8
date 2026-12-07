@@ -2,7 +2,7 @@ import { zoomBoxHeld } from './zoomBox';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { uid } from '../model/types';
-import { fromLocal, inkPoints, type Point } from '../canvas/geometry';
+import { center, distToSegment, fromLocal, inkPoints, polyPoints, toLocal, type Point } from '../canvas/geometry';
 import { readJSON, writeJSON } from '../storage';
 import { isLocked } from './labs';
 
@@ -28,11 +28,45 @@ export function subscribeEraser(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-const distToSegment = (p: Point, a: Point, b: Point) => {
-  const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
-  const t = len ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len)) : 0;
-  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
-};
+const side = (a: Point, b: Point, p: Point) =>
+  (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+
+/** A fast sweep can cross an edge with all four endpoints far from the crossing. */
+function touches(a: Point, b: Point, c: Point, d: Point, r: number): boolean {
+  return (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0)
+    || distToSegment(a, c, d) <= r || distToSegment(b, c, d) <= r
+    || distToSegment(c, a, b) <= r || distToSegment(d, a, b) <= r;
+}
+
+/** Undefined delegates to the ordinary eraser. A missed smart stroke must never be split. */
+export function eraseSmart(ed: Editor, it: Item, start: Point, end: Point, radius: number): boolean | undefined {
+  const ink = it.type === 'ink';
+  // Before smartInk, simple pen paths and recognized segments, arcs and corners shared a format.
+  const legacy = it.sharp && !it.ph && (it.pts?.length === 4 || it.pts?.length === 6);
+  if (!it.smartShape && !(ink && (it.smartArrow || (it.smartInk ?? legacy)))) return undefined;
+  if (it.host || isLocked(it) || ed.hidden().has(it.id)) return false;
+  const a = toLocal(it, start), b = toLocal(it, end);
+  const scale = ink ? it.w / (it.iw || it.w || 1) : 1;
+  const r = radius + (it.sw ?? 2) * scale / 2;
+  if (Math.min(a.x, b.x) > it.x + it.w + r || Math.max(a.x, b.x) < it.x - r
+    || Math.min(a.y, b.y) > it.y + it.h + r || Math.max(a.y, b.y) < it.y - r) return false;
+  if (it.type === 'ellipse') {
+    const o = center(it);
+    // Keep the chord error small relative to the eraser, even when zoomed in.
+    const n = Math.min(1024, Math.max(24, Math.ceil(Math.PI * Math.sqrt(4 * Math.max(it.w, it.h) / r))));
+    let prev = { x: o.x + it.w / 2, y: o.y };
+    for (let i = 1; i <= n; i++) {
+      const angle = 2 * Math.PI * i / n;
+      const next = { x: o.x + Math.cos(angle) * it.w / 2, y: o.y + Math.sin(angle) * it.h / 2 };
+      if (touches(a, b, prev, next, r)) return true;
+      prev = next;
+    }
+    return false;
+  }
+  const pts = ink ? inkPoints(it) : polyPoints(it);
+  if (pts.length === 1) return distToSegment(pts[0], a, b) <= r;
+  return pts.some((p, i) => (i > 0 || !ink) && touches(a, b, pts[i ? i - 1 : pts.length - 1], p, r));
+}
 
 /** The line's points on the board (turned as it's turned), with more between them, `step` apart at most. */
 function densePoints(it: Item, step: number): Point[] {
@@ -56,6 +90,11 @@ export function eraseArea(ed: Editor, a: Point, b: Point): void {
   const x1 = Math.min(a.x, b.x) - r, y1 = Math.min(a.y, b.y) - r, x2 = Math.max(a.x, b.x) + r, y2 = Math.max(a.y, b.y) + r;
   const gone: string[] = [], added: Item[] = [];
   for (const it of ed.board.list()) {
+    const hit = eraseSmart(ed, it, a, b, r);
+    if (hit !== undefined) {
+      if (hit) gone.push(it.id);
+      continue;
+    }
     if (it.type !== 'ink' || it.host || isLocked(it)) continue;
     const reach = Math.max(it.w, it.h);
     if (it.x - reach > x2 || it.x + it.w + reach < x1 || it.y - reach > y2 || it.y + it.h + reach < y1) continue;

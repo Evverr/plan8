@@ -1,14 +1,17 @@
-import { baseWeight, type Item, type ListKind } from '../model/types';
+import { itemWeight, type Item, type ListKind } from '../model/types';
+import { LINE_HEIGHT, MIND_PAD_Y } from './mindMetrics';
 import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
 
-export const FONT_FAMILY = 'Onest, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-export const LINE_HEIGHT = 1.28;
+export const DEFAULT_FONT = 'inter';
+export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64];
+export const FONT_FAMILY = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export { LINE_HEIGHT, MIND_PAD_Y };
 
-/** Fonts for text on the board, all with Cyrillic, loaded from Google Fonts in index.html. */
+/** Fonts for text on the board, all with Cyrillic, served locally. */
 export const FONTS: Record<string, { label: string; css: string }> = {
-  onest: { label: 'Onest', css: FONT_FAMILY },
-  inter: { label: 'Inter', css: 'Inter, system-ui, sans-serif' },
+  inter: { label: 'Inter', css: FONT_FAMILY },
+  onest: { label: 'Onest', css: 'Onest, system-ui, sans-serif' },
   montserrat: { label: 'Montserrat', css: 'Montserrat, system-ui, sans-serif' },
   serif: { label: 'PT Serif', css: '"PT Serif", Georgia, serif' },
   mono: { label: 'JetBrains Mono', css: '"JetBrains Mono", ui-monospace, monospace' },
@@ -17,10 +20,10 @@ export const FONTS: Record<string, { label: string; css: string }> = {
 
 export interface FontStyle { weight?: number; family?: string; italic?: boolean }
 
-export const font = (size: number, weight = 400, family = 'onest', italic = false): string =>
+export const font = (size: number, weight = 500, family: string = DEFAULT_FONT, italic = false): string =>
   `${italic ? 'italic ' : ''}${weight} ${size}px ${FONTS[family]?.css ?? FONT_FAMILY}`;
 
-export const fontOf = (it: Item): FontStyle => ({ weight: it.fw ?? baseWeight(it.type), family: it.ff, italic: it.fi });
+export const fontOf = (it: Item): FontStyle => ({ weight: itemWeight(it), family: it.ff, italic: it.fi });
 
 /** The text as drawn: in a list, each paragraph starts with a bullet or its number. */
 export function withList(text: string, list?: ListKind): string {
@@ -106,6 +109,18 @@ export const itemTextHeight = (it: Item, text = it.text ?? '', width = it.w): nu
   measureTextHeight(withList(text || ' ', it.ls), width, it.fs ?? 20, fontOf(it));
 
 
+// Keep a line label centred as it grows in either direction.
+export function lineLabelBox(it: Item, text: string) {
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return {};
+  const st = fontOf(it);
+  measureCtx.font = font(it.fs ?? 20, st.weight, st.family, st.italic);
+  let w = 24;
+  for (const line of text.split('\n')) w = Math.max(w, Math.ceil(measureCtx.measureText(line).width) + 6);
+  const h = itemTextHeight(it, text, w);
+  return { w, h, x: it.x + (it.w - w) / 2, y: it.y + (it.h - h) / 2 };
+}
+
 /** Narrowest a mind map node gets (it grows as wide as its text, lines breaking only where it's typed so). */
 const MIND_MIN_W = 48;
 
@@ -115,9 +130,6 @@ export function mindHeight(it: Item, pad = MIND_PAD_Y): number {
   const root = !it.parent, fs = it.fs ?? 16, padX = root ? 32 : 16, tall = root ? 4 / 3 : 1;
   return Math.round((measureTextHeight(it.text || ' ', Math.max(1, it.w - padX * 2), fs, fontOf(it)) + pad * 2) * tall);
 }
-
-/** Above and below a mind map node's text (it was 15 before, see mindHeight). */
-export const MIND_PAD_Y = 8;
 
 export function mindSize(it: Item, text = it.text ?? ''): { w: number; h: number } {
   // 8 above and below the text, 16 to each side; the central topic a third taller and with twice the
@@ -136,7 +148,7 @@ export function mindSize(it: Item, text = it.text ?? ''): { w: number; h: number
 export function foldedSize(title: string): { w: number; h: number } {
   measureCtx ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
   let tw = title.length * 10;
-  if (measureCtx) { measureCtx.font = font(FOLD_FS, 600); tw = measureCtx.measureText(title).width; }
+  if (measureCtx) { measureCtx.font = font(FOLD_FS, 500); tw = measureCtx.measureText(title).width; }
   return { w: Math.ceil(FOLD_PAD + Math.min(FOLD_TITLE_MAX, tw) + FOLD_TITLE_GAP + FOLD_ICON + FOLD_RIGHT), h: FOLD_H };
 }
 

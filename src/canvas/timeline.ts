@@ -106,7 +106,7 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, it: Item, colors: { 
   const start = tlStart(it), days = tlDays(it), day = dayOf(it), top = it.y + linesY(k) * (0.5 + seen / 2), bottom = it.y + it.h - BOTTOM;
   const now = new Date(), thisYear = now.getFullYear(), legible = NUMBER_FS * k * z >= FADE_TO;
   // Day numbers too wide for their days: every second, third… (and today's).
-  ctx.font = font(NUMBER_FS * k, 400, 'inter');
+  ctx.font = font(NUMBER_FS * k, 500, 'inter');
   const every = Math.max(1, Math.ceil((ctx.measureText('28').width + 4 * k) / day));
   const today = (d: Date) => d.getDate() === now.getDate() && d.getMonth() === now.getMonth() && d.getFullYear() === thisYear;
   ctx.fillStyle = colors.ink;
@@ -123,7 +123,7 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, it: Item, colors: { 
     if (now || i % every === 0) {
       ctx.globalAlpha = (now ? 1 : 0.3) * seen;
       ctx.fillStyle = now ? TODAY : colors.ink;
-      ctx.font = font(NUMBER_FS * k, now ? 600 : 400, 'inter');
+      ctx.font = font(NUMBER_FS * k, 500, 'inter');
       ctx.textAlign = 'center';
       ctx.fillText(String(d.getDate()), x + day / 2, it.y + numberY(k) + 1);
     }

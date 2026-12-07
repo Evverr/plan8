@@ -1,6 +1,8 @@
 import type { Editor } from '../editor/editor';
 import { uid, type Item, type Link } from '../model/types';
-import { center, linkHandles, linkShape, nearestSide, type Point } from '../canvas/geometry';
+import { center, linkHandles, linkShape, pathMiddle, nearestSide, type Point } from '../canvas/geometry';
+import { isLocked } from './labs';
+import { itemTextHeight } from '../canvas/text';
 import { linkWidth } from '../canvas/renderer';
 
 /**
@@ -39,12 +41,55 @@ function middles(ed: Editor, link: Link): Array<{ p: Point; at: number }> {
   return shape ? linkHandles(link, shape).middles : [];
 }
 
+function insertion(ed: Editor, link: Link) {
+  const shape = linkShape(link, id => ed.board.get(id));
+  if (!shape?.pts.length) return null;
+  const { p, segment } = pathMiddle(shape.pts);
+  // Smooth stretches have 16 samples each. Elbows use one segment per bend.
+  const at = link.style === 'straight' || link.style === 'elbow' ? segment : Math.floor(segment / 16);
+  return { p, at, route: link.style === 'elbow' ? shape.pts : undefined };
+}
+
+export function insertLineText(ed: Editor, link: Link): void {
+  const spot = insertion(ed, link);
+  if (!spot) return;
+  ed.pickForLink = null;
+  const it = ed.newItem('text', 0, 0, { text: '', ta: 'center', lineLabel: true, w: 24 });
+  it.h = itemTextHeight(it);
+  ed.board.beginGesture();
+  ed.lineDraft = { id: it.id, link };
+  ed.board.transact(() => {
+    ed.board.add(it);
+    joinLine(ed, link, it, spot.at, spot.p, spot.route);
+  });
+  ed.startEditing(it.id);
+}
+
+function accepts(link: Link, it: Item): boolean {
+  return joinable(it) && !it.pt && !it.joint && it.id !== link.from && it.id !== link.to;
+}
+
+export function pickLineObject(ed: Editor, it: Item | null | undefined): boolean {
+  const link = ed.pickForLink && ed.board.getLink(ed.pickForLink);
+  if (!link || !it || it.type === 'frame') return false;
+  if (!accepts(link, it) || isLocked(it)) return true;
+  const spot = insertion(ed, link);
+  if (!spot) return false;
+  ed.pickForLink = null;
+  ed.board.transact(() => {
+    joinLine(ed, link, it, spot.at, spot.p, spot.route);
+    ed.settle([it.id]);
+  });
+  ed.setSelection([it.id]);
+  return true;
+}
+
 /** What's taken hold of (pressed, or being dragged), if it can go into the picked line (not one of
  *  its ends, nor in a line already). */
 function dragged(ed: Editor): { link: Link; it: Item } | null {
   if (!picked || !down || ed.selection.size !== 1) return null;
   const link = ed.board.getLink(picked), it = ed.selectedItems()[0];
-  if (!link || !it || !joinable(it) || it.joint || it.id === link.from || it.id === link.to) return null;
+  if (!link || !it || !accepts(link, it)) return null;
   return { link, it };
 }
 
@@ -177,12 +222,12 @@ function throughOne(id: string, a: Link, z: Link): Link | null {
 }
 
 /** Puts `it` into the line at its middle `p` on stretch `at`: the line made two, through it. */
-export function joinLine(ed: Editor, link: Link, it: Item, at: number, p: Point): void {
+export function joinLine(ed: Editor, link: Link, it: Item, at: number, p: Point, route?: Point[]): void {
   const b = ed.board, x = p.x - it.w / 2, y = p.y - it.h / 2, mid = { ...it, x, y };
   const a = b.get(link.from), z = b.get(link.to);
   if (!a || !z) return;
-  // Its nodes go with the stretches they're on (a right-angled one finds its own way afresh).
-  const via = link.style === 'elbow' ? undefined : link.via, before = via?.slice(0, at), after = via?.slice(at);
+  // Menu insertion keeps the visible bends. Drag insertion still lets elbows reroute.
+  const via = link.style === 'elbow' ? route?.slice(1, -1) : link.via, before = via?.slice(0, at), after = via?.slice(at);
   // The heads it had at its start and end, on the two.
   const h = link.heads, startHead = h === 'start' || h === 'both', endHead = h === undefined || h === 'both';
   const look = { style: link.style, color: link.color, lo: link.lo, dash: link.dash, lw: link.lw };
@@ -191,6 +236,16 @@ export function joinLine(ed: Editor, link: Link, it: Item, at: number, p: Point)
     ...(before?.length && { via: before }), ...(link.fromSide && { fromSide: link.fromSide, fromAt: link.fromAt, toSide: nearestSide(mid, before?.length ? before[before.length - 1] : center(a)) }) };
   const second: Link = { id: uid(), from: it.id, to: link.to, ...look, ...(endHead ? {} : { heads: 'none' as const }),
     ...(after?.length && { via: after }), ...(link.toSide && { fromSide: nearestSide(mid, after?.length ? after[0] : center(z)), toSide: link.toSide, toAt: link.toAt }) };
+  if (route) {
+    // Follow the segment at the cut, including when the line loops back.
+    const entry = route[at], exit = route[at + 1];
+    const side = Math.abs(exit.x - entry.x) > Math.abs(exit.y - entry.y)
+      ? (exit.x > entry.x ? 'right' : 'left') : (exit.y > entry.y ? 'bottom' : 'top');
+    first.fromSide ??= nearestSide(a, route[1]);
+    first.toSide = ({ right: 'left', left: 'right', bottom: 'top', top: 'bottom' } as const)[side];
+    second.fromSide = side;
+    second.toSide ??= nearestSide(z, route[route.length - 2]);
+  }
   b.transact(() => {
     b.update(it.id, { x, y, joint: true });
     b.remove([link.id]);

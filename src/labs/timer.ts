@@ -57,25 +57,6 @@ export function useTimer(doc: Y.Doc): { timer: TimerState | null; now: number } 
   return { timer, now };
 }
 
-/** Three short soft beeps. */
-export function chime(): void {
-  try {
-    const ac = new AudioContext();
-    for (let i = 0; i < 3; i++) {
-      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * 0.28;
-      o.frequency.value = 880;
-      o.type = 'sine';
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(0.18, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-      o.connect(g).connect(ac.destination);
-      o.start(t);
-      o.stop(t + 0.25);
-    }
-    setTimeout(() => void ac.close(), 1200);
-  } catch { /* no sound then */ }
-}
-
 /** m:ss */
 export function clockText(ms: number): string {
   const s = Math.ceil(ms / 1000);

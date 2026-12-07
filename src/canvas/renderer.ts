@@ -1,6 +1,6 @@
 import './compat';
 import type { Item, Link, LinkStyle, Side } from '../model/types';
-import { MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
+import { STICKY_AUTHOR_PAD, STICKY_AUTHOR_SIZE, STICKY_AUTHOR_LINE, resolveInk, MARKER_OPACITY, alignOf, DEFAULTS, FILLS, textPad, textPadB, textPadR, textPadY, ICON_COLORS, INK_COLORS, MARK_COLORS, STROKE_COLORS, TEXT_COLORS } from '../model/types';
 import { drawIcon } from '../icons/icons';
 import { drawEmoji } from '../emoji/emoji';
 import { drawPicture } from './pictures';
@@ -9,20 +9,21 @@ import { audioProgress, clock } from './audio';
 import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindRoot, mindWay, mindFillKey, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
 import type { Point, Rect } from './geometry';
 import type { Guide } from './guides';
-import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, fittedFrameTitleWidth, frameAppearance, frameStrokeColor, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frontFrameTitles } from '../model/frame';
+import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, fittedFrameTitleWidth, lightFrameTitle, frameAppearance, frameStrokeColor, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frameTitleLayers } from '../model/frame';
 import { COMPONENT_COLOR, firstInstance, instancePlus } from '../model/components';
 import { labOn } from '../labs/labs';
 import { mdCell } from '../labs/mdInline';
 import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from '../labs/sideTabs';
 import { zoomFade, zoomSize } from '../labs/zoomFade';
 import { gripsOn } from '../labs/tableMove';
+import { gridStep } from './gridStep';
 import { gridDotsOpacity, gridKind } from '../labs/boardGrid';
 import { drawCode } from '../labs/codeBlock';
 import { drawForm } from '../labs/formObject';
 import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../labs/header';
 import { drawPoll } from '../labs/poll';
 import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox } from '../labs/kanban';
-import { drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
+import { drawDocHint, needsDocHint, drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
 import { pageFlip } from '../labs/pageSwipe';
 import { drawPadHolder, padSticker } from '../labs/stickyPad';
 import { drawTaskCard, oneLine, TASK_RAD, taskShown } from './task';
@@ -30,9 +31,11 @@ import { dotsAlways, dotsUnder } from '../labs/linkTool';
 import { drawnLinks } from '../model/textLinks';
 import { drawTimeline } from './timeline';
 import { autoInk, isDark } from '../model/color';
-import cursorUrl from './cursor.svg';
-import { anchorAt, coveredAt, solid, angleOf, traceStar, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, linkMiddleHandleBox, spreadElbows, polyPoints, linkShape, nearestSide, pointInRect, rectsIntersect, sidePoint, type Bezier, type LinkShape } from './geometry';
-import { font, fontOf, layoutText, LINE_HEIGHT, MIND_PAD_Y, withList, type FontStyle, type TextLayout } from './text';
+import cursorSvg from './cursor.svg?raw';
+import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, pathMiddle, linkMiddleHandleBox, spreadElbows, polyPoints, linkShape, nearestSide, pointInRect, rectsIntersect, sidePoint, type Bezier, type LinkShape } from './geometry';
+import { mindRadius } from './mindMetrics';
+import { mindInset } from './geometry';
+import { font, fontOf, layoutText, withList, type FontStyle, type TextLayout } from './text';
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -77,6 +80,7 @@ export interface Peer {
 }
 
 export interface Scene {
+  pickingJoint?: boolean;
   /** Drawn on the screen (not the board) under the selection frames: see Editor.underlays. */
   underPicks?: (ctx: CanvasRenderingContext2D) => void;
   items: Item[];
@@ -96,6 +100,9 @@ export interface Scene {
     /** Its arrowheads as they'll be (from the start drawn here to where it's led); unset, at its end. */
     heads?: Heads } | null;
   peers: Peer[];
+  smartDrawing?: boolean;
+  smartTurnStart?: number;
+  hotSmartRotate?: string;
   showHandle: boolean;
   /** The last press was a finger's: the resize handle is drawn bigger, to be seen under it. */
   byFinger: boolean;
@@ -152,6 +159,7 @@ export interface Scene {
   /** Lines picked no more, going back from blue (how much blue is left, 1…0). */
   fadingLines?: { line: TableLine; k: number }[];
   /** The pen or highlighter line being drawn, in board units. */
+  pendingInk?: InkStroke[];
   stroke: InkStroke | null;
   /** Cells picked in a table, outlined in blue. */
   pickedCells: { id: string; cells: number[] } | null;
@@ -186,12 +194,13 @@ export interface InkStroke { pts: Point[]; color: string; width: number; hl: boo
 const CORNER = 8;
 const corner = (it: Item) => (it.type === 'rect' ? it.rad ?? CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'frame' ? CORNER : it.type === 'task' ? TASK_RAD
   // A mind map node's: the central topic's rounder; in a map with round ends, as round as it is on one line.
-  : it.type === 'mind' ? (roundMinds.has(it.id) ? Math.min(it.h, mindLine(it)) / 2 : Math.min(it.h / 2, it.parent ? 10 : 14)) : 0);
-/** How tall a mind map node is on one line (see mindSize). */
-const mindLine = (it: Item) => (Math.ceil((it.fs ?? 16) * LINE_HEIGHT) + MIND_PAD_Y * 2) * (it.parent ? 1 : 4 / 3);
+  : it.type === 'mind' ? mindRadius(it, roundMinds.has(it.id)) : 0);
 
 /** Size of the resize handle in screen pixels. */
 export const HANDLE = 12;
+// Leave room for the independently draggable vertex underneath the resize handle.
+export const smartHandleOffset = (finger: boolean) => finger ? 20 : 14;
+export const smartRotateOffset = (finger: boolean) => smartHandleOffset(finger) - 2;
 /** Link dots around a single selected item: radius (7 across) and distance from its side, in screen
  *  pixels (half as far off its frame as they were). */
 export const DOT_R = 3.5;
@@ -345,7 +354,7 @@ const DOC_SKELETON = 4;
 function drawCellSkeleton(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: string, _shrink: boolean, _s: Scene, padY = pad) {
   const text = it.text ?? '';
   if (!text.trim()) return;
-  const size = it.fs ?? 16, st = fontOf(it), bold = (st.weight ?? 400) >= 600, align = alignOf(it);
+  const size = it.fs ?? 16, st = fontOf(it), bold = (st.weight ?? 500) >= 600, align = alignOf(it);
   const w = it.w - pad * 2, h = it.h - padY * 2;
   const l = cachedLayout(ctx, `${it.type}|${w}|${h}|${size}|${st.weight}|${st.family}|${st.italic}|${text}`, text, w, h, size, st);
   const total = l.lines.length * l.lineHeight, bar = l.size * 0.62;
@@ -509,19 +518,21 @@ function shade(color: string, k: number): string {
 function strokeOf(it: Item, theme: Theme): string | null {
   const sc = it.sc;
   if (sc === 'none') return null;
+  if (it.smartShape && sc) return inkStrokeColor(sc, theme);
   if (!sc || (sc === 'gray' && it.type !== 'frame')) return it.color === 'none' ? theme.ink : theme.shapeStroke;
   if (sc === 'ink') return theme.ink;
   return shade(sc.startsWith('#') ? sc : STROKE_COLORS[sc] || theme.shapeStroke, theme.dim);
 }
 
-/** Gradient ends for stickers: every palette colour fades halfway to white. */
+/** Gradient ends for stickers: every palette colour fades toward white. */
 const STICKY_GRADIENT: Record<string, [string, string]> = {};
 
 function stickyGradient(color: string): [string, string] {
   if (STICKY_GRADIENT[color]) return STICKY_GRADIENT[color];
   const hex = color.startsWith('#') ? color : FILLS[color] ?? FILLS.yellow;
   const n = parseInt(hex.slice(1), 16);
-  const light = [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * 0.5 + 255 * 0.5));
+  const white = 0.35;
+  const light = [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * (1 - white) + 255 * white));
   return (STICKY_GRADIENT[color] = [hex, `rgb(${light.join(',')})`]);
 }
 
@@ -533,6 +544,8 @@ function stickyGradient(color: string): [string, string] {
  * with it), and grow and shrink with the zoom as everything does: `px` is device pixels per board
  * unit (canvas shadows aren't scaled by the transform).
  */
+const stickerDim = (dim: number) => dim < 1 ? dim * 0.84 : dim;
+
 function drawSticky(ctx: CanvasRenderingContext2D, it: Item, px: number, dim: number) {
   const { x, y, w, h } = it, a = angleOf(it), t = DEFAULTS.sticky.w / 108;
   // Corner shadow: draw the wedge far off to the side and throw only its shadow back into place
@@ -566,24 +579,64 @@ function drawSticky(ctx: CanvasRenderingContext2D, it: Item, px: number, dim: nu
   ctx.restore();
 }
 
-function drawFrameTitle(ctx: CanvasRenderingContext2D, it: Item, s: Scene): void {
+function layoutFrameTitle(ctx: CanvasRenderingContext2D, it: Item, zoom: number) {
+  const scale = frameTitleScale(zoom), pad = FRAME_TITLE_PAD * scale;
+  // frameTitleBox scales the base text width itself. Measuring an already scaled font here would
+  // make the plaque wider than its text when zoomed out.
+  ctx.font = font(FRAME_TITLE_FS, 500);
+  const label = frameTitleBox(it, ctx.measureText(it.text ?? '').width, zoom);
+  ctx.font = font(FRAME_TITLE_FS * scale, 500);
+  const shown = fitText(ctx, it.text ?? '', Math.max(0, label.w - pad * 2));
+  label.w = fittedFrameTitleWidth(ctx.measureText(shown).width, label.w, zoom);
+  return { label, shown, scale, pad };
+}
+
+/** Hit the same fitted plaque that was painted, respecting objects drawn above it. */
+export function frameTitleAt(ctx: CanvasRenderingContext2D, items: Item[], p: Point, zoom: number): Item | null {
+  if (!frameTitleVisible(zoom)) return null;
+  const candidates = new Set<string>();
+  ctx.save();
+  for (const it of items) {
+    if (it.type !== 'frame' || !it.text || it.fold || it.comp || it.inst || it.tl || it.kb) continue;
+    const q = it.rot ? toLocal(it, p) : p;
+    const band = frameTitleBox(it, 0, zoom);
+    if (q.y < band.y || q.y > band.y + band.h || q.x < band.x) continue;
+    if (pointInRect(q, layoutFrameTitle(ctx, it, zoom).label)) candidates.add(it.id);
+  }
+  ctx.restore();
+  if (!candidates.size) return null;
+  const layers = frameTitleLayers(items, null);
+  for (let i = items.length; i >= 0; i--) {
+    const batch = layers.get(i);
+    if (!batch) continue;
+    for (let j = batch.length - 1; j >= 0; j--) {
+      if (candidates.has(batch[j].id)) return hitItem(items.slice(i), p, zoom) ? null : batch[j];
+    }
+  }
+  return null;
+}
+
+function drawFrameTitle(ctx: CanvasRenderingContext2D, it: Item, s: Scene, mask?: Path2D): void {
   if (!frameTitleVisible(s.cam.z)) return;
   const { theme, cam } = s, sc = it.sc ?? it.color ?? 'gray';
   const labelColor = sc === 'none' ? theme.line : sc === 'ink' ? theme.ink : frameStrokeColor(sc, theme.dim);
-  const scale = frameTitleScale(cam.z), pad = FRAME_TITLE_PAD * scale;
-  // frameTitleBox scales the base text width itself. Measuring an already scaled font here would
-  // make the plaque wider than its text when zoomed out.
-  ctx.font = font(FRAME_TITLE_FS, 600);
-  const label = frameTitleBox(it, ctx.measureText(it.text ?? '').width, cam.z);
-  ctx.font = font(FRAME_TITLE_FS * scale, 600);
-  const shown = fitText(ctx, it.text ?? '', Math.max(0, label.w - pad * 2));
-  label.w = fittedFrameTitleWidth(ctx.measureText(shown).width, label.w, cam.z);
+  const { label, shown, scale, pad } = layoutFrameTitle(ctx, it, cam.z);
   ctx.globalAlpha = 1;
-  ctx.fillStyle = labelColor;
-  ctx.beginPath();
-  ctx.roundRect(label.x, label.y, label.w, label.h, 4 * scale);
-  ctx.fill();
-  ctx.fillStyle = isDark(labelColor) ? '#FFFFFF' : TEXT_COLORS.graphite;
+  const light = lightFrameTitle(it, theme.dim);
+  ctx.fillStyle = light?.background ?? labelColor;
+  const plaque = new Path2D();
+  plaque.roundRect(label.x, label.y, label.w, label.h, 4 * scale);
+  ctx.fill(plaque);
+  if (light) {
+    ctx.save();
+    ctx.strokeStyle = light.border;
+    ctx.lineWidth = 1 / cam.z;
+    ctx.setLineDash([]);
+    ctx.stroke(plaque);
+    ctx.restore();
+  }
+  mask?.addPath(plaque, ctx.getTransform());
+  ctx.fillStyle = light?.text ?? (isDark(labelColor) ? '#FFFFFF' : TEXT_COLORS.graphite);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(shown, label.x + pad, label.y + label.h / 2);
@@ -597,14 +650,24 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       ctx.globalAlpha = it.fo ?? 1;
       // A pad of them («Стопка стикеров», src/labs): in its holder, as a folded frame, more under its top one.
       if (it.pad) {
-        drawPadHolder(ctx, it, { frame: theme.frame, line: theme.line, hot: theme.link, glow: s.padGlow?.get(it.id) ?? 0, ink: theme.ink, z: cam.z }, shade(stickyGradient(it.color ?? 'yellow')[1], theme.dim));
-        drawSticky(ctx, { ...it, ...padSticker(it) }, cam.z * s.dpr, theme.dim);
+        drawPadHolder(ctx, it, { frame: theme.frame, line: theme.line, hot: theme.link, glow: s.padGlow?.get(it.id) ?? 0, ink: theme.ink, z: cam.z }, shade(stickyGradient(it.color ?? 'yellow')[1], stickerDim(theme.dim)));
+        drawSticky(ctx, { ...it, ...padSticker(it) }, cam.z * s.dpr, stickerDim(theme.dim));
         ctx.globalAlpha = 1;
         break;
       }
-      drawSticky(ctx, it, cam.z * s.dpr, theme.dim);
+      drawSticky(ctx, it, cam.z * s.dpr, stickerDim(theme.dim));
       ctx.globalAlpha = 1;
-      if (!editing) drawText(ctx, it, 14, theme.stickyInk, true, s);
+      if (it.stickyAuthor && it.text?.trim() && it.h >= textPadY(it)) {
+        ctx.save();
+        ctx.font = font(STICKY_AUTHOR_SIZE);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = theme.dim < 1 ? 'rgba(0,0,0,.25)' : 'rgba(0,0,0,.22)';
+        ctx.fillText(fitText(ctx, it.stickyAuthor, it.w - 2 * STICKY_AUTHOR_PAD),
+          it.x + it.w / 2, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2 + 1);
+        ctx.restore();
+      }
+      if (!editing) drawText(ctx, it, textPad(it), theme.stickyInk, true, s, textPadY(it), textPadR(it), textPadB(it));
       break;
     case 'rect':
     case 'ellipse':
@@ -641,10 +704,12 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       const line = strokeOf(it, theme);
       if (line) {
         ctx.globalAlpha = it.so ?? 1;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = it.sw ?? 2;
         ctx.lineJoin = 'round';
         ctx.strokeStyle = line;
+        if (it.inkDash) ctx.setLineDash([8, 6 + ctx.lineWidth]);
         ctx.stroke();
+        if (it.inkDash) ctx.setLineDash([]);
       }
       ctx.globalAlpha = 1;
       if (!editing) drawText(ctx, it, textPad(it), none ? theme.ink : theme.stickyInk, true, s, textPadY(it), textPadR(it), textPadB(it));
@@ -686,7 +751,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         if (it.inst.startsWith('@')) break;
         if (!s.selection.has(it.id) && ![...s.selection].some((id) => s.get(id)?.host === it.id)) break;
         const b = instanceBounds(it, s.items);
-        ctx.font = font(15, 600);
+        ctx.font = font(15, 500);
         ctx.fillStyle = COMPONENT_COLOR;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
@@ -730,7 +795,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         ctx.globalAlpha = 1;
       }
       if (!editing && (it.text || kin)) {
-        ctx.font = font(15, 600);
+        ctx.font = font(15, 500);
         ctx.fillStyle = kin ? COMPONENT_COLOR : theme.muted;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
@@ -751,14 +816,12 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       ctx.globalAlpha = 1;
       break;
     case 'emoji':
-      ctx.globalAlpha = it.fo ?? 1;
-      drawEmoji(ctx, it.emoji ?? '', it.x, it.y, Math.min(it.w, it.h));
-      ctx.globalAlpha = 1;
-      break;
     case 'image':
+      ctx.save();
       ctx.globalAlpha = it.fo ?? 1;
-      drawPicture(ctx, it, theme.line);
-      ctx.globalAlpha = 1;
+      if (it.type === 'emoji') drawEmoji(ctx, it.emoji ?? '', it.x, it.y, Math.min(it.w, it.h), theme.dim < 1);
+      else drawPicture(ctx, it, theme.line, theme.dim < 1);
+      ctx.restore();
       break;
     case 'task':
       drawTaskCard(ctx, it, { surface: theme.surface, ink: theme.ink, muted: theme.muted, dark: theme.dim < 1, z: cam.z, px: cam.z * s.dpr,
@@ -787,7 +850,9 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       // (Being typed in: its pages as they come, «Документ».)
       const of = pagerCount(it), n = pageShown(it, of);
       // (Its letters while they come out 4 px at least, 25% at its usual size; smaller, its skeleton.)
-      if (!editing && (it.fs ?? 16) * s.cam.z >= DOC_SKELETON) {
+      if (s.live && needsDocHint(it, editing)) {
+        drawDocHint(ctx, it, theme.dim < 1);
+      } else if (!editing && (it.fs ?? 16) * s.cam.z >= DOC_SKELETON) {
         // (Its page turned by a swipe, «Листать документ правой кнопкой»: the one before going out, its own coming in.)
         const flip = pageFlip(it.id);
         drawDocPage(ctx, it, flip?.page ?? n, {
@@ -804,7 +869,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
     }
     case 'ink': {
       const nodes = it.bends ? inkNodes(it) : undefined;
-      strokeInk(ctx, { pts: nodes ? nodes.map(n => n.p) : inkPoints(it), color: it.color ?? 'ink', width: (it.sw ?? 2) * it.w / (it.iw || it.w), hl: !!it.hl, op: it.fo, sharp: it.sharp }, theme, nodes);
+      strokeInk(ctx, { pts: nodes ? nodes.map(n => n.p) : inkPoints(it), color: it.color ?? 'ink', width: (it.sw ?? 2) * it.w / (it.iw || it.w), hl: !!it.hl, op: it.fo, sharp: it.sharp }, theme, nodes, it);
       break;
     }
   }
@@ -888,7 +953,7 @@ function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
     // (Not those the lit ring where its branches leave it would be under: see drawBranches.)
     const ringAt = s.hotPlus?.startsWith(`ring:${it.id}:`) ? branchBase(it, s.hotPlus.split(':')[2] as Way) : null;
     for (const b of mindButtons(it, s.get, cam.z)) {
-      if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z) * 2.5) continue;
+      if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z, s.byFinger) * 2.5) continue;
       // As a table's "+": smaller and faint until the pointer comes over it.
       const hot = s.hotPlus === buttonKey(b), r = hot ? b.r : b.r * 0.9;
       ctx.globalAlpha = (hot ? 1 : 0.5) * s.plusFade;
@@ -900,7 +965,7 @@ function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
       // half as far from white as it would at the circle's strength.
       ctx.globalAlpha = (hot ? 1 : 0.75) * s.plusFade;
       ctx.strokeStyle = '#fff';
-      ctx.lineWidth = (hot ? 2 : 1.5) / cam.z;
+      ctx.lineWidth = (hot ? 2 : 1.5) * b.r / 9;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -1004,7 +1069,7 @@ function drawFoldBadge(ctx: CanvasRenderingContext2D, it: Item, s: Scene, way: W
   ctx.roundRect(b.x - b.w / 2, b.y - b.h / 2, b.w, b.h, b.h / 2);
   ctx.fillStyle = badgeColor;
   ctx.fill();
-  ctx.font = font(10 * unit, 600);
+  ctx.font = font(10 * unit, 500);
   ctx.fillStyle = isDark(badgeColor) ? '#FFFFFF' : TEXT_COLORS.graphite;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -1012,26 +1077,43 @@ function drawFoldBadge(ctx: CanvasRenderingContext2D, it: Item, s: Scene, way: W
   ctx.globalAlpha = 1;
 }
 
-/** The branches of mind maps, under the nodes and half see-through (but for those to picked nodes):
- *  thicker near the centre, thinner further out. */
-function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
-  ctx.lineCap = 'round';
-  const edges = branchEdges(s.items, s.get);
-  // The ring where a node's branches leave it one way, under the pointer (see ringAt in editor/hover.ts):
-  // in their colour, the branches not seen inside it, nothing filling it.
-  ringDrawn = null;
-  const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
-  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z);
-  let ringInk: string | null = null;
+type Branch = { it: Item; up: Item };
+
+/** Paint each branch after the last frame below both endpoints, before either
+ * node covers its ends. Branches with no frame below stay behind all items. */
+function branchLayers(s: Scene): Map<number, Branch[]> {
+  const floor = new Map<string, number>(), layers = new Map<number, Branch[]>();
+  let start = 0;
+  s.items.forEach((it, i) => {
+    if (it.type === 'frame' && !it.fold) start = i + 1;
+    if (it.type === 'mind') floor.set(it.id, start);
+  });
+  if (!floor.size) return layers;
   for (const it of s.items) {
     if (it.type !== 'mind' || !it.parent) continue;
     const up = s.get(s.mindDrop?.id === it.id ? s.mindDrop.parent : it.parent);
     if (!up) continue;
+    const index = Math.min(floor.get(it.id)!, floor.get(up.id) ?? 0);
+    const batch = layers.get(index);
+    if (batch) batch.push({ it, up });
+    else layers.set(index, [{ it, up }]);
+  }
+  return layers;
+}
+
+function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[], edges: Map<string, number>) {
+  ctx.save();
+  ctx.lineCap = 'round';
+  // The ring where a node's branches leave it one way, under the pointer (see ringAt in editor/hover.ts):
+  // in their colour, the branches not seen inside it, nothing filling it.
+  const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
+  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z, s.byFinger);
+  for (const { it, up } of branches) {
     const [a, c1, c2, b] = branchCurve(up, it, edges);
     const ink = branchLineColor(branchColor(it, s.get), s.theme);
     const cut = ring && up.id === ringId && mindWay(it, up) === ringWay;
     if (cut) {
-      ringInk ??= ink;
+      ringDrawn ??= { ...ring, r: rr, ink, width: s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W };
       ctx.save();
       ctx.beginPath();
       ctx.rect(ring.x - 1e5, ring.y - 1e5, 2e5, 2e5);
@@ -1055,16 +1137,15 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene) {
     ctx.stroke();
     if (cut) ctx.restore();
   }
-  ringDrawn = ring && ringInk ? { ...ring, r: rr, ink: ringInk } : null;
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /** The ring lit where a node's branches leave it (see drawBranches): drawn over the nodes, as its buttons are. */
-let ringDrawn: (Point & { r: number; ink: string }) | null = null;
+let ringDrawn: (Point & { r: number; ink: string; width: number }) | null = null;
 function drawRing(ctx: CanvasRenderingContext2D) {
   if (!ringDrawn) return;
   ctx.strokeStyle = ringDrawn.ink;
-  ctx.lineWidth = BRANCH_W;
+  ctx.lineWidth = ringDrawn.width;
   ctx.beginPath();
   ctx.arc(ringDrawn.x, ringDrawn.y, ringDrawn.r, 0, Math.PI * 2);
   ctx.stroke();
@@ -1135,12 +1216,12 @@ function drawFolded(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: 
   ctx.stroke();
   ctx.globalAlpha = 1;
   if (!editing && it.text) {
-    ctx.font = font(FOLD_FS, 600);
+    ctx.font = font(FOLD_FS, 500);
     ctx.fillStyle = theme.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     // On a timeline it shortens before the magnifier, then disappears when even a letter and «…» don't fit.
-    const title = oneLine(it.text, foldedTitleWidth(it, onTimeline), FOLD_FS, 600);
+    const title = oneLine(it.text, foldedTitleWidth(it, onTimeline), FOLD_FS, 500);
     if (!title.startsWith('…')) ctx.fillText(title, it.x + FOLD_PAD, it.y + it.h / 2);
   }
   // (Half seen, all of it under the pointer.)
@@ -1242,12 +1323,17 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
 
 /** A pen or highlighter line, smoothed by curving through the midpoints between its points (or straight
  *  from one to the next); as opaque as it's set, a highlighter's by default see-through. */
-function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl, op, sharp }: InkStroke, theme: Theme, nodes?: PathNode[]) {
+function inkStrokeColor(color: string, theme: Theme): string {
+  const key = resolveInk(color, theme.dim < 1);
+  const c = key.startsWith('#') ? key : INK_COLORS[key] || STROKE_COLORS[key];
+  return key !== color ? c : c ? shade(c, theme.dim) : theme.ink;
+}
+
+function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl, op, sharp }: InkStroke, theme: Theme, nodes?: PathNode[], item?: Item) {
   if (!pts.length) return;
-  const c = color.startsWith('#') ? color : INK_COLORS[color];
   ctx.save();
   ctx.globalAlpha = op ?? (hl ? MARKER_OPACITY : 1);
-  ctx.strokeStyle = c ? shade(c, theme.dim) : theme.ink;
+  ctx.strokeStyle = inkStrokeColor(color, theme);
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -1267,7 +1353,23 @@ function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl, op, s
     const last = pts[pts.length - 1];
     ctx.lineTo(last.x, last.y);
   }
+  if (item?.inkDash) ctx.setLineDash([8, 6 + width]);
   ctx.stroke();
+  if (item?.inkHeads) {
+    const path = nodes ? inkPoints(item) : pts;
+    const last = path.length - 1;
+    const head = (a: Point, b: Point) => {
+      const wings = arrowPoints(a, b);
+      ctx.moveTo(wings[2].x, wings[2].y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(wings[4].x, wings[4].y);
+    };
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    if (last > 0 && item.inkHeads !== 'end') head(path[1], path[0]);
+    if (last > 0 && item.inkHeads !== 'start') head(path[last - 1], path[last]);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -1376,6 +1478,24 @@ function linkLook(l: Link, theme: Theme): { color: string; dash: number[]; heads
   };
 }
 
+function drawSmartRotate(ctx: CanvasRenderingContext2D, it: Item, z: number, off: number, color: string, active: boolean) {
+  turned(ctx, it, () => {
+    ctx.save();
+    ctx.globalAlpha = active ? 1 : .5;
+    ctx.translate(it.x - off, it.y - off);
+    ctx.scale(1 / z, 1 / z);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(7, 7, 13, Math.PI, 1.5 * Math.PI);
+    ctx.moveTo(-8.7, 4.5); ctx.lineTo(-6, 7.5); ctx.lineTo(-3.3, 4.8);
+    ctx.moveTo(4.5, -8.7); ctx.lineTo(7.5, -6); ctx.lineTo(4.8, -3.3);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
 function outline(ctx: CanvasRenderingContext2D, it: Item, z: number, color: string, dash: number[] = [], width = 2, least = 0) {
   const off = 3 / z;
   ctx.strokeStyle = color;
@@ -1412,16 +1532,14 @@ function drawBackground(ctx: CanvasRenderingContext2D, s: Scene) {
   // A plain grid: its lines all alike; ruled: only across, further apart, as on lined paper. Both half as
   // big again as the double grid's, the line between their steps as they're zoomed out too.
   if (kind === 'grid' || kind === 'ruled') {
-    let step = kind === 'ruled' ? 42 : 28;
-    while (step * cam.z < 14) step *= 4;
+    const step = gridStep(kind, cam.z);
     const px = step * cam.z;
     ctx.fillStyle = `rgba(${theme.grid}, ${kind === 'ruled' ? 0.04 : 0.024})`;
     if (kind === 'grid') for (let i = Math.floor(-cam.x / px); i * px + cam.x < W; i++) ctx.fillRect(Math.round(i * px + cam.x), 0, 1, H);
     for (let j = Math.floor(-cam.y / px); j * px + cam.y < H; j++) ctx.fillRect(0, Math.round(j * px + cam.y), W, 1);
     return;
   }
-  let step = 18.5;
-  while (step * cam.z < 9) step *= 4;
+  const step = gridStep(kind, cam.z);
   const big = step * 4, px = step * cam.z;
   const firstX = Math.floor(-cam.x / cam.z / step), firstY = Math.floor(-cam.y / cam.z / step);
   for (const major of [false, true]) {
@@ -1437,15 +1555,10 @@ function drawBackground(ctx: CanvasRenderingContext2D, s: Scene) {
   }
 }
 
-/** The dots on the board's background ("Фон доски", src/labs): this far apart on the board at 100%, and
- *  three times as many or as few as it's zoomed, so they stay from DOTS_FROM to three times that apart
- *  on the screen, however far it's zoomed. Their radius on the screen. */
-const DOTS_STEP = 56 / 3, DOTS_FROM = 16, DOTS_K = 3, DOTS_R = 1;
+const DOTS_R = 1;
 function drawGridDots(ctx: CanvasRenderingContext2D, s: Scene) {
   const { cam, theme, width: W, height: H } = s;
-  let step = DOTS_STEP;
-  while (step * cam.z < DOTS_FROM) step *= DOTS_K;
-  while (step * cam.z >= DOTS_FROM * DOTS_K) step /= DOTS_K;
+  const step = gridStep('dots', cam.z);
   const px = step * cam.z;
   ctx.fillStyle = `rgba(${theme.grid}, ${gridDotsOpacity(theme.dim < 1)})`;
   ctx.beginPath();
@@ -1484,7 +1597,7 @@ function outlineOn(path: Path2D, it: Item): void {
  * holding their ends, each group cut through all but those. Instances and components show no card of
  * their own, so nothing fades through them but what's in them.
  */
-function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect) {
+function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, titleMask?: Path2D) {
   const { cam, dpr, theme } = s;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const layer = (c: HTMLCanvasElement | null) => {
@@ -1500,11 +1613,16 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect) {
   // Right-angled ones kept off one another, a line's width apart.
   const shapes = s.links.map((l) => linkShape(l, s.get));
   spreadElbows(shapes.filter((sh, k): sh is LinkShape => !!sh && !s.links[k].via?.length), (linkWidth(cam.z) * 2) / cam.z);
-  // What fades links: every item in sight but drawings and the frames of instances and components.
+  // Solid cards fade links across their bounds. Transparent text and headers mask only painted pixels.
   const seen = s.items.filter((it) => it.type !== 'ink' && !it.inst && !it.comp && rectsIntersect(boxOf(it), view));
   const frames = seen.filter((it) => it.type === 'frame' && !it.fold);
   const items = new Path2D();
-  for (const it of seen) if (!frames.includes(it)) outlineOn(items, it);
+  const textMasks: Item[] = [];
+  for (const it of seen) {
+    if (it.type === 'text' || it.hd) {
+      if (!it.hid && !(it.host && s.get(it.host)?.hid)) textMasks.push(it);
+    } else if (it.type !== 'frame' || it.fold) outlineOn(items, it);
+  }
   // The frames holding a link's ends (the middle of the item it's from or to inside the frame), not
   // the ends themselves: a line between two timelines fades crossing either.
   // (By what holds it, a frame in a frame too; else, held by none, those it's in the middle of: one over
@@ -1555,6 +1673,27 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect) {
     gc.globalAlpha = 1;
     gc.fill(over);
     lc.drawImage(groupLayer, 0, 0);
+  }
+  // Reuse the actual glyphs, highlights and header icons as a cutout on the link layer.
+  // This keeps whitespace transparent even for wrapped, rotated or mixed-style text.
+  if (textMasks.length) {
+    lc.save();
+    lc.globalCompositeOperation = 'destination-out';
+    lc.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
+    for (const it of textMasks) {
+      lc.save();
+      turned(lc, it, () => drawItem(lc, it, s));
+      lc.restore();
+    }
+    lc.restore();
+  }
+  // Links are composited last. Keep them off plaques without repainting over higher objects.
+  if (titleMask) {
+    lc.save();
+    lc.globalCompositeOperation = 'destination-out';
+    lc.fillStyle = '#000';
+    lc.fill(titleMask);
+    lc.restore();
   }
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1608,9 +1747,29 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
   const view: Rect = { x: -cam.x / cam.z - 50, y: -cam.y / cam.z - 50, w: s.width / cam.z + 100, h: s.height / cam.z + 100 };
 
-  drawBranches(ctx, s);
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 1;
+  ringDrawn = null;
+  const layers = branchLayers(s);
+  const edges = layers.size ? branchEdges(s.items, s.get) : null;
   const now0 = performance.now(), lifted = s.live && s.lifted?.length ? new Set(s.lifted) : null;
-  for (const it of s.items) {
+  const titles = frameTitleVisible(cam.z) ? frameTitleLayers(s.items, s.editingId) : undefined;
+  const titleMask = titles?.size && s.links.length ? new Path2D() : undefined;
+  for (let i = 0; i <= s.items.length; i++) {
+    for (const frame of titles?.get(i) ?? []) {
+      if (lifted?.has(frame.id) || s.docDrop?.id === frame.id) continue;
+      const b = boxOf(frame);
+      if (!rectsIntersect({ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }, view)) continue;
+      ctx.save();
+      turned(ctx, frame, () => drawFrameTitle(ctx, frame, s, titleMask));
+      ctx.restore();
+    }
+    if (i === s.items.length) break;
+    const it = s.items[i];
+    if (edges) {
+      const branches = layers.get(i);
+      if (branches) drawBranches(ctx, s, branches, edges);
+    }
     const b = it.inst ? instanceBounds(it, s.items) : boxOf(it), box = it.type === 'frame' ? { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 } : b;
     if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
     // Hidden («Скрыть объект», src/labs), or in an instance hidden: not drawn (its frame shows it, picked).
@@ -1668,14 +1827,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.restore();
     }
   }
-  if (s.links.length) drawLinks(ctx, s, view);
-  // An ordinary frame's title is UI for that frame rather than its contents: keep it above every
-  // object and link in the frame. Lifted frames draw their title with their own tilted layer.
-  for (const it of frontFrameTitles(s.items, s.editingId)) {
-    if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
-    const b = boxOf(it), titleView = { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 };
-    if (rectsIntersect(titleView, view)) turned(ctx, it, () => drawFrameTitle(ctx, it, s));
-  }
+  if (s.links.length) drawLinks(ctx, s, view, titleMask);
   // Every component's tick, right of it: an instance in its place, the component put away.
   for (const it of s.items) {
     // (Its title being typed in too: done with it there and then.)
@@ -1701,7 +1853,19 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   }
   // A link picked alone: its nodes, and where new ones can be pulled out (the middles of its stretches).
   const pickedLink = s.selection.size === 1 ? s.links.find((l) => s.selection.has(l.id)) : undefined, ps = pickedLink && linkShape(pickedLink, s.get);
-  if (pickedLink && ps) {
+  if (ps && s.pickingJoint) {
+    const { p } = pathMiddle(ps.pts);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 10 / cam.z, 0, Math.PI * 2);
+    ctx.fillStyle = theme.surface;
+    ctx.fill();
+    ctx.strokeStyle = SELECT_COLOR;
+    ctx.lineWidth = linkWidth(cam.z) / cam.z;
+    ctx.setLineDash([3 / cam.z, 3 / cam.z]);
+    ctx.stroke();
+    ctx.restore();
+  } else if (pickedLink && ps) {
     const { nodes, middles } = linkHandles(pickedLink, ps);
     ctx.lineWidth = 1.5 / cam.z;
     for (const m of middles) {
@@ -1727,6 +1891,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.stroke();
     }
   }
+  for (const stroke of s.pendingInk ?? []) strokeInk(ctx, stroke, theme);
   if (s.stroke) strokeInk(ctx, s.stroke, theme);
   if (s.guides.length) {
     ctx.strokeStyle = theme.muted;
@@ -1769,14 +1934,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   if (s.live) pickedAlone = s.selection.size === 1 && s.showHandle && !s.dragging ? [...s.selection][0] : null;
   if (s.live) for (const [id, u] of unpicked) {
     // (A task gliding open or closed, as it's drawn now.)
-    const k = (now - u.at) / PICK_OUT, got = s.get(id), it = got && framedBox(taskShown(got), s);
+    const k = (now - u.at) / PICK_OUT, got = s.get(id), framed = got && framedBox(taskShown(got), s);
+    const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z) : smartFrame(framed));
     if (k >= 1 || !it) { unpicked.delete(id); continue; }
     // (Not what's put away meanwhile: an instance its component's brought out in place of, say.)
     if (it.type === 'mind' || it.host || it.comp || got.stowed) continue;
     ctx.globalAlpha = PICK_FRAME * (1 - k);
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
     if (u.dots) {
-      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = 3 / cam.z;
+      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = (s.smartDrawing ? smartHandleOffset(!!s.byFinger) : 3) / cam.z;
       ctx.fillStyle = theme.surface;
       ctx.strokeStyle = theme.pick;
       ctx.lineWidth = PICK_LINE / cam.z;
@@ -1785,7 +1951,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.globalAlpha = PICK_FADE * (1 - k);
       ctx.fill();
       ctx.stroke();
-      if (tabsFor(it, null, cam.z)) drawTabs(ctx, it, cam.z, theme.pick, PICK_FRAME * (1 - k), null);
+      if (!s.smartDrawing && !framed?.rot && tabsFor(it, null, cam.z)) drawTabs(ctx, it, cam.z, theme.pick, PICK_FRAME * (1 - k), null);
     }
     ctx.globalAlpha = 1;
   }
@@ -1794,7 +1960,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   if (s.live && s.dragMoved) dragged = [...s.selection];
   const dragLit = s.live ? dotLit(dragTurn, now, dragTurn.hot ? DRAG_IN : DRAG_OUT) : 1;
   if (s.live && !s.dragging && dragLit > 0) for (const id of dragged) {
-    const got = s.selection.has(id) ? undefined : s.get(id), it = got && framedBox(taskShown(got), s);
+    const got = s.selection.has(id) ? undefined : s.get(id), framed = got && framedBox(taskShown(got), s);
+    const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z) : smartFrame(framed));
     if (!it || it.type === 'mind' || it.host || it.comp || got.stowed) continue;
     ctx.globalAlpha = DRAG_FRAME * dragLit;
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
@@ -1812,14 +1979,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     ctx.globalAlpha = 1;
   }
   for (const id of s.selection) {
-    const got = s.get(id), it = got && framedBox(taskShown(got), s);
+    const got = s.get(id), framed = got && framedBox(taskShown(got), s);
+    const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z, s.smartTurnStart) : smartFrame(framed));
     // («Канбан»: a card taken up, tilted, shows no frame: the column lit and the blue line show where it goes.)
     if (!it || s.nodesOf === id || (s.live && s.lifted?.includes(id))) continue;
-    // A mind map node shows it's picked by its "+" buttons alone, which a few picked together don't get.
+    // Only the central topic gets an individual selection outline.
     // (An instance framed by its contents, its red title over them; a component's red edge is its frame.)
     // («Масштаб таймлайна»: its step being changed, orange.)
     const pick = s.scaling === id ? SCALE_COLOR : theme.pick;
-    if ((it.type !== 'mind' || s.selection.size > 1) && !it.comp) {
+    if ((it.type !== 'mind' || !it.parent || s.selection.size > 1) && !it.comp) {
       ctx.globalAlpha = s.dragging ? DRAG_FRAME * dragLit : PICK_FRAME;
       ctx.save();
       hiddenUnder(ctx, it, s, view);
@@ -1833,9 +2001,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const handleHot = !!s.hotHandle;
     if (s.live && handleTurn.hot !== handleHot) handleTurn = { hot: handleHot, from: dotLit(handleTurn, now, HANDLE_TURN), at: now };
     const handleFade = PICK_FADE + (PICK_HOT_FADE - PICK_FADE) * (s.live ? dotLit(handleTurn, now, HANDLE_TURN) : handleHot ? 1 : 0);
-    // A mind map node sizes itself and links by its branches: instead of the handle and dots it
-    // gets a "+" beside it for a branch of its own and one under it for a parallel branch.
+    // Mind topics size themselves. The root also accepts ordinary connectors.
     if (s.showHandle && it.type === 'mind') {
+      if (!s.smartDrawing && !framed?.rot && tabsFor(it, s.editingId ?? null, cam.z)) {
+        ctx.save();
+        hiddenUnder(ctx, it, s, view);
+        drawTabs(ctx, it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
+        ctx.restore();
+      }
       if (!s.plusOn && !s.rootPlus?.ids.includes(it.id)) drawMindButtons(ctx, it, s);
     } else if (s.showHandle && s.editingId !== id && it.host) {
       // What's in an instance stays where the instance puts it.
@@ -1854,12 +2027,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       // Its half circles («Полукруги на рамке», src/labs), on the frame round its contents.
       ctx.save();
       hiddenUnder(ctx, it, s, view);
-      if (tabsFor(it, s.editingId ?? null, cam.z)) drawTabs(ctx, it, cam.z, theme.pick, PICK_FRAME, s.tabAims ?? null);
+      if (!s.smartDrawing && !framed?.rot && tabsFor(it, s.editingId ?? null, cam.z)) drawTabs(ctx, it, cam.z, theme.pick, PICK_FRAME, s.tabAims ?? null);
       ctx.restore();
     } else if (s.showHandle && s.editingId !== id && s.linesOnly !== id) {
       // (Not over what lies over its corner: see coveredAt. A component's at its edge, what it holds or its own.)
       // A folded frame keeps this corner too; its gesture changes width only (see press.ts).
-      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = 3 / cam.z, hidden = !it.rot && !it.comp && coveredAt(s.items, it, { x: it.x + it.w, y: it.y + it.h });
+      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = (s.smartDrawing ? smartHandleOffset(!!s.byFinger) : 3) / cam.z, hidden = !it.rot && !it.comp && coveredAt(s.items, it, { x: it.x + it.w, y: it.y + it.h });
       ctx.fillStyle = theme.surface;
       ctx.strokeStyle = pick;
       ctx.lineWidth = PICK_LINE / cam.z;
@@ -1869,12 +2042,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.fill();
       ctx.stroke();
       ctx.globalAlpha = 1;
+      if (s.smartDrawing && (it.smartShape || (it.type === 'ink' && it.sharp)))
+        drawSmartRotate(ctx, it, cam.z, smartRotateOffset(!!s.byFinger) / cam.z, theme.pick, s.smartTurnStart !== undefined || s.hotSmartRotate === id);
       // («Полукруги на рамке», src/labs: its half circles instead.)
       // (Under what lies over it, as its frame: all of it at its own height.)
       ctx.save();
       hiddenUnder(ctx, it, s, view);
       // (Orange, its step to be changed: none.)
-      if (tabsFor(it, s.editingId ?? null, cam.z) && s.scaling !== id) drawTabs(ctx, it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
+      if (!s.smartDrawing && !framed?.rot && tabsFor(it, s.editingId ?? null, cam.z) && s.scaling !== id) drawTabs(ctx, it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
       ctx.restore();
     }
   }
@@ -1899,7 +2074,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     // Drawn the way it will run: straight or in right angles, as the last one was made to.
     // Pulled from a link dot, it starts at the dot (and ends on what it's led to, as it'll be made).
     // (Where along its side it starts, a link led on from a place of its own there.)
-    const dot = fromSide ? dotGap(from, fromSide) / cam.z : 0, along = fromAt ?? 0.5;
+    const along = fromAt ?? 0.5;
+    const dot = fromSide ? dotGap(from, fromSide) / cam.z - mindInset(from, fromSide, along) : 0;
     // Over an item: the side it's going into, and where along it (its middle when near that).
     const anchor = target ? anchorAt(target, to, 10 / cam.z) : null;
     if (style && style !== 'arc') {
@@ -1933,27 +2109,34 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   }
 
   // Other people's cursors, drawn at screen size (Figma "Component 6"): the arrow in their colour,
-  // turned 4.22°, and their name on a pill of it below and right, both at 90%.
+  // turned −5.78°, and their name on a pill of it below and right, both at 90%.
   for (const p of s.peers) {
     if (!p.cursor) continue;
     const x = p.cursor.x * cam.z + cam.x, y = p.cursor.y * cam.z + cam.y;
     if (x < -20 || y < -20 || x > s.width + 20 || y > s.height + 20) continue;
     ctx.globalAlpha = 0.9;
-    const arrow = tintedCursor(p.color);
-    if (arrow) {
-      ctx.save();
-      ctx.translate(x + 2 + CURSOR_W / 2, y + 1 + CURSOR_H / 2);
-      ctx.rotate((4.22 * Math.PI) / 180);
-      ctx.drawImage(arrow, -CURSOR_W / 2, -CURSOR_H / 2, CURSOR_W, CURSOR_H);
-      ctx.restore();
-    }
+    const arrow = cursorPath ??= new Path2D(cursorSvg.match(/\sd="([^"]+)"/)![1]);
+    ctx.save();
+    ctx.translate(x + 2 + CURSOR_W / 2, y + 5 + CURSOR_H / 2);
+    ctx.rotate((-5.78 * Math.PI) / 180);
+    ctx.scale(0.9, 0.9);
+    ctx.translate(-CURSOR_W / 2, -CURSOR_H / 2);
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5 / 0.9;
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([]);
+    ctx.fillStyle = p.color;
+    ctx.fill(arrow);
+    ctx.globalAlpha = s.theme.dim < 1 ? 0.5 : 1;
+    ctx.stroke(arrow);
+    ctx.restore();
     ctx.font = font(10, 500, 'inter');
     const tw = ctx.measureText(p.name).width;
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.roundRect(x + 17, y + 16, tw + 14, 22, 7);
+    ctx.roundRect(x + 17, y + 17, tw + 14, 20, 7);
     ctx.fill();
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = isDark(p.color) ? '#fff' : '#000';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText(p.name, x + 24, y + 29.7);
@@ -1963,27 +2146,4 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
 
 /** The cursor's arrow from Figma (src/canvas/cursor.svg), and its size there. */
 const CURSOR_W = 17.9245, CURSOR_H = 17.4262;
-let cursorImg: HTMLImageElement | null = null;
-const tintedCursors = new Map<string, HTMLCanvasElement>();
-/** The arrow in this colour, drawn three times over for sharp screens; null till it's loaded. */
-function tintedCursor(color: string): HTMLCanvasElement | null {
-  if (!cursorImg) {
-    cursorImg = new Image();
-    cursorImg.onload = () => tintedCursors.clear();
-    cursorImg.src = cursorUrl;
-  }
-  if (!cursorImg.complete || !cursorImg.naturalWidth) return null;
-  let c = tintedCursors.get(color);
-  if (!c) {
-    c = document.createElement('canvas');
-    c.width = Math.ceil(CURSOR_W * 3);
-    c.height = Math.ceil(CURSOR_H * 3);
-    const g = c.getContext('2d')!;
-    g.drawImage(cursorImg, 0, 0, CURSOR_W * 3, CURSOR_H * 3);
-    g.globalCompositeOperation = 'source-in';
-    g.fillStyle = color;
-    g.fillRect(0, 0, c.width, c.height);
-    tintedCursors.set(color, c);
-  }
-  return c;
-}
+let cursorPath: Path2D | undefined;

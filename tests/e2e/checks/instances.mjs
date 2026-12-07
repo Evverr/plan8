@@ -1,4 +1,4 @@
-import { expect, sleep } from '../lib.mjs';
+import { expect, plain, sleep } from '../lib.mjs';
 
 // The component stays off screen; its instance has 40 units of padding around two visible items.
 const fixture = (p) => p.ev(`(() => {
@@ -27,7 +27,7 @@ const twoStickers = `(() => { const e = planx.editor, b = planx.board; const a =
 export const checks = {
   async '"Правка главного компонента": the main component picked as it is and changed: a note that all its instances change, once; moved, none; brought out to be changed, none'(p) {
     await fixture(p);
-    const note = () => p.ev(`document.querySelector('.confirm p')?.textContent ?? null`);
+    const note = async () => plain(await p.ev(`document.querySelector('.confirm p')?.textContent ?? null`));
     await p.ev(`(() => { const e = planx.editor, c = planx.board.get('source'); e.cam = { x: 600 - c.x - 175, y: 300 - c.y - 100, z: 1 }; e.camChanged(); e.setSelection(['source']); })()`);
     await sleep(200);
     // Moved: nothing changes in its instances, no note.
@@ -111,7 +111,7 @@ export const checks = {
     const inst = await p.ev(`planx.board.list().find((i) => i.inst).id`);
     await p.ev(`planx.board.update('${inst}~s', { color: 'pink' })`);
     await sleep(200);
-    const note = () => p.ev(`document.querySelector('.confirm p')?.textContent ?? null`);
+    const note = async () => plain(await p.ev(`document.querySelector('.confirm p')?.textContent ?? null`));
     await p.ev(`planx.editor.editComponentAt('${inst}')`);
     await sleep(150);
     expect(await note(), 'said').toBe('Копия компонента редактировалась, поэтому она не совпадает с изначальным компонентом.');
@@ -302,7 +302,7 @@ export const checks = {
     expect(await p.ev(`planx.board.get('instance~a').color`), 'with the change made').toBe('pink');
     await p.ev(`planx.editor.setSelection(['instance']); planx.editor.deleteSelection()`);
     await sleep(100);
-    expect(await p.ev(`document.querySelector('.confirm p')?.textContent`), 'asked first').toBe('Это последняя копия компонента, и удалив её, мы удаляем компонент.');
+    expect(plain(await p.ev(`document.querySelector('.confirm p')?.textContent`)), 'asked first').toBe('Это последняя копия компонента, и удалив её, мы удаляем компонент.');
     await p.click(await p.at('.confirm .btn.primary'));
     expect(await p.ev(`['instance', 'source', 'a', 'b'].map((id) => !!planx.board.get(id)).join()`), 'the instance and the component gone').toBe('false,false,false,false');
   },

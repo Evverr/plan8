@@ -1,3 +1,4 @@
+import { angleOf, center, frameMemberIds, toLocal } from '../canvas/geometry';
 import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
 
 /**
@@ -28,11 +29,20 @@ const rgb = (color: string, change: (channel: number) => number): string =>
 
 /** The light-grey swatch is the frame's special almost-white default. The dark-grey swatch keeps the
  * former default; the remaining colours still mix with 70% white or black. */
-export function frameFillColor(color: string, dim: number): string {
-  const base = color === 'gray' ? FRAME_DEFAULT_FILL : color === 'graphite' ? FILLS.gray
-    : color.startsWith('#') ? color : FILLS[color] ?? color;
+export function frameFillColor(color: string, dim: number, contrast = false): string {
   const dark = dim < 1;
-  if (!dark && color === 'gray') return FRAME_DEFAULT_FILL;
+  if (!contrast && FILLS[color]) {
+    const light = FILLS[color];
+    if (dark) {
+      const tint = channels(light);
+      return 'rgb(' + [21, 24, 29].map((base, i) => Math.round(base * 0.6 + tint[i] * dim * 0.072)).join(', ') + ')';
+    }
+    return rgb(color === 'gray' ? FRAME_DEFAULT_FILL : light, v => 255 * 0.88 + v * 0.12);
+  }
+  if (color === 'gray') return dark ? '#1C2027' : FRAME_DEFAULT_FILL;
+  if (dark && color === 'graphite') return '#181C22';
+  const base = color === 'graphite' ? FILLS.gray
+    : color.startsWith('#') ? color : FILLS[color] ?? color;
   return rgb(base, (channel) => dark ? channel * dim * 0.3 * FRAME_DARK_FILL_SCALE : channel * 0.3 + 255 * 0.7);
 }
 
@@ -44,13 +54,35 @@ export function frameStrokeColor(color: string, dim: number): string {
   return dim === 1 ? base : rgb(base, (channel) => channel * dim);
 }
 
+/** The upper row has a theme-aware, outlined title even while editing. */
+export function lightFrameTitle(it: Item, dim: number) {
+  const key = it.color ?? 'gray';
+  if (it.frameContrast || key === 'none' || !FILLS[key]) return null;
+  const tint = key === 'gray' ? '#DCE2E9' : FILLS[key];
+  if (dim < 1) {
+    const base = channels(frameFillColor(key, dim));
+    const accent = channels(frameStrokeColor(key, 1));
+    return {
+      background: 'rgb(' + base.map((v, i) => Math.round(v * 0.82 + accent[i] * 0.18 + 8)).join(', ') + ')',
+      border: 'rgba(255, 255, 255, 0.15)',
+      text: '#FFFFFF',
+    };
+  }
+  const amount = 0.48;
+  return {
+    background: rgb(tint, v => 255 * (1 - amount) + v * amount),
+    border: 'rgba(0, 0, 0, 0.13)',
+    text: '#000000',
+  };
+}
+
 /** One canvas unit divided by zoom is always one pixel on screen. */
 export const frameStrokeWidth = (zoom: number): number => 1 / zoom;
 
 /** Picking a frame fill pairs it with its outline. The special light-grey pair alone starts at 25%;
  * every other automatic pair starts at 30%. */
-export const frameColorPatch = (color: string): Partial<Item> => color === 'none' ? { color }
-  : { color, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
+export const frameColorPatch = (color: string, contrast = false): Partial<Item> => color === 'none' ? { color, frameContrast: undefined }
+  : { color, frameContrast: contrast || undefined, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
 
 /** Old frames without saved colours receive the new default outline too. An explicitly selected
  * outline without an opacity remains fully visible, as it was before. */
@@ -59,10 +91,10 @@ export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): numbe
 
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so' | 'frameContrast'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = it.sc ?? it.color ?? 'gray';
   return {
-    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim),
+    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim, it.frameContrast),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dim),
     opacity: frameStrokeOpacity(it),
     radius: FRAME_RADIUS,
@@ -95,12 +127,54 @@ export function frameTitleBox(it: Pick<Item, 'x' | 'y' | 'w'>, textWidth: number
 export const fittedFrameTitleWidth = (textWidth: number, availableWidth: number, zoom: number): number =>
   Math.min(availableWidth, textWidth + FRAME_TITLE_PAD * 2 * frameTitleScale(zoom));
 
-/** Ordinary frame titles are painted once more at the front of the scene, after their contents and
- *  links. Special frames own their titles, and the title being edited is the DOM field instead. */
+/** Special frames paint their own titles. The title being edited lives in the DOM. */
 export function frontFrameTitles(items: Item[], editingId: string | null): Item[] {
   const hidden = new Set(items.filter((it) => it.hid).map((it) => it.id));
   return items.filter((it) => it.type === 'frame' && !!it.text && it.id !== editingId && !it.hid && !(it.host && hidden.has(it.host))
     && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb);
+}
+
+// Membership follows the centre on drop. An item straddling the top edge can therefore
+// belong to the frame while still covering its plaque. Compare in the frame's own axes.
+function crossesTop(frame: Item, child: Item): boolean {
+  if (!frame.rot && !child.rot) return child.y < frame.y;
+  const angle = angleOf(child) - angleOf(frame);
+  const halfHeight = (Math.abs(Math.sin(angle)) * child.w + Math.abs(Math.cos(angle)) * child.h) / 2;
+  return toLocal(frame, center(child)).y - halfHeight < frame.y - 1e-6;
+}
+
+/** Insert each plaque just after the highest content below its top edge. */
+export function frameTitleLayers(items: Item[], editingId: string | null): Map<number, Item[]> {
+  const layers = new Map<number, Item[]>();
+  const titles = frontFrameTitles(items, editingId);
+  if (!titles.length) return layers;
+  const byId = new Map(items.map((it, i) => [it.id, { it, i }]));
+  const ends = new Map<string, number>();
+  function end(id: string): number {
+    const cached = ends.get(id);
+    if (cached !== undefined) return cached;
+    const entry = byId.get(id);
+    if (!entry) return -1;
+    const { it, i } = entry;
+    if (it.hid || (it.host && byId.get(it.host)?.it.hid)) return -1;
+    if (it.type !== 'frame' || it.fold) return i;
+    ends.set(id, i); // Guard against cyclic membership in imported boards.
+    let last = i;
+    for (const child of frameMemberIds(it, items)) {
+      const member = byId.get(child)?.it;
+      if (member && !crossesTop(it, member)) last = Math.max(last, end(child));
+    }
+    ends.set(id, last);
+    return last;
+  }
+  // When nested frames end together, paint the outer plaque last.
+  for (const title of titles.reverse()) {
+    const index = end(title.id) + 1;
+    const batch = layers.get(index);
+    if (batch) batch.push(title);
+    else layers.set(index, [title]);
+  }
+  return layers;
 }
 
 export type FrameButton = 'peek';

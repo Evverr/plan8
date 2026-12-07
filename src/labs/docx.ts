@@ -106,7 +106,7 @@ function textPicture(name: string, text: string, w: number, h: number): string {
   ctx.font = '700 30px Inter, system-ui, sans-serif';
   y = wrap(ctx, name.replace(/\.docx$/i, ''), pad, y, maxW, 40, 3) + 24;
   ctx.fillStyle = '#444';
-  ctx.font = '400 20px Inter, system-ui, sans-serif';
+  ctx.font = '500 20px Inter, system-ui, sans-serif';
   for (const para of text.split(/\n+/).map((s) => s.trim()).filter(Boolean)) {
     if (y > canvas.height - pad) break;
     y = wrap(ctx, para, pad, y, maxW, 30, Math.floor((canvas.height - pad - y) / 30) + 1) + 12;

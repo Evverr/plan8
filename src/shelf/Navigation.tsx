@@ -1,3 +1,4 @@
+import { HelpContent } from '../ui/HelpPop';
 import { ProfileDialog, SettingsDialog } from '../ui/Dialogs';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { navigate } from '../route';
@@ -26,6 +27,6 @@ export function HomePageView({ page, dark, onDark }: { page: HomePage; dark: boo
   }
   return <section className="page-view help-page" aria-label="Помощь">
     <h1>Помощь</h1>
-    <p>Здесь скоро будут ответы на частые вопросы, подсказки и горячие клавиши.</p>
+    <HelpContent onLastRow={() => document.querySelector<HTMLDialogElement>('dialog.boot')?.showModal()} />
   </section>;
 }

@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useSubmenu } from './useSubmenu';
 import { Glyph } from './glyphs';
 import { usePanelSize, type PanelSize } from './panels/size';
 import { setGridKind, useGridKind, type GridKind } from '../labs/boardGrid';
-import { useLabs } from '../labs/labs';
+import { setLab, useLabs } from '../labs/labs';
+import { setCommentsHidden, useCommentsHidden } from '../labs/commentVisibility';
 import { setCustomize, useCustomize } from '../labs/customize';
 import { setRightPanel, useRightPanel } from '../labs/rightPanel';
 import { boardUrl, readShelf } from '../shelf/boards';
@@ -12,6 +14,8 @@ import { PanelIcon } from './PanelIcon';
 import { usePanelPresets } from './panels/presets';
 import { presetMenuRows } from './panels/presetMenu';
 
+type DeletePreset = (id: string, anchor: DOMRect) => void;
+
 /**
  * The board's menu, opened from the button after its name (Figma "Mol / Menu right"): first the board
  * saved in a file and such a file loaded as a new board, then keeping the panels as they've been put (or putting them back as by default), then the profile and the
@@ -19,9 +23,9 @@ import { presetMenuRows } from './panels/presetMenu';
  * arrow for a further level, and a line splits the groups. Icons come from the set (picked at
  * random for now). The first rows' text is a shade lighter, as in the mockup.
  */
-export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, onDeletePreset, onFullReset, onSaveBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
-  level?: number; onShare?: () => void; onSave?: () => void; onReset?: () => void; onFullReset?: () => void; onSaveBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
-  onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void;
+export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onClearBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
+  level?: number; onShare?: () => void; onSave?: () => void; onFullReset?: (anchor: DOMRect) => void; onClearBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
+  onApplyPreset?: (id: string) => void; onDeletePreset?: DeletePreset;
   onImport?: () => void;
   onExportPng?: () => void; onExportPdf?: () => void;
   onSettings?: () => void;
@@ -31,7 +35,7 @@ export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, 
   const labs = useLabs();
   // A row with an arrow opens a further level beside it (the same menu again, or the one it brings)
   // while the pointer is on it (or its menu); `sub` is that row's label.
-  const [sub, setSub] = useState<string | null>(null);
+  const { sub, hover, enter, page } = useSubmenu();
   // Icons: every row on the first level, none on the second, just the first row on the third (to
   // try out a menu where rows without one line their text up with the row that has one).
   let n = 0;
@@ -45,36 +49,36 @@ export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, 
     if (!el || !level || leftward) return;
     if (el.getBoundingClientRect().right > innerWidth - 8) setLeftward(true);
   }, [level, leftward]);
-  const row = (icon: string, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
+  const row = (icon: ReactNode, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
     const withIcon = iconed(n++), open = !!more && sub === label;
     return (
-    <div className="menu-item" onPointerEnter={() => setSub(more ? label : null)}>
+    <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
       <button className={`menu-row ${light ? 'light' : ''} ${anyIcon && !withIcon ? 'indent' : ''}`} role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
-        onClick={more ? () => setSub(label) : onClick}>
-        {withIcon && <Glyph id={icon} className="menu-icon" />}
+        onClick={more ? (e) => enter(label, e) : onClick}>
+        {withIcon && (typeof icon === 'string' ? <Glyph id={icon} className="menu-icon" /> : icon)}
         <span>{label}</span>
         {end}
       </button>
-      {open && (more === true ? level < MAX_LEVEL && <BoardMenu level={level + 1} /> : more)}
+      {open && page(more === true ? level < MAX_LEVEL && <BoardMenu level={level + 1} /> : more)}
     </div>
     );
   };
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
-    <div ref={ref} className={`board-menu ${level ? 'sub' : ''} ${leftward ? 'leftward' : ''} ${anyIcon ? '' : 'plain'}`} role="menu" data-nosort>
+    <div ref={ref} className={`board-menu drill-menu ${level ? 'sub' : ''} ${leftward ? 'leftward' : ''} ${anyIcon ? '' : 'plain'}`} role="menu" data-nosort>
       {level === 0 && <>
         {row('share', 'Поделиться', { onClick: onShare })}
         <div className="menu-line" />
-        {row('download', 'Сохранить доску', { onClick: onSaveBoard })}
         {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
         {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
         {/* The boards opened here last. */}
         {row('clock-l', 'Недавнее', { more: <Recent />, end: arrow })}
+        {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
         <div className="menu-line" />
         {row('upload', 'Импорт', { onClick: onImport })}
         {row('cloud-download', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} />, end: arrow })}
         <div className="menu-line" />
-        {row('apps', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onReset={onReset} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} />, end: arrow })}
+        {row('apps', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} />, end: arrow })}
         {row('settings-l', 'Настройки', { onClick: onSettings })}
       </>}
       {level === 0
@@ -88,23 +92,23 @@ export function BoardMenu({ level = 0, onShare, onSave, onReset, onApplyPreset, 
   );
 }
 
-function InterfaceMenu({ onSave, onReset, onApplyPreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onReset?: () => void; onApplyPreset?: (id: string) => void; onDeletePreset?: (id: string) => void; onFullReset?: () => void; dark: boolean; onDark?: () => void }) {
+function InterfaceMenu({ onSave, onApplyPreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onDeletePreset?: DeletePreset; onFullReset?: (anchor: DOMRect) => void; dark: boolean; onDark?: () => void }) {
   const [panelSize, setPanelSize] = usePanelSize();
   const grid = useGridKind(), labs = useLabs(), customize = useCustomize(), rightPanel = useRightPanel();
-  const [sub, setSub] = useState<string | null>(null);
+  const { sub, hover, enter, page } = useSubmenu();
   const row = (label: string, end: ReactNode, onClick?: () => void, more?: ReactNode) => {
     const open = !!more && sub === label;
-    return <div className="menu-item" onPointerEnter={() => setSub(more ? label : null)}>
+    return <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
       <button className="menu-row" role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
-        onClick={more ? () => setSub(label) : onClick}><span>{label}</span>{end}</button>
-      {open && more}
+        onClick={more ? (e) => enter(label, e) : onClick}><span>{label}</span>{end}</button>
+      {open && page(more)}
     </div>
   };
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Интерфейс">
-      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onReset={onReset} onApply={onApplyPreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
-      {labs.customize && <div className="menu-item" onPointerEnter={() => setSub(null)}>
+      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onApply={onApplyPreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
+      {labs.customize && <div className="menu-item" onPointerEnter={() => hover(null)}>
         <div className="menu-row has-hint" role="menuitem" tabIndex={0} onClick={() => setCustomize(!customize)}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCustomize(!customize); } }}>
           <span>Режим настройки меню</span>
@@ -114,12 +118,41 @@ function InterfaceMenu({ onSave, onReset, onApplyPreset, onDeletePreset, onFullR
       </div>}
       {row('Дополнительная панель', <Switch on={rightPanel} />, () => setRightPanel(!rightPanel))}
       {row('Темная тема', <Switch on={dark} />, onDark)}
+      {row('Доска', arrow, undefined, <BoardVisibilityMenu />)}
       {labs.boardGrid && row('Фон', arrow, undefined, <ChoiceMenu label="Фон" now={grid}
         of={[['lines', 'Двойная клетка'], ['grid', 'Клетка'], ['ruled', 'Линии'], ['dots', 'Точки'], ['none', 'Сплошной цвет']] as Array<[GridKind, string]>}
         onPick={setGridKind} />)}
       {row('Размер панелей', arrow, undefined, <ChoiceMenu label="Размер панелей" now={panelSize}
         of={[['l', 'Большой'], ['m', 'Средний'], ['s', 'Маленький']] as Array<[PanelSize, string]>}
         onPick={setPanelSize} />)}
+    </div>
+  );
+}
+
+export function BoardVisibilityRows() {
+  const showComments = !useCommentsHidden(), { cursors } = useLabs();
+  return <>
+    <div className="menu-item">
+      <button className="menu-row" role="menuitemcheckbox" aria-checked={showComments} onClick={() => setCommentsHidden(showComments)}>
+        <span>Показывать комментарии</span><Switch on={showComments} />
+      </button>
+    </div>
+    <div className="menu-item">
+      <button className="menu-row" role="menuitemcheckbox" aria-checked={cursors} onClick={() => setLab('cursors', !cursors)}>
+        <span>Курсоры участников</span><Switch on={cursors} />
+      </button>
+    </div>
+  </>;
+}
+
+function BoardVisibilityMenu() {
+  const ref = useRef<HTMLDivElement>(null), [leftward, setLeftward] = useState(false);
+  useLayoutEffect(() => {
+    if (ref.current && ref.current.getBoundingClientRect().right > innerWidth - 8) setLeftward(true);
+  }, []);
+  return (
+    <div ref={ref} className={`board-menu sub plain ${leftward ? 'leftward' : ''}`} role="menu" aria-label="Доска">
+      <BoardVisibilityRows />
     </div>
   );
 }
@@ -141,7 +174,7 @@ function ChoiceMenu<T extends string>({ label, now, of, onPick }: { label: strin
   );
 }
 
-function PresetsMenu({ onSave, onReset, onApply, onDelete, onFullReset }: { onSave?: () => void; onReset?: () => void; onApply?: (id: string) => void; onDelete?: (id: string) => void; onFullReset?: () => void }) {
+function PresetsMenu({ onSave, onApply, onDelete, onFullReset }: { onSave?: () => void; onApply?: (id: string) => void; onDelete?: DeletePreset; onFullReset?: (anchor: DOMRect) => void }) {
   const ref = useRef<HTMLDivElement>(null), [leftward, setLeftward] = useState(false);
   const presets = usePanelPresets();
   useLayoutEffect(() => {
@@ -150,23 +183,22 @@ function PresetsMenu({ onSave, onReset, onApply, onDelete, onFullReset }: { onSa
   return (
     <div ref={ref} className={`board-menu sub plain check-menu ${leftward ? 'leftward' : ''}`} role="menu" aria-label="Пресеты">
       <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onSave}>
-        <span>Сохранить панели</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
-      </button></div>
-      <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onReset}>
-        <span>Сбросить панели</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
+        <span>Сохранить пресет</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
       </button></div>
       <div className="menu-line" />
-      {presetMenuRows(presets, (id) => onApply?.(id), (id) => onDelete?.(id)).map((row) => (
+      {presetMenuRows(presets, (id) => onApply?.(id), (id, anchor) => onDelete?.(id, anchor)).map((row) => (
         <div key={row.id} className={`menu-item preset-menu-item ${row.deletable ? 'deletable' : ''}`}>
           <button className={`menu-row task-check ${row.active ? 'on' : ''}`} role="menuitemradio" aria-checked={row.active} onClick={row.apply}>
             <span>{row.label}</span><PanelIcon name="check-m" style={row.active ? undefined : { visibility: 'hidden' }} />
           </button>
           {row.remove && <button className="preset-delete" title="Удалить пресет" aria-label={`Удалить пресет «${row.label}»`}
-            onClick={(event) => { event.stopPropagation(); row.remove?.(); }}><PanelIcon name="cross" /></button>}
+            onClick={(event) => { event.stopPropagation(); row.remove?.(event.currentTarget.getBoundingClientRect()); }}><PanelIcon name="cross" /></button>}
         </div>
       ))}
       <div className="menu-line" />
-      <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onFullReset}>
+      <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={e => onFullReset?.(
+        e.detail ? new DOMRect(e.clientX, e.clientY, 0, 0) : e.currentTarget.getBoundingClientRect()
+      )}>
         <span>Полный сброс</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
       </button></div>
     </div>

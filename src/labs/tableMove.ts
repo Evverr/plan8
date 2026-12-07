@@ -140,6 +140,13 @@ export function tablePointer(ed: Editor, sp: Point | null): void {
 /** The column and the row the pointer's in: in the table, or out past its top (for the column) or its
  *  left (for the row) as far as their pills. */
 function pointedAt(ed: Editor, it: Item): { col: number; row: number } {
+  // A tap has no hover position. Keep drawing and hit testing the same cell after lift-off.
+  if (ed.byFinger) {
+    const cell = ed.editingId === it.id ? ed.editingCell : ed.cells.at(-1);
+    if (cell == null) return { col: -1, row: -1 };
+    const n = colsOf(it).length;
+    return { col: cell % n, row: Math.floor(cell / n) };
+  }
   // On a plus (or near one that's out): as it was, so nothing else comes out till the pointer's off it.
   const p0 = pointer;
   if (held0?.id === it.id && (hotPlus || (p0 && insAt.some((q) => q.id === it.id && Math.hypot(p0.x - q.p.x, p0.y - q.p.y) <= INS_NEAR)))) return held0.at;
@@ -215,7 +222,7 @@ let insOut = new Set<string>();
 let insAt: Array<{ id: string; p: Point }> = [];
 function insertPluses(ed: Editor, it: Item): Array<{ key: TablePlus; p: Point; seen: boolean }> {
   const at = drag ? { col: -1, row: -1 } : pointedAt(ed, it), out: Array<{ key: TablePlus; p: Point; seen: boolean }> = [];
-  const near = (p: Point) => !drag && !!pointer && Math.hypot(pointer.x - p.x, pointer.y - p.y) <= INS_NEAR;
+  const near = (p: Point) => !ed.byFinger && !drag && !!pointer && Math.hypot(pointer.x - p.x, pointer.y - p.y) <= INS_NEAR;
   const cols = colsOf(it), rows = rowsOf(it);
   // (From after the first: none on the top or left edge.)
   for (let b = 1; b <= cols.length; b++) {

@@ -1,7 +1,7 @@
 import type { Item, Link, Side } from '../model/types';
 import { DEFAULTS, kanbanOf, ROTATABLE, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
-import { anchorAt, angleOf, boxOf, center, hitItem, instanceBounds, linkBox, linkShape, movedStretch, pathCrosses, nearestSide, nearInk, normRect, pointInRect, rectContains, rectsIntersect, resizedFrom, toLocal, turn } from '../canvas/geometry';
+import { smartFrame, resizeSmartEllipse, fromLocal, arrowPoints, inkNodes, anchorAt, angleOf, boxOf, center, hitItem, instanceBounds, linkBox, linkShape, movedStretch, pathCrosses, nearestSide, nearInk, normRect, pointInRect, rectContains, rectsIntersect, resizedFrom, toLocal, turn } from '../canvas/geometry';
 import { itemTextHeight, mindSize } from '../canvas/text';
 import { setSubDrag, subDropAt, TASK_MIN_W, taskPartAt, taskSize } from '../canvas/task';
 import { freshTask, moveSub, nextView, toggleSub } from '../model/task';
@@ -13,7 +13,7 @@ import { shapeStyle } from './shapeStyle';
 import { branchCrosses, canMoveTo, foldedWays, folding, mindWay, mindRoot, mindWays, moveBranch, nearestFamily, type Way } from '../model/mind';
 import { clamp, MAX_Z } from './camera';
 import { zoomToBox } from '../labs/zoomBox';
-import { copiedByBall } from '../labs/sideTabs';
+import { copiedByBall, tabAnchor } from '../labs/sideTabs';
 import { showGrips } from '../labs/tableMove';
 import { pullOut } from '../labs/linkJoint';
 import { noteMindMoved } from '../labs/tidyMind';
@@ -31,29 +31,33 @@ import { HEADER_MIN_W, headerHeight, headerPartAt } from '../labs/header';
 import { addCodeAt } from '../labs/codeBlock';
 import { onCodeText } from '../labs/codeBlock';
 import { levelIn } from '../labs/groups';
-import { eraseArea, eraserStyle } from '../labs/eraseArea';
+import { eraseArea, eraserStyle, eraseSmart } from '../labs/eraseArea';
 import { nibDrag, nibRelease } from '../labs/nib';
-import { editablePath, moveNode, startNodeEdit } from '../labs/paths';
+import type { InkStroke } from '../canvas/renderer';
+import { gridKind } from '../labs/boardGrid';
+import { headWings, matchesHead, recognizeLoop, recognizeStroke, snapSides, type SmartShape } from './smartDraw';
+import { nodesOf, editablePath, moveNode, resizePenPath, stretchSegment, shapedBy, startNodeEdit } from '../labs/paths';
 import { openDoc } from '../labs/docx';
 import { openSwap, swapKind } from '../labs/swap';
 import { openUrl } from '../labs/itemLink';
 import { pushedBelow } from '../labs/textPush';
 import { dayKey, dayOf, halfDay, TL_LEAST, TL_MOST, TL_PAD, TL_PULL, TL_STEPS, tlDays, tlStart } from '../canvas/timeline';
 import { under } from '../labs/clickThrough';
-import { clampFrameResize } from './frames';
+import { clampFrameResize, overlapsFrame } from './frames';
 
 /** What a press on the board has started, followed till it's let go. */
 export type Gesture =
-  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean }
+  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean; deferredMenu?: () => void;
+      ring?: { id: string; way: Way; key: string; fold: boolean } }
   | { type: 'pinch'; d0: number; z0: number; anchor: Point }
-  | { type: 'drag'; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; enter?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; torn?: string;
+  | { type: 'drag'; headTrace?: Point[]; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; enter?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; torn?: string;
       /** A table in a document's text, not picked, dragged: the whole document going with it (see press.ts). */
-      whole?: boolean; pageMargin?: -1 | 0 | 1; pageDouble?: number }
+      whole?: boolean; frameTitle?: boolean; pageMargin?: -1 | 0 | 1; pageDouble?: number }
   /** (`scale`: a timeline stretched by its right side or corner with Cmd, its step as it goes: what was on it as it was.) */
-  | { type: 'resize'; id: string; start: Point; orig: Item; box?: Rect; only?: 'w' | 'h' | 'l' | 't' | 'tl' | 'bl'; scale?: Item[] }
-  | { type: 'rotate'; id: string; c: Point; a0: number; rot0: number; held: Array<{ id: string; c: Point; rot0: number }> }
+  | { type: 'resize'; id: string; start: Point; orig: Item; box?: Rect; only?: 'w' | 'h' | 'l' | 't' | 'tl' | 'tr' | 'bl'; scale?: Item[] }
+  | { type: 'rotate'; smart?: boolean; id: string; c: Point; a0: number; rot0: number; held: Array<{ id: string; c: Point; rot0: number }> }
   | { type: 'create'; id: string; origin: Point; last?: Point }
-  | { type: 'tab'; id: string; side: Side; start: Point }
+  | { type: 'tab'; id: string; side: Side; start: Point; expandOnly?: boolean }
   | { type: 'padTear'; id: string; start: Point; moved: boolean }
   | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'kanban' | 'header' | 'page' | 'code'; to?: Point }
   /** «Канбан»: a stage's pill pressed (`i` where its column is now), dragged along the header. */
@@ -67,12 +71,12 @@ export type Gesture =
   | { type: 'linkNode'; id: string; node: number; via: Point[]; add?: boolean }
   | { type: 'linkStretch'; id: string; k: number; pts: Point[]; start: Point; moved?: boolean }
   | { type: 'mindMove'; id: string; from: Point; to: Point; target: string | null }
-  | { type: 'marquee'; start: Point; base: Set<string>; rect: Rect | null; zoom?: boolean }
-  | { type: 'draw'; tool: PenTool; pts: Point[]; end?: Point }
+  | { type: 'marquee'; start: Point; base: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number }
+  | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point }
   | { type: 'erase'; last: Point }
   // "Перо" (src/labs): a corner being pressed (its handles dragged out); a node of a path being changed.
   | { type: 'nib' }
-  | { type: 'pathNode'; id: string; index: number; part: 'p' | 'i' | 'o' | 'bend'; start: Point; nodes: PathNode[]; original?: Item };
+  | { type: 'pathNode'; id: string; index: number; part: 'p' | 'i' | 'o' | 'bend' | 'edge'; start: Point; nodes: PathNode[]; original?: Item; guides?: Guide[] };
 
 /** How near (in screen pixels) an edge or middle has to come to another's to line up with it. */
 const GUIDE_SNAP = 6;
@@ -146,11 +150,19 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'pan':
-      if (Math.hypot(sp.x - g.sx, sp.y - g.sy) > 4) g.moved = true;
+      if ((g.ring || g.tap) && !g.moved && Math.hypot(sp.x - g.sx, sp.y - g.sy) <= ed.touch.dragThreshold) return;
+      if (Math.hypot(sp.x - g.sx, sp.y - g.sy) > 4) {
+        g.moved = true;
+        if (g.tap) ed.touch.cancelHold();
+      }
       ed.cam = { ...ed.cam, x: g.cx + sp.x - g.sx, y: g.cy + sp.y - g.sy };
       ed.camChanged();
       return;
     case 'drag': {
+      if (g.headTrace) {
+        if (g.headTrace.length > 512) g.headTrace = undefined;
+        else g.headTrace.push(w);
+      }
       const dx = w.x - g.start.x, dy = w.y - g.start.y;
       // A subtask dragged ("Перетаскивание подзадач", src/labs): up or down among the others, the task
       // staying where it is.
@@ -168,7 +180,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         g.moved = true;
         ed.setMoving(true);
         board.beginGesture();
-        if (e.altKey) g.orig = ed.dragCopies(g.orig);
+        if (ed.tool !== 'smart' && e.altKey) g.orig = ed.dragCopies(g.orig);
         // («Кучки», src/labs: a frame, kanban or timeline with what's in it dragged goes over the rest, all its
         // pile, so it's seen whole over another it's taken across.)
         else if (labOn('piles') && ed.selectedItems().some((i) => i.type === 'frame' && (i.tl || i.kb || i.members?.length))) ed.bringToFront();
@@ -187,7 +199,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       // (Nor a card in a kanban or over one, «Канбан»: its column places it.)
       const card = board.get(g.id), o0 = g.orig.get(g.id), all = board.list();
       const carded = labOn('kanban') && !!card && (!!kanbanOf(all, card.id) || (!!o0 && !!dropTarget(all, { ...card, x: o0.x + dx, y: o0.y + dy })));
-      const free = e.metaKey || e.ctrlKey || carded, near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind';
+      const free = ed.tool === 'smart' || e.metaKey || e.ctrlKey || carded, near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind';
       if (!free && (e.shiftKey || near)) {
         const moving = [...g.orig].map(([id, o]) => { const it = board.get(id); return it && { ...it, x: o.x + dx, y: o.y + dy }; }).filter((i): i is Item => !!i);
         const bs = moving.map(boxOf), view = ed.viewRect();
@@ -260,18 +272,25 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       const min = it.comp || (it.type === 'task' && labOn('tlDurations')) || foldedDuration ? 1 : it.type === 'frame' ? 80 : it.type === 'ink' ? 4 : it.type === 'audio' ? 32
         : it.type === 'icon' || it.type === 'emoji' || it.type === 'image' ? 16 : (it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && !it.code && !it.form && !it.poll && !it.hd ? 8 : 40;
       // A turned item is stretched along its own sides.
-      const { w: w0, h: h0 } = g.orig, d = turn({ x: w.x - g.start.x, y: w.y - g.start.y }, { x: 0, y: 0 }, -angleOf(g.orig));
+      const frame = smartFrame(g.orig);
+      const { w: w0, h: h0 } = frame, d = turn({ x: w.x - g.start.x, y: w.y - g.start.y }, { x: 0, y: 0 }, -angleOf(frame));
       // Which way each side goes: by a side one way only, by the top left corner both back (the bottom left
       // one, across back and down on), by the handle both on; what's across stays put. With Alt, as in
       // Figma, from the middle: both sides as far.
       const sx = g.only === 'h' || g.only === 't' ? 0 : g.only === 'l' || g.only === 'tl' || g.only === 'bl' ? -1 : 1;
-      const sy = g.only === 'w' || g.only === 'l' ? 0 : g.only === 't' || g.only === 'tl' ? -1 : 1, both = e.altKey ? 2 : 1;
+      const sy = g.only === 'w' || g.only === 'l' ? 0 : g.only === 't' || g.only === 'tl' || g.only === 'tr' ? -1 : 1, both = e.altKey ? 2 : 1;
+      const segment = g.orig.type === 'ink' && g.orig.sharp && (g.orig.smartArrow ||
+        (g.orig.pts?.length === 4 && !g.orig.bends && !g.orig.ph));
+      if (segment && !e.shiftKey) {
+        board.update(g.id, stretchSegment(g.orig, d, sx, sy, e.altKey));
+        return;
+      }
       let nw = sx ? Math.max(min, Math.round(w0 + sx * d.x * both)) : w0;
       let nh = sy ? Math.max(min, Math.round(h0 + sy * d.y * both)) : h0;
       // A timeline holds whole days.
       if (it.tl) nw = TL_PAD * 2 + Math.max(7, Math.round((nw - TL_PAD * 2) / dayOf(it))) * dayOf(it);
       // Stickers, icons, emoji, drawings and pictures keep their proportions; Shift flips that: a sticker of any shape, or a shape kept in proportion.
-      const keep = (!g.only || g.only === 'tl' || g.only === 'bl') && (it.type === 'sticky' || it.type === 'image' ? !e.shiftKey : it.type === 'icon' || it.type === 'emoji' || it.type === 'ink' || it.type === 'audio' || e.shiftKey);
+      const keep = (!g.only || g.only === 'tl' || g.only === 'bl' || g.only === 'tr') && (it.type === 'sticky' || it.type === 'image' ? !e.shiftKey : it.type === 'icon' || it.type === 'emoji' || it.type === 'ink' || it.type === 'audio' || e.shiftKey);
       if (keep) {
         const k = Math.max(nw / w0, nh / h0);
         nw = Math.round(w0 * k);
@@ -313,6 +332,14 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         // for a side going back.
         const dl = !sx ? 0 : e.altKey ? (w0 - nw) / 2 : sx < 0 ? w0 - nw : 0;
         const dt = !sy ? 0 : e.altKey ? (h0 - nh) / 2 : sy < 0 ? h0 - nh : 0;
+        if (frame !== g.orig) {
+          board.update(g.id, resizeSmartEllipse(g.orig, frame, { x: frame.x + dl, y: frame.y + dt, w: nw, h: nh }));
+          return;
+        }
+        if (g.orig.type === 'ink' && g.orig.sharp) {
+          board.update(g.id, resizePenPath(g.orig, nw, nh, dl, dt));
+          return;
+        }
         const at = resizedFrom(g.orig, nw, nh, dl, dt);
         // A component («с воздухом»): round what it holds at least, its instances along (see reframeComponent).
         if (it.comp) {
@@ -469,12 +496,16 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'draw': {
-      // Coalesced events keep fast strokes smooth; skip points closer than a pixel and a half. Each taken
-      // halfway from the last towards the pointer (a steadied hand: its tremor smoothed out; the pointer's
-      // own last place added once let go, see addInk).
-      for (const ev of e.getCoalescedEvents?.() ?? [e]) {
+      // Keep the old half-step at 50%. Even at maximum, the pen must
+      // advance. Accumulate small filtered steps before sampling the path.
+      const amount = g.smart ? 0 : (ed.penStyle(g.tool).smoothing ?? 50) / 100;
+      const follow = amount <= .5 ? 1 - amount : .5 - (amount - .5) * .8;
+      const events = e.getCoalescedEvents?.();
+      for (const ev of events?.length ? events : [e]) {
         const l = ed.local(ev), raw = ed.toWorld(l.x, l.y), last = g.pts[g.pts.length - 1];
-        const p = { x: last.x + (raw.x - last.x) * (1 - STEADY), y: last.y + (raw.y - last.y) * (1 - STEADY) };
+        const prev = g.filtered ?? last;
+        const p = !amount ? raw : { x: prev.x + (raw.x - prev.x) * follow, y: prev.y + (raw.y - prev.y) * follow };
+        if (amount > .5) g.filtered = p;
         g.end = raw;
         if (Math.hypot(p.x - last.x, p.y - last.y) * ed.cam.z >= 1.5) g.pts.push(p);
       }
@@ -487,7 +518,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     case 'tab':
       // Dragged off its half circle: a link from that side, as from a link dot.
-      if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z > 4) {
+      if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z > ed.touch.dragThreshold) {
+        ed.touch.expanded = null;
         ed.gesture = { type: 'link', from: g.id, fromSide: g.side, to: w, target: null };
         moveGesture(ed, ed.gesture, e, sp, w);
       }
@@ -497,6 +529,11 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (g.tool === 'text' && labOn('textBox') && (g.to || Math.hypot(w.x - g.at.x, w.y - g.at.y) * ed.cam.z > 4)) { g.to = w; ed.requestRender(); }
       return;
     case 'marquee': {
+      if (g.preview) {
+        if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z <= ed.touch.dragThreshold) return;
+        g.preview = false;
+        g.transitionStart = performance.now();
+      }
       g.rect = normRect(g.start, w);
       // Drawn with Z held, it's where to zoom to, not what to pick ("Зум рамкой", src/labs).
       if (g.zoom) { ed.requestRender(); return; }
@@ -575,10 +612,25 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       return;
     case 'pathNode':
       board.endGesture();
+      ed.requestRender();
       return;
     case 'pinch':
       return;
     case 'pan':
+      if (g.ring && !g.moved && e.type !== 'pointercancel') {
+        if (g.ring.fold) {
+          ed.setCollapsed(g.ring.id, g.ring.way, true);
+          ed.setSelection([]);
+        } else {
+          ed.touch.ring = g.ring.key;
+          ed.requestRender();
+        }
+        return;
+      }
+      if (g.deferredMenu && !g.moved && e.type !== 'pointercancel') {
+        g.deferredMenu();
+        return;
+      }
       if (g.tap && !g.moved && (ed.selection.size || ed.pickedLines.length)) {
         ed.pickedLines = [];
         ed.setSelection([]);
@@ -593,6 +645,15 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         return;
       }
       if (g.moved) {
+        // A diagonal shaft can enclose both wings. Keep normal dragging unless
+        // the completed gesture actually traces a head at the original tip.
+        if (g.headTrace && g.orig.size === 1 && e.type !== 'pointercancel') {
+          const it = board.get(g.id), start = g.orig.get(g.id), end = ed.local(e);
+          if (it && start && attachHead(ed, { ...it, ...start }, [...g.headTrace, ed.toWorld(end.x, end.y)])) {
+            board.endGesture();
+            return;
+          }
+        }
         // (One torn off a pad of stickers, «Стопка стикеров», let go not all out of its holder: back onto the
         // pad, gliding, and gone; on the board only once all off it.)
         const torn = g.torn ? board.get(g.id) : undefined, pad = g.torn ? board.get(g.torn) : undefined;
@@ -628,6 +689,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         if (g.fresh) ed.setSelection([]);
         // (One torn off a pad of stickers, «Стопка стикеров», as a sticker dragged without being picked first
         // (\`fresh\`): not picked once let go, no frame, no panel; a click, its panel, a double click, typed in.)
+      } else if (g.frameTitle) {
+        if (e.type !== 'pointercancel') ed.startEditing(g.id, null, 'all');
       } else if (g.pageMargin && !g.dbl) {
         const it = board.get(g.id), sp = ed.local(e);
         // A cancelled press or a release outside the margin must not change the page.
@@ -725,6 +788,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     }
     case 'resize':
     case 'rotate':
+      if (g.type === 'rotate' && g.smart) finishSmartTurn(ed, g.id);
       board.endGesture();
       return;
     // A pad's sticker clicked, not dragged («Стопка стикеров», src/labs): nothing (its holder clicked picks it).
@@ -766,6 +830,14 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         const dw = side || d.w, dh = side || d.h;
         if (it.w < 10 && it.h < 10) board.update(it.id, { w: dw, h: dh, x: Math.round(g.origin.x - dw / 2), y: Math.round(g.origin.y - dh / 2) });
         else board.update(it.id, { w: Math.max(it.w, 30), h: Math.max(it.h, 30) });
+        const created = board.get(it.id);
+        if (created?.type === 'frame' && overlapsFrame(created, ed.shown())) {
+          board.remove([it.id]);
+          board.endGesture();
+          ed.setTool('select');
+          ed.setSelection([]);
+          return;
+        }
         ed.settleNew(it.id);
       }
       board.endGesture();
@@ -775,6 +847,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       return;
     }
     case 'link':
+      if (ed.byFinger && e.type === 'pointercancel') { ed.requestRender(); return; }
       if (g.target && !board.hasLink(g.from, g.target)) {
         const target = linkBox(board.get(g.target)!);
         // Running the way the last one was made to; into the side it's let go by, as far along it (its
@@ -790,6 +863,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           : g.fromSide || at !== 0.5
           ? { id: uid(), from: g.from, to: g.target, fromSide: g.fromSide ?? (src ? nearestSide(src, center(target)) : 'right'), toSide: side, ...(at !== 0.5 && { toAt: at }) }
           : { id: uid(), from: g.from, to: g.target };
+        const anchor = src && g.fromSide && tabAnchor(src, g.fromSide);
+        if (anchor != null) l.fromAt = anchor;
         if (ed.linkStyle) l.style = ed.linkStyle;
         board.addLink(l);
         ed.setTool('select');
@@ -801,6 +876,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           // (Curved as it was drawn: out of the side it was pulled from, into the point facing it.)
           // An arc, as it was drawn (straight or right-angled if the tool's set so); smooth, to be chosen.
           const l: Link = { id: uid(), from: g.from, to: '', fromSide: g.fromSide ?? nearestSide(src, g.to), toSide: facing(g.to, center(linkBox(src))), style: ed.linkStyle ?? 'arc' };
+          if (g.fromSide) l.fromAt = tabAnchor(src, g.fromSide);
           board.transact(() => { l.to = ed.addLineEnd(g.to); board.addLink(l); });
           ed.setTool('select');
           ed.setSelection([l.id]);
@@ -864,6 +940,11 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       ed.requestRender();
       return;
     case 'tab':
+      if (g.expandOnly || e.type === 'pointercancel') {
+        ed.touch.expanded = e.type === 'pointercancel' ? null : g.side;
+        ed.requestRender();
+        return;
+      }
       // Clicked: a copy that way (counted, for «Предложить создать элемент» to go by itself once it's known).
       ed.duplicateToward(g.side);
       copiedByBall();
@@ -872,13 +953,36 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       if (g.zoom) zoomToBox(ed, g.rect);
       ed.requestRender();
       return;
-    case 'draw':
-      addInk(ed, g.tool, g.end ? [...g.pts, g.end] : g.pts);
+    case 'draw': {
+      if (g.smart && e.type === 'pointercancel') { finishSmartLine(ed); return; }
+      const points = g.end ? [...g.pts, g.end] : g.pts;
+      if (g.smart) {
+        const end = ed.local(e);
+        const raw = [...g.pts, ed.toWorld(end.x, end.y)];
+        if (g.head && appendSmartHead(ed, raw)) return;
+        if (addSmartStroke(ed, raw, g.shaft)) return;
+      }
+      addInk(ed, g.tool, points, g.smart);
       return;
+    }
     case 'erase':
       board.endGesture();
       return;
   }
+}
+
+// Bake the turn into the path in the same undo step. Curves keep their bends,
+// and the new bounds follow the actual points rather than the old rectangle.
+function finishSmartTurn(ed: Editor, id: string) {
+  const it = ed.board.get(id);
+  if (it?.rot && (it.type === 'polygon' || it.type === 'ink')) {
+    const nodes = nodesOf(it).map(n => ({
+      ...n, p: fromLocal(it, n.p), i: fromLocal(it, n.i), o: fromLocal(it, n.o),
+    }));
+    ed.board.update(id, { ...shapedBy(it, nodes), rot: undefined });
+  }
+  if (ed.canvas) ed.canvas.style.cursor = '';
+  ed.requestRender();
 }
 
 /** Drops the gesture going on (a second finger came, starting a pinch): a figure being drawn out
@@ -886,6 +990,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
 export function cancelGesture(ed: Editor): void {
   const g = ed.gesture;
   if (!g) return;
+  if (g.type === 'rotate' && g.smart) finishSmartTurn(ed, g.id);
+  if (g.type === 'draw' && g.head) finishSmartLine(ed);
   if (g.type === 'create') { ed.board.remove([g.id]); ed.board.endGesture(); }
   if ((g.type === 'drag' && g.moved) || g.type === 'resize' || g.type === 'rotate' || g.type === 'erase' || g.type === 'tableLine' || g.type === 'linkNode' || g.type === 'linkStretch' || g.type === 'pathNode') ed.board.endGesture();
   ed.gesture = null;
@@ -895,9 +1001,130 @@ export function cancelGesture(ed: Editor): void {
   ed.requestRender();
 }
 
+const straightNode = (p: Point): PathNode => ({ p, i: p, o: p });
+
+// Keep raw strokes visible until the pause after the last pen lift.
+export interface PendingLine {
+  parts: { shape: SmartShape; points: Point[]; wings: number }[];
+  strokes: InkStroke[];
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+function waitForHead(ed: Editor, line: PendingLine) {
+  clearTimeout(line.timer);
+  ed.pendingLine = line;
+  line.timer = setTimeout(() => finishSmartLine(ed), 358);
+  ed.requestRender();
+}
+
+export function finishSmartLine(ed: Editor) {
+  const line = ed.pendingLine;
+  if (!line) return;
+  clearTimeout(line.timer);
+  ed.pendingLine = undefined;
+  // Wait for the whole sequence before fitting shorter partial contours.
+  for (let i = 0; i < line.parts.length; i++) {
+    const part = line.parts[i];
+    let loop: SmartShape | null = null;
+    for (let n = Math.min(10, line.parts.length - i); n >= 2; n--) {
+      const batch = line.parts.slice(i, i + n);
+      if (batch.some(p => p.wings === 3 || !['line', 'arc', 'corner'].includes(p.shape.kind))) continue;
+      loop = recognizeLoop(batch.map(p => p.points), ed.cam.z);
+      if (loop) { i += n - 1; break; }
+    }
+    if (loop) {
+      commitSmartShape(ed, loop, line.strokes[0]);
+      continue;
+    }
+    const shape = part.shape;
+    commitSmartShape(ed, shape.kind === 'line' && part.wings === 3
+      ? { kind: 'arrow', a: shape.a, b: shape.b } : shape, line.strokes[0]);
+  }
+  ed.requestRender();
+}
+
+export function beginSmartHead(ed: Editor, w: Point): boolean {
+  const line = ed.pendingLine;
+  if (!line) return false;
+  clearTimeout(line.timer);
+  ed.gesture = { type: 'draw', tool: 'pen', smart: true, head: true, pts: [w] };
+  return true;
+}
+
+function appendSmartHead(ed: Editor, points: Point[]): boolean {
+  const line = ed.pendingLine;
+  if (!line) return false;
+  const last = line.parts[line.parts.length - 1];
+  const shaft = last.shape;
+  const wings = shaft.kind === 'line' ? headWings(points, shaft.a, shaft.b, ed.cam.z) : 0;
+  if (wings) last.wings |= wings;
+  else {
+    const shape = recognizeStroke(points, ed.cam.z);
+    if (!shape) {
+      if (shaft.kind === 'line' && points.every(p => Math.hypot(p.x - shaft.b.x, p.y - shaft.b.y) * ed.cam.z <= 10)) {
+        waitForHead(ed, line);
+        return true;
+      }
+      finishSmartLine(ed);
+      return false;
+    }
+    line.parts.push({ shape, points, wings: shape.kind === 'line' ? shape.wings ?? 0 : 0 });
+
+  }
+  line.strokes.push({ ...line.strokes[0], pts: points });
+  waitForHead(ed, line);
+  return true;
+}
+
+function attachHead(ed: Editor, line: Item | undefined, points: Point[]): boolean {
+  if (!line || line.type !== 'ink' || !line.sharp || line.rot || line.host || isLocked(line)
+    || line.pts?.length !== 4 || line.bends || line.ph) return false;
+  const [first, last] = inkNodes(line);
+  if (!matchesHead(points, first.p, last.p, ed.cam.z)) return false;
+  const nodes = arrowPoints(first.p, last.p).map(straightNode);
+  ed.board.update(line.id, { ...shapedBy(line, nodes), smartInk: true, smartArrow: true });
+  ed.setSelection([line.id]);
+  return true;
+}
+
+function addSmartStroke(ed: Editor, points: Point[], shaft?: string): boolean {
+  if (shaft && attachHead(ed, ed.board.get(shaft), points)) return true;
+  const shape = recognizeStroke(points, ed.cam.z);
+  if (!shape) return false;
+  const style = ed.drawStyle('pen', true);
+  if (style.op === 0) return true;
+  if (shape.kind === 'line' || shape.kind === 'corner' || shape.kind === 'arc') {
+    waitForHead(ed, { parts: [{ shape, points, wings: shape.kind === 'line' ? shape.wings ?? 0 : 0 }], strokes: [{ pts: points, ...style }] });
+    return true;
+  }
+  return commitSmartShape(ed, shape, style);
+}
+
+function commitSmartShape(ed: Editor, shape: SmartShape, style: Pick<InkStroke, 'width' | 'color' | 'op'>): boolean {
+  const sw = style.width;
+  const outline = { smartShape: true, color: 'none', sc: style.color, so: style.op ?? 1, sw };
+  let item: Item;
+  if (shape.kind === 'ellipse') {
+    item = ed.newItem('ellipse', 0, 0, { ...outline, ...shape.box, rot: shape.rot || undefined });
+  } else if (shape.kind === 'polygon') {
+    item = ed.newItem('polygon', 0, 0, { ...outline, shape: undefined, rad: 0,
+      ...shapedBy({ type: 'polygon', w: 1 }, snapSides(shape.corners, gridKind(), ed.cam.z).map(straightNode)) });
+  } else {
+    const [a, b] = shape.kind === 'arrow' || shape.kind === 'line' ? snapSides([shape.a, shape.b], gridKind(), ed.cam.z) : [shape.a, shape.b];
+    const nodes = shape.kind === 'arrow' ? arrowPoints(a, b).map(straightNode)
+      : shape.kind === 'corner' ? [shape.a, shape.tip, shape.b].map(straightNode)
+      : [{ ...straightNode(shape.a), bend: shape.bend }, straightNode(shape.b)];
+    item = ed.newItem('ink', 0, 0, { color: style.color, fo: style.op, sharp: true, smartInk: true, smartArrow: shape.kind === 'arrow' || undefined,
+      ...shapedBy({ type: 'ink', w: 1, iw: 1, sw }, nodes) });
+  }
+  ed.addItem(item);
+  ed.setSelection([item.id]);
+  return true;
+}
+
 /** Turns a drawn line into an ink item boxed around it, its points kept relative to the box. */
-function addInk(ed: Editor, tool: PenTool, drawn: Point[]): void {
-  const style = ed.penStyle(tool), sw = style.size / ed.cam.z;
+function addInk(ed: Editor, tool: PenTool, drawn: Point[], smart = false): void {
+  const style = ed.drawStyle(tool, smart), sw = style.width;
   // What hardly changes its shape left out (within 0.6 of a pixel on screen): fewer points, a smoother curve through them.
   const pts = simplified(drawn, 0.6 / ed.cam.z);
   // Fully see-through, nothing would show: no line left lying about unseen.
@@ -908,13 +1135,10 @@ function addInk(ed: Editor, tool: PenTool, drawn: Point[]): void {
   const w = Math.ceil(x2 + sw / 2) - x, h = Math.ceil(y2 + sw / 2) - y;
   const r = (v: number) => Math.round(v * 10) / 10;
   ed.addItem(ed.newItem('ink', x, y, {
-    w, h, iw: w, sw: r(sw), color: style.color, hl: tool === 'marker' || undefined, fo: style.op,
+    w, h, iw: w, smartInk: smart || undefined, sw: r(sw), color: style.color, hl: tool === 'marker' || undefined, fo: style.op,
     pts: pts.flatMap((p) => [r(p.x - x), r(p.y - y)]),
   }));
 }
-
-/** How far each point of a line drawn stays where it was rather than going to the pointer (0: none). */
-const STEADY = 0.5;
 
 /** A line's points with those it hardly turns at left out (Ramer–Douglas–Peucker): none further than `eps`
  *  off the line through the ones kept either side. */
@@ -942,6 +1166,11 @@ export function eraseAlong(ed: Editor, a: Point, b: Point): void {
   const tol = 8 / ed.cam.z, steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / tol));
   const gone = new Set<string>();
   for (const it of ed.board.list()) {
+    const hit = eraseSmart(ed, it, a, b, tol);
+    if (hit !== undefined) {
+      if (hit) gone.add(it.id);
+      continue;
+    }
     if (it.type !== 'ink' || isLocked(it)) continue;
     const box = { x: it.x - tol, y: it.y - tol, w: it.w + tol * 2, h: it.h + tol * 2 };
     for (let i = 0; i <= steps; i++) {

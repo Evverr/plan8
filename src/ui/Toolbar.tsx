@@ -1,3 +1,4 @@
+import { DEFAULT_LEFT_RAIL } from './panels/catalog';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { SHAPE_TOOLS, type Editor, type Pens, type Tool } from '../editor/editor';
 import { readFiles } from '../labs/docx';
@@ -15,7 +16,6 @@ import { labOn, useLabs } from '../labs/labs';
 import { joinDropped, railOver } from '../labs/linkJoint';
 import { ObjectsMenu, OBJECTS } from '../labs/ObjectsMenu';
 import { LinePanel } from '../labs/LinePanel';
-import { setDiscussionOpen, useDiscussionOpen } from '../labs/Discussion';
 import { useRailItems, useRegisterRailItems, type RailItem } from './panels/RailItemsContext';
 import { useRailLayout } from './panels/railLayout';
 import { sharedRailDropOut, VerticalRailButton } from './panels/VerticalRails';
@@ -43,15 +43,12 @@ const SOLID: Partial<Record<PanelIconName, PanelIconName>> = {
   package: 'package-solid', 'pen-nib': 'pen-nib-solid', image: 'image-solid', smile: 'smile-solid', path: 'path-solid', comment: 'comment-solid',
 };
 
-/** Everything on the rail, top to bottom, until someone rearranges it. */
-const DEFAULT_ORDER = ['select', 'hand', 'sep', 'sticky', 'text', 'page', 'oval', 'task', 'table', 'mind', 'objects', 'frames', 'draw', 'image', 'audio', 'smile', 'lines', 'comments'];
-
 /** Rail buttons that make something on the board when dragged off the rail, and their icons. */
 const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'landscape' };
 
 /** The "more" column at full size: its padding top and bottom, its buttons and the gap between them
  *  (scaled as the panels are, the way the styles round them). */
-const MORE_COL = { pad: 21, size: 30, gap: 18 };
+const MORE_COL = { pad: 15, size: 30, gap: 18 };
 export const moreCol = (k: number) => ({ pad: Math.round(MORE_COL.pad * k) * 2, size: Math.round((MORE_COL.size * k) / 2) * 2, gap: Math.round(MORE_COL.gap * k) });
 
 /** Rail buttons with variants, opened by holding the button still. */
@@ -65,7 +62,7 @@ function savedShape(): Tool {
 }
 
 const DRAW_KEY = 'planx-last-draw';
-const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib' };
+const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'magic-wand' };
 function savedDraw(): Tool {
   const t = readText(DRAW_KEY) as Tool | null;
   return t && isDrawTool(t) && (t !== 'nib' || labOn('nib')) ? t : 'pen';
@@ -95,7 +92,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   }
   const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'landscape';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
-  const labs = useLabs(), talking = useDiscussionOpen();
+  const labs = useLabs();
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);
   if (objecting) lastObject.current = tool;
@@ -183,9 +180,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
     if (key === 'oval') return makeItem(key, shaping, 'Фигуры', shapeIcon, () => editor.setTool(shaping ? 'select' : lastShape.current), false, variants === 'oval');
     if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => editor.setTool(drawing ? 'select' : lastDraw.current), false, variants === 'draw');
-    if (key === 'comments' && labs.discussion) return makeItem(key, talking, 'Обсуждение', 'comment', (anchor) => setDiscussionOpen(!talking, anchor));
-    if (key === 'comments') return makeItem(key, tool === 'comment', 'Комментарий', 'comment', () => editor.setTool(tool === 'comment' ? 'select' : 'comment'), !labs.comments);
-    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (C; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
+    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (L; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });
     if (key === 'audio') return makeItem(key, recorderOpen, 'Аудиозаметка', 'microphone', onToggleRecorder, false, recorderOpen);
@@ -194,7 +189,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     return null;
   };
   const ownItems: Record<string, RailItem> = {};
-  DEFAULT_ORDER.filter((key) => !isSeparator(key)).forEach((key) => {
+  DEFAULT_LEFT_RAIL.forEach((key) => {
     const item = ownItem(key);
     if (item) ownItems[key] = item;
   });
@@ -249,11 +244,16 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     const el = document.querySelector<HTMLElement>('.draw-panel');
     if (!btn || !el) return;
     const rail = document.querySelector('.tools')?.getBoundingClientRect();
-    const lo = rail ? rail.top : 12, hi = rail ? rail.bottom : innerHeight - 12, h = el.offsetHeight;
+    const lo = rail ? rail.top : 12, hi = rail ? rail.bottom : innerHeight - 12;
+    // Anchor drawing tools using the tallest variant. Changing the visible
+    // preset count then moves only the bottom edge, even during transitions.
+    const drawingPanel = variants === 'draw';
+    const h = el.offsetHeight + (drawingPanel ? el.querySelector<HTMLElement>('.draw-missing')?.offsetHeight ?? 0 : 0);
     const y = h >= hi - lo ? lo + h / 2 : Math.max(lo + h / 2, Math.min(hi - h / 2, btn.top + btn.height / 2));
     const first = placed.current !== variants;
     if (first) el.style.transition = 'none';
-    el.style.top = `${y}px`;
+    el.style.transform = drawingPanel ? 'none' : '';
+    el.style.top = `${drawingPanel ? Math.max(8, Math.min(y - h / 2, innerHeight - 8 - h)) : y}px`;
     if (first) { void el.offsetHeight; el.style.transition = ''; }
     placed.current = variants;
   });

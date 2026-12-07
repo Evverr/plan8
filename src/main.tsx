@@ -1,6 +1,6 @@
-import './fonts.css';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { trackDevice } from './device';
 import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
 import { boardIdFromUrl } from './collab/connection';
@@ -13,6 +13,19 @@ import { FULL_RESET_KEY, runBrowserFullReset } from './shelf/fullReset';
 
 /** The canvas or the home page, with profile, settings and help under the same header. */
 function Root() {
+  // Keep the original loading screen available for the hidden preview in Help.
+  useLayoutEffect(() => {
+    const boot = document.querySelector<HTMLDialogElement>('dialog.boot');
+    if (!boot) return;
+    const close = () => boot.close();
+    close();
+    boot.addEventListener('click', close);
+    window.addEventListener('popstate', close);
+    return () => {
+      boot.removeEventListener('click', close);
+      window.removeEventListener('popstate', close);
+    };
+  }, []);
   const [boardId, setBoardId] = useState(boardIdFromUrl);
   const [page, setPage] = useState(homePageFromUrl);
   useEffect(() => {
@@ -39,12 +52,14 @@ async function start(): Promise<void> {
   }
 
   // No StrictMode: its double-mounted effects would open and close the sync connection twice.
+  const stopTracking = trackDevice();
+  if (import.meta.hot) import.meta.hot.dispose(stopTracking);
   keepMenusOnScreen();
   fadeOutPopups();
   keepLinksHere();
   // The panels' own font (Inter, its weights the panels use) fetched at once, not on a panel's first
   // showing: else its words change face as it comes in (the text panel's, say, at the end of «T»).
-  for (const w of [500, 600, 700]) void document.fonts?.load(`${w} 1em Inter`, 'Аa');
+  for (const w of [500, 700]) void document.fonts?.load(`${w} 1em Inter`, 'Аa');
   createRoot(document.getElementById('root')!).render(<Root />);
 }
 

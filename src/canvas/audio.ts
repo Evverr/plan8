@@ -48,7 +48,14 @@ export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(
 /* ---------- recording ---------- */
 
 /** A recording in progress: `level()` is the microphone's loudness right now, 0…1. */
-export interface Recording { level: () => number; stop: () => Promise<AudioNote>; cancel: () => void }
+export interface Recording {
+  level: () => number;
+  elapsed: () => number;
+  pause: () => void;
+  resume: () => void;
+  stop: () => Promise<AudioNote>;
+  cancel: () => void;
+}
 
 /** Opus in WebM where the browser can, MP4 (Safari) otherwise. */
 const MIME = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
@@ -72,19 +79,35 @@ export async function startRecording(): Promise<Recording> {
     return Math.min(1, Math.sqrt(sum / buf.length) * 4);
   };
   const levels: number[] = [];
-  let raf = requestAnimationFrame(function sample() { levels.push(level()); raf = requestAnimationFrame(sample); });
-  const started = performance.now();
+  let raf = 0, accumulated = 0, since = 0;
+  const elapsed = () => (accumulated + (rec.state === 'recording' ? performance.now() - since : 0)) / 1000;
+  const sample = () => { levels.push(level()); raf = requestAnimationFrame(sample); };
   const release = () => { cancelAnimationFrame(raf); stream.getTracks().forEach((t) => t.stop()); void ctx.close(); };
   rec.start(250);
+  since = performance.now();
+  sample();
   return {
-    level,
+    level, elapsed,
+    pause: () => {
+      if (rec.state !== 'recording') return;
+      rec.pause();
+      accumulated += performance.now() - since;
+      cancelAnimationFrame(raf);
+    },
+    resume: () => {
+      if (rec.state !== 'paused') return;
+      rec.resume();
+      since = performance.now();
+      sample();
+    },
     cancel: () => { rec.onstop = null; if (rec.state !== 'inactive') rec.stop(); release(); },
     stop: () => new Promise((resolve, reject) => {
+      const dur = Math.min(MAX_SECONDS, elapsed());
       rec.onstop = () => {
         release();
         const blob = new Blob(chunks, { type: rec.mimeType || MIME || 'audio/webm' });
         const reader = new FileReader();
-        reader.onload = () => resolve({ src: reader.result as string, dur: (performance.now() - started) / 1000, peaks: toPeaks(levels) });
+        reader.onload = () => resolve({ src: reader.result as string, dur, peaks: toPeaks(levels) });
         reader.onerror = () => reject(reader.error);
         reader.readAsDataURL(blob);
       };

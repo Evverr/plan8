@@ -14,7 +14,7 @@ import { font } from '../canvas/text';
 export const FORM_W = 320;
 const PAD = 16, ROW = 40, GAP = 12, OVER_BUTTON = 16;
 export const FORM_RAD = 12, FIELD_RAD = 8, FIELD_PAD = 12, FORM_FS = 14;
-/** A button as the app's own (.btn in popups.css): 32 high, corners 7, its text Inter 600 12. */
+/** A button as the app's own (.btn in popups.css): 32 high, corners 7, its text Inter 500 12. */
 export const BTN_H = 32;
 const BTN_RAD = 7, BTN_FS = 12;
 export const FORM_H = PAD + ROW * 2 + GAP + OVER_BUTTON + BTN_H + PAD;
@@ -47,7 +47,7 @@ export function drawButton(ctx: CanvasRenderingContext2D, b: { x: number; y: num
   }
   if (hot && !faint) { ctx.globalAlpha = 1; ctx.fillStyle = main ? 'rgba(0, 0, 0, .1)' : 'rgba(0, 0, 0, .05)'; ctx.fill(); }
   ctx.globalAlpha = faint ? 0.6 : 1;
-  ctx.font = font(BTN_FS, 600, 'inter');
+  ctx.font = font(BTN_FS, 500, 'inter');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = main ? '#fff' : look.ink;
@@ -93,7 +93,7 @@ export function drawForm(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
       ctx.clip();
     }
     const empty = !values[i];
-    ctx.font = font(FORM_FS, it.fd ? 500 : 400);
+    ctx.font = font(FORM_FS, 500);
     ctx.fillStyle = empty ? look.muted : look.ink;
     ctx.fillText(empty ? (it.fd ? '—' : HINTS[i]) : values[i], f.x + (it.fd ? 0 : FIELD_PAD), f.y + f.h / 2);
     ctx.restore();

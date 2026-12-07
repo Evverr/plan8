@@ -1,14 +1,19 @@
+import { popupText } from '../ui/popupText';
+import { PanelHeading } from '../ui/PanelHeading';
+import { Discussion } from './Discussion';
 import { drawMargins, endMargin, marginAt, marginDragging, moveMargin, setHotMargin, startMargin } from './docMargins';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Connection } from '../collab/connection';
 import { boxOf } from '../canvas/geometry';
 import { Glyph } from '../ui/glyphs';
+import { PanelIcon } from '../ui/PanelIcon';
 import { labOn, subscribeLabs, useLabs } from './labs';
+import { useCallButton } from './CallButton';
 import { LabsRail, LABS_RAIL_ORDER, type RailButton } from './LabsRail';
 import { addCode } from './codeBlock';
 import { ToolPreview } from '../ui/ToolPreview';
-import { drawLabs, drawMarks, laser, LASER_FADE, pillAt, toggleReaction } from './overlays';
+import { drawLabs, drawMarks, laser, LASER_FADE, lockAt, pillAt, toggleReaction } from './overlays';
 import { LabsPresence, useFollowing } from './presence';
 import { cameraFor, flyTo, stopFlight } from './camera';
 import { downloadPicture, pictureSize, renderPicture, type Background, type ExportOptions } from './exportPng';
@@ -17,7 +22,7 @@ import { dragMindGap, drawMindTidy, mindGapAt, mindStretch, setHotMindGap, type 
 import { useRegisterRailItems, type RailItem } from '../ui/panels/RailItemsContext';
 import { drawTidy, endTidyDrag, gapAt, moveTidyDrag, setGaps, setHotGap, startTidyDrag, tidyDragging, tidyItemAt, tidyNow } from './tidy';
 import { findOnBoard, snippet, type Found } from './search';
-import { addMinute, chime, clockText, leftOf, pauseTimer, resumeTimer, startTimer, stopTimer, useTimer } from './timer';
+import { addMinute, clockText, leftOf, pauseTimer, resumeTimer, startTimer, stopTimer, useTimer } from './timer';
 import { SwapPop } from './SwapPop';
 import { DocViewer } from './DocViewer';
 import { LayersPop } from './LayersPop';
@@ -37,10 +42,10 @@ import { drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pr
 import { railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
 import './labs.css';
 
-type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history';
+type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
 
 /** Popups that close on a press anywhere but in them (the cheat sheet has its own backdrop). */
-const AWAY = '.labs-pop, .labs-rail, .labs-more, .history-pill, .confirm';
+const AWAY = '.labs-pop, .discussion, [data-rail-source="labs"], .labs-rail, .labs-more, .history-pill, .confirm';
 
 /**
  * The features on trial that live outside the board's own panels: a rail of their buttons at the
@@ -92,9 +97,8 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
   // A feature switched off takes what it had open with it.
   useEffect(() => {
     if (!labs.laser) setLaserOn(false);
-    if (!labs.follow) presence.stopFollowing();
     if (pop && !labs[pop]) setPop(null);
-  }, [labs, pop, presence]);
+  }, [labs, pop]);
 
   useEffect(() => { if (!rightPanel) setPop(null); }, [rightPanel]);
 
@@ -106,7 +110,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF' && labOn('search')) { e.preventDefault(); setPopAnchor(null); setPop('search'); return; }
-      if (typing) return;
+      if (typing || (e.key === 'Escape' && t?.closest?.('.discussion .shelf-sort-heading:has([role=menu])'))) return;
       if (e.code === 'KeyK' && !e.ctrlKey && !e.metaKey && !e.altKey && labOn('laser')) { setLaserOn((v) => !v); return; }
       if (e.key === 'Escape') { setLaserOn(false); presence.stopFollowing(); setPop(null); }
     };
@@ -152,6 +156,14 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       // "Узел на линии": a line picked as something's taken up waits for it on its middles.
       if (labOn('linkJoint')) noteJoinPress(editor);
       if (presence.followingId !== null) { presence.stopFollowing(); stopFlight(); }
+      const locked = e.button === 0 && editor.tool === 'select' && !editor.spaceDown && !laserRef.current
+        ? lockAt(editor, local(e)) : undefined;
+      if (locked) {
+        e.stopPropagation();
+        editor.stopEditing();
+        editor.setSelection([locked], false);
+        return;
+      }
       const mh = e.button === 0 && labOn('tidy') ? mindGapAt(editor, local(e)) : null;
       if (mh) {
         e.stopPropagation();
@@ -316,19 +328,21 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
     setPop(p);
   };
   const summon = () => setToast(presence.summon() ? 'Все участники перенесены к вам' : 'На доске пока никого нет. Откройте ссылку на доску во втором окне');
-  const all: Record<'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'comment' | 'codeBlock', RailButton> = {
+  const phone = useCallButton(conn);
+  const all: Record<'call' | 'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock', RailButton> = {
     search: { icon: 'search', title: 'Поиск по доске (Ctrl+F)', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
     layers: { icon: 'layers', title: 'Слои', on: pop === 'layers', onClick: (anchor) => toggle('layers', anchor) },
     history: { icon: 'book-open', title: 'История', on: pop === 'history', onClick: (anchor) => toggle('history', anchor) },
     timer: { icon: 'timer', title: 'Общий таймер', on: pop === 'timer', onClick: (anchor) => toggle('timer', anchor) },
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
+    call: { icon: 'phone-up', title: phone.title, on: phone.on || phone.shown, onClick: anchor => { setPop(null); phone.press(anchor); } },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
-    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи (C)', on: dots, onClick: () => toggleDots(editor) },
-    comment: { icon: 'message', title: 'Комментарии на доске', on: tool === 'comment', onClick: () => editor.setTool(tool === 'comment' ? 'select' : 'comment') },
+    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи', on: dots, onClick: () => { setPop(null); toggleDots(editor); } },
+    discussion: { icon: 'comment', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview tool="code" zoom={editor.cam.z} /> },
   };
-  const available = (id: string) => id === 'links' ? labs.linkTool : id === 'comment' ? labs.comments && labs.discussion : labs[id as keyof typeof labs];
+  const available = (id: string) => id === 'links' ? labs.linkTool : labs[id as keyof typeof labs];
   const railItems = Object.fromEntries(LABS_RAIL_ORDER.map((id) => {
     const button = all[id as keyof typeof all];
     const item: RailItem = {
@@ -337,6 +351,8 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       icon: button.icon,
       title: button.title,
       active: button.on,
+      solid: id === 'call' ? phone.on : id === 'links' && dots,
+      count: id === 'call' ? phone.count : undefined,
       disabled: !available(id),
       onClick: button.onClick,
       onDropToBoard: button.drop,
@@ -350,21 +366,23 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
 
   return (
     <>
+      {phone.popup}
       {rightPanel && <LabsRail docked={docked} />}
       {pop === 'export' && <ExportPop editor={editor} format="png" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'Картинка сохранена' : 'На доске пока пусто'); }} />}
       {pop === 'pdf' && <ExportPop editor={editor} format="pdf" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'PDF сохранён' : 'На доске пока пусто'); }} />}
-      {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} />}
+      {pop === 'discussion' && <Discussion board={realBoard} placement={placement} onClose={() => setPop(null)} />}
+      {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} onClose={() => setPop(null)} />}
       {pop === 'layers' && <LayersPop editor={editor} onClose={() => setPop(null)} style={popupStyle} side={placement?.side} />}
-      {pop === 'history' && <HistoryPop editor={editor} board={realBoard} onToast={setToast} style={popupStyle} side={placement?.side} />}
-      {pop === 'timer' && <TimerPop placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
+      {pop === 'history' && <HistoryPop onClose={() => setPop(null)} editor={editor} board={realBoard} onToast={setToast} style={popupStyle} side={placement?.side} />}
+      {pop === 'timer' && <TimerPop onClose={() => setPop(null)} placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
       {labs.swap && <SwapPop editor={editor} />}
       {labs.docx && <DocViewer editor={editor} />}
-      <ContextMenu editor={editor} onToast={setToast} />
+      <ContextMenu editor={editor} />
       {labs.comments && <CommentsLayer editor={editor} name={conn.me.name} />}
       <div className="labs-top">
         <HistoryLookBar editor={editor} onToast={setToast} />
         {labs.timer && <TimerPill editor={editor} />}
-        {following && labs.follow && (
+        {following && (
           <div className="labs-pill follow-pill" style={{ borderColor: following.color }}>
             <span className="follow-dot" style={{ background: following.color }} />
             <span>Вы смотрите за: <b>{following.name}</b></span>
@@ -372,7 +390,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
           </div>
         )}
       </div>
-      {following && labs.follow && <div className="labs-follow-frame" style={{ borderColor: following.color }} />}
+      {following && <div className="labs-follow-frame" style={{ borderColor: following.color }} />}
       {laserOn && labs.laser && <div className="labs-pill laser-pill" role="status">Лазерная указка: тяните по доске. <b>K</b> или <b>Esc</b>, чтобы выйти</div>}
       {toast && <div className="pop toast labs-toast" role="status">{toast}</div>}
     </>
@@ -420,7 +438,7 @@ function ExportPop({ editor, format, onCancel, onDone }: { editor: Editor; forma
   );
 }
 
-function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | null }) {
+function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: Editor; anchor: RailAnchor | null }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const found = useMemo(() => findOnBoard(editor.shown(), q), [q, editor.board.getVersion()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -465,13 +483,16 @@ function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | nu
   return (
     <div ref={popRef} className="pop labs-pop search-pop" role="dialog" aria-label="Поиск по доске"
       data-rail-side={anchor ? railPopupPlacement(anchor, innerWidth).side : undefined} style={at}>
+      <PanelHeading title="Поиск по доске" onClose={onClose} />
       <div className="search-field">
-        <Glyph id="search" className="search-icon" />
         <input ref={input} id="labs-search" type="search" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
           onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} />
+        {q && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+          onClick={() => { setQ(''); setActive(0); input.current?.focus(); }}><PanelIcon name="cross" /></button>}
+        <span className="search-lens" aria-hidden="true" />
       </div>
-      {!q.trim() && <p className="muted">Ищет в стикерах, текстах, фигурах, задачах, таблицах и фреймах. Enter переходит к следующему.</p>}
-      {q.trim() && !found.length && <p className="muted">Ничего не нашлось</p>}
+      {!q.trim() && <p className="muted search-hint">{popupText('Ищет в стикерах, текстах, фигурах, задачах, таблицах и фреймах. Enter переходит к следующему.')}</p>}
+      {q.trim() && !found.length && <p className="muted">{popupText('Ничего не нашлось')}</p>}
       {found.length > 0 && <>
         <p className="muted">Найдено: {found.length}{found.length >= 50 ? '+' : ''}</p>
         <ul className="search-list" role="listbox">
@@ -492,20 +513,20 @@ function SearchPop({ editor, anchor }: { editor: Editor; anchor: RailAnchor | nu
   );
 }
 
-function TimerPop({ onStart, placement }: { onStart: (minutes: number) => void; placement: RailPopupPlacement | null }) {
+function TimerPop({ onStart, placement, onClose }: { onClose: () => void; onStart: (minutes: number) => void; placement: RailPopupPlacement | null }) {
   const [custom, setCustom] = useState('');
   const minutes = Number(custom.replace(',', '.'));
   const ok = minutes > 0 && minutes <= 180;
   return (
     <div className="pop labs-pop timer-pop" role="dialog" aria-label="Общий таймер" data-rail-side={placement?.side}
       style={placement ? { left: placement.left, right: placement.right } : undefined}>
-      <h3>Общий таймер</h3>
-      <p className="muted">Отсчёт увидят все, кто сейчас на доске.</p>
+      <PanelHeading title="Общий таймер" onClose={onClose} />
+      <p className="muted">{popupText('Отсчёт увидят все, кто сейчас на доске.')}</p>
       <div className="timer-presets">
         {[1, 3, 5, 10, 15].map((m) => <button key={m} className="btn" onClick={() => onStart(m)}>{m} мин</button>)}
       </div>
       <form className="timer-custom" onSubmit={(e) => { e.preventDefault(); if (ok) onStart(minutes); }}>
-        <input id="labs-timer-min" inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
+        <input className="input-compact" id="labs-timer-min" inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
         <button className="btn primary" type="submit" disabled={!ok}>Запустить</button>
       </form>
     </div>
@@ -515,14 +536,10 @@ function TimerPop({ onStart, placement }: { onStart: (minutes: number) => void; 
 function TimerPill({ editor }: { editor: Editor }) {
   const doc = editor.board.doc;
   const { timer, now } = useTimer(doc);
-  const rung = useRef<number | null>(null);
   const left = timer ? Math.min(leftOf(timer, now), timer.total) : 0;
   const running = timer?.end !== undefined, ended = !!timer && running && left === 0;
-  // It rings once as it runs out (not for one that ran out before you came), and goes away a minute after.
   useEffect(() => {
     if (!ended || !timer?.end) return;
-    if (rung.current !== timer.end && Date.now() - timer.end < 5000) chime();
-    rung.current = timer.end;
     const t = setTimeout(() => stopTimer(doc), Math.max(0, timer.end + 60000 - Date.now()));
     return () => clearTimeout(t);
   }, [ended, timer?.end, doc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -536,7 +553,7 @@ function TimerPill({ editor }: { editor: Editor }) {
         ? <button className="pill-btn" title="Пауза" aria-label="Пауза" onClick={() => pauseTimer(doc)}><Glyph id="pause-l" /></button>
         : <button className="pill-btn" title="Продолжить" aria-label="Продолжить" onClick={() => resumeTimer(doc)}><Glyph id="play-l" /></button>)}
       <button className="pill-btn text" title="Ещё минута" aria-label="Ещё минута" onClick={() => addMinute(doc)}>+1</button>
-      <button className="pill-btn" title="Убрать таймер" aria-label="Убрать таймер" onClick={() => stopTimer(doc)}><Glyph id="circle-cross" /></button>
+      <button className="pill-btn timer-close" title="Убрать таймер" aria-label="Убрать таймер" onClick={() => stopTimer(doc)}><PanelIcon name="cross" /></button>
     </div>
   );
 }

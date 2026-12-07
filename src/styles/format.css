@@ -32,8 +32,28 @@
   min-width: 100%; max-height: var(--e300); overflow-y: auto; padding: var(--s6); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); }
 .tf-menu.grid { display: grid; grid-template-columns: repeat(4, var(--s26)); gap: var(--s13); padding: var(--s12); }
 .tf-menu.grid .sw { margin: 0; }
-.tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--s14); color: var(--ink); transition: background-color .12s ease-out; }
-.tf-item.num { text-align: center; font-variant-numeric: tabular-nums; }
+.tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--panel-type-body); color: var(--ink); transition: background-color .12s ease-out; }
+.tf-menu:has(> .tf-item.num) {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(5, auto);
+  grid-auto-flow: column;
+  column-gap: var(--s12);
+  font-size: var(--panel-type-body);
+  font-variant-numeric: tabular-nums;
+  /* Two two-digit labels, button padding, column gap and menu padding. */
+  width: calc(1.2 * (4ch + 5 * var(--s12) + 2 * var(--s6)));
+  max-height: calc(100dvh - 16px);
+}
+.tf-menu:has(> .tf-item.num)::after {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 50%;
+  width: 1px;
+  background: var(--fmt-line);
+  pointer-events: none;
+}
+.tf-item.num { justify-self: center; text-align: center; font-variant-numeric: tabular-nums; }
 .tf-item:hover { background: var(--fmt-hover); }
 .tf-item.on { background: var(--fmt-on); }
 .tf-menu-sep { flex: none; height: 1px; margin: var(--s4) var(--s6); background: var(--line); }
@@ -50,7 +70,7 @@
 .fb.sw-btn::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-9px * var(--k)), 1px); }
 .fb.sw-btn > .pi { margin: 0 round(calc(-3px * var(--k)), 1px); }
 .fb .swatch { position: absolute; left: var(--s4); right: var(--s4); bottom: -1px; width: auto; height: var(--e4); padding: 0; border-radius: var(--s2); box-shadow: none; cursor: inherit; }
-.fpick { position: relative; isolation: isolate; flex: none; height: var(--e30); border: 0; background: transparent; display: flex; align-items: center; gap: var(--s10); padding: 0; cursor: pointer; font: 500 var(--s15)/1 "Inter", var(--ui); color: var(--fmt-ink); white-space: nowrap; }
+.fpick { position: relative; isolation: isolate; flex: none; height: var(--e30); border: 0; background: transparent; display: flex; align-items: center; gap: var(--s10); padding: 0; cursor: pointer; font: var(--weight-medium) var(--panel-type-body)/1 var(--ui); color: var(--ink); white-space: nowrap; }
 /* The link's menu: its address, then what to do with it. */
 .tf-link { display: flex; flex-direction: column; gap: var(--s6); padding: var(--s8); width: var(--e260, 260px); }
 .tf-link input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s6); padding: var(--s6) var(--s8); font: inherit; outline: 0; }

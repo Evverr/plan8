@@ -61,6 +61,7 @@ export function useBar(sort: ReturnType<typeof useSortable>, s: BarSetup) {
     if (!el || !el.offsetHeight || !widths.length) return null;
     const lengths = widths.filter(n => w === null || n <= Math.ceil(w));
     return { id: s.name, side: onTop ? 'top' : 'bottom', inset, thickness: el.offsetHeight,
+      preferStart: s.name === 'topbar' && onTop,
       at: x ?? (s.from === 'right' ? 'end' : 'start'), lengths: lengths.length ? lengths : [widths[0]] };
   });
 

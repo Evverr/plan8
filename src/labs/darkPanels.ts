@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import { readJSON, writeJSON } from '../storage';
 
 /**
@@ -8,15 +9,16 @@ import { readJSON, writeJSON } from '../storage';
 const KEY = 'planx-dark-panels';
 let on = readJSON<boolean>(KEY) === true;
 const listeners = new Set<() => void>();
-const show = () => document.documentElement.toggleAttribute('data-dark-panels', on);
+const show = () => typeof document !== 'undefined' && document.documentElement.toggleAttribute('data-dark-panels', on);
 show();
 
 export const darkPanelsOn = () => on;
 export const useDarkPanels = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, darkPanelsOn);
 
-export function setDarkPanels(v: boolean): void {
+export function setDarkPanels(v: boolean, options?: ChangeOptions): void {
   on = v;
   writeJSON(KEY, v);
   show();
   listeners.forEach((fn) => fn());
+  notePanelChange(options);
 }

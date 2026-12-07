@@ -4,24 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="/src/fonts.css" />
     <title>Plan</title>
-    <!-- Till the app is up (its script is big on a slow line): the name on the board's colour, and a
-         thin bar running under it. React puts the board in its place. -->
     <style>
-      .boot { position: fixed; inset: 0; display: grid; place-items: center; background: #F5F6F7; font: 700 28px/1 -apple-system, system-ui, sans-serif; color: #1B2130; }
-      .boot > div { display: grid; width: max-content; }
-      .boot b { display: block; letter-spacing: -0.01em; }
-      .boot i { display: block; height: 3px; margin: 14px auto 0; border-radius: 2px; background: rgba(27, 33, 48, .1); overflow: hidden; position: relative; }
+      .boot[open] { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100%; height: 100%; max-width: none; max-height: none; display: grid; place-items: center; background: white; color: black; }
+      .boot > div { display: grid; justify-items: center; transform: translateY(-10vh); gap: 18px; max-width: calc(100vw - 32px); text-align: center; }
+      .boot img { width: 144px; max-width: 100%; height: auto; }
+      .boot .dark-logo { display: none; }
+      .boot span { position: relative; top: -10px; font: 500 10px/1.2 Inter, -apple-system, system-ui, sans-serif; opacity: .3; }
+      .boot i { top: 39px; width: 240px; max-width: 100%; height: 3px; border-radius: 2px; background: rgba(27, 33, 48, .1); overflow: hidden; position: relative; }
       .boot i::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: 2px; background: #3E7BFA; animation: boot 1.1s ease-in-out infinite; }
       @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-      @media (prefers-color-scheme: dark) { .boot { background: #14171C; color: #E7EAF0; } .boot i { background: rgba(231, 234, 240, .12); } }
-      :root[data-theme="light"] .boot { background: #F5F6F7; color: #1B2130; }
-      :root[data-theme="dark"] .boot { background: #14171C; color: #E7EAF0; }
+      :root[data-theme="dark"] .boot { background: #14171C; color: white; }
+      :root[data-theme="dark"] .boot .light-logo { display: none; }
+      :root[data-theme="dark"] .boot .dark-logo { display: block; }
+      :root[data-theme="dark"] .boot i { background: rgba(231, 234, 240, .12); }
     </style>
-    <script>try { var t = localStorage.getItem('planx-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+    <script>
+      let theme;
+      try { theme = localStorage.getItem('planx-theme'); } catch {}
+      document.documentElement.dataset.theme = theme === 'light' || theme === 'dark'
+        ? theme : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    </script>
   </head>
   <body>
-    <div id="root"><div class="boot" role="status" aria-label="Загрузка"><div><b>Plan</b><i></i></div></div></div>
+    <dialog class="boot" open aria-label="Загрузка">
+      <div>
+        <img class="light-logo" src="/src/shelf/assets/plan-logo.svg" alt="Plan" />
+        <img class="dark-logo" src="/src/shelf/assets/plan-logo-dark.svg" alt="Plan" />
+        <span>ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
+        <i aria-hidden="true"></i>
+      </div>
+    </dialog>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

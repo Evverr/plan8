@@ -33,7 +33,7 @@ describe('panel preset controller', () => {
   it('starts with Advanced active on the first launch', () => {
     const { controller } = setup();
     expect(controller.state().activeId).toBe('advanced');
-    expect(controller.state().presets.map((preset) => preset.name)).toEqual(['Продвинутый', 'Базовый']);
+    expect(controller.state().presets.map((preset) => preset.name)).toEqual(['Базовый', 'Компактный']);
   });
 
   it('keeps an existing customized layout as unsaved state on upgrade', () => {
@@ -88,7 +88,7 @@ describe('panel preset controller', () => {
 
     controller.delete(saved.id);
 
-    expect(controller.state().presets.map((preset) => preset.name)).toEqual(['Продвинутый', 'Базовый']);
+    expect(controller.state().presets.map((preset) => preset.name)).toEqual(['Базовый', 'Компактный']);
     expect(controller.state().activeId).toBeNull();
     expect(runtime.capture()).toEqual(before);
   });
@@ -97,7 +97,7 @@ describe('panel preset controller', () => {
     const { controller, runtime } = setup(new FakeRuntime(BASIC_PRESET.snapshot));
     controller.requestSave('Работа');
 
-    controller.resetToAdvanced();
+    controller.apply('advanced');
 
     expect(runtime.capture()).toEqual(ADVANCED_PRESET.snapshot);
     expect(controller.state().activeId).toBe('advanced');

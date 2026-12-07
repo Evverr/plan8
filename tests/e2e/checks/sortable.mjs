@@ -31,10 +31,12 @@ export const checks = {
   async 'rail buttons rearrange along the rail'(p) {
     const k0 = await mainKeys(p, '.tools');
     const from = k0.find((k) => k[0] === 'sticky'), to = k0.find((k) => k[0] === 'task');
-    await carry(p, from.slice(1), [to.slice(1)]);
+    // Drop inside the upper half, clear of the midpoint where the insertion side changes.
+    await carry(p, from.slice(1), [[to[1], to[2] - 6]]);
     const k1 = (await mainKeys(p, '.tools')).map((k) => k[0]);
-    // Brought to the task's middle, it passes the three before it (text, document and shapes), not the task.
-    expect(k1.indexOf('sticky') - k0.findIndex((k) => k[0] === 'sticky'), 'sticky moved down three places').toBe(3);
+    const expected = k0.map(k => k[0]).filter(key => key !== 'sticky');
+    expected.splice(expected.indexOf('task'), 0, 'sticky');
+    expect(k1.join(), 'sticky moved before task').toBe(expected.join());
     expect((await settled(p)).moved, 'nothing left shifted').toBe(0);
     await p.reload();
     expect((await mainKeys(p, '.tools')).map((k) => k[0]).join(), 'kept after reload').toBe(k1.join());
@@ -182,8 +184,8 @@ export const checks = {
     await sleep(200);
     await carry(p, map, [[zin[0] - 30, zin[1]]]);
     expect(await keys() !== before, 'on: held, it moves').toBe(true);
-    const now = await keys(), m2 = await at('map'), help = await at('help');
-    await p.drag(m2, [help[0] + 20, help[1]], { steps: 16 });
+    const now = await keys(), m2 = await at('map'), fit = await at('fit');
+    await p.drag(m2, [fit[0] + 20, fit[1]], { steps: 16 });
     await sleep(400);
     expect(await keys() !== now, 'on: taken and moved at once, too').toBe(true);
     await p.ev(`(async () => { (await import('/src/labs/customize.ts')).setCustomize(false); (await import('/src/labs/labs.ts')).setLab('customize', false); })()`);

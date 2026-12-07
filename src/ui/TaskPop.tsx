@@ -1,3 +1,4 @@
+import { popupText } from './popupText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item, Person } from '../model/types';
@@ -66,7 +67,7 @@ export function TaskKeepPop({ editor }: { editor: Editor }) {
   if (!ask) return null;
   return (
     <div ref={ref} className="pop confirm task-keep" role="alertdialog" aria-label="Не сворачивать">
-      <p>Рекомендуем оставлять задачи свернутыми, это поможет держать всю схему в аккуратном состоянии. Если вы оставите задачу развернутой, она всегда будет сверху над другими объектами.</p>
+      <p>{popupText('Рекомендуем оставлять задачи свернутыми, это поможет держать всю схему в аккуратном состоянии. Если вы оставите задачу развернутой, она всегда будет сверху над другими объектами.')}</p>
       <div className="row">
         <button className="btn" onClick={() => setAsk(null)}>Отменить</button>
         <button className="btn primary" onClick={() => { keepOpen(editor.board, ask.id); setAsk(null); }}>Не сворачивать</button>
@@ -137,7 +138,7 @@ export function TaskMenu({ editor }: { editor: Editor }) {
       {row('Дата завершения', due, () => set(due ? { tdu: undefined, due: undefined } : { tdu: true }))}
       {row('Кнопки', !!it.tbtn, () => set({ tbtn: it.tbtn ? undefined : true }))}
       {/* Its «ВАЖНОЕ» pill at the top right, or not. */}
-      {row('Тег', !it.ntag, () => set({ ntag: it.ntag ? undefined : true }))}
+      {row('Важное', !it.ntag, () => set({ ntag: it.ntag ? undefined : true }))}
       {/* Its ring on the left, or not: its title in its place then («Чекбокс у задачи», src/labs). */}
       {labOn('taskCheck') && row('Чекбокс', !it.nck, () => set({ nck: it.nck ? undefined : true }))}
       {/* Its title on one line, or up to three («Заголовок задачи в три строки», src/labs). */}

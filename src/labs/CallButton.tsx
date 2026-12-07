@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { popupText } from '../ui/popupText';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { Connection } from '../collab/connection';
 import { PanelIcon } from '../ui/PanelIcon';
+import { railAnchorFromButton, railPopupPlacement, type RailAnchor } from '../ui/panels/railPopup';
 import { Call } from './call';
 
 /** One call per board connection (see call.ts). */
@@ -17,11 +19,11 @@ const callOf = (conn: Connection): Call => {
  * popup, to ask in); in it, the popup by it: who's in it (lit as they speak), the microphone, leaving.
  * It opens by itself for someone asking in, and for a word to me.
  */
-export function CallButton({ conn }: { conn: Connection }) {
+export function useCallButton(conn: Connection) {
   const call = callOf(conn);
   useSyncExternalStore(call.subscribe, () => call.version);
   const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
+  const anchor = useRef<RailAnchor | null>(null), pop = useRef<HTMLDivElement>(null);
   const members = call.members(), on = !!call.state.on, askers = call.askers(), count = members.length + (on ? 1 : 0);
   const shown = open || askers.length > 0 || !!call.notice;
 
@@ -32,7 +34,7 @@ export function CallButton({ conn }: { conn: Connection }) {
   useEffect(() => {
     if (!shown) return;
     const away = (e: PointerEvent) => {
-      if (pop.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node)) return;
+      if (pop.current?.contains(e.target as Node) || (e.target as Element).closest?.('.call-btn')) return;
       if (!askers.length) { setOpen(false); call.readNotice(); }
     };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); call.readNotice(); } };
@@ -41,48 +43,60 @@ export function CallButton({ conn }: { conn: Connection }) {
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc); };
   }, [shown, askers.length, call]);
 
-  // Who's speaking: read some 10 times a second while it's open.
+  // Keep the rail meter live without rerendering the board when the popup is closed.
   const [levels, setLevels] = useState<Map<number | 'me', number>>(new Map());
   useEffect(() => {
-    if (!shown || !on) return;
-    const t = window.setInterval(() => setLevels(call.levels()), 100);
-    return () => clearInterval(t);
+    if (!on) return;
+    const style = document.documentElement.style;
+    const t = window.setInterval(() => {
+      const next = call.levels();
+      const peak = Math.max(0, ...next.values());
+      style.setProperty('--call-signal', String(0.05 + 0.85 * peak));
+      if (shown) setLevels(next);
+    }, 100);
+    return () => {
+      clearInterval(t);
+      style.removeProperty('--call-signal');
+    };
   }, [shown, on, call]);
 
-  // By the button: over it (the panel at the bottom) or under it, its middle at the button's, on the screen.
-  const [at, setAt] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
-  useEffect(() => {
-    if (!shown) return;
+  // Keep the call alive even when its button moves into overflow or changes rails.
+  const [at, setAt] = useState<{ left: number; top: number; side: "left" | "right" } | null>(null);
+  const visible = shown && (on || call.full() || askers.length > 0 || !!call.notice);
+  useLayoutEffect(() => {
+    if (!visible) return;
     const place = () => {
-      const r = btn.current?.getBoundingClientRect();
-      if (!r) return;
-      const w = pop.current?.offsetWidth ?? 260, left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2));
-      setAt(r.top > innerHeight / 2 ? { left, bottom: innerHeight - r.top + 10 } : { left, top: r.bottom + 10 });
+      const btn = document.querySelector<HTMLElement>('.tools .call-btn, .tools-more .call-btn');
+      const target = btn?.offsetWidth ? railAnchorFromButton(btn) : anchor.current;
+      const w = pop.current?.offsetWidth ?? 260, h = pop.current?.offsetHeight ?? 100;
+      const side = target && railPopupPlacement(target, innerWidth);
+      const x = side && side.left !== 'auto' ? side.left : innerWidth - w - (side && side.right !== 'auto' ? side.right : 12);
+      const y = target ? target.button.top + (target.button.height - h) / 2 : 60;
+      const left = Math.max(12, Math.min(innerWidth - w - 12, x));
+      const top = Math.max(12, Math.min(innerHeight - h - 12, y));
+      const railSide = side?.side ?? 'right';
+      setAt(old => old?.left === left && old.top === top && old.side === railSide ? old : { left, top, side: railSide });
     };
     place();
     const t = window.setInterval(place, 300);
     return () => clearInterval(t);
-  }, [shown]);
+  }, [visible, on, count, askers.length, call.notice]);
 
-  const press = () => {
+  const press = (where: RailAnchor) => {
+    anchor.current = where;
     if (on) { setOpen(!open); return; }
-    if (call.full()) { setOpen(true); return; }
     setOpen(true);
-    void call.join();
+    if (!call.full()) void call.join();
   };
   const speaking = (id: number | 'me') => (levels.get(id) ?? 0) > 0.08;
 
-  return (
-    <>
-      <button ref={btn} className={`ib call-btn ${on ? 'on solid-on' : ''}`} title={on ? 'Звонок' : count ? `Присоединиться к звонку (в нём ${count})` : 'Начать звонок'}
-        aria-label="Звонок" aria-pressed={on} onClick={press}>
-        <PanelIcon name="phone-up" />
-        {count > 0 && <span className="call-count">{count}</span>}
-      </button>
-      {shown && createPortal(
-        <div ref={pop} className={`pop call-pop ${at?.bottom !== undefined ? 'above' : ''}`} role="dialog" aria-label="Звонок"
-          style={at ? { left: at.left, top: at.top, bottom: at.bottom } : { visibility: 'hidden' }}>
-          {call.notice && <p className="call-notice">{call.notice}</p>}
+  return {
+    on, shown, count, press,
+    title: on ? 'Звонок' : count ? `Присоединиться к звонку (в нём ${count})` : 'Начать звонок',
+    popup: visible && createPortal(
+        <div ref={pop} className="pop call-pop" role="dialog" aria-label="Звонок"
+          data-rail-side={at?.side ?? 'right'} style={at ? { left: at.left, top: at.top } : { visibility: 'hidden' }}>
+          {call.notice && <p className="call-notice">{popupText(call.notice)}</p>}
           {on && (
             <ul className="call-people">
               <li className={speaking('me') ? 'speaking' : ''}><i style={{ background: conn.me.color }} />{conn.me.name} <span className="call-you">(вы)</span>
@@ -106,12 +120,15 @@ export function CallButton({ conn }: { conn: Connection }) {
           ))}
           {on ? (
             <div className="row">
-              <button className="btn" onClick={() => call.toggleMute()}>{call.state.muted ? 'Включить микрофон' : 'Выключить микрофон'}</button>
+              <button className="btn call-mute" onClick={() => call.toggleMute()}>
+                <span aria-hidden={call.state.muted}>Выключить микрофон</span>
+                <span aria-hidden={!call.state.muted}>Включить микрофон</span>
+              </button>
               <button className="btn primary call-leave" onClick={() => { call.leave(); setOpen(false); }}>Выйти</button>
             </div>
           ) : call.full() && (
             <>
-              <p>В звонке уже {members.length} {members.length < 5 ? 'человека' : 'человек'}</p>
+              <p>{popupText('В звонке уже')} {members.length} {members.length < 5 ? 'человека' : 'человек'}</p>
               <div className="row">
                 {call.isAsking()
                   ? <><span className="call-wait">Ждём ответа…</span><button className="btn" onClick={() => call.stopAsking()}>Отменить</button></>
@@ -121,7 +138,6 @@ export function CallButton({ conn }: { conn: Connection }) {
           )}
         </div>,
         document.body,
-      )}
-    </>
-  );
+      ),
+  };
 }

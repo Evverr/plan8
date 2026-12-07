@@ -63,7 +63,7 @@ export class Wishes implements WishFeed {
     const me = myId();
     const wishes = [...this.all.entries()].map(([id, m]) => {
       const rx = REACTIONS.map((emoji) => { const w = this.who(m, emoji); return { emoji, n: w?.size ?? 0, mine: !!w?.has(me) }; }).filter((r) => r.n > 0);
-      return { id, text: String(m.get('text') ?? ''), at: Number(m.get('at') ?? 0), by: String(m.get('by') ?? ''), likes: rx.reduce((s, r) => s + r.n, 0), rx, hidden: !!m.get('hid') };
+      return { id, text: String(m.get('text') ?? ''), at: Number(m.get('at') ?? 0), by: String(m.get('by') ?? ''), likes: rx.find((r) => r.emoji === REACTIONS[0])?.n ?? 0, rx, hidden: !!m.get('hid') };
     });
     return wishes.sort((a, b) => (sort === 'likes' ? b.likes - a.likes || b.at - a.at : b.at - a.at));
   }

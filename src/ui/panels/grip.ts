@@ -1,3 +1,4 @@
+import { pointerKind } from '../../device';
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
 export type Edge = 'top' | 'bottom' | 'left' | 'right';
@@ -27,7 +28,7 @@ export function useGrip(ref: RefObject<HTMLElement | null>, grips: Grips) {
   const edgeAt = (e: ReactPointerEvent): Edge | null => {
     const r = ref.current?.getBoundingClientRect();
     if (!r) return null;
-    const z = e.pointerType === 'touch' ? ZONE_FINGER : ZONE, x = e.clientX, y = e.clientY;
+    const z = pointerKind(e.pointerType) === 'touch' ? ZONE_FINGER : ZONE, x = e.clientX, y = e.clientY;
     const across = x >= r.left && x <= r.right, along = y >= r.top && y <= r.bottom;
     const at: Record<Edge, boolean> = {
       top: across && y >= r.top && y - r.top <= z, bottom: across && y <= r.bottom && r.bottom - y <= z,
@@ -58,7 +59,7 @@ export function useGrip(ref: RefObject<HTMLElement | null>, grips: Grips) {
     /** Whether the press took hold of an edge (and the panel shouldn't handle it). */
     onPointerDown(e: ReactPointerEvent): boolean {
       const edge = e.button === 0 ? edgeAt(e) : null;
-      if (!edge || (e.pointerType !== 'touch' && armed.current !== edge)) return false;
+      if (!edge || (pointerKind(e.pointerType) !== 'touch' && armed.current !== edge)) return false;
       const drag = grips[edge]!.start();
       if (!drag) return false;
       e.preventDefault();

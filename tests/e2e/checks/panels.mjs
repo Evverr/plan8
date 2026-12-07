@@ -158,12 +158,12 @@ export const checks = {
     await sleep(350);
     await p.dragEdge('.tools', 'top', 0, 80);
     const moved = (await p.rect('.tools')).t;
-    await p.menu('Интерфейс', 'Пресеты', 'Сохранить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Сохранить пресет');
     await p.cdp('Input.insertText', { text: 'Проверка' });
     await p.click(await p.at('.confirm .btn.primary'));
     await p.reload();
     expect((await p.rect('.tools')).t, 'kept after reload').toBe(moved);
-    await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Компактный');
     await sleep(300);
     const reset = (await p.rect('.tools')).t;
     expect(reset !== moved, 'put back').toBeTruthy();
@@ -172,12 +172,64 @@ export const checks = {
     expect((await p.rect('.tools')).t, 'saved position restored').toBe(moved);
   },
 
+  async 'a saved preset restores settings switches and keeps its check clear of delete'(p) {
+    const open = async () => { await p.menu('Настройки'); await sleep(250); };
+    const switches = () => p.ev(`[...document.querySelectorAll('.settings-row')].map(b => b.getAttribute('aria-checked')).join()`);
+    const flip = () => p.ev(`(() => {
+      const rows = [...document.querySelectorAll('.settings-row')];
+      for (const b of [...rows.slice(0, 4), ...rows.filter(b => /Лазерная указка|Линия в пустоту|Предложить создать элемент/.test(b.textContent))]) b.click();
+    })()`);
+    await open();
+    const before = await switches();
+    await flip();
+    const saved = await switches();
+    expect(saved !== before, 'switches changed').toBe(true);
+    await p.escape();
+    const name = 'Мой длинный пресет для работы';
+    await p.menu('Интерфейс', 'Пресеты', 'Сохранить пресет');
+    await p.cdp('Input.insertText', { text: name });
+    await p.click(await p.at('.confirm .btn.primary'));
+    await sleep(200);
+    await open();
+    await flip();
+    expect(await switches(), 'changed again').toBe(before);
+    await p.escape();
+    await p.menu('Интерфейс', 'Пресеты', name);
+    await p.reload();
+    await open();
+    expect(await switches(), 'saved settings after reload').toBe(saved);
+    await p.escape();
+    await p.submenu('Интерфейс', 'Пресеты');
+    const check = await p.rect('.preset-menu-item.deletable [aria-checked="true"] > .pi');
+    const other = await p.rect('.preset-menu-item:not(.deletable) .task-check > .pi');
+    const remove = await p.rect('.preset-delete');
+    expect(check.r, 'aligned with built-in check').toBe(other.r);
+    expect(remove.r < check.l, 'separate delete target').toBe(true);
+    await p.click(await p.at('.preset-delete'));
+    expect(!!await p.rect('.confirm'), 'delete asks for confirmation').toBe(true);
+  },
+
+  async 'Basic keeps the top bar on the left when the tool rail needs more space'(p) {
+    await p.menu('Интерфейс', 'Пресеты', 'Базовый');
+    const resize = async (height) => {
+      await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(450);
+      const top = await p.rect('.topbar'), rail = await p.rect('.tools');
+      expect(top.l, 'top bar keeps its left margin').toBe(12);
+      expect(rail.t >= top.b + 12, 'rail stays below the bar').toBe(true);
+      return p.rail();
+    };
+    const tall = await resize(1200);
+    expect((await resize(520)).more, 'extra tools under more').toBe(true);
+    expect((await resize(1200)).n, 'tools return').toBe(tall.n);
+  },
+
   async 'reset restores the advanced docked panels after applying Basic'(p) {
     await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await sleep(400);
     expect((await p.rect('.topbar')).t, 'floating').toBe(12);
     expect(!!await p.rect('.labs-rail'), 'additional rail hidden').toBe(false);
-    await p.menu('Интерфейс', 'Пресеты', 'Сбросить панели');
+    await p.menu('Интерфейс', 'Пресеты', 'Компактный');
     await sleep(400);
     expect((await p.rect('.topbar')).t, 'docked again').toBe(0);
     expect(!!await p.rect('.labs-rail'), 'additional rail restored').toBe(true);

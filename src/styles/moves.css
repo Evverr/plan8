@@ -49,8 +49,8 @@
 :root[data-rail="right"] :is(.objects-menu, .board-menu.shape-menu, .tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick, .ink-style) { --in-x: var(--slide); }
 :root[data-labs="left"] :is(.labs-more, .labs-pop) { --in-x: calc(-1 * var(--slide)); }
 /* Rail popups follow the rail that owns their moved icon, not the icon's original panel. */
-:root :is(.labs-pop, .discussion)[data-rail-side="left"] { --in-x: calc(-1 * var(--slide)); --in-y: 0px; }
-:root :is(.labs-pop, .discussion)[data-rail-side="right"] { --in-x: var(--slide); --in-y: 0px; }
+:root :is(.labs-pop, .discussion, .call-pop)[data-rail-side="left"] { --in-x: calc(-1 * var(--slide)); --in-y: 0px; }
+:root :is(.labs-pop, .discussion, .call-pop)[data-rail-side="right"] { --in-x: var(--slide); --in-y: 0px; }
 /* Dropdown menus only fade in. «Панели без сдвига» controls panels, not menus. */
 :is(.board-menu, .tf-menu, .comment-menu, .tile-menu) { --in-x: 0px !important; --in-y: 0px !important; }
 /* The text panel, coming in where the other's going, waits till it's gone (see App); the selection panel

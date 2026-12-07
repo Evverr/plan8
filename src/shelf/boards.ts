@@ -154,6 +154,15 @@ export function placeOf(parent: string | null | undefined, folders: FolderEntry[
   return parent && folders.some((f) => f.id === parent) ? parent : null;
 }
 
+export const MAX_ROOT_FOLDERS = 5;
+
+/** Missing or trashed parents put a folder back on the home shelf. */
+export function rootFolderCount(folders: FolderEntry[]): number {
+  const active = folders.filter(f => !f.trashedAt);
+  const ids = new Set(active.map(f => f.id));
+  return active.filter(f => !f.parent || !ids.has(f.parent)).length;
+}
+
 /** The folders from the top down to this one, itself included. */
 export function pathTo(id: string | null, folders: FolderEntry[]): FolderEntry[] {
   const out: FolderEntry[] = [];

@@ -3,10 +3,10 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, baseWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, itemWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, type Rect } from '../canvas/geometry';
-import { FONTS } from '../canvas/text';
+import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
 import { PanelIcon as Icon, type PanelIconName as IconName } from './PanelIcon';
 import { useSortable } from './sortable';
@@ -14,7 +14,7 @@ import { EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
-import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun, type RunStyle } from '../model/textLinks';
+import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -89,7 +89,6 @@ function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet:
   );
 }
 
-const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 /** Text styles set size and weight together; "Обычный" is the type's own size and weight. */
 const HEADINGS: Array<[string, number]> = [['Заголовок 1', 40], ['Заголовок 2', 30], ['Заголовок 3', 22]];
 const ALIGN_ICONS: Record<TextAlign, IconName> = { left: 'align-left', center: 'align-center', right: 'align-right' };
@@ -194,9 +193,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const set = (patch: Partial<Item>, keepOpen = false) => { editor.setTextStyle(patch); if (!keepOpen) setMenu(null); };
 
   // (A task's for its description, as the card has it by default: Inter 14, on the left; see descLook.)
-  const task = item.type === 'task', baseFont = task ? 'inter' : 'onest';
+  const task = item.type === 'task', baseFont = DEFAULT_FONT;
   const fs = task ? item.dfs ?? 14 : item.fs ?? DEFAULTS[item.type].fs ?? 16;
-  const bold = (item.fw ?? (task ? 400 : baseWeight(item.type))) >= 600;
+  const bold = itemWeight(item) >= 600;
   const heading = HEADINGS.find(([, size]) => size === fs && bold);
   const align = task ? item.ta ?? 'left' : alignOf(item);
   const textColor = hex(item.tc, TEXT_COLORS);
@@ -215,7 +214,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const md = rich && labs.docMd ? rich : null;
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
   const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
-  const partHas = (key: keyof RunStyle, value?: string) => (rich ? key !== 'c' && key !== 'h' && key !== 'l' && key !== 'z' && key !== 'a' && key !== 'o' && key !== 'g' && !!rich[key]
+  type TextToggle = 'b' | 'i' | 'u' | 'x';
+  const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
     : !!picked && runsHave(runsOf(picked), picked.s, picked.e, key, value));
   /** Where the caret is in a document being typed in (or what's picked there). */
   const caretIn = (): Part | null => {
@@ -235,8 +235,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   };
   /** Sets (or takes off) a style on the part picked (as it's picked now); false with none picked (the
    *  whole text's then). */
-  const stylePart = (key: keyof RunStyle, value?: string): boolean => {
-    if (rich && key !== 'h' && key !== 'l' && key !== 'z' && key !== 'a' && key !== 'k' && key !== 'm' && key !== 'd' && key !== 'o' && key !== 'g' && richStyle(key, value)) { setMenu(null); return true; }
+  const stylePart = (key: TextToggle | 'c', value?: string): boolean => {
+    if (rich && richStyle(key, value)) { setMenu(null); return true; }
     const now = item.type === 'page' ? pickedPart(editor, item) : null;
     if (!now) return false;
     const runs = runsOf(now), on = key === 'c' ? value !== undefined : !runsHave(runs, now.s, now.e, key);
@@ -250,7 +250,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     if (rich && richSize(n)) { setMenu(null); return true; }
     const now = caretIn();
     if (!now) return false;
-    editor.board.update(item.id, { text: now.text, rs: setPara(now.text, runsOf(now), now.s, now.e, 'z', n) });
+    editor.board.update(item.id, { text: now.text, rs: now.e > now.s ? setRun(runsOf(now), now.s, now.e, 'fs', true, n) : setPara(now.text, runsOf(now), now.s, now.e, 'z', n) });
     setMenu(null);
     return true;
   };
@@ -285,7 +285,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           <button key={k} className={`tf-item ${(item.ff ?? baseFont) === k ? 'on' : ''}`} style={{ fontFamily: f.css }}
             onClick={() => set({ ff: k === baseFont ? undefined : k })}>{f.label}</button>
         ))}>
-          <Pick value={FONTS[item.ff ?? baseFont]?.label ?? 'Onest'} label="Шрифт" onClick={() => toggle('font')} />
+          <Pick value={FONTS[item.ff ?? baseFont]?.label ?? FONTS[DEFAULT_FONT].label} label="Шрифт" onClick={() => toggle('font')} />
         </Drop></span>,
         gap: <div className="fsep" />,
         style: <span className="sort-wrap"><Drop open={menu === 'style'} menu={<>
@@ -308,15 +308,15 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           <Pick value={level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" onClick={() => toggle('style')} />
         </Drop></span>,
         gap2: <div className="fsep" />,
-        // (In a document being typed in, the paragraphs picked alone: see sizePart.)
-        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={SIZES.map((s) => (
+        // (In a document being typed in, the selected text: see sizePart.)
+        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={FONT_SIZES.map((s) => (
           <button key={s} className={`tf-item num ${s === partSize ? 'on' : ''}`} onClick={() => sizePart(s) || set({ fs: s })}>{s}</button>
         ))}>
           {/* Several picked of different sizes (fs 0): none to show. */}
           <Pick value={partSize ? String(partSize) : '—'} label="Размер" onClick={() => toggle('size')} />
         </Drop></span>,
         gap3: <div className="fsep" />,
-        bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 400 : 700 })} /></span>,
+        bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,
         italic: <span className="sort-wrap"><Btn icon="italic" label="Курсив" on={picked || rich ? partHas('i') : item.fi} onClick={() => stylePart('i') || set({ fi: item.fi ? undefined : true })} /></span>,
         underline: <span className="sort-wrap"><Btn icon="underline" label="Подчёркнутый" on={picked || rich ? partHas('u') : item.fu} onClick={() => stylePart('u') || set({ fu: item.fu ? undefined : true })} /></span>,
         strike: <span className="sort-wrap"><Btn icon="strike" label="Зачёркнутый" on={picked || rich ? partHas('x') : item.fx} onClick={() => stylePart('x') || set({ fx: item.fx ? undefined : true })} /></span>,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { SortHeading } from '../shelf/ShelfSort';
 import { ago } from '../shelf/boards';
 import { readText, writeText } from '../storage';
-import { emojiSrc } from '../emoji/emoji';
 import { PanelIcon } from '../ui/PanelIcon';
 import { REACTIONS } from './overlays';
 import { Wishes, type Wish, type WishFeed, type WishSort } from './wishes';
@@ -33,33 +33,22 @@ function WishMenu({ wishes, w }: { wishes: WishFeed; w: Wish }) {
   );
 }
 
-/** A wish's reactions, as those on the board's items: those put on it, each with how many; and, with the
- *  pointer on the wish, a faint one, all of them coming out with the pointer on it. */
-function WishReactions({ wishes, w }: { wishes: WishFeed; w: Wish }) {
-  const img = (emoji: string) => <img src={emojiSrc(emoji)} alt="" draggable={false} />;
+function WishLike({ wishes, w }: { wishes: WishFeed; w: Wish }) {
+  const mine = w.rx.some((r) => r.emoji === REACTIONS[0] && r.mine);
   return (
-    <div className="wish-rx">
-      {w.rx.map((r) => (
-        <button key={r.emoji} className={`wish-pill ${r.mine ? 'mine' : ''}`} aria-pressed={r.mine} aria-label={`Реакция, ${r.n}`} onClick={() => wishes.react(w.id, r.emoji)}>
-          {img(r.emoji)}<span>{r.n}</span>
-        </button>
-      ))}
-      <span className="wish-react">
-        <span className="wish-react-faint" aria-hidden="true">{img(REACTIONS[0])}</span>
-        <span className="wish-react-all" role="menu" aria-label="Реакции">
-          {REACTIONS.map((emoji) => (
-            <button key={emoji} className="wish-react-btn" role="menuitemcheckbox" aria-checked={!!w.rx.find((r) => r.emoji === emoji)?.mine}
-              aria-label={`Реакция ${emoji}`} onClick={() => wishes.react(w.id, emoji)}>{img(emoji)}</button>
-          ))}
-        </span>
-      </span>
-    </div>
+    <button type="button" className="wish-like" aria-pressed={mine}
+      aria-label={`${mine ? 'Убрать лайк' : 'Поставить лайк'}. Лайков: ${w.likes}`}
+      onClick={() => wishes.react(w.id, REACTIONS[0])}>
+      {w.likes > 0 && <span className="wish-count">{w.likes}</span>}
+      <PanelIcon name="like" />
+    </button>
   );
 }
 
 const SORT_KEY = 'planx-wish-sort';
 /** Wishes on a page; with more, page numbers under them. */
-const PAGE = 25;
+const PAGE = 40;
+const SORT_OPTIONS = [{ id: 'likes', label: 'По лайкам' }, { id: 'new', label: 'По дате' }] as const;
 
 /** "Wishlist" on the shelf page: a wish written in at the top, everyone's below, liked one each. */
 export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mode?: 'wishlist' | 'discussion' } = {}) {
@@ -72,12 +61,13 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   const [sort, setSort] = useState<WishSort>(() => (readText(sortKey) === 'new' ? 'new' : 'likes'));
   useEffect(() => writeText(sortKey, sort), [sort, sortKey]);
   const [page, setPage] = useState(0);
+  const heading = useRef<HTMLDivElement>(null);
   const discussion = mode === 'discussion';
 
   // A new wish is on the first page (by date, at its top).
   const add = () => { wishes.add(text); setText(''); setPage(0); };
   const list = wishes.list(sort), pages = Math.ceil(list.length / PAGE), at = Math.min(page, Math.max(0, pages - 1));
-  const turn = (n: number) => { setPage(n); document.querySelector('.wish-head')?.scrollIntoView({ block: 'start' }); };
+  const turn = (n: number) => { setPage(n); heading.current?.scrollIntoView({ block: 'start' }); };
   return (
     <div className="wishlist">
       <form className="wish-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
@@ -86,23 +76,19 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } }} />
         <button className="btn primary" type="submit" disabled={!text.trim()}>Отправить</button>
       </form>
-      <div className="wish-head">
-        <h2>{discussion ? 'Сообщения' : 'Пожелания'}{list.length ? ` · ${list.length}` : ''}</h2>
-        <select className="shelf-sort" aria-label="Порядок" value={sort} onChange={(e) => { setSort(e.target.value as WishSort); setPage(0); }}>
-          <option value="likes">По реакциям</option>
-          <option value="new">По дате</option>
-        </select>
+      <div className="wish-head" ref={heading}>
+        <SortHeading title={(discussion ? 'Сообщения' : 'Пожелания') + (list.length ? ` · ${list.length}` : '')}
+          label="Сортировка сообщений" options={SORT_OPTIONS} sort={sort}
+          onSort={(value) => { setSort(value); setPage(0); }} />
       </div>
       {!list.length && <p className="wish-empty">{discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
       <ul className="wish-list">
         {list.slice(at * PAGE, (at + 1) * PAGE).map((w) => (
           <li key={w.id} className={`wish ${w.hidden ? 'hidden' : ''}`}>
-            <div className="wish-body">
-              <p>{w.text}</p>
-              <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
-              <WishReactions wishes={wishes} w={w} />
-            </div>
+            <p className="wish-body">{w.text}</p>
             <WishMenu wishes={wishes} w={w} />
+            <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
+            <WishLike wishes={wishes} w={w} />
           </li>
         ))}
       </ul>

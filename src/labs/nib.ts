@@ -1,3 +1,5 @@
+import { darkThemeOn } from './theme';
+import { INK_COLORS, resolveInk } from '../model/types';
 import type { Editor } from '../editor/editor';
 import { flattenPath, samePoint, type PathNode, type Point } from '../canvas/geometry';
 import { drawNodes } from './paths';
@@ -44,6 +46,12 @@ export function nibPress(ed: Editor, w: Point, sp: Point, shift: boolean): void 
   lastClick = { t: twice ? 0 : now, x: sp.x, y: sp.y };
   if (ed.selection.size) ed.setSelection([]);
   if (twice && nodes) { finishNib(ed); return; }
+  // A second tap on the last corner finishes an open path, even after a pause.
+  if (ed.byFinger && nodes && nodes.length >= 2) {
+    const last = ed.toScreen(nodes[nodes.length - 1].p), first = ed.toScreen(nodes[0].p);
+    const d = Math.hypot(sp.x - last.x, sp.y - last.y);
+    if (d <= 16 && d < Math.hypot(sp.x - first.x, sp.y - first.y)) { finishNib(ed); return; }
+  }
   if (closing(ed, sp)) pressing = { index: 0, closing: true, from: sp, dragged: false };
   else {
     const p = snapped(w, shift);
@@ -105,8 +113,10 @@ export function drawNib(ctx: CanvasRenderingContext2D, ed: Editor): void {
   const ahead = pressing ? null : shut ? nodes[0] : sp ? (() => { const p = snapped(ed.toWorld(sp.x, sp.y), shiftDown); return { p, i: p, o: p }; })() : null;
   const s = flattenPath(ahead ? [...nodes, ahead] : nodes, false).map((p) => ed.toScreen(p));
   ctx.save();
-  ctx.strokeStyle = '#4DA3FF';
-  ctx.lineWidth = ed.penStyle('pen').size;
+  const style = ed.penStyle('pen');
+  const color = resolveInk(style.color, darkThemeOn());
+  ctx.strokeStyle = INK_COLORS[color] ?? color;
+  ctx.lineWidth = style.size;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();

@@ -8,7 +8,7 @@ import { fileName, saveFile } from '../files';
 import { navigate } from '../route';
 
 /**
- * The board saved in a file of its own (.plnt) and such a file opened as a new board: "Сохранить доску"
+ * The board saved in a file of its own (.plnt) and such a file opened as a new board: "Сохранить как…"
  * and "Загрузить доску" in the board's menu.
  *
  * The file: "PLANPLNT" (8 bytes), the format's version (1 byte), flags (1 byte, none yet), the length

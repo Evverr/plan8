@@ -1,13 +1,14 @@
+import { popupText } from './popupText';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { clock, MAX_SECONDS, startRecording, type AudioNote, type Recording } from '../canvas/audio';
 import { Glyph } from './glyphs';
 import micIcon from './recorder/mic.svg';
-import crossIcon from './recorder/cross.svg';
+import { PanelHeading } from './PanelHeading';
 
 type State =
   | { kind: 'idle' }
   | { kind: 'starting' }
-  | { kind: 'recording'; rec: Recording; since: number }
+  | { kind: 'recording'; rec: Recording; paused: boolean }
   | { kind: 'saving'; elapsed: number }
   | { kind: 'recorded'; note: AudioNote }
   | { kind: 'error'; message: string };
@@ -35,15 +36,23 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
     try {
       const rec = await startRecording();
       levels.current = Array(METER).fill(0);
-      setState({ kind: 'recording', rec, since: performance.now() });
+      setState({ kind: 'recording', rec, paused: false });
     } catch {
       setState({ kind: 'error', message: 'Нет доступа к микрофону. Разрешите его в настройках браузера и попробуйте снова.' });
     }
   };
+  const togglePause = () => {
+    const s = live.current;
+    if (s.kind !== 'recording') return;
+    if (s.paused) s.rec.resume();
+    else s.rec.pause();
+    setState({ ...s, paused: !s.paused });
+  };
   const stop = async () => {
     const s = live.current;
     if (s.kind !== 'recording') return;
-    setState({ kind: 'saving', elapsed: (performance.now() - s.since) / 1000 });
+    live.current = { kind: 'saving', elapsed: s.rec.elapsed() };
+    setState(live.current);
     try {
       setState({ kind: 'recorded', note: await s.rec.stop() });
     } catch {
@@ -53,20 +62,21 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
 
   // While recording, the meter and the clock move every frame; the limit stops it.
   useEffect(() => {
-    if (state.kind !== 'recording') return;
+    if (state.kind !== 'recording' || state.paused) return;
     let raf = 0, meterFrame = 0;
     const loop = () => {
       if (meterFrame++ % 3 === 0) levels.current = [...levels.current.slice(1), state.rec.level()];
-      if ((performance.now() - state.since) / 1000 >= MAX_SECONDS) { void stop(); return; }
       redraw();
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    const limit = window.setTimeout(() => void stop(), Math.max(0, MAX_SECONDS - state.rec.elapsed()) * 1000);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(limit); };
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const elapsed = state.kind === 'recording' ? (performance.now() - state.since) / 1000 : state.kind === 'saving' ? state.elapsed : 0;
+  const elapsed = state.kind === 'recording' ? state.rec.elapsed() : state.kind === 'saving' ? state.elapsed : 0;
   const recording = state.kind === 'recording' || state.kind === 'saving';
+  const paused = state.kind === 'recording' && state.paused;
   const recorded = state.kind === 'recorded';
   const meter = levels.current.map((level) => Math.max(3, Math.round(level * 19)));
   return (
@@ -74,10 +84,7 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
       style={at
         ? { left: Math.min(Math.max(at.x, 167), innerWidth - 167), top: Math.min(Math.max(at.y, 80), innerHeight - 80), right: 'auto', transform: 'translate(-50%, -50%)' }
         : { left: '50%', top: '50%', right: 'auto', transform: 'translate(-50%, -50%)' }}>
-      <div className="recorder-head">
-        <h3>Аудиозаметка</h3>
-        <button className="rec-close" aria-label="Закрыть" title="Закрыть" onClick={onClose}><img src={crossIcon} alt="" width={24} height={24} /></button>
-      </div>
+      <PanelHeading title="Аудиозаметка" onClose={onClose} />
       {(state.kind === 'idle' || state.kind === 'starting') && (
         <>
           <button className="rec-mic" aria-label="Начать запись" title={`До ${MAX_SECONDS / 60} минут`} disabled={state.kind === 'starting'} onClick={() => void start()}>
@@ -96,23 +103,29 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
             {[...meter].reverse().map((height, i) => <i key={i} style={{ height }} />)}
           </div>
           <div className="rec-clock">{clock(elapsed)}</div>
-          <button className="btn primary danger rec-stop-btn" aria-label="Остановить запись" disabled={state.kind === 'saving'} onClick={() => void stop()}>
-            Остановить
-          </button>
+          <div className="row rec-actions">
+            <button className="btn rec-pause-btn" disabled={state.kind === 'saving'} onClick={togglePause}>
+              <span>{paused ? 'Продолжить' : 'Пауза'}</span>
+              <span aria-hidden="true">Продолжить</span>
+            </button>
+            <button className="btn primary danger rec-stop-btn" disabled={state.kind === 'saving'} onClick={() => void stop()}>
+              Завершить
+            </button>
+          </div>
         </>
       )}
       {state.kind === 'recorded' && (
         <>
           <AudioPreview note={state.note} />
           <div className="row">
-            <button className="btn" onClick={() => void start()}>Заново</button>
+            <button className="btn" onClick={() => setState({ kind: 'idle' })}>Заново</button>
             <button className="btn primary" onClick={() => onAdd(state.note)}>Добавить</button>
           </div>
         </>
       )}
       {state.kind === 'error' && (
         <>
-          <p>{state.message}</p>
+          <p>{popupText(state.message)}</p>
           <div className="row"><button className="btn" onClick={() => void start()}>Попробовать снова</button></div>
         </>
       )}
@@ -136,7 +149,10 @@ function AudioPreview({ note }: { note: AudioNote }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [playing]);
-  useEffect(() => () => audio.current?.pause(), []);
+  useEffect(() => {
+    const player = audio.current;
+    return () => player?.pause();
+  }, []);
 
   const toggle = () => {
     const el = audio.current;

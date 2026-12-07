@@ -1,3 +1,4 @@
+import { popupText } from './popupText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PanelIcon } from './PanelIcon';
 
@@ -20,7 +21,18 @@ export function HintButton({ text, className = '' }: { text: string; className?:
     };
   }, [open]);
   useLayoutEffect(() => {
-    if (open && popRef.current && popRef.current.getBoundingClientRect().top < 8) setBelow(true);
+    const pop = popRef.current;
+    if (!open || !pop) return;
+    const place = () => {
+      pop.style.left = '';
+      const box = pop.getBoundingClientRect();
+      const shift = Math.max(8 - box.left, Math.min(0, window.innerWidth - 8 - box.right));
+      if (shift) pop.style.left = `calc(50% + ${shift}px)`;
+    };
+    place();
+    if (pop.getBoundingClientRect().top < 8) setBelow(true);
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [open]);
   return (
     <div ref={ref} className={'hint-button ' + className} onClick={(e) => e.stopPropagation()}>
@@ -29,8 +41,8 @@ export function HintButton({ text, className = '' }: { text: string; className?:
         <PanelIcon name="question" />
       </button>
       {open && (
-        <div ref={popRef} className={'pop hint-pop ' + (below ? 'below' : '')} role="dialog" aria-label="Подсказка">
-          <p>{text}</p>
+        <div ref={popRef} className={'pop hint-pop message-pop ' + (below ? 'below' : '')} role="dialog" aria-label="Подсказка">
+          <p>{popupText(text)}</p>
           <div className="row"><button type="button" className="btn primary" onClick={close}>Понятно</button></div>
         </div>
       )}

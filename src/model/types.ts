@@ -14,10 +14,12 @@ export interface Item {
   /** Stacking order, higher is drawn on top. */
   z: number;
   text?: string;
+  /** Name saved with the first text on a sticky. Older boards may have no attribution. */
+  stickyAuthor?: string;
   color?: string;
   /** Font size in board units. */
   fs?: number;
-  /** Font weight; unset means the type's own (see baseWeight). */
+  /** Font weight. See itemWeight for defaults and legacy documents. */
   fw?: number;
   /** How the text looks: font (a key of FONTS in canvas/text.ts), italic, underline, strikethrough,
    *  text colour and highlight (keys of TEXT_COLORS and MARK_COLORS, or '#rrggbb'), alignment and list. */
@@ -55,6 +57,13 @@ export interface Item {
   vx?: number[];
   /** An ink line through its points straight, corner to corner ("Перо"), not smoothed. */
   sharp?: boolean;
+  /** Recognized polygon or ellipse: direct grips and a pen-style outline (sc, so, sw). */
+  smartShape?: boolean;
+  smartArrow?: boolean;
+  inkDash?: boolean;
+  inkHeads?: 'start' | 'end' | 'both';
+  /** Origin of open strokes. False distinguishes new pen paths from legacy smart lines. */
+  smartInk?: boolean;
   /** Handles of the curves at a figure's corners (`vx`, in the same box) or a line's points (`pts`, likewise):
    *  in x, y, out x, y for each; none, all sharp. */
   vh?: number[];
@@ -78,6 +87,8 @@ export interface Item {
   so?: number;
   /** Put into a line ("Узел на линии", src/labs): its lines stop a little short of it. */
   joint?: boolean;
+  /** Text inserted from the line menu grows around its centre while attached. */
+  lineLabel?: boolean;
   /** Tables: the colour (as sc) and opacity of the lines down between columns; unset, as sc and so. */
   vc?: string;
   vo?: number;
@@ -132,7 +143,7 @@ export interface Item {
   pm?: number[];
   /** Hidden («Скрыть объект», src/labs): not drawn, but picked as ever (its frame shows it then). */
   hid?: boolean;
-  /** A task without its «ВАЖНОЕ» pill at the right of its top edge («Тег» unticked in its menu). */
+  /** A task without its «ВАЖНОЕ» pill at the right of its top edge («Важное» unticked in its menu). */
   ntag?: boolean;
   /** A task's title on one line («Заголовок в одну строку» ticked in its menu); else up to three. */
   t1?: boolean;
@@ -180,8 +191,7 @@ export interface Item {
   /** A mind map's central topic: its nodes with round ends («Круглые края»): one line, a pill; more, a
    *  card as round as that pill's ends; none with a strip. */
   mrd?: boolean;
-  /** A mind map's central topic: some of its nodes moved by hand, so folding no longer lays out the
-   *  families round what's folded (see regroup); laid out again by «Авторасположение», it does again. */
+  /** Some nodes have been moved by hand since the last automatic layout. */
   mhand?: boolean;
   /** A mind map's central topic: its nodes may be moved by hand («Передвигать вручную»); without, a node
    *  dragged goes only to another family, let go by its own it goes back where it was. */
@@ -198,6 +208,7 @@ export interface Item {
   /** A timeline's months and day numbers grow as the board's zoomed out («Адаптивный текст»; see canvas/timeline.ts). */
   tfa?: boolean;
   /** A folded frame's unfolded size (see model/frame.ts). */
+  frameContrast?: boolean;
   fold?: { w: number; h: number };
   /** Components (see model/components.ts): a frame that's a component; a frame that's an instance of
    *  one (its id); an instance's copy of a component's item: what it's a copy of, the instance it's in,
@@ -253,7 +264,7 @@ export interface Item {
   links?: Array<{ s: number; e: number; url: string }>;
   /** Styles on parts of its text, by character, a document's («Документ»: bold, italic, underlined, struck
    *  through, a colour; see model/textLinks.ts). */
-  rs?: Array<{ s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string }>;
+  rs?: Array<{ s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string }>;
   /** Locked in place: not moved, resized, typed in or deleted (src/labs, "Замок"). */
   lock?: boolean;
   /** Reactions: for each emoji id, who put it, by their browser's id (src/labs, "Реакции"). */
@@ -275,8 +286,10 @@ export const PAGE = { W: 794, H: 1123, LEFT: 113, RIGHT: 57, TOP: 76, BOTTOM: 76
 export const pageMargins = (it: Pick<Item, 'pm'>): { top: number; right: number; bottom: number; left: number } =>
   ({ top: it.pm?.[0] ?? PAGE.TOP, right: it.pm?.[1] ?? PAGE.RIGHT, bottom: it.pm?.[2] ?? PAGE.BOTTOM, left: it.pm?.[3] ?? PAGE.LEFT });
 
-/** Font weight of text left as it was made: plain for text, heavier on stickers and shapes. */
-export const baseWeight = (type: ItemType): number => (type === 'text' || type === 'table' || type === 'page' ? 400 : type === 'sticky' ? 500 : 600);
+/** Preserve explicit document formatting. Other board items use Medium or Bold
+ * without rewriting saved boards that still contain Regular or SemiBold. */
+export const itemWeight = (it: Pick<Item, 'type' | 'fw' | 'inDoc'>): number =>
+  (it.type === 'page' || (it.type === 'table' && !!it.inDoc)) && it.fw !== undefined ? it.fw : (it.fw ?? 500) >= 700 ? 700 : 500;
 /** An ordinary rectangle shape has roomier text on its left and top. Cards built on rectangles
  *  (code blocks and headers) keep their own compact geometry. */
 const ordinaryRectangle = (it: Item): boolean => it.type === 'rect' && !it.code && !it.hd && !it.form && !it.poll && !it.pt;
@@ -288,11 +301,16 @@ export const textPad = (it: Item): number =>
     : it.type === 'ellipse' ? Math.min(it.w, it.h) * 0.15 + 6 : it.type === 'polygon' ? Math.min(it.w, it.h) * 0.22 + 6 : 0;
 /** On the right: as on the left, but a document's sheet's narrower margin. */
 export const textPadR = (it: Item): number => (it.type === 'page' ? pageMargins(it).right : textPad(it));
-/** Room above and below the text: the same as to the sides, but for a central topic (15, not 32), a
- *  table's cells (8, not 16: a row's 40 high) and a document's sheet. */
-export const textPadY = (it: Item): number => (ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it));
-/** Bottom inset mirrors the top, except for a document's own page margins. */
-export const textPadB = (it: Item): number => (it.type === 'page' ? pageMargins(it).bottom : textPadY(it));
+export const STICKY_AUTHOR_PAD = 6, STICKY_AUTHOR_SIZE = 10, STICKY_AUTHOR_LINE = 12;
+const STICKY_AUTHOR_GAP = 3;
+
+/** Reserve the byline for the first keystroke so the caret stays in place.
+ * Existing notes without a recorded author keep their original text layout. */
+export function textPadY(it: Item): number {
+  if (it.type === 'sticky' && (it.stickyAuthor || !it.text?.trim())) return STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE + STICKY_AUTHOR_GAP;
+  return ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it);
+}
+export const textPadB = (it: Item): number => it.type === 'page' ? pageMargins(it).bottom : it.type === 'sticky' ? textPad(it) : textPadY(it);
 export const alignOf = (it: Item): TextAlign => it.ta ?? (it.type === 'text' || it.type === 'table' || it.type === 'mind' || it.type === 'page' ? 'left' : 'center');
 
 /** The board's one colour system: a light fill and its contrasting strong colour, in panel order. */
@@ -313,9 +331,10 @@ export const LIGHT_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key,
 export const STRONG_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key, , strong]) => [key, strong]);
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
+const STICKY_GRAY = '#f9f9f9';
 export const STICKY_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, hex]) =>
   key === 'graphite' ? [STICKY_DEFAULT, STICKY_DEFAULT] :
-  key === 'gray' ? [FRAME_DEFAULT_FILL, FRAME_DEFAULT_FILL] : [key, hex]);
+  key === 'gray' ? [STICKY_GRAY, STICKY_GRAY] : [key, hex]);
 export const LIGHT_COLORS: Record<string, string> = Object.fromEntries(LIGHT_SWATCHES);
 export const STRONG_COLORS: Record<string, string> = Object.fromEntries(STRONG_SWATCHES);
 
@@ -365,6 +384,9 @@ export const FILLS: Record<string, string> = { ...LIGHT_COLORS, none: 'transpare
 export const INK_LIGHT_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, color]) => [`light-${key}`, color]);
 export const INK_STRONG_SWATCHES: Array<[string, string]> = STRONG_SWATCHES.map(([key, color], i) => [i === 0 ? 'ink' : key, color]);
 export const INK_EXTRA_SWATCH: [string, string] = ['light-extra', '#EFEFEF'];
+// The default pen and nib follow the canvas theme. Keep the original nib key readable.
+export const resolveInk = (color: string, dark: boolean) =>
+  (color === 'pen-auto' || color === 'nib-auto') ? (dark ? 'light-gray' : 'ink') : color;
 export const INK_COLORS: Record<string, string> = Object.fromEntries([...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH, ...INK_STRONG_SWATCHES]);
 
 /** Shape outlines use the same ten strong colours; `ink` remains an alias for old boards. */
@@ -374,7 +396,7 @@ export const STROKE_COLORS: Record<string, string> = { ...STRONG_COLORS, ink: ''
 export const ICON_COLORS = STRONG_COLORS;
 
 export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }> = {
-  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 32, text: '', va: 'top' },
+  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 24, text: '', va: 'top' },
   text: { w: 260, h: 26, fs: 20, text: '' },
   rect: { w: 180, h: 110, color: 'blue', fs: 16, text: '', ta: 'left', va: 'top' },
   // (Shapes but the rectangle: their text from the middle, as a sticker's.)
@@ -384,7 +406,7 @@ export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }
   emoji: { w: 27, h: 27 },
   ink: { w: 1, h: 1 },
   image: { w: 200, h: 150 },
-  // (A new one without its «ВАЖНОЕ» pill: «Тег» ticked in its menu shows it.)
+  // (A new one without its «ВАЖНОЕ» pill: «Важное» ticked in its menu shows it.)
   task: { w: 293, h: 52, color: 'blue', fs: 16, text: '', ntag: true },
   table: { w: 360, h: 120, fs: 14 },
   audio: { w: 231, h: 49 },

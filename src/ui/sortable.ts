@@ -5,7 +5,7 @@ import { readJSON, writeJSON } from '../storage';
 import { canRearrange, customizeOn } from '../labs/customize';
 import { layerRoot } from '../labs/sideViewport';
 import { EDGE, horizontalPanelRoom } from '../layout';
-import { PANEL_ORDER_DEFAULTS } from './panels/catalog';
+import { PANEL_ORDER_DEFAULTS, previousRightDefault } from './panels/catalog';
 import { notePanelChange, type ChangeOptions } from './panels/signals';
 import { clearRailInsertHint, domRailDropTarget, showRailInsertHint, type RailDropTarget } from './panels/railDrag';
 import { moveRailItem, railLayoutNow, setRailLayout, syncRailSortableOrder } from './panels/railLayout';
@@ -52,6 +52,7 @@ const MORE_SIZE = 40;
 export function readOrder(storageKey: string, defaults: string[], renames: Record<string, string>): string[] {
   const saved = readJSON<string[]>(storageKey);
   if (!Array.isArray(saved)) return defaults;
+  if (storageKey === 'planx-labs-order' && previousRightDefault(saved)) return defaults;
   // A button added since goes where it is by default: before the next one that was already there.
   const order = saved.map((k) => renames[k] ?? k).filter((k) => defaults.includes(k));
   defaults.forEach((k, i) => {
@@ -408,6 +409,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     const el = moreOpen ? moreZone.current : null;
     if (!el || axis !== 'x') return;
     const parent = ref.current;
+    // End insets vary with the back button, item menu and selected object.
+    if (parent) {
+      const style = getComputedStyle(parent);
+      el.style.paddingInline = `${style.paddingLeft} ${style.paddingRight}`;
+    }
     const panels = [...document.querySelectorAll<HTMLElement>('.bar, .tfmt, .tools, .tools-more, .draw-panel, .more-pop')]
       .filter((p) => p !== el && p !== parent && !p.contains(el) && !p.classList.contains('gone'))
       .map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height);

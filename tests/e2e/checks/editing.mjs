@@ -295,6 +295,37 @@ export const checks = {
     expect(JSON.stringify(await ys()), 'Esc: no last move').toBe(JSON.stringify(typed));
   },
 
+  async 'touch reveals a mind branch ring before folding it'(p) {
+    const point = await p.ev(`(async () => {
+      const e = planx.editor, b = planx.board, m = await import('/src/model/mind.ts');
+      e.cam = { x: 200, y: 180, z: .5 }; e.camChanged();
+      for (const [id, x, parent] of [['root', 0], ['node', 320, 'root'], ['leaf', 640, 'node']])
+        b.add(e.newItem('mind', x, 320, { id, parent, text: id, w: 160, h: 60 }));
+      e.setSelection([]);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const r = e.canvas.getBoundingClientRect(), pt = e.toScreen(m.branchBase(b.get('node'), 'right'));
+      return { x: r.left + pt.x, y: r.top + pt.y };
+    })()`);
+    const touch = (type, pt) => p.cdp('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
+    const tap = async pt => { await touch('touchStart', pt); await touch('touchEnd'); await sleep(120); };
+    const hidden = () => p.ev("planx.editor.hidden().has('leaf')");
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    try {
+      await tap(point);
+      expect(await hidden(), 'first tap keeps children visible').toBe(false);
+      expect(await p.ev('planx.editor.touch.ring'), 'ring remains after release').toBe('ring:node:right');
+      await tap({ x: point.x, y: point.y + 120 });
+      expect(await p.ev('planx.editor.touch.ring'), 'tap elsewhere dismisses').toBe(null);
+      await tap(point);
+      await tap(point);
+      expect(await hidden(), 'second tap folds').toBe(true);
+      await tap(point);
+      expect(await hidden(), 'count unfolds').toBe(false);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
   async 'a box over mind map branches picks the nodes they lead to; a central topic folds each way on its own'(p) {
     await p.make('mind', [600, 400]);
     await p.escape();
@@ -387,7 +418,7 @@ export const checks = {
     expect(await p.ev('planx.editor.selection.size'), 'nothing picked').toBe(0);
   },
 
-  async 'a family folded away, its cousins close up where it was, out again make room; not once the map\'s moved by hand'(p) {
+  async 'folding and unfolding a mind branch preserves every position'(p) {
     await p.ev(`(async () => { const { mindSize } = await import('/src/canvas/text.ts'); const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 0.8 }; e.camChanged();
       const mk = (id, x, y, text, extra = {}) => { const it = e.newItem('mind', x, y, { id, text, ...extra }); Object.assign(it, mindSize(it)); b.add(it); };
       mk('r', 0, 300, 'Тема');
@@ -395,21 +426,16 @@ export const checks = {
       e.setSelection([]); })()`);
     await sleep(300);
     await p.ev(`planx.editor.tidyMind('r')`);
-    const y = (k) => p.ev(`planx.board.get('${k}').y`);
-    const c0 = await y('c0');
-    await p.ev(`planx.editor.setCollapsed('b', 'right', true)`);
-    await sleep(100);
-    const c1 = await y('c0');
-    expect(c1 < c0, `c's family closed up (${c0} → ${c1})`).toBe(true);
-    await p.ev(`planx.editor.setCollapsed('b', 'right', false)`);
-    await sleep(100);
-    expect(await y('c0') > c1, 'out again: room made').toBe(true);
-    // Moved by hand: folding leaves the rest where it is.
-    await p.ev(`planx.board.update('r', { mhand: true })`);
-    const c2 = await y('c0');
-    await p.ev(`planx.editor.setCollapsed('b', 'right', true)`);
-    await sleep(100);
-    expect(await y('c0'), 'moved by hand: left where it was').toBe(c2);
+    const positions = () => p.ev('JSON.stringify(planx.board.list().map(({id,x,y}) => [id,x,y]))');
+    for (const manual of [false, true]) {
+      if (manual) await p.ev("planx.board.update('r', { mhand: true })");
+      const before = await positions();
+      for (const folded of [true, false]) {
+        await p.ev(`planx.editor.setCollapsed('b', 'right', ${folded})`);
+        expect(await p.ev("planx.editor.hidden().has('b0')"), 'branch visibility').toBe(folded);
+        expect(await positions(), 'all nodes stay in place').toBe(before);
+      }
+    }
   },
 
   async 'a click on a folded mind map node\'s count unfolds it and leaves nothing picked'(p) {

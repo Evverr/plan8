@@ -1,3 +1,6 @@
+import { opacityKey, type Paint } from '../editor/opacity';
+import { darkThemeOn } from '../labs/theme';
+import { resolveInk } from '../model/types';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -67,12 +70,10 @@ function Palette({ label, children, icon = 'palette', className = '' }: { label:
   );
 }
 
-type Paint = 'fill' | 'stroke' | 'down' | 'text';
-
 /** Which colours the circles set, fill or outline (a table's lines), or the text's; Shift-click picks
  *  fill and outline both (the text's goes on its own). */
-function usePaint(): [Paint[], (which: Paint, shift: boolean) => void] {
-  const [paint, setPaint] = useState<Paint[]>(['fill']);
+function usePaint(initial: Paint = 'fill'): [Paint[], (which: Paint, shift: boolean) => void] {
+  const [paint, setPaint] = useState<Paint[]>([initial]);
   return [paint, (which, shift) => {
     if (!shift || which === 'text' || paint.includes('text')) setPaint([which]);
     else if (!paint.includes(which)) setPaint([...paint, which]);
@@ -95,7 +96,7 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
 }) {
   const fillLook = !fill ? 'var(--line)' : fill.startsWith('#') ? fill : fill === 'none' ? 'transparent' : FILLS[fill] ?? FILLS.blue;
   const lineLook = (c: string | null | undefined) => !c ? 'var(--line)' : c.startsWith('#') ? c : c === 'none' ? 'transparent'
-    : c === 'ink' ? 'var(--ink)' : STROKE_COLORS[c] || 'var(--shape-stroke)';
+    : c === 'ink' ? 'var(--ink)' : STROKE_COLORS[c] || INK_COLORS[c] || 'var(--shape-stroke)';
   const strokeLook = lineLook(stroke);
   return (
     <>
@@ -160,12 +161,17 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
 }
 
 /** The opacity slider with its percent, after a line; dragging it is one change. */
-function OpacitySlider({ editor, value, onChange }: { editor: Editor; value: number; onChange: (v: number) => void }) {
+function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; value: number; onChange: (v: number) => void; targets?: Paint[] }) {
+  useLayoutEffect(() => {
+    if (!targets) return;
+    editor.opacityTargets = targets;
+    return () => { if (editor.opacityTargets === targets) editor.opacityTargets = undefined; };
+  }, [editor, targets]);
   const pct = Math.round(value * 100);
   return (
     <>
       <div className="sep" />
-      <input type="range" min={0} max={100} value={pct} aria-label="Прозрачность, %" style={{ '--p': `${pct}%` } as React.CSSProperties}
+      <input type="range" min={0} max={100} value={pct} onKeyDown={e => opacityKey(e, v => editor.board.transact(() => onChange(v)))} aria-label="Прозрачность, %" style={{ '--p': `${pct}%` } as React.CSSProperties}
         onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
         onChange={(e) => onChange(Number(e.target.value) / 100)} />
       <span>{pct}%</span>
@@ -175,13 +181,15 @@ function OpacitySlider({ editor, value, onChange }: { editor: Editor; value: num
 
 /** The colours of the selected stickers, shapes, tasks and mind map nodes, and of icons. */
 function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
-  const [paint, pick] = usePaint();
+  const [paint, pick] = usePaint(items.every(i => i.smartShape) ? 'stroke' : 'fill');
   const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon');
   // (A kanban, «Канбан», src/labs: its fill and how opaque only; a «Титул», its icon's colour and how opaque.)
   const strokable = items.filter((i) => (canStroke(i) || i.type === 'mind') && !i.kb && !i.hd), texted = !colorable.every((i) => i.kb || i.hd);
   const get = (id: string) => editor.board.get(id);
   const fill = same(colorable.map(i => i.type === 'mind' ? mindFillKey(i, get) : i.hd ? strongKey(i.color ?? 'blue') : i.color));
-  const stroke = same(strokable.map(i => i.type === 'mind' ? mindStrokeKey(i, get) : i.sc ?? 'gray'));
+  const smart = strokable.filter(i => i.smartShape);
+  const stroke = same(strokable.map(i => i.type === 'mind' ? mindStrokeKey(i, get)
+    : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
   const text = same(colorable.map((i) => i.tc ?? 'ink'));
   const shown = paint.filter((p) => (p !== 'stroke' || strokable.length) && (p !== 'text' || texted)), targets: Paint[] = shown.length ? shown : ['fill'];
   const target = targets.includes('fill') ? 'fill' : targets.includes('stroke') ? 'stroke' : 'text', both = targets.length > 1;
@@ -205,9 +213,30 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
     : [...(mind ? MIND_STROKES : STRONG_SWATCHES), NONE_SWATCH];
   const opacity = Number(same(target === 'fill' ? colorable.map((i) => String(fillOpacity(i))) : target === 'text' ? colorable.map((i) => String(i.to ?? 1))
     : strokable.map((i) => String(i.sc === 'none' ? 0 : i.so ?? 1))) ?? 1);
-  const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => i.color ?? 'ink'));
+  const darkInk = darkThemeOn();
+  const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => resolveInk(i.color ?? 'ink', darkInk)));
   const lines = inks.filter(i => i.sharp);
   const inkOpacity = <OpacitySlider editor={editor} value={Number(same(inks.map((i) => String(i.fo ?? (i.hl ? MARKER_OPACITY : 1)))) ?? 1)} onChange={(v) => editor.setOpacity('icon', v)} />;
+  if (items.length && items.every(i => i.type === 'frame')) {
+    const light = same(items.map(i => i.frameContrast ? undefined : i.color ?? 'gray'));
+    const strong = same(items.map(i => i.frameContrast ? i.color : undefined));
+    const alpha = Number(same(items.map(i => String(fillOpacity(i)))) ?? 1);
+    return (
+      <Palette label="Цвет" className="ink-palette-pop">
+        <div className="ink-palette-rows">
+          <div className="ink-palette-row">
+            <Swatches editor={editor} swatches={[...LIGHT_SWATCHES, NONE_SWATCH]} current={light}
+              onPick={c => editor.setColor(c)} label="Светлый фрейм" noneLabel="Без заливки" showCustom={false} />
+          </div>
+          <div className="ink-palette-row">
+            <Swatches editor={editor} swatches={STRONG_SWATCHES} current={strong ?? (light?.startsWith('#') ? light : null)}
+              onPick={c => editor.setColor(c, !c.startsWith('#'))} label="Контрастный фрейм" noneLabel="" />
+          </div>
+        </div>
+        <OpacitySlider editor={editor} targets={['fill']} value={alpha} onChange={v => editor.setOpacity('fill', v)} />
+      </Palette>
+    );
+  }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
     <Palette label="Цвет" className={inks.length > 0 ? 'ink-palette-pop' : ''}>
@@ -216,7 +245,8 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
         {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={fill} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
         <Swatches editor={editor} swatches={swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
           label={target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />
-        <OpacitySlider editor={editor} value={opacity} onChange={(v) => targets.forEach((t) => t !== 'down' && editor.setOpacity(t, v))} />
+        {target === 'stroke' && smart.length > 0 && <PenWidth editor={editor} lines={smart} />}
+        <OpacitySlider editor={editor} targets={targets} value={opacity} onChange={(v) => targets.forEach((t) => t !== 'down' && editor.setOpacity(t, v))} />
       </>}
       {/* Icons and drawings: their colour, any too, and how see-through. */}
       {colorable.length > 0 && icons.length > 0 && <div className="sep" />}
@@ -277,7 +307,7 @@ function TableColors({ editor, table, cells }: { editor: Editor; table: Item; ce
         down={down} downLabel="Вертикальные линии" />
       <Swatches editor={editor} swatches={swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(down)} onPick={setColor}
         label={target === 'fill' ? 'Цвет ячеек' : 'Цвет линий'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без линий'} />
-      <OpacitySlider editor={editor} value={opacity} onChange={(v) => {
+      <OpacitySlider editor={editor} targets={paint} value={opacity} onChange={(v) => {
         if (paint.includes('fill')) editor.setCellOpacity(v);
         if (paint.includes('stroke')) editor.setTableLines({ so: v });
         if (paint.includes('down')) editor.setTableLines({ vo: v });
@@ -544,7 +574,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         // A layer up or down past what it lies over (as Ctrl+↑, Ctrl+↓), not to the very top or bottom.
         front: items.length > 0 ? btn('to-front', 'На слой выше', () => editor.shiftZ(1)) : undefined,
         back: items.length > 0 ? btn('to-back', 'На слой ниже', () => editor.shiftZ(-1)) : undefined,
-        duplicate: items.length > 0 ? btn('duplicate', 'Дублировать (Ctrl+D)', () => editor.duplicate()) : undefined,
+        duplicate: editor.tool !== 'smart' && items.length > 0 ? btn('duplicate', 'Дублировать (Ctrl+D)', () => editor.duplicate()) : undefined,
         // Features on trial (src/labs), while they're switched on.
         // A group (a frame, not a timeline, a kanban, nor a component's copy): an arrow folding it into a bar, or
         // unfolding it.

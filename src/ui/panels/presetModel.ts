@@ -1,3 +1,5 @@
+import { SETTINGS_LABS, defaultLabOn } from '../../labs/labs';
+import { defaultDarkTheme } from '../../labs/theme';
 import type { PanelSize } from './size';
 import {
   BUILTIN_PANEL_PRESET_IDS,
@@ -24,6 +26,8 @@ export interface PanelSnapshot {
   glass: boolean;
   docked: boolean;
   rightPanel: boolean;
+  /** Absent on built-in and legacy layouts. Only recorded switches are restored. */
+  settings?: Record<string, boolean>;
   numbers: Record<string, number | null>;
   orders: Record<string, string[]>;
   rails: RailLayout;
@@ -37,7 +41,7 @@ export interface UserPanelPreset {
 
 export interface BuiltinPanelPreset {
   id: typeof BUILTIN_PANEL_PRESET_IDS[number];
-  name: 'Продвинутый' | 'Базовый';
+  name: 'Компактный' | 'Базовый';
   snapshot: PanelSnapshot;
 }
 
@@ -90,9 +94,16 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
 
   const orders = defaultOrders();
   Object.entries(PANEL_ORDER_DEFAULTS).forEach(([key, defaults]) => {
-    orders[key] = uniqueKnown(rawOrders?.[key], defaults);
+    const saved = rawOrders?.[key];
+    const order = key === 'planx-order-zoom' && Array.isArray(saved)
+      ? saved.map(id => id === 'help' ? 'comment' : id) : saved;
+    orders[key] = uniqueKnown(order, defaults);
   });
 
+  const rawSettings = record(input?.settings);
+  const settings = rawSettings && Object.fromEntries(
+    Object.entries(rawSettings).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+  );
   const rails = normalizeRailLayout(rawRails, { left: DEFAULT_LEFT_RAIL, right: DEFAULT_RIGHT_RAIL });
 
   return {
@@ -101,24 +112,35 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
     glass: typeof input?.glass === 'boolean' ? input.glass : true,
     docked: typeof input?.docked === 'boolean' ? input.docked : true,
     rightPanel: typeof input?.rightPanel === 'boolean' ? input.rightPanel : true,
+    ...(settings && { settings }),
     numbers,
     orders,
     rails,
   };
 }
 
-const advancedSnapshot = normalizePanelSnapshot(null);
+const settings = {
+  dark: defaultDarkTheme,
+  darkPanels: false,
+  zoomWithKey: false,
+  hideComments: false,
+  ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, defaultLabOn(id)])),
+};
+const advancedSnapshot = normalizePanelSnapshot({ settings });
 
 export const ADVANCED_PRESET: BuiltinPanelPreset = {
   id: 'advanced',
-  name: 'Продвинутый',
+  name: 'Компактный',
   snapshot: advancedSnapshot,
 };
 
 export const BASIC_PRESET: BuiltinPanelPreset = {
   id: 'basic',
   name: 'Базовый',
-  snapshot: { ...normalizePanelSnapshot(advancedSnapshot), size: 'l', glass: false, docked: false, rightPanel: false },
+  snapshot: normalizePanelSnapshot({
+    settings, size: 'l', glass: false, docked: false, rightPanel: false,
+    numbers: { 'planx-topbar-priority': 1 },
+  }),
 };
 
 const foldedName = (name: string) => name.trim().toLocaleLowerCase('ru-RU');
@@ -135,10 +157,20 @@ export function parsePanelPresetFile(value: unknown): PanelPresetFile {
   if (!input || input.version !== PANEL_PRESET_VERSION || !Array.isArray(input.custom)) return emptyPresetFile();
 
   const ids = new Set<string>(), names = new Set<string>(), custom: UserPanelPreset[] = [];
+  // Keep older user presets whose name now belongs to the built-in compact layout.
+  const taken = new Set(input.custom.map(entry => record(entry)?.name).filter((n): n is string => typeof n === 'string').map(foldedName));
   input.custom.forEach((entry) => {
     const item = record(entry);
     if (!item || typeof item.id !== 'string' || typeof item.name !== 'string') return;
-    const id = item.id.trim(), name = item.name.trim(), folded = foldedName(name);
+    const id = item.id.trim();
+    let name = item.name.trim();
+    if (foldedName(name) === foldedName(ADVANCED_PRESET.name)) {
+      let n = 2;
+      while (taken.has(foldedName(`${name} (${n})`))) n++;
+      name = `${name} (${n})`;
+      taken.add(foldedName(name));
+    }
+    const folded = foldedName(name);
     if (!id || !name || name.length > PANEL_PRESET_NAME_MAX || isReservedPresetName(name) || ids.has(id) || names.has(folded)) return;
     ids.add(id);
     names.add(folded);

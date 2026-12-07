@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import type { Editor } from '../editor/editor';
 import { alignOf, TEXT_COLORS, textPad, textPadB, textPadR, textPadY, type Item } from '../model/types';
 import { fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
-import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, frameStrokeColor, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
+import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, lightFrameTitle, frameStrokeColor, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
 import { center, instanceBounds } from '../canvas/geometry';
 import { COMPONENT_COLOR } from '../model/components';
 import { descLook, oneLineTitle, TASK_FONT, taskFieldBox } from '../canvas/task';
@@ -21,7 +21,7 @@ let frameMeasure: CanvasRenderingContext2D | null = null;
 const frameTextWidth = (text: string): number => {
   frameMeasure ??= document.createElement('canvas').getContext('2d');
   if (!frameMeasure) return text.length * 8;
-  frameMeasure.font = font(FRAME_TITLE_FS, 600);
+  frameMeasure.font = font(FRAME_TITLE_FS, 500);
   return frameMeasure.measureText(text).width;
 };
 
@@ -35,8 +35,9 @@ const frameTitleColor = (item: Item): string => {
 };
 
 const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): void => {
-  el.style.width = '1px';
-  el.style.width = `${Math.min(maxWidth, Math.max(pad * 2, el.scrollWidth))}px`;
+  const scale = parseFloat(el.style.fontSize) / FRAME_TITLE_FS;
+  const text = frameTextWidth(el.value) * scale;
+  el.style.width = `${Math.min(maxWidth, Math.ceil(text + 2 * pad + 1))}px`;
 };
 
 /**
@@ -61,7 +62,6 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
     // A task's part: its description, a subtask, or its title.
     const cell = editor.editingCell;
     el.value = ((item.type === 'task' || item.hd) && cell === 0 ? item.desc : item.type === 'task' && cell ? item.subs?.[cell - 1]?.t : item.text) ?? '';
-    if (plainFrame) fitFrameTitle(el, frameTitleMaxWidth(item, z), titlePad);
     if (code) setLiveCode(id, el.value);
     el.focus();
     if (editor.editCaret === 'end') el.setSelectionRange(el.value.length, el.value.length);
@@ -105,6 +105,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
   const named = isFrame && !folded && (item.inst || item.comp) ? instanceBounds(item, editor.board.list()) : null;
   const plainFrame = isFrame && !folded && !named;
   const titleBox = plainFrame ? frameTitleBox(item, frameTextWidth(item.text ?? ''), z) : null;
+  const lightTitle = plainFrame ? lightFrameTitle(item, parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fill-dim')) || 1) : null;
   const titleColor = plainFrame ? frameTitleColor(item) : null;
   const titleScale = plainFrame ? frameTitleScale(z) : 1, titlePad = FRAME_TITLE_PAD * titleScale;
   // A task: its title, description or a subtask, where the card has it (see canvas/task.ts).
@@ -136,6 +137,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
     const el = ref.current;
     if (!el) return;
     let top = 0;
+    if (plainFrame) fitFrameTitle(el, frameTitleMaxWidth(item, z), titlePad);
     if (code) el.style.height = `${Math.max(0, item.h - CODE_TOP - CODE_BOTTOM)}px`;
     else if (field) el.style.height = `${sub && oneLineTitle(item) ? field.h : fieldHeight(el.value)}px`;
     else if (item.type !== 'text' && !isFrame) {
@@ -166,12 +168,15 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
         transform: `scale(${z})`,
         fontSize: fs,
         lineHeight: plainFrame ? `${FRAME_TITLE_H * titleScale}px` : isFrame ? '26px' : code ? CODE_LINE : LINE_HEIGHT,
-        fontWeight: isFrame ? 600 : code ? 400 : fontOf(item).weight,
+        fontWeight: isFrame || code ? 500 : fontOf(item).weight,
         ...(named && { color: COMPONENT_COLOR }),
         ...(plainFrame && titleColor && {
-          color: isDark(titleColor) ? '#FFFFFF' : TEXT_COLORS.graphite,
-          background: titleColor,
+          color: lightTitle?.text ?? (isDark(titleColor) ? '#FFFFFF' : TEXT_COLORS.graphite),
+          background: lightTitle?.background ?? titleColor,
+          ...(lightTitle && { boxShadow: 'inset 0 0 0 1px ' + lightTitle.border }),
           boxSizing: 'border-box',
+          // Transparent sides keep the inset even when a long title scrolls to the caret.
+          borderInline: `${titlePad}px solid transparent`,
           whiteSpace: 'pre',
           overflowWrap: 'normal',
         }),
@@ -182,7 +187,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
           textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
           color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id)) || undefined,
         }),
-        padding: plainFrame ? `0 ${titlePad}px` : isFrame ? '0 4px' : 0,
+        padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
         ...(code && { color: 'transparent', caretColor: '#E6E7EC', whiteSpace: 'pre', overflowWrap: 'normal', tabSize: 2 }),
         ...(field && { fontFamily: FONTS[field.family ?? TASK_FONT].css, fontWeight: field.weight, fontStyle: undefined, textAlign: 'left', textDecoration: undefined, color: 'var(--ink)',
           // (Its title on one line, or wrapping as drawn, «Заголовок задачи в три строки».)
@@ -219,7 +224,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
       onInput={(e) => {
         if (code) { setLiveCode(id, e.currentTarget.value); editor.previewText(id, e.currentTarget.value); editor.requestRender(); return; }
         if (plainFrame) { fitFrameTitle(e.currentTarget, frameTitleMaxWidth(item, z), titlePad); return; }
-        if (item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
+        if (item.type === 'sticky' || item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
         if (field) {
           if (!sub || !oneLineTitle(item)) e.currentTarget.style.height = `${fieldHeight(e.currentTarget.value)}px`;
         } else if (item.type !== 'text' && !isFrame) {
@@ -272,6 +277,10 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
           commit();
           const it = editor.board.get(id);
           if (cell && typed && it) editor.startEditing(id, addSub(editor.board, it, cell - 1) + 1, 'end');
+        } else if (editor.lineDraft?.id === id && e.key === 'Escape') {
+          e.preventDefault();
+          e.currentTarget.value = '';
+          commit();
         } else if (e.key === 'Escape' || (e.key === 'Enter' && (isFrame || item.tie))) {
           // (A header tied to a kanban or timeline: a line of title, Enter done with it.)
           e.preventDefault();

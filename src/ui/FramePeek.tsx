@@ -14,13 +14,14 @@ const MAX_W = 0.86, MAX_H = 0.8, HEAD = 56;
 /**
  * A look into a folded frame (opened by its magnifier, through the "planx:peek" event): the frame
  * as it is unfolded, with all it holds, in a popup over the dimmed board, as on the board (its title row
- * on the board's colour, as much room under it as over it). It only shows; Esc, the cross or a click
+ * on the board's colour, as much room under it as over it). It can unfold the frame. Esc, the cross or a click
  * beside it closes it.
  */
 export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
   const [id, setId] = useState<string | null>(null);
   const [, redraw] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const zoom = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const open = (e: Event) => setId((e as CustomEvent<string>).detail);
     window.addEventListener('planx:peek', open);
@@ -55,6 +56,7 @@ export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
     c.height = Math.round(h * dpr);
     const ctx = c.getContext('2d'), scene = editor.peekScene(id, w, h, dpr, 24, HEAD + 24);
     if (ctx && scene) drawScene(ctx, scene);
+    if (zoom.current) zoom.current.textContent = scene ? Math.round(scene.cam.z * 100) + '%' : '';
   });
   useEffect(() => { if (id && !f) setId(null); }, [id, f]);
   if (!id || !f) return null;
@@ -65,6 +67,11 @@ export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
       <div className="peek" role="dialog" aria-label={title}>
         <div className="peek-head">
           <span className="peek-title">{title}</span>
+          <span ref={zoom} className="peek-zoom" title="Масштаб предпросмотра" />
+          {f.fold && <button className="btn" onClick={() => {
+            editor.setFolded(id, false);
+            setId(null);
+          }}>Развернуть</button>}
           <button className="ib" title="Закрыть" aria-label="Закрыть" onClick={() => setId(null)}><PanelIcon name="cross" /></button>
         </div>
         <canvas ref={canvas} style={{ width: w, height: h }} />

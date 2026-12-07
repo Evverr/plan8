@@ -1,19 +1,25 @@
+import { opacityKey } from '../editor/opacity';
+import { NumberField } from '../ui/NumberField';
+import { device } from '../device';
+import { penWidth, restyleLine } from '../labs/paths';
 import { PenWidth } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
+import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { center, hitItem, hitLink, starRound } from '../canvas/geometry';
 import { linkInTextAt } from '../canvas/renderer';
-import { alignOf, baseWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
-import { fitHeight, FONTS } from '../canvas/text';
+import { alignOf, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
+import { fitHeight, DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, MIND_STROKES, fillOpacity, mindFillKey, mindFillPatch, mindStrokeKey, mindWays } from '../model/mind';
-import { Glyph } from '../ui/glyphs';
 import { ColorPicker } from '../ui/ColorPicker';
-import { Switch } from '../ui/BoardMenu';
+import { BoardVisibilityRows, Switch } from '../ui/BoardMenu';
 import { copyItemLink } from './itemLink';
+import { insertLineText } from './linkJoint';
 import { labOn } from './labs';
+import { zoomToItems } from './zoomKeys';
 import { attachPageSwipe, holdMenu } from './pageSwipe';
 import { TL_FONTS, TL_STEPS, tlLeast } from '../canvas/timeline';
 import { startTidy } from './tidy';
@@ -22,7 +28,7 @@ import { frameColorPatch } from '../model/frame';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { x: number; y: number; w: Point; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect }
+interface Open { x: number; y: number; w: Point; commentAt?: Point; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement }
 
 /** Opened from a panel low on the screen, it goes above the panel. */
 const rising = (panel: DOMRect) => panel.top > innerHeight / 2;
@@ -38,7 +44,7 @@ export function ItemMenuButton({ className }: { className: string }) {
   const on = useSyncExternalStore(subscribeShown, () => menuShown);
   return (
     <button className={`${className} item-menu ${on ? 'on' : ''}`} title="Действия" aria-label="Действия" aria-expanded={on} data-nosort
-      onClick={(e) => window.dispatchEvent(new CustomEvent('planx:item-menu', { detail: e.currentTarget.closest('.bar, .tfmt')!.getBoundingClientRect() }))}>
+      onClick={(e) => window.dispatchEvent(new CustomEvent('planx:item-menu', { detail: e.currentTarget }))}>
       <PanelIcon name="more-vertical" />
     </button>
   );
@@ -46,13 +52,10 @@ export function ItemMenuButton({ className }: { className: string }) {
 
 /**
  * "Меню по правому клику": a right click on the board opens a menu there, as the board menu looks.
- * On the empty board: zoom to 100%, and paste (with something copied). On an item (picked by it,
- * unless it's picked already): copy, move down or up, make a component of it, delete; on a link,
- * the way to it first; the parameters of each picked (an instance's, of what's in it) in a popup in
- * its place: colour, opacity, rounding.
+ * Right-click paste uses the pointer position. The panel menu uses the usual paste offset.
  * Esc, a press elsewhere or a scroll closes it.
  */
-export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (text: string) => void }) {
+export function ContextMenu({ editor }: { editor: Editor }) {
   const [at, setAt] = useState<Open | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -67,7 +70,14 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
       const canvas = editor.canvas;
       if (!canvas || e.target !== canvas || !labOn('contextMenu')) return;
       e.preventDefault();
-      if (editor.looking) return;
+      if (editor.looking || editor.touch.heldForSelection) return;
+      // Android can request the menu before the selection hold finishes.
+      // Show it on release only if the finger neither panned nor started a selection.
+      const gesture = editor.gesture;
+      if (gesture?.type === 'pan' && gesture.tap) {
+        gesture.deferredMenu = () => open(e);
+        return;
+      }
       // Pressed on a «Документ» of several pages: not till the button's let go unswiped («Листать документ правой кнопкой»).
       if (holdMenu(() => open(e))) return;
       const r = canvas.getBoundingClientRect(), w = editor.toWorld(e.clientX - r.left, e.clientY - r.top);
@@ -96,7 +106,7 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
       // On a link (in text, or the item's own): the way to it first.
       const own = id ? hit?.url : picked.length === 1 ? picked[0].url : undefined;
       const url = labOn('textLink') ? linkInTextAt(w) ?? own ?? null : null;
-      setAt({ x: e.clientX, y: e.clientY, w: !id && picked.length ? center(picked[0]) : w, url, board: !id && !picked.length, params: false });
+      setAt({ x: e.clientX, y: e.clientY, w, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
     };
     // From its button on a panel: the same menu, by the panel, closed again by it. What's being typed
     // in is what it's for; the typing, and so the text panel, goes on till a row's pressed.
@@ -106,9 +116,12 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
       if (typing && !editor.selection.has(typing)) editor.setSelection([typing]);
       const it = editor.selectedItems()[0], link = !it ? editor.selectedLinks()[0] : undefined;
       if (!it && !link) return;
-      const from = (e as CustomEvent<DOMRect>).detail, w = it ? center(it) : editor.toWorld(from.x, from.y);
+      const trigger = (e as CustomEvent<HTMLButtonElement>).detail;
+      const button = trigger.getBoundingClientRect();
+      const from = trigger.closest('.more-pop, .bar, .tfmt')?.getBoundingClientRect() ?? button;
+      const w = it ? center(it) : editor.toWorld(from.x, from.y);
       placed.current = null;
-      setAt({ x: from.right, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from });
+      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger });
     };
     window.addEventListener('contextmenu', open);
     window.addEventListener('planx:item-menu', fromPanel);
@@ -134,20 +147,23 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
     const el = ref.current;
     if (!el || !at) return;
     if (placed.current) { el.style.left = `${placed.current.left}px`; el.style.top = `${placed.current.top}px`; return; }
-    // By its panel: level with its right end, above it or below; again as it takes another size (as
-    // wide as its rows, it does as their font comes in).
+    // Centre on the ellipsis, keeping the vertical gap relative to the panel edge.
     if (at.from) {
-      const from = at.from, place = () => {
+      const fallback = at.from, place = () => {
         // (Not once it's been dragged elsewhere by its top.)
         if (placed.current) return;
+        const button = at.trigger?.getBoundingClientRect();
+        const x = button?.width ? button.left + button.width / 2 : at.x;
+        const from = (button?.width && at.trigger?.closest('.more-pop, .bar, .tfmt')?.getBoundingClientRect()) || fallback;
         const gap = 8, h = el.offsetHeight;
-        el.style.left = `${Math.max(gap, Math.min(innerWidth - gap - el.offsetWidth, from.right - el.offsetWidth))}px`;
+        el.style.left = `${Math.max(gap, Math.min(innerWidth - gap - el.offsetWidth, x - el.offsetWidth / 2))}px`;
         el.style.top = `${Math.max(gap, Math.min(innerHeight - gap - h, rising(from) ? from.top - gap - h : from.bottom + gap))}px`;
       };
       place();
       const sized = new ResizeObserver(place);
       sized.observe(el);
-      return () => sized.disconnect();
+      window.addEventListener('resize', place);
+      return () => { sized.disconnect(); window.removeEventListener('resize', place); };
     }
     el.style.left = `${Math.max(8, at.x + el.offsetWidth > innerWidth - 8 ? at.x - el.offsetWidth : at.x)}px`;
     el.style.top = `${Math.max(8, Math.min(at.y, innerHeight - 8 - el.offsetHeight))}px`;
@@ -176,23 +192,54 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
   const comes = at.from && rising(at.from) ? { '--in-y': '8px' } as React.CSSProperties : undefined;
   const gripBar = <div className="params-grip" onPointerDown={grip} title="Перетащить" aria-hidden="true" />;
   const run = (fn: () => void) => () => { fn(); setAt(null); };
-  const row = (icon: string, label: string, fn: () => void) => (
+  const shortcuts: Record<string, string> = {
+    'Комментарий': 'C',
+    'Сделать компонентом': device.apple ? '⇧⌘K' : 'Ctrl+Shift+K',
+    'Копировать стиль': device.apple ? '⌥⌘C' : 'Ctrl+Alt+C',
+    'Вставить стиль': device.apple ? '⌥⌘V' : 'Ctrl+Alt+V',
+    'Копировать': device.apple ? '⌘C' : 'Ctrl+C',
+    'Вставить': device.apple ? '⌘V' : 'Ctrl+V',
+    'Удалить': device.apple ? '⌫' : 'Del',
+    'Переименовать': device.apple ? '↩' : 'Enter',
+    'Показать всё': labOn('zoomKeys') ? '1' : device.apple ? '⇧1' : 'Shift+1',
+    'Масштаб 100%': labOn('zoomKeys') ? '2' : '3',
+  };
+  const row = (label: string, fn: () => void, disabled = false) => (
     <div className="menu-item">
-      <button className={`menu-row ${label === 'Удалить' ? 'danger' : ''}`} role="menuitem" onClick={fn}>
-        <Glyph id={icon} className="menu-icon" />
+      <button className={`menu-row ${label === 'Удалить' ? 'danger' : ''}`} role="menuitem" disabled={disabled} onClick={fn}>
         <span>{label}</span>
+        {shortcuts[label] && <kbd className="menu-shortcut" aria-hidden="true" data-keys={shortcuts[label]} />}
       </button>
     </div>
   );
+  const paste = editor.hasClipboard() && row('Вставить', run(() => {
+    if (at.from) editor.paste();
+    else editor.paste(0, at.w);
+  }));
+  const style = at.params || at.board ? null : styleActions(editor);
+  const styleRows = style && <>
+    {row('Копировать стиль', () => { style.copy?.(); setAt(null); }, !style.copy)}
+    {style.paste && row('Вставить стиль', run(style.paste))}
+  </>;
+  const parameters = <>
+    <div className="menu-line" />
+    {row('Параметры', () => setAt({ ...at, params: true }))}
+  </>;
   const link = at.link ? editor.board.getLink(at.link) : undefined;
   if (link) {
     return (
-      <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : ''}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
+      <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
-          {row('settings-l', 'Параметры', () => setAt({ ...at, params: true }))}
-          <div className="menu-line" />
-          {row('trashcan', 'Удалить', run(() => editor.deleteSelection()))}
+          {labOn('linkJoint') && editor.selection.size === 1 && <>
+            {row('Вставить текст', run(() => insertLineText(editor, link)))}
+            {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
+            <div className="menu-line" />
+          </>}
+          {paste}
+          {styleRows}
+          {row('Удалить', run(() => editor.deleteSelection()))}
+          {parameters}
         </>}
       </div>
     );
@@ -219,50 +266,50 @@ export function ContextMenu({ editor, onToast }: { editor: Editor; onToast: (tex
     );
   }
   return (
-    <div ref={ref} className="board-menu context-menu" role="menu" aria-label={at.board ? 'Доска' : 'Действия с выделенным'} style={comes} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} className="board-menu context-menu plain" role="menu" aria-label={at.board ? 'Доска' : 'Действия с выделенным'} style={comes} onContextMenu={(e) => e.preventDefault()}>
       {at.board ? <>
-        {row('glasses', 'Масштаб 100%', run(() => {
+        {row('Показать всё', run(() => zoomToItems(editor, 'all')))}
+        {row('Масштаб 100%', run(() => {
           // The point clicked stays where it is.
           const r = editor.canvas!.getBoundingClientRect(), sx = at.x - r.left, sy = at.y - r.top;
           editor.zoomAt(sx, sy, 1 / editor.cam.z);
         }))}
-        {editor.hasClipboard() && row('note', 'Вставить', run(() => editor.paste(0, at.w)))}
-        {labOn('comments') && row('message', 'Комментарий', run(() => startComment(at.w)))}
+        {paste}
+        {labOn('comments') && row('Комментарий', run(() => startComment(at.w)))}
+        <div className="menu-line" />
+        <BoardVisibilityRows />
       </> : <>
         {at.url && <>
-          {row('link', 'Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
-          <div className="menu-line" />
-        </>}
-        {params.length > 0 && <>
-          {row('settings-l', 'Параметры', () => setAt({ ...at, params: true }))}
+          {row('Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
           <div className="menu-line" />
         </>}
         {labOn('comments') && <>
-          {row('message', 'Комментарий', run(() => startComment(at.w, editor.selectedItems()[0])))}
+          {row('Комментарий', run(() => startComment(at.commentAt ?? at.w, editor.selectedItems()[0])))}
           <div className="menu-line" />
         </>}
         {/* A frame or a component (not a timeline, kanban or instance: theirs is named elsewhere): its title typed in at once. */}
         {/* (An instance: its component's name, without going into changing it.) */}
-        {one?.type === 'frame' && !one.tl && !one.kb && !one.inst?.startsWith('@') && row('edit-l', 'Переименовать', run(() => editor.startEditing(one.id, null, 'all')))}
+        {one?.type === 'frame' && !one.tl && !one.kb && !one.inst?.startsWith('@') && row('Переименовать', run(() => editor.startEditing(one.id, null, 'all')))}
         {/* «Документ» (src/labs): its name over it, as a title over a kanban (no icon, grey), typed in at once;
             one there already, typed in again. */}
-        {one?.type === 'page' && labOn('docPage') && row('edit-l', 'Название документа', run(() => editor.nameDocument(one.id)))}
+        {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.nameDocument(one.id)))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
-        {one && labOn('itemLinks') && row('link', 'Ссылка на объект', run(() => void copyItemLink(one.id)))}
-        {row('copy', 'Скопировать', run(() => { if (editor.copy()) onToast('Скопировано. Вставить: Ctrl+V или правым кликом'); }))}
-        {row('arrow-top-l', 'Переместить вверх', run(() => editor.shiftZ(1)))}
-        {row('arrow-down-l', 'Переместить вниз', run(() => editor.shiftZ(-1)))}
+        {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
+        {row('Копировать', run(() => editor.copy()))}
+        {paste}
+        {styleRows}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
-        {!(editor.selection.size === 1 && (one?.comp || inOne?.inst)) && row('component', 'Сделать компонентом', run(() => editor.makeComponent()))}
-        {editInst && row('edit-l', 'Редактировать компонент', run(() => editor.editComponentAt(editInst)))}
-        {toObjects && row('package', 'Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
-        {tidy && row('apps', 'Авторасположение', run(() => { if (tidyMind) editor.tidyMind(tidyMind); else startTidy(editor); editor.requestRender(); }))}
+        {editor.canMakeComponent() && row('Сделать компонентом', run(() => editor.makeComponent()))}
+        {editInst && row('Редактировать компонент', run(() => editor.editComponentAt(editInst)))}
+        {toObjects && row('Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
+        {tidy && row('Авторасположение', run(() => { if (tidyMind) editor.tidyMind(tidyMind); else startTidy(editor); editor.requestRender(); }))}
         {/* «Скрыть объект» (src/labs): out of sight, or (all of them hidden) in sight again. */}
         {labOn('hideItem') && editor.selectedItems().length > 0 && (editor.selectedItems().every((i) => i.hid)
-          ? row('crossed-eye', 'Показать объект', run(() => editor.setHidden(false)))
-          : row('crossed-eye', 'Скрыть объект', run(() => editor.setHidden(true))))}
+          ? row('Показать объект', run(() => editor.setHidden(false)))
+          : row('Скрыть объект', run(() => editor.setHidden(true))))}
         <div className="menu-line" />
-        {row('trashcan', 'Удалить', run(() => editor.deleteSelection()))}
+        {row('Удалить', run(() => editor.deleteSelection()))}
+        {params.length > 0 && parameters}
       </>}
     </div>
   );
@@ -315,9 +362,21 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
           {btn('line-straight', 'Прямая', l.style === 'straight', () => styled('straight'))}
         </div>
       </div>
+      <LineOptions dash={!!l.dash} start={start} end={end} heads={heads}
+        toggleDash={() => set({ dash: l.dash ? undefined : true })} />
+    </div>
+  );
+}
+
+function LineOptions({ dash, start, end, heads, toggleDash }: {
+  dash: boolean; start: boolean; end: boolean;
+  heads: (start: boolean, end: boolean) => void; toggleDash: () => void;
+}) {
+  return (
+    <>
       <div className="menu-item">
-        <button className="menu-row" role="menuitemcheckbox" aria-checked={!!l.dash} onClick={() => set({ dash: l.dash ? undefined : true })}>
-          <span>Пунктир</span><Switch on={!!l.dash} />
+        <button className="menu-row" role="menuitemcheckbox" aria-checked={dash} onClick={() => toggleDash()}>
+          <span>Пунктир</span><Switch on={dash} />
         </button>
       </div>
       <div className="menu-item">
@@ -330,7 +389,7 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
           <span>Стрелка в конце</span><Switch on={end} />
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -376,9 +435,9 @@ function restyle(it: Item, patch: Partial<Item>): Partial<Item> {
 }
 
 /** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
-export function ColorRow({ editor, label, colors, current, none, twoRows, opacity, onColor, onOpacity }: {
+export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, onColor, onOpacity }: {
   editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
-  twoRows?: boolean; opacity: number; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
+  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
 }) {
   const [picking, setPicking] = useState(false);
   const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
@@ -410,17 +469,20 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, opacit
           onClick={() => setPicking(!picking)} />
       </div>
       {picking && <ColorPicker value={custom ?? (current && colors[current]?.startsWith('#') ? colors[current] : STRONG_COLORS.graphite)} onChange={onColor} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} at={spot} box={box} />}
-      <div className="params-opacity">
-        <input type="range" min={0} max={100} value={pct} aria-label={`${label}: непрозрачность, %`} style={{ '--p': `${pct}%` } as React.CSSProperties}
-          onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
-          onChange={(e) => onOpacity(Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100)} />
-        <i>{pct}%</i>
+      <div className={penWidth ? "pen-controls" : undefined}>
+        <div className="params-opacity">
+          {penWidth && <span>Прозрачность</span>}
+          <input type="range" min={0} max={100} value={pct} onKeyDown={e => opacityKey(e, onOpacity)} aria-label={penWidth ? 'Прозрачность, %' : `${label}: непрозрачность, %`} style={{ '--p': `${pct}%` } as React.CSSProperties}
+            onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
+            onChange={(e) => onOpacity(Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100)} />
+          {penWidth ? <span>{pct}%</span> : <i>{pct}%</i>}
+        </div>
+        {penWidth && <div className="params-opacity">{penWidth}</div>}
       </div>
     </div>
   );
 }
 
-const SIZES = [10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 
 /** A central topic's parameters' tabs: «Цвет» and «Конфигурация». */
 function MindTabs({ tab, setTab }: { tab: 'color' | 'ways'; setTab: (t: 'color' | 'ways') => void }) {
@@ -488,7 +550,7 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
   const fill = it.type === 'mind' ? mindFillKey(it, get) : it.hd ? (it.color === 'ink' ? 'graphite' : it.color ?? 'blue') : it.color ?? (it.type === 'frame' ? 'gray' : undefined);
   const stroke = it.type === 'mind' ? mindStrokeKey(it, get) : it.sc ?? 'gray';
   const own = it.type === 'icon' ? ICON_COLORS : it.type === 'ink' ? INK_COLORS : null;
-  const fs = it.fs ?? DEFAULTS[it.type].fs ?? 16, bold = (it.fw ?? baseWeight(it.type)) >= 600, align = alignOf(it);
+  const fs = it.fs ?? DEFAULTS[it.type].fs ?? 16, bold = itemWeight(it) >= 600, align = alignOf(it);
   const text = (patch: Partial<Item>) => set(restyle(it, patch));
   // A timeline: its step, and the size of its months and day numbers (or growing as it's zoomed out).
   if (it.tl) return (
@@ -532,13 +594,23 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
         onColor={(c) => set({ sc: c === 'gray' && it.type !== 'mind' ? undefined : c, ...(it.sc === 'none' && c !== 'none' && { so: undefined }) })}
         onOpacity={(v) => set({ so: v, ...(it.sc === 'none' && v !== 0 && { sc: undefined }) })} />}
       {own && <ColorRow editor={editor} label="Цвет" colors={own} current={it.type === 'icon' && (!it.color || it.color === 'ink') ? 'graphite' : it.color ?? 'ink'} opacity={it.fo ?? 1} twoRows={it.type === 'ink'}
+        penWidth={it.type === 'ink' && it.sharp ? <PenWidth editor={editor} lines={[it]} set={set} /> : undefined}
         onColor={(c) => set({ color: c })} onOpacity={(v) => set({ fo: v })} />}
-      {it.type === 'ink' && it.sharp && <div className="params-row"><PenWidth editor={editor} lines={[it]} set={set} /></div>}
+      {it.type === 'ink' && it.sharp && (
+        <LineOptions dash={!!it.inkDash}
+          start={it.inkHeads === 'start' || it.inkHeads === 'both'}
+          end={!!it.smartArrow || it.inkHeads === 'end' || it.inkHeads === 'both'}
+          toggleDash={() => set({ inkDash: it.inkDash ? undefined : true })}
+          heads={(start, end) => set({
+            ...(it.smartArrow ? restyleLine(it, penWidth(it)) : {}),
+            inkHeads: start && end ? 'both' : start ? 'start' : end ? 'end' : undefined,
+          })} />
+      )}
       {!canFill && !own && !texted && (
         <div className="params-group">
           <div className="params-label">Непрозрачность</div>
           <div className="params-opacity">
-            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} aria-label="Непрозрачность, %" style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
+            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label="Непрозрачность, %" style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
               onChange={(e) => set({ fo: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} />
             <i>{Math.round((it.fo ?? 1) * 100)}%</i>
           </div>
@@ -548,15 +620,16 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
         <div className="params-group">
           <div className="params-label">Текст</div>
           <div className="params-text">
-            <select aria-label="Шрифт" value={it.ff ?? 'onest'} onChange={(e) => text({ ff: e.target.value === 'onest' ? undefined : e.target.value })}>
+            <span className="select-field"><select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
-            </select>
-            <select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
-              {[...new Set([...SIZES, fs])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+            </select></span>
+            <span className="select-field"><select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
+              {!FONT_SIZES.includes(fs) && <option hidden disabled value={fs}>{fs}</option>}
+              {FONT_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+            </select></span>
           </div>
           <div className="params-text">
-            {toggle('bold', 'Жирный', bold, { fw: bold ? 400 : 700 })}
+            {toggle('bold', 'Жирный', bold, { fw: bold ? 500 : 700 })}
             {toggle('italic', 'Курсив', !!it.fi, { fi: it.fi ? undefined : true })}
             {toggle('underline', 'Подчёркнутый', !!it.fu, { fu: it.fu ? undefined : true })}
             {toggle('strike', 'Зачёркнутый', !!it.fx, { fx: it.fx ? undefined : true })}
@@ -576,11 +649,8 @@ function ItemParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch
       {(it.type === 'rect' || it.type === 'polygon') && (
         <div className="params-group params-inline">
           <div className="params-label">Скругление</div>
-          <span className="menu-input">
-            <input type="number" min={0} max={200} step={1} value={it.rad ?? (it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0)} aria-label="Скругление углов"
-              onChange={(e) => set({ rad: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })} />
-            <i>px</i>
-          </span>
+          <NumberField smart={editor.tool === 'smart'} label="Скругление углов" min={0} max={200} unit="px" value={it.rad ?? (it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0)}
+            onChange={rad => set({ rad })} />
         </div>
       )}
     </>

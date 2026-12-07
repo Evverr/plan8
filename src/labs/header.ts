@@ -1,7 +1,7 @@
 import type { Item } from '../model/types';
 import type { Board } from '../model/board';
 import type { Point, Rect } from '../canvas/geometry';
-import { font, LINE_HEIGHT, textBlockHeight, wrapText } from '../canvas/text';
+import { DEFAULT_FONT, font, LINE_HEIGHT, textBlockHeight, wrapText } from '../canvas/text';
 import { labOn } from './labs';
 
 /**
@@ -18,10 +18,10 @@ export const HEADER_DESC = 'Здесь идет описание заголов�
 /** Its parts, as Женя's component: the icon at its top left, the title and the description right of it. */
 const ICON = 36, ICON_Y = -4, TEXT_X = 40, TITLE_FS = 24, TITLE_Y = 1, DESC_GAP = 2, DESC_FS = 20;
 /** Tied to a kanban, timeline or table: smaller, its icon and title, the title semibold. */
-const TIED = { icon: 30, iconX: 2, iconY: -4, textX: 36, fs: 18, weight: 600 };
+const TIED = { icon: 30, iconX: 2, iconY: -4, textX: 36, fs: 18, weight: 500 };
 /** A document's name over it («Название документа»): a tied one with no icon (`icon` 'none'), its title alone,
  *  regular, 6 in from its corner and 2 higher than a kanban's (see tiedAt), no «…». */
-const NAMED = { ...TIED, icon: 0, iconX: 0, textX: 6, weight: 400 };
+const NAMED = { ...TIED, icon: 0, iconX: 0, textX: 6, weight: 500 };
 export const DOC_NAME_ICON = 'none';
 const sizes = (it: Item) => (it.tie ? (it.icon === DOC_NAME_ICON ? NAMED : TIED) : { icon: ICON, iconX: 0, iconY: ICON_Y, textX: TEXT_X, fs: TITLE_FS, weight: 700 });
 export const HEADER_W = TEXT_X + 620;
@@ -115,7 +115,7 @@ export function moreBox(it: Item): Rect | null {
 /** Where a part's typed in (null its title, 0 its description), for the text overlay. */
 export function headerFieldBox(it: Item, cell: number | null): Rect & { fs: number; weight: number; family: string } {
   const l = headerLayout(it), r = cell === 0 ? l.desc : l.title;
-  return { x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h, fs: cell === 0 ? DESC_FS : l.fs, weight: cell === 0 ? 400 : l.weight, family: 'onest' };
+  return { x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h, fs: cell === 0 ? DESC_FS : l.fs, weight: cell === 0 ? 500 : l.weight, family: DEFAULT_FONT };
 }
 
 /** Draws it: its icon by `icon`, its title and description in `ink`, but the part being typed in (`cell`). */
@@ -153,7 +153,7 @@ export function drawHeader(ctx: CanvasRenderingContext2D, it: Item, ink: string,
     wrapText(text, r.w, (t) => ctx.measureText(t).width).forEach((line, i) => ctx.fillText(line, it.x + r.x, it.y + r.y + lh * i + lh / 2));
   };
   if (cell !== null) lines(it.text ?? '', l.title, l.fs, l.weight);
-  if (cell !== 0 && !it.tie) lines(it.desc ?? '', l.desc, DESC_FS, 400);
+  if (cell !== 0 && !it.tie) lines(it.desc ?? '', l.desc, DESC_FS, 500);
   // Its «…» («Троеточие у титула»), but while its title's typed in.
   const more = cell === null ? null : moreBox(it);
   if (more) icon(MORE_ICON, it.x + more.x, it.y + more.y, MORE);

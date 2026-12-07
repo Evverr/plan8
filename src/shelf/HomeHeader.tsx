@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
 import { navigate } from '../route';
-import searchIcon from './assets/search.svg';
 import menuIcon from './assets/menu.svg';
 import planLogo from './assets/plan-logo.svg';
 import planLogoDark from './assets/plan-logo-dark.svg';
@@ -12,6 +11,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
   onHome: () => void; feedback: boolean; trashEnabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const focusOnOpen = useRef(false);
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   // The home background is plain now; clear a previously selected pattern during hot reload too.
   useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
@@ -24,15 +24,18 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
   }, [searchRef]);
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    // A touch can blur a button before its click, with no next focus target.
+    const outside = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
     const close = () => setOpen(false);
     window.addEventListener('pointerdown', outside);
+    window.addEventListener('focusin', outside);
     window.addEventListener('keydown', escape);
     window.addEventListener('popstate', close);
-    wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    if (focusOnOpen.current) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     return () => {
       window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('focusin', outside);
       window.removeEventListener('keydown', escape);
       window.removeEventListener('popstate', close);
     };
@@ -50,13 +53,20 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
       <div className="shelf-tools">
         <div className="shelf-search">
           <input ref={searchRef} type="search" aria-label="Найти доску или папку" value={query} onChange={(e) => onQuery(e.target.value)} />
-          {query && <button className="shelf-search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+          {query && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
-          <img src={searchIcon} alt="" />
+          <span className="search-lens" aria-hidden="true" />
         </div>
-        <div className="home-menu-wrap" ref={wrap} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
+        <div className="home-menu-wrap" ref={wrap}>
           <button ref={trigger} className="home-menu-button" aria-label="Меню" title="Меню" aria-expanded={open} aria-haspopup="menu"
-            onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); } }}><img src={menuIcon} alt="" /></button>
+            onClick={(e) => { focusOnOpen.current = e.detail === 0; setOpen(!open); }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              focusOnOpen.current = true;
+              if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+              else setOpen(true);
+            }}><img src={menuIcon} alt="" /></button>
           {open && <div className="home-menu board-menu" role="menu" aria-label="Главное меню" onKeyDown={(e) => {
             const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > .menu-item > button'));
             const index = items.indexOf(document.activeElement as HTMLButtonElement);

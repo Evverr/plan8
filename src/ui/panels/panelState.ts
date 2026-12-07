@@ -1,4 +1,9 @@
+import { darkThemeOn, setDarkTheme } from '../../labs/theme';
+import { darkPanelsOn, setDarkPanels } from '../../labs/darkPanels';
+import { zoomsWithKey, setZoomsWithKey } from '../../labs/wheelZoom';
+import { SETTINGS_LABS, labOn, setLabs } from '../../labs/labs';
 import { glassOn, setGlass } from '../../labs/glass';
+import { commentsHidden, setCommentsHidden } from '../../labs/commentVisibility';
 import { rightPanelOn, setRightPanel } from '../../labs/rightPanel';
 import { applyPanelOrders, panelOrders } from '../sortable';
 import { panelsDocked, setPanelsDocked } from './dock';
@@ -17,6 +22,8 @@ export interface PanelStateAdapters {
   setDocked(value: boolean, options?: ChangeOptions): void;
   rightPanel(): boolean;
   setRightPanel(value: boolean, options?: ChangeOptions): void;
+  settings(): PanelSnapshot['settings'];
+  setSettings(values: Record<string, boolean>, options: ChangeOptions): void;
   numbers(): Record<string, number | null>;
   setNumbers(value: Record<string, number | null>, options?: ChangeOptions): void;
   orders(): Record<string, string[]>;
@@ -45,12 +52,14 @@ export function createPanelRuntime(adapters: PanelStateAdapters): PanelRuntime {
       glass: adapters.glass(),
       docked: adapters.docked(),
       rightPanel: adapters.rightPanel(),
+      settings: adapters.settings(),
       numbers: { ...adapters.numbers() },
       orders: cloneOrders(adapters.orders()),
       rails: cloneRails(adapters.rails()),
     }),
     apply(snapshot) {
       const options = { source: 'preset' } as const;
+      if (snapshot.settings) adapters.setSettings(snapshot.settings, options);
       // A hidden target rail must exist before its assigned items are restored.
       adapters.setRightPanel(snapshot.rightPanel, options);
       adapters.setSize(snapshot.size, options);
@@ -74,6 +83,21 @@ const productionAdapters: PanelStateAdapters = {
   setDocked: setPanelsDocked,
   rightPanel: rightPanelOn,
   setRightPanel,
+  settings: () => ({
+    dark: darkThemeOn(),
+    darkPanels: darkPanelsOn(),
+    zoomWithKey: zoomsWithKey(),
+    hideComments: commentsHidden(),
+    ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, labOn(id)])),
+  }),
+  setSettings(values, options) {
+    if (typeof values.hideComments === 'boolean') setCommentsHidden(values.hideComments, options);
+    if (typeof values.dark === 'boolean') setDarkTheme(values.dark, options);
+    if (typeof values.darkPanels === 'boolean') setDarkPanels(values.darkPanels, options);
+    if (typeof values.zoomWithKey === 'boolean') setZoomsWithKey(values.zoomWithKey, options);
+    setLabs(SETTINGS_LABS.filter(({ id }) => typeof values[id] === 'boolean')
+      .map(({ id }) => [id, values[id]]), options);
+  },
   numbers: panelNumbers,
   setNumbers: applyPanelNumbers,
   orders: panelOrders,

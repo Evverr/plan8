@@ -49,23 +49,20 @@ export function freeArea(W: number, H: number, at: { left: number; top: number }
 /** What a wheel or trackpad turn does: scroll the board by (dx, dy), or zoom by a factor. With
  *  `zoomByKey` (see labs/wheelZoom.ts) the wheel zooms with Cmd or Ctrl and scrolls without. */
 export function wheelMove(e: WheelEvent, cam: Camera, zoomByKey = false): { pan: [number, number] } | { zoom: number } {
-  const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
-  if (zoomByKey) {
-    if (e.shiftKey) return { pan: [e.deltaX || e.deltaY, 0] };
-    if (e.ctrlKey && !mouseWheel) return { zoom: Math.exp(-e.deltaY * 0.004) };
-    if (!e.metaKey && !e.ctrlKey) return { pan: [e.deltaX, e.deltaY] };
-    const step = mouseWheel ? Math.sign(e.deltaY) * WHEEL_STEP : (e.deltaY / 100) * WHEEL_STEP;
-    return { zoom: (cam.z - step) / cam.z };
+  // Browsers expose both devices as wheel events. Chromium reports precise
+  // trackpad deltas at 3 legacy units per pixel, including fast vertical swipes.
+  const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  const precise = legacy !== undefined && Math.abs(legacy + 3 * e.deltaY) < 1;
+  const wheel = e.deltaMode !== 0 || (!precise && e.deltaX === 0 &&
+    (legacy ? Math.abs(legacy) % 120 === 0 : Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50));
+  if (!wheel) {
+    if (e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
+    return { pan: [e.deltaX, e.deltaY] };
   }
-  // Cmd + wheel scrolls up and down, Shift + wheel sideways; a sideways swipe moves sideways.
-  if (e.metaKey) return { pan: [e.deltaX, e.deltaY] };
   if (e.shiftKey) return { pan: [e.deltaX || e.deltaY, 0] };
-  // A trackpad pinch (it comes as Ctrl + wheel) zooms with the fingers.
-  if (e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return { pan: [e.deltaX, 0] };
-  // The wheel zooms linearly: every notch adds or takes the same WHEEL_STEP, a smooth wheel as much per 100px.
-  const step = mouseWheel ? Math.sign(e.deltaY) * WHEEL_STEP : (e.deltaY / 100) * WHEEL_STEP;
-  return { zoom: (cam.z - step) / cam.z };
+  if (!zoomByKey && e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
+  if (zoomByKey ? !e.metaKey && !e.ctrlKey : e.metaKey) return { pan: [e.deltaX, e.deltaY] };
+  return { zoom: (cam.z - Math.sign(e.deltaY) * WHEEL_STEP) / cam.z };
 }
 
 /** The camera that shows `r` in the middle of the screen, at most `fill` of it across, zoomed in no

@@ -1,10 +1,13 @@
-import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
-import { hitItem, type Point } from '../canvas/geometry';
+import { hitItem, hugsContents, instanceBounds, type Point } from '../canvas/geometry';
 import { Glyph } from '../ui/glyphs';
 import { ago } from '../shelf/boards';
 import { addComment, catOf, comments, mine, onComments, pinAt, removeComment, updateComment, type Comment, type Note } from './comments';
 import { myId } from './labs';
+import { useCommentsHidden } from './commentVisibility';
+import { layersVersion, subscribeLayers } from './layers';
+import { zoomShows, zoomSize } from './zoomFade';
 
 /** A new comment being written: where, and on what. */
 interface Draft { at: Point; on?: string }
@@ -16,15 +19,23 @@ interface Draft { at: Point; on?: string }
  */
 export function CommentsLayer({ editor, name }: { editor: Editor; name: string }) {
   const board = editor.board;
+  const hidden = useCommentsHidden();
   useSyncExternalStore(editor.subscribeUI, editor.getUI);
   useSyncExternalStore(board.subscribe, board.getVersion);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onComments(board, redraw), [board]);
   const [open, setOpen] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  // Keep previous targets mounted while their outlines fade out.
+  const [outlines, setOutlines] = useState<{ id: string; active: boolean }[]>([]);
+  const highlight = (id?: string, active = true) => setOutlines(previous => {
+    const fading = previous.filter(o => o.id !== id).map(o => ({ ...o, active: false }));
+    return id ? [...fading, { id, active }] : fading;
+  });
   // A pin just dragged: the click that ends it doesn't open it.
   const dragged = useRef(false);
 
+  useEffect(() => { if (hidden) setOpen(null); }, [hidden]);
   useEffect(() => {
     const start = (e: Event) => { const d = (e as CustomEvent<Draft>).detail; setOpen(null); setDraft(d); };
     window.addEventListener('planx:comment', start);
@@ -39,42 +50,74 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key); };
   }, [open, draft]);
 
+  useSyncExternalStore(subscribeLayers, layersVersion);
+  const shown = editor.shown();
+  const visibleIds = useMemo(() => new Set(shown.map(item => item.id)), [shown]);
   const canvas = editor.canvas?.getBoundingClientRect();
-  if (!canvas) return null;
+  if (!canvas || (hidden && !draft && !open)) return null;
   /** A pin taken and moved (more than a twitch): it follows the pointer, and let go, it's pinned there,
    *  on the item there if any. A click without moving opens it. */
   const grab = (e: React.PointerEvent, c: Comment, at: Point) => {
     if (e.button !== 0) return;
     const from = { x: e.clientX, y: e.clientY }, off = { x: e.clientX - at.x, y: e.clientY - at.y };
     const pointAt = (ev: PointerEvent) => editor.toWorld(ev.clientX - off.x - canvas.left, ev.clientY - off.y - canvas.top);
+    let hoveredId: string | undefined;
     const move = (ev: PointerEvent) => {
       if (!dragged.current && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 4) return;
       dragged.current = true;
       const w = pointAt(ev);
+      const id = hitItem(editor.shown(), w, editor.cam.z)?.id;
+      if (id !== hoveredId) {
+        hoveredId = id;
+        highlight(id);
+      }
       updateComment(board, c.id, { on: undefined, dx: undefined, dy: undefined, x: Math.round(w.x), y: Math.round(w.y) });
     };
-    const up = (ev: PointerEvent) => {
+    const finish = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', finish);
+      if (hoveredId) highlight();
+    };
+    const up = (ev: PointerEvent) => {
+      finish();
       if (!dragged.current) return;
       const w = pointAt(ev), on = hitItem(editor.shown(), w, editor.cam.z);
       updateComment(board, c.id, on ? { on: on.id, dx: Math.round(w.x - on.x), dy: Math.round(w.y - on.y), x: Math.round(w.x), y: Math.round(w.y) } : { x: Math.round(w.x), y: Math.round(w.y) });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', finish);
   };
   const get = (id: string) => board.get(id);
   const screen = (p: Point) => { const s = editor.toScreen(p); return { x: canvas.left + s.x, y: canvas.top + s.y }; };
-  const list = comments(board), opened = list.find((c) => c.id === open);
-  const card = (p: Point) => ({ left: Math.min(p.x + 44, innerWidth - 300), top: Math.max(8, Math.min(p.y - 40, innerHeight - 260)) });
+  // In hidden mode only the newly posted comment stays visible until its card closes.
+  const list = comments(board).filter(c => (!hidden || c.id === open) && (!c.on || visibleIds.has(c.on)));
+  const opened = list.find((c) => c.id === open);
+  const scale = zoomSize('comments', editor.cam.z);
+  const visible = zoomShows('comments', editor.cam.z);
+  const pinStyle = (p: Point) => ({ left: p.x, top: p.y, transform: `translateY(-100%) scale(${scale})` });
+  const card = (p: Point) => ({ left: Math.min(p.x + 32 * scale + 12, innerWidth - 300), top: Math.max(8, Math.min(p.y - 32 * scale - 8, innerHeight - 260)) });
 
   return (
-    <div className="comments-layer">
+    <div className="comments-layer" data-pins-hidden={!visible}>
+      {outlines.map(({ id, active }) => {
+        const target = get(id);
+        if (!target || !visibleIds.has(id)) return null;
+        const bounds = hugsContents(target) ? instanceBounds(target, editor.shown()) : target;
+        const corner = screen(bounds);
+        return (
+          <div key={id} className={active ? 'comment-attach' : 'comment-attach fading'} aria-hidden="true"
+            style={{ left: corner.x, top: corner.y, width: bounds.w * editor.cam.z, height: bounds.h * editor.cam.z,
+              transform: target.rot && !hugsContents(target) ? `rotate(${target.rot}deg)` : undefined }}
+            onAnimationEnd={() => setOutlines(rows => rows.filter(o => o.id !== id || o.active))} />
+        );
+      })}
       {list.map((c) => {
         const p = screen(pinAt(c, get));
         if (p.x < -40 || p.y < -40 || p.x > innerWidth + 40 || p.y > innerHeight + 40) return null;
         return (
-          <button key={c.id} className={`comment-pin ${open === c.id ? 'on' : ''}`} style={{ left: p.x, top: p.y }} title={c.by}
+          <button key={c.id} className={`comment-pin ${open === c.id ? 'on' : ''}`} style={pinStyle(p)} disabled={!visible} title={c.by}
             aria-label={`Комментарий: ${c.by}`} onPointerDown={(e) => grab(e, c, p)}
             onClick={() => { if (dragged.current) { dragged.current = false; return; } setDraft(null); setOpen(open === c.id ? null : c.id); }}>
             <img src={catOf(c)} alt="" draggable={false} />
@@ -82,15 +125,16 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
           </button>
         );
       })}
-      {draft && (() => {
+      {draft && (!draft.on || visibleIds.has(draft.on)) && (() => {
         const p = screen(draft.at);
         return (
           <>
-            <span className="comment-pin ghost" style={{ left: p.x, top: p.y }} aria-hidden="true" />
+            <span className="comment-pin ghost" style={pinStyle(p)} aria-hidden="true" />
             <div className="comment-card" style={card(p)} role="dialog" aria-label="Новый комментарий">
               <Writer placeholder="Комментарий" action="Отправить" onCancel={() => setDraft(null)} onSend={(text) => {
                 const on = draft.on ? board.get(draft.on) : undefined;
                 setOpen(addComment(board, draft.at, on, text, name));
+                if (on) highlight(on.id, false);
                 setDraft(null);
               }} />
             </div>
@@ -149,11 +193,15 @@ function Entry({ note, solved, onSolved, onEdit, onDelete }: {
         )}
         {mine(note) && (
           <span className="comment-more-wrap">
-            <button className="comment-more" title="Ещё" aria-label="Ещё" onClick={() => setMenu(!menu)}><Glyph id="more-l" /></button>
+            <button className="comment-more" title="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Glyph id="more-l" /></button>
             {menu && (
-              <span className="comment-menu" role="menu">
-                <button role="menuitem" onClick={() => { setMenu(false); setEditing(true); }}>Изменить</button>
-                <button role="menuitem" onClick={() => { setMenu(false); onDelete(); }}>Удалить</button>
+              <span className="board-menu plain comment-menu" role="menu">
+                <span className="menu-item">
+                  <button className="menu-row" role="menuitem" onClick={() => { setMenu(false); setEditing(true); }}><span>Изменить</span></button>
+                </span>
+                <span className="menu-item">
+                  <button className="menu-row danger" role="menuitem" onClick={() => { setMenu(false); onDelete(); }}><span>Удалить</span></button>
+                </span>
               </span>
             )}
           </span>

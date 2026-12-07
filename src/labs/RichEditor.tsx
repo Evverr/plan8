@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { fontOf, FONTS } from '../canvas/text';
+import { fontOf, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { remapLinks, setRun, type TextRun } from '../model/textLinks';
-import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
+import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setEmptyEditor, setLivePages, showPage, textArea } from './docPage';
 import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
@@ -111,13 +111,59 @@ export function richHeading(level: number): boolean {
   return true;
 }
 
-/** The paragraphs what's picked is in given their own size of text (px), the rest as they are. */
+/** Keep paragraph sizing for a caret or a whole paragraph. Partial selections
+ * wrap only the selected characters, preserving links and other inline styles. */
 export function richSize(size: number): boolean {
   if (!restore() || !active) return false;
-  for (const p of pickedParagraphs()) {
+  const sel = getSelection();
+  if (!sel?.rangeCount) return false;
+  const range = sel.getRangeAt(0);
+  const parts: Range[] = [];
+  const root = active.el;
+  const paragraphs = [...root.childNodes].some(n => n.nodeType === Node.TEXT_NODE) ? [root] : pickedParagraphs();
+  for (const p of paragraphs) {
+    if (p.classList.contains('rich-obj')) continue;
+    const walk = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    const selected: Range[] = [];
+    let length = 0;
+    for (let t = walk.nextNode(); t && !range.collapsed; t = walk.nextNode()) {
+      if (!range.intersectsNode(t)) continue;
+      const start = t === range.startContainer ? range.startOffset : 0;
+      const end = t === range.endContainer ? range.endOffset : t.textContent!.length;
+      if (end <= start) continue;
+      const part = document.createRange();
+      part.setStart(t, start);
+      part.setEnd(t, end);
+      selected.push(part);
+      length += end - start;
+    }
+    if (!range.collapsed && (length < p.textContent!.length || p === root)) {
+      parts.push(...selected);
+      continue;
+    }
+    if (p === root) continue;
+    for (const span of p.querySelectorAll<HTMLElement>('[data-inline-size]')) {
+      span.style.removeProperty('font-size');
+      delete span.dataset.inlineSize;
+    }
     p.dataset.z = String(size);
-    p.setAttribute('style', headingStyle(Number(p.dataset.h) || 0, active.fs, p === active.el.firstElementChild, size, p.dataset.a));
+    p.setAttribute('style', headingStyle(Number(p.dataset.h) || 0, active.fs, p === root.firstElementChild, size, p.dataset.a));
   }
+  const restored = range.cloneRange();
+  for (const part of parts) {
+    const starts = part.compareBoundaryPoints(Range.START_TO_START, range) === 0;
+    const ends = part.compareBoundaryPoints(Range.END_TO_END, range) === 0;
+    const span = document.createElement('span');
+    span.dataset.inlineSize = '';
+    span.style.fontSize = size + 'px';
+    part.surroundContents(span);
+    if (starts) restored.setStart(span.firstChild!, 0);
+    if (ends) restored.setEnd(span.firstChild!, span.textContent!.length);
+  }
+  sel.removeAllRanges();
+  sel.addRange(restored);
+  active.range = restored.cloneRange();
+  root.dispatchEvent(new Event('input'));
   return true;
 }
 
@@ -362,7 +408,9 @@ export function richState(): { b: boolean; i: boolean; u: boolean; x: boolean; m
   if (!active) return null;
   const q = (c: string) => { try { return document.queryCommandState(c); } catch { return false; } };
   const p = pickedParagraphs()[0], h = Number(p?.dataset.h) || 0;
-  return { b: h ? false : q('bold'), i: q('italic'), u: q('underline'), x: q('strikeThrough'), m: inCode(active.el), h, l: p?.dataset.l, z: Number(p?.dataset.z) || undefined, a: p?.dataset.a, k: p?.dataset.k, d: Number(p?.dataset.d) || 0 };
+  const anchor = getSelection()?.anchorNode;
+  const inline = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>('[data-inline-size]');
+  return { b: h ? false : q('bold'), i: q('italic'), u: q('underline'), x: q('strikeThrough'), m: inCode(active.el), h, l: p?.dataset.l, z: inline ? parseFloat(inline.style.fontSize) : Number(p?.dataset.z) || undefined, a: p?.dataset.a, k: p?.dataset.k, d: Number(p?.dataset.d) || 0 };
 }
 
 /** Markdown typed at a paragraph's start, before a space («Markdown в документе»): what it makes it. */
@@ -471,6 +519,16 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       requestAnimationFrame(() => { toPage(); target = el.scrollTop; });
     }
     el.addEventListener('scroll', settle);
+    const updateHint = () => {
+      const empty = el.childNodes.length <= 1 && !el.textContent && !el.querySelector('.rich-obj, [data-k], [data-l]');
+      if (empty === el.classList.contains('show-doc-hint')) return;
+      el.classList.toggle('show-doc-hint', empty);
+      setEmptyEditor(id, empty);
+      editor.requestRender();
+    };
+    updateHint();
+    const hint = new MutationObserver(updateHint);
+    hint.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['data-k', 'data-l'] });
     // Numbered lists counted at each depth as they're changed (numberLists).
     numberLists(el);
     const counted = new MutationObserver(() => numberLists(el));
@@ -601,6 +659,8 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       el.removeEventListener('beforeinput', typedOver);
       el.removeEventListener('scroll', settle);
       counted.disconnect();
+      hint.disconnect();
+      setEmptyEditor(id, false);
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('click', offObject);
       window.removeEventListener('pointerup', up);
@@ -628,7 +688,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         // (Room under its text a page tall: a last page half full scrolled to its first line at the top too.)
         left: p.x, top: p.y, width: area.w, height: area.h, paddingBottom: area.h, transform: `scale(${z})`,
         fontSize: fs, lineHeight: DOC_LINE, fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined,
-        fontFamily: FONTS[st.family ?? 'onest']?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
+        fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
       }}
       onBlur={commit}
       onPaste={(e) => {

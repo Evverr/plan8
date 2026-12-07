@@ -1,8 +1,9 @@
+import { pointerKind, SELECTION_HOLD_MS, SELECTION_PREVIEW_PX, selectionPreview } from '../device';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Gesture = {
-  pointer: number; x: number; y: number; clientX: number; clientY: number; active: boolean;
+  pointer: number | null; x: number; y: number; clientX: number; clientY: number; active: boolean; preview?: boolean; transitionStart?: number; target?: Rect;
   before: Set<string>; base: Set<string>; items: { key: string; rect: Rect }[];
 };
 const empty = new Set<string>();
@@ -14,17 +15,20 @@ export function useShelfSelection(enabled: boolean, scope: string) {
   const selectedNow = useRef(selected);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
+  const hold = useRef<number | undefined>(undefined);
   const frame = useRef(0);
   const ignoreClickUntil = useRef(0);
   const choose = (next: Set<string>) => { selectedNow.current = next; setSelected(next); };
   const finish = (cancel = false) => {
     const g = gesture.current;
+    window.clearTimeout(hold.current);
     gesture.current = null;
     cancelAnimationFrame(frame.current);
+    frame.current = 0;
     if (g) {
       if (cancel) choose(g.before);
       if (g.active) ignoreClickUntil.current = performance.now() + 200;
-      if (root.current?.hasPointerCapture(g.pointer)) root.current.releasePointerCapture(g.pointer);
+      if (g.pointer !== null && root.current?.hasPointerCapture(g.pointer)) root.current.releasePointerCapture(g.pointer);
     }
     setMarquee(null);
   };
@@ -47,6 +51,17 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     };
   }, []);
 
+  const drawMarquee = (g: Gesture, rect: Rect) => {
+    if (g.transitionStart !== undefined) {
+      const preview = selectionPreview(g, { x: rect.x, y: rect.y, w: rect.width, h: rect.height }, g.transitionStart);
+      if (preview) {
+        setMarquee({ x: preview.x, y: preview.y, width: preview.w, height: preview.h });
+        return;
+      }
+      g.transitionStart = undefined;
+    }
+    setMarquee(rect);
+  };
   const update = () => {
     const el = root.current, g = gesture.current;
     if (!el || !g) return;
@@ -61,13 +76,15 @@ export function useShelfSelection(enabled: boolean, scope: string) {
       const b = item.rect;
       if (b.x < rect.x + rect.width && b.x + b.width > rect.x && b.y < rect.y + rect.height && b.y + b.height > rect.y) next.add(item.key);
     }
-    setMarquee(rect);
+    g.target = rect;
+    drawMarquee(g, rect);
     if (next.size !== selectedNow.current.size || [...next].some((key) => !selectedNow.current.has(key))) choose(next);
   };
   const scroll = () => {
     const el = root.current, g = gesture.current;
     if (!el || !g) return;
     if (g.active) {
+      if (g.transitionStart !== undefined && g.target) drawMarquee(g, g.target);
       const r = el.getBoundingClientRect();
       const top = r.top + 74; // The fixed header is not part of the selectable shelf.
       const dy = g.clientY < top + 30 ? -Math.min(18, (top + 30 - g.clientY) / 3)
@@ -80,19 +97,86 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     }
     frame.current = requestAnimationFrame(scroll);
   };
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!enabled || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || gesture.current) return;
-    const target = e.target as Element;
-    if (target.closest('a, button, input, textarea, select, [role="menu"], .shelf-head, .shelf-backdrop, .page-view')) return;
-    const el = e.currentTarget, r = el.getBoundingClientRect();
-    if (e.clientX >= r.left + el.clientWidth) return; // Leave the scrollbar alone.
+  const canStart = (target: EventTarget | null) => target instanceof Element &&
+    !target.closest('a, button, input, textarea, select, [role="menu"], .shelf-head, .shelf-backdrop, .page-view');
+  const start = (el: HTMLDivElement, pointer: number | null, clientX: number, clientY: number, shift: boolean) => {
+    const r = el.getBoundingClientRect();
     const items = [...el.querySelectorAll<HTMLElement>('[data-shelf-item]')].map((item) => {
       const box = item.getBoundingClientRect();
       return { key: item.dataset.shelfItem!, rect: { x: box.left - r.left + el.scrollLeft, y: box.top - r.top + el.scrollTop, width: box.width, height: box.height } };
     });
-    const before = new Set(selectedNow.current), base = e.shiftKey ? new Set(before) : new Set<string>();
-    gesture.current = { pointer: e.pointerId, x: e.clientX - r.left + el.scrollLeft, y: e.clientY - r.top + el.scrollTop,
-      clientX: e.clientX, clientY: e.clientY, active: false, before, base, items };
+    const before = new Set(selectedNow.current), base = shift ? new Set(before) : new Set<string>();
+    gesture.current = { pointer, x: clientX - r.left + el.scrollLeft, y: clientY - r.top + el.scrollTop,
+      clientX, clientY, active: false, before, base, items };
+    return gesture.current;
+  };
+
+  // A browser decides whether to scroll before pointer capture can change that decision.
+  // Only cancel native scrolling once the hold has turned into a selection.
+  useEffect(() => {
+    const el = root.current;
+    if (!enabled || !el) return;
+    const down = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { if (gesture.current?.pointer === null) finish(true); return; }
+      if (gesture.current || !canStart(e.target)) return;
+      const t = e.touches[0];
+      const g = start(el, null, t.clientX, t.clientY, false);
+      const top = el.scrollTop;
+      hold.current = window.setTimeout(() => {
+        if (gesture.current !== g) return;
+        if (el.scrollTop !== top) { finish(); return; }
+        g.active = true;
+        choose(g.base);
+        g.preview = true;
+        const size = SELECTION_PREVIEW_PX;
+        setMarquee({ x: g.x - size / 2, y: g.y - size / 2, width: size, height: size });
+      }, SELECTION_HOLD_MS);
+    };
+    const move = (e: TouchEvent) => {
+      const g = gesture.current;
+      if (!g || g.pointer !== null) return;
+      if (e.touches.length !== 1) { finish(true); return; }
+      const t = e.touches[0];
+      if (!g.active) {
+        if (Math.hypot(t.clientX - g.clientX, t.clientY - g.clientY) > 8) finish();
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+      if (g.preview && Math.hypot(t.clientX - g.clientX, t.clientY - g.clientY) <= 8) return;
+      if (g.preview) g.transitionStart = performance.now();
+      g.preview = false;
+      g.clientX = t.clientX; g.clientY = t.clientY;
+      update();
+      if (!frame.current) frame.current = requestAnimationFrame(scroll);
+    };
+    const up = (e: TouchEvent) => {
+      const g = gesture.current;
+      if (!g || g.pointer !== null) return;
+      if (g.active && e.cancelable) e.preventDefault();
+      if (!g.active && e.type === 'touchend') choose(empty);
+      finish(e.type === 'touchcancel');
+    };
+    const menu = (e: Event) => { if (gesture.current?.pointer === null) e.preventDefault(); };
+    el.addEventListener('touchstart', down, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', up, { passive: false });
+    el.addEventListener('touchcancel', up);
+    el.addEventListener('contextmenu', menu);
+    return () => {
+      window.clearTimeout(hold.current);
+      el.removeEventListener('touchstart', down);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', up);
+      el.removeEventListener('touchcancel', up);
+      el.removeEventListener('contextmenu', menu);
+    };
+  }, [enabled, scope]);
+
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!enabled || e.button !== 0 || !e.isPrimary || pointerKind(e.pointerType) === 'touch' || gesture.current || !canStart(e.target)) return;
+    const el = e.currentTarget;
+    if (e.clientX >= el.getBoundingClientRect().left + el.clientWidth) return;
+    const { base } = start(el, e.pointerId, e.clientX, e.clientY, e.shiftKey);
     choose(base);
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
@@ -129,8 +213,8 @@ export function useShelfSelection(enabled: boolean, scope: string) {
         g.clientX = e.clientX; g.clientY = e.clientY; update();
       },
       onPointerUp: (e: PointerEvent<HTMLDivElement>) => { if (gesture.current?.pointer === e.pointerId) finish(); },
-      onPointerCancel: () => finish(true),
-      onLostPointerCapture: () => { if (gesture.current) finish(true); },
+      onPointerCancel: (e: PointerEvent<HTMLDivElement>) => { if (gesture.current?.pointer === e.pointerId) finish(true); },
+      onLostPointerCapture: (e: PointerEvent<HTMLDivElement>) => { if (gesture.current?.pointer === e.pointerId) finish(true); },
     },
   };
 }

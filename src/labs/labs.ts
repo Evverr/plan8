@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import type { Item } from '../model/types';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 
@@ -7,7 +8,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'export' | 'pdf' | 'tidy' | 'lock' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'lineTool' | 'boardImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'lineEnd' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'compWarn' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'stylusOnly' | 'export' | 'pdf' | 'tidy' | 'lock' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'lineEnd' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'compWarn' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string }
 
@@ -19,6 +20,7 @@ export const LABS: Lab[] = [
   { id: 'pdf', label: 'Экспорт в PDF', icon: 'file', hint: 'Скачать доску или выделенное PDF-файлом' },
   { id: 'tidy', label: 'Авторасположение', icon: 'apps', hint: 'Выделенное ровной сеткой; отступы между рядами и столбцами тянутся' },
   { id: 'align', label: 'Выравнивание', icon: 'align-items-left', hint: 'Выбрано несколько: кнопка на нижней панели, по краям и по центру' },
+  { id: 'stylusOnly', label: 'Рисование только стилусом', icon: 'pen-nib', hint: 'Ручка, фломастер, перо, смарт-рисование и ластик работают только стилусом. Пальцами можно создавать фреймы и другие объекты, выделять и перемещать их. Короткое касание двумя пальцами открывает контекстное меню. Движение двумя пальцами перемещает и масштабирует доску. Меню и кнопки доступны пальцем.' },
   { id: 'nib', label: 'Перо', icon: 'pen-nib', hint: 'В рисовании: фигура по вершинам; клик по первой — замкнуть, Esc, Enter или двойной клик — линия' },
   { id: 'softEraser', label: 'Ластик кружком', icon: 'eraser', hint: 'Ластик стирает только то, что под кружком; его размер — в меню рисования' },
   { id: 'textButton', label: 'Кнопка T', icon: 'text', hint: 'На панели выделенного с текстом: T открывает панель шрифта и текста, следующий клик по доске возвращает обычную' },
@@ -27,7 +29,7 @@ export const LABS: Lab[] = [
   { id: 'tableCut', label: 'Удаление строк и столбцов', icon: 'table', hint: 'Выделены целые строки или столбцы таблицы: Delete сначала стирает текст, второй раз — их самих' },
   { id: 'customize', label: 'Режим настройки меню', icon: 'change-order', hint: 'В меню доски: включённый режим даёт переставлять кнопки на панелях, выключенный — нет. Перетащить кнопку с левой панели на доску можно всегда' },
   { id: 'boardGrid', label: 'Фон доски', icon: 'apps', hint: 'В меню доски: три точки, линии на фоне, точки или ничего' },
-  { id: 'discussion', label: 'Обсуждение', icon: 'message', hint: 'Кнопка чата на левой панели открывает справа отдельное обсуждение этой доски; комментарии-пины остаются отдельным инструментом' },
+  { id: 'discussion', label: 'Обсуждение', icon: 'message', hint: 'Кнопка на дополнительной панели открывает обсуждение этой доски' },
   { id: 'taskFull', label: 'Задача сразу целиком', icon: 'maximize', hint: 'Задача раскрывается сразу полностью (новая на доске — до описания). Выключено: сначала только описание, затем всё' },
   { id: 'codeBlock', label: 'Код', icon: 'code', hint: 'Кнопка на правой панели: блок кода с подсветкой, язык выбирается на панели блока' },
   { id: 'imageCrop', label: 'Кроп картинки', icon: 'image', hint: 'На панели картинки: кнопка кропа. Края двигаются, шарик в левом нижнем углу скругляет. Отрезанное не вернуть, скругление можно менять' },
@@ -43,15 +45,16 @@ export const LABS: Lab[] = [
   { id: 'timer', label: 'Общий таймер', icon: 'timer', hint: 'Отсчёт, который видят все на доске' },
   { id: 'reactions', label: 'Реакции', icon: 'like', hint: 'Лайки и другие значки на элементах' },
   { id: 'laser', label: 'Лазерная указка', icon: 'crm-required-consent', hint: 'K: след, который тает за секунду' },
-  { id: 'follow', label: 'Следовать за участником', icon: 'meeting-point', hint: 'Смотреть туда же, куда другой, и звать всех к себе' },
+  { id: 'follow', label: 'Позвать всех ко мне', icon: 'meeting-point', hint: 'Показывать на панели кнопку, которая переносит всех участников к вашему участку доски' },
   { id: 'cursors', label: 'Курсоры участников', icon: 'person-search', hint: 'Видеть, где мышь у других на доске' },
   { id: 'textPush', label: 'Текст не слипается', icon: 'arrow-down-l', hint: 'Текст, ставший выше, отодвигает текст прямо под ним (до 16 px), и в копии компонента тоже' },
   { id: 'wishlist', label: 'Фидбек', icon: 'gift', hint: 'В меню главной: общий список пожеланий с реакциями' },
-  { id: 'comments', label: 'Комментарии', icon: 'message', hint: 'Комментарии на доске, как в Figma: кнопка на дополнительной панели или правый клик' },
+  { id: 'comments', label: 'Комментарии', icon: 'message', hint: 'Чтобы оставить комментарий на доске, нажмите кнопку на нижней панели или кликните правой кнопкой мыши' },
   { id: 'boardImport', label: 'Доски извне', icon: 'upload', hint: 'На «Моих досках»: загрузить доску из файла или по адресу, перетащить файл из Finder' },
-  { id: 'linkTool', label: 'Связи инструментом', icon: 'path', hint: 'Точки для связей не у выбранного; кнопка «Связи» на дополнительной панели (или C) включает режим связей: у выбранного точки как обычно, наведение на линию или предмет со связями подсвечивает его линии синим, а связанные предметы — рамкой' },
+  { id: 'linkTool', label: 'Связи инструментом', icon: 'path', hint: 'Точки для связей не у выбранного; кнопка «Связи» на дополнительной панели включает режим связей: у выбранного точки как обычно, наведение на линию или предмет со связями подсвечивает его линии синим, а связанные предметы — рамкой' },
   { id: 'lineTool', label: 'Линии', icon: 'path', hint: 'Инструмент линии на левой панели; линию можно тащить к другой цели за любое место' },
-  { id: 'contextMenu', label: 'Меню по правому клику', icon: 'more-l', hint: 'Скопировать, удалить, вверх, вниз, сделать компонентом; то же под тремя точками на нижней панели и панели текста' },
+  { id: 'contextMenu', label: 'Меню по правому клику', icon: 'more-l', hint: 'Действия с объектами по правому клику и через троеточие на панели' },
+  { id: 'extendedStylePaste', label: 'Вставка стилей на другие объекты', icon: 'copy', hint: 'По умолчанию стили копируются только между фигурами. Включите, чтобы переносить совместимые параметры и между другими объектами.' },
   { id: 'objects', label: 'Объекты', icon: 'package', hint: 'Кнопка на левой панели (зажмите — меню объектов); первый — таймлайн' },
   { id: 'textLink', label: 'Ссылка в тексте', icon: 'link', hint: 'Кнопка-цепочка на панели текста. Ссылку на части текста открывает клик, на всём элементе — Cmd+клик (Ctrl+клик)' },
   { id: 'multi', label: 'Несколько сразу', icon: 'group', hint: 'Выбрано несколько: общий текст на панели и один уголок, чтобы масштабировать всё вместе' },
@@ -67,8 +70,9 @@ export const LABS: Lab[] = [
   { id: 'tlLinks', label: 'Угловые линии на таймлайне', icon: 'line-elbow', hint: 'Линия между объектами на таймлайне — с прямыми углами, из правой стороны в левую следующего; если он левее, обходит снизу между ними' },
   { id: 'call', label: 'Аудиозвонок', icon: 'phone-up', hint: 'Кнопка звонка на правой панели: все на доске, кто нажал, слышат друг друга. До трёх человек, следующий просится, и любой в звонке может его пустить' },
   { id: 'panelGlide', label: 'Перестроение панели', icon: 'more-vertical-m', hint: 'Выбрал другой объект: панель над ним не гаснет и не появляется заново, а сразу встаёт у нового; одинаковые иконки остаются, новые проявляются на месте. Вместе с «Панелью над элементом»' },
-  { id: 'quickCreate', label: 'Быстрое создание', icon: 'stress', hint: 'Молния в верхнем меню вместо «Очистить доску»: окно быстрого создания (пока только поле ввода)' },
+  { id: 'quickCreate', label: 'Быстрое создание', icon: 'stress', hint: 'Молния в верхней панели: окно быстрого создания (пока только поле ввода)' },
   { id: 'hideItem', label: 'Скрыть объект', icon: 'crossed-eye', hint: 'В меню «Действия» — «Скрыть объект»: его не видно, но клик или рамка выделения по его месту выбирают его (видна рамка), и там же его можно показать снова' },
+  { id: 'finishWithSubtasks', label: 'Завершать задачу с подзадачами', icon: 'circle-check', hint: 'Клик по главному чекбоксу задачи отмечает все её подзадачи выполненными.' },
   { id: 'taskCheck', label: 'Чекбокс у задачи', icon: 'circle-check', hint: 'В меню задачи пункт «Чекбокс»: снимите галку — кольца-прогресса слева нет, заголовок и всё под ним (описание, подзадачи, люди) встают на его место' },
   { id: 'tlDurations', label: 'Длительности на таймлайне', icon: 'timeline', hint: 'Задачи, свернутые фреймы и прямоугольники на таймлайне — отрезки времени: при смене шага остаются на своих днях от начала до конца (стикеры, иконки, текст и прочее — отметки: только свой день). Задача уже обычной — цветная полоска, название в ней с троеточием, совсем узкая — одна полоска' },
   { id: 'tlScale', label: 'Масштаб таймлайна', icon: 'timeline', hint: 'Правая сторона или уголок таймлайна с зажатой Cmd: шаг меняется плавно, пока тянете (от 0,5x до 8x, ровные 1x, 2x, 4x и 6x чуть притягивают), дни шире или уже, их столько же, всё на нём едет со своими днями' },
@@ -124,19 +128,21 @@ const KEY = 'planx-labs';
 const LINE_TOOL_RESTORED = 'planx-line-tool-restored-v1';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
-const START_OFF: LabId[] = ['panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'headerMore', 'stillPops', 'lineEnd'];
+const START_OFF: LabId[] = ['stylusOnly', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd'];
+export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';
-let onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
+const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
 /** What's switched off; anything not listed is on, so a new feature shows up switched on (but START_OFF). */
 const savedOff = readJSON<LabId[]>(KEY) ?? [];
 // «Линии» used to be retired and was consequently written to every browser's off list. Restore it
 // once; after that a person's own switch-off is respected as usual.
 const restoreLineTool = readText(LINE_TOOL_RESTORED) !== '1';
-const keptOff = savedOff.filter((id) => !builtIn.has(id) && (!restoreLineTool || id !== 'lineTool'));
+// Reset the per-visit copy suggestion before an active preset restores its saved value.
+const keptOff = savedOff.filter((id) => id !== 'suggestCopy' && !builtIn.has(id) && (!restoreLineTool || id !== 'lineTool'));
 const normalizedOff = [...new Set<LabId>([...keptOff, ...REMOVED_OFF_LABS])];
 if (JSON.stringify(normalizedOff) !== JSON.stringify(savedOff)) writeJSON(KEY, normalizedOff);
 if (restoreLineTool) writeText(LINE_TOOL_RESTORED, '1');
-let off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
+const off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
 let snapshot: Record<LabId, boolean> = makeSnapshot();
 const listeners = new Set<() => void>();
 
@@ -149,12 +155,23 @@ export function labOn(id: LabId): boolean {
 }
 
 export function setLab(id: LabId, on: boolean): void {
-  off = new Set(off);
-  if (on) off.delete(id); else off.add(id);
+  setLabs([[id, on]]);
+}
+
+/** Restore a group in one write and one notification, including switches that start off. */
+export function setLabs(values: [LabId, boolean][], options?: ChangeOptions): void {
+  if (!values.length) return;
+  for (const [id, on] of values) {
+    if (on) off.delete(id); else off.add(id);
+    if (START_OFF.includes(id)) {
+      if (on) onFirst.add(id); else onFirst.delete(id);
+    }
+  }
   writeJSON(KEY, [...off]);
-  if (START_OFF.includes(id)) { onFirst = new Set(onFirst); if (on) onFirst.add(id); else onFirst.delete(id); writeJSON(ON_KEY, [...onFirst]); }
+  writeJSON(ON_KEY, [...onFirst]);
   snapshot = makeSnapshot();
   listeners.forEach((fn) => fn());
+  if (values.some(([id]) => SETTINGS_LABS.some(l => l.id === id))) notePanelChange(options);
 }
 
 export function subscribeLabs(fn: () => void): () => void {

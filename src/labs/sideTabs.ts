@@ -1,6 +1,8 @@
+import { mindWays } from '../model/mind';
 import type { Item, Side } from '../model/types';
 import type { Point } from '../canvas/geometry';
-import { linkBox, SIDES, sidePoint } from '../canvas/geometry';
+import { mindRadius } from '../canvas/mindMetrics';
+import { linkBox, mindInset, SIDES, sidePoint } from '../canvas/geometry';
 import type { Editor } from '../editor/editor';
 import { isLocked, labOn, setLab } from './labs';
 import { writeText } from '../storage';
@@ -9,7 +11,7 @@ import { writeText } from '../storage';
  * «Полукруги на рамке»: on the selection frame of what's picked alone, at the middle of each side, a ball
  * showing past the frame a quarter at rest, all of it (a ball just outside) with the pointer near it past
  * the frame; taken (a click, a drag) only there.
- * A click on it, a copy of what's picked that way; pressed and dragged, a link from that side, as from a
+ * A tap keeps the ball out for a finger. A mouse click on it, a copy of what's picked that way; pressed and dragged, a link from that side, as from a
  * link dot.
  */
 
@@ -45,11 +47,11 @@ const radius = (zoom: number) => (BALL_R * Math.sqrt(zoom)) / zoom;
 /** How near the ball takes the pointer (on it), on the board. */
 const reach = (zoom: number) => radius(zoom) * 1.6;
 
-/** Whether what's picked gets them: on trial, not typed in, not a mind map node (its own "+"), nor
+/** Whether what's picked gets them: on trial, not typed in, not a child branch, nor
  *  what's in an instance, nor a component being changed, nor turned, nor locked, nor too small on the
  *  screen at `zoom` to aim at them (see bigEnough). (An instance's on the frame round its contents.) */
 export const tabsFor = (it: Item | undefined, editing: string | null, zoom: number): it is Item =>
-  !!it && labOn('sideTabs') && !editing && it.type !== 'mind' && !it.host && !it.comp && !it.rot && !it.tie && !isLocked(it) && bigEnough(linkBox(it), zoom);
+  !!it && labOn('sideTabs') && !editing && (it.type !== 'mind' || !it.parent) && !it.host && !it.comp && !it.rot && !it.tie && !isLocked(it) && bigEnough(linkBox(it), zoom);
 
 /** Zoomed out, too small for them (on the screen): one about square (its sides no more than half again one
  *  another) under SQUARE across both ways; a long one under SHORT across its short side. */
@@ -59,8 +61,35 @@ const bigEnough = (b: { w: number; h: number }, zoom: number): boolean => {
   return hi <= lo * 1.5 ? hi >= SQUARE : lo >= SHORT;
 };
 
-/** The middle of a side on the frame. */
-const framePoint = (it: Item, side: Side, zoom: number): Point => sidePoint(it, side, FRAME_OFF / zoom);
+/** Reserve the midpoint for a root branch. A stable fraction keeps attached links in place at any zoom. */
+export function tabAnchor(it: Item, side: Side): number | undefined {
+  if (it.type !== 'mind' || it.parent) return;
+  const way = side === 'top' ? 'up' : side === 'bottom' ? 'down' : side;
+  if (!mindWays(it).includes(way)) return;
+  const length = side === 'left' || side === 'right' ? it.h : it.w;
+  return 0.5 + Math.min(0.34, 32 / Math.max(1, length));
+}
+
+/** Split overlapping hit areas halfway between the branch button and the link tab. */
+export function onBranchSide(it: Item, side: Side, w: Point): boolean {
+  const at = tabAnchor(it, side);
+  if (at === undefined) return false;
+  const vertical = side === 'left' || side === 'right';
+  return (vertical ? w.y - it.y : w.x - it.x) < (vertical ? it.h : it.w) * (0.5 + at) / 2;
+}
+
+function ballPoint(it: Item, side: Side, zoom: number, gap: number): Point {
+  const at = tabAnchor(it, side);
+  return sidePoint(it, side, gap - mindInset(it, side, at, FRAME_OFF / zoom), at);
+}
+const framePoint = (it: Item, side: Side, zoom: number): Point => ballPoint(it, side, zoom, FRAME_OFF / zoom);
+
+const ballGap = (zoom: number, out: number, v: number) =>
+  (FRAME_OFF + AWAY * out) / zoom + radius(zoom) * (2 * v - 1);
+
+/** Frame attachment or fully extended ball centre, also used for touch targets. */
+export const tabPoint = (box: Item, side: Side, zoom: number, expanded: boolean): Point =>
+  expanded ? ballPoint(box, side, zoom, ballGap(zoom, 1, ON)) : framePoint(box, side, zoom);
 
 /** Whether the point is past the item's frame on that side (`off`: how far the frame stands off it). */
 const past = (it: Item, side: Side, w: Point, off: number) =>
@@ -74,7 +103,7 @@ export const tabAt = (ed: Editor, it: Item, w: Point): Side | null => tabAtZ(it,
 function tabAtZ(item: Item, w: Point, z: number, was: TabAims | null): Side | null {
   const it = linkBox(item), r = radius(z);
   for (const side of SIDES) {
-    if (!past(it, side, w, FRAME_OFF / z)) continue;
+    if (!past(it, side, w, FRAME_OFF / z - mindInset(it, side, tabAnchor(it, side), FRAME_OFF / z)) || onBranchSide(it, side, w)) continue;
     // (The ball out whole has its middle `mid` past the frame.)
     const by = framePoint(it, side, z), mid = AWAY / z + r * (2 * ON - 1);
     // How far out past the frame the point is, and how far along it from the middle.
@@ -163,15 +192,19 @@ export function drawTabs(ctx: CanvasRenderingContext2D, item: Item, zoom: number
     const v = easeTo(`${it.id}:${side}`, want[side], now);
     // Its middle as far past the frame as it shows (v of its width), only what's past the frame drawn.
     const out = Math.max(0, Math.min(1, (v - BY) / (ON - BY))), grow = 1 + (BIG - 1) * out;
-    const f = framePoint(it, side, zoom), c = sidePoint(it, side, (FRAME_OFF + AWAY * out) / zoom + r * (2 * v - 1));
+    const f = framePoint(it, side, zoom), c = ballPoint(it, side, zoom, ballGap(zoom, out, v));
     ctx.save();
     ctx.beginPath();
     const big = 1e4;
-    if (side === 'right') ctx.rect(f.x, f.y - big, big, 2 * big);
+    if (tabAnchor(it, side) !== undefined) {
+      const pad = FRAME_OFF / zoom;
+      ctx.rect(f.x - big, f.y - big, 2 * big, 2 * big);
+      ctx.roundRect(it.x - pad, it.y - pad, it.w + 2 * pad, it.h + 2 * pad, mindRadius(it) + pad);
+    } else if (side === 'right') ctx.rect(f.x, f.y - big, big, 2 * big);
     else if (side === 'left') ctx.rect(f.x - big, f.y - big, big, 2 * big);
     else if (side === 'bottom') ctx.rect(f.x - big, f.y, 2 * big, big);
     else ctx.rect(f.x - big, f.y - big, 2 * big, big);
-    ctx.clip();
+    ctx.clip('evenodd');
     ctx.beginPath();
     ctx.arc(c.x, c.y, r * grow, 0, Math.PI * 2);
     ctx.globalAlpha = alpha + (0.8 - alpha) * out;
@@ -227,7 +260,6 @@ export function copiedByBall(): void {
 // marks kept before by earlier ways of it, gone.)
 writeText('planx-suggest-copies', null);
 writeText('planx-suggest-auto', null);
-setLab('suggestCopy', true);
 
 /** The side whose ball is out whole (the pointer by it), if any. */
 export const outSide = (aims: TabAims | null): Side | null => (aims ? SIDES.find((s) => aims[s] === ON) ?? null : null);

@@ -3,7 +3,7 @@ import type { Point } from '../canvas/geometry';
 import { colsOf, lineAt, rowsOf, withCellFormat, type TableLine } from '../model/table';
 import type { Editor } from './editor';
 import { labOn } from '../labs/labs';
-import { tablePlusAt } from '../labs/tableMove';
+import { showGrips, tablePlusAt } from '../labs/tableMove';
 
 /** How long the mouse rests on a table line before it's lit and can be dragged (its cursor at once), in ms. */
 const LINE_REST = 500;
@@ -28,6 +28,7 @@ export function pickCell(ed: Editor, i: number, how: 'one' | 'range' | 'toggle')
     ed.cells = [i];
     ed.cellAnchor = i;
   }
+  if (ed.byFinger && it?.type === 'table' && ed.cells.length && labOn('tableMove')) showGrips(ed, it.id);
   ed.emit();
   ed.requestRender();
 }
@@ -36,9 +37,13 @@ export function pickCell(ed: Editor, i: number, how: 'one' | 'range' | 'toggle')
 export function formatCells(ed: Editor, fields: Record<string, unknown>): void {
   const it = ed.selectedItems()[0];
   if (it?.type !== 'table') return;
+  formatTableCells(ed, it, ed.cells, fields);
+}
+
+export function formatTableCells(ed: Editor, it: Item, cells: number[], fields: Record<string, unknown>): void {
   const all = Array.from({ length: colsOf(it).length * rowsOf(it).length }, (_, i) => i);
   let patch: Partial<Item> = {};
-  for (const i of ed.cells.length ? ed.cells : all) patch = withCellFormat({ ...it, ...patch }, i, fields as Partial<Item>);
+  for (const i of cells.length ? cells : all) patch = withCellFormat({ ...it, ...patch }, i, fields as Partial<Item>);
   ed.board.update(it.id, patch);
 }
 

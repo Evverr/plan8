@@ -12,6 +12,9 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const APP_PORT = 5199, DEBUG_PORT = 9339;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Text as compared: typographic non-breaking spaces count as plain spaces (and nothing else). */
+export const plain = (text) => typeof text === 'string' ? text.replace(/[\u00a0\u202f]/g, ' ') : text;
+
 export async function until(fn, what, ms = 20000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -133,13 +136,13 @@ async function openPage() {
       // tool, on trial, take away the dots most checks pull links from; panels rearranged only in "Режим
       // настройки", on trial, as most checks rearrange them: their own checks turn them on.)
       await p.ev(`localStorage.setItem('planx-labs', '["panelOver", "linkTool", "customize"]')`);
-      await cdp('Page.reload');
-      await until(() => p.ev(`!!document.querySelector('.topbar')`), 'the board again');
-      await sleep(300);
+      await p.reload();
     },
     async reload() {
+      // The old toolbar can still be visible when CDP acknowledges Page.reload.
+      await p.ev('window.__leavingBoard = true');
       await cdp('Page.reload');
-      await until(() => p.ev(`!!document.querySelector('.topbar')`), 'the board after reload');
+      await until(() => p.ev("!window.__leavingBoard && !!document.querySelector('.topbar')"), 'the board after reload');
       await sleep(300);
     },
     /** The mouse: moves without a button, presses and lets go of the left one; `modifiers` as in CDP

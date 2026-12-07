@@ -79,7 +79,7 @@ export const clearDocLines = (): void => laidOut.clear();
 /** The style on each character of s…e (by the runs), as pieces. */
 function piecesOf(runs: TextRun[], s: number, e: number): Array<{ s: number; e: number; r?: TextRun }> {
   const cuts = [...new Set([s, e, ...runs.flatMap((r) => [r.s, r.e]).filter((c) => c > s && c < e)])].sort((a, b) => a - b);
-  return cuts.slice(0, -1).map((c, i) => ({ s: c, e: cuts[i + 1], r: runs.filter((r) => r.s <= c && r.e >= cuts[i + 1] && (r.b || r.i || r.m)).reduce<TextRun | undefined>((m, r) => ({ ...m, ...r }), undefined) }));
+  return cuts.slice(0, -1).map((c, i) => ({ s: c, e: cuts[i + 1], r: runs.filter((r) => r.s <= c && r.e >= cuts[i + 1] && (r.b || r.i || r.m || r.fs)).reduce<TextRun | undefined>((m, r) => ({ ...m, ...r }), undefined) }));
 }
 
 /** Its lines, laid out: each paragraph wrapped at the sheet's width, its words measured in their own
@@ -96,21 +96,24 @@ export function docLines(it: Item): DocLine[] {
   if (typeof document !== 'undefined') measure ??= document.createElement('canvas').getContext('2d');
   // Its fonts asked for (a font not in yet measured as another: laid out again once it is, see clearDocLines).
   if (typeof document !== 'undefined' && document.fonts) {
-    for (const f of [font(fs, st.weight, st.family, st.italic), font(fs, 700, st.family, st.italic), font(fs, 400, 'mono')]) if (!document.fonts.check(f)) void document.fonts.load(f);
+    for (const f of [font(fs, st.weight, st.family, st.italic), font(fs, 700, st.family, st.italic), font(fs, 500, 'mono')]) if (!document.fonts.check(f)) void document.fonts.load(f);
   }
-  const styled = runs.filter((r) => r.b || r.i || r.m);
+  const styled = runs.filter((r) => r.b || r.i || r.m || r.fs);
   /** How wide s…e is at `size`, `bold` (a heading) or as each piece's style has it (in a block of code, all
    *  of it monospaced). */
   let block = false;
   const width = (s: number, e: number, size: number, bold: boolean) => {
-    if (!measure) return (e - s) * size * 0.55;
+
     let w = 0;
     for (const p of piecesOf(styled, s, e)) {
-      measure.font = font(p.r?.m && !block ? size * CODE_SIZE : size, bold || p.r?.b ? 700 : st.weight, p.r?.m || block ? 'mono' : st.family, !!p.r?.i || st.italic);
+      const px = p.r?.fs ?? (p.r?.m && !block ? size * CODE_SIZE : size);
+      if (!measure) { w += (p.e - p.s) * px * 0.55; continue; }
+      measure.font = font(px, bold || p.r?.b ? 700 : st.weight, p.r?.m || block ? 'mono' : st.family, !!p.r?.i || st.italic);
       w += measure.measureText(text.slice(p.s, p.e)).width;
     }
     return w;
   };
+  const sizes = styled.filter(r => r.fs);
   const lines: DocLine[] = [];
   let page = 0, y = 0, at = 0, indent = 0, mark: string | undefined, a: TextAlign | undefined, box: DocLine['box'], k: string | undefined;
   // A numbered list's count at each depth, while its paragraphs follow one another.
@@ -120,11 +123,12 @@ export function docLines(it: Item): DocLine[] {
   // (The room under the paragraph before, a heading's: over this one, as much as its own over it, not both.)
   let under = 0, carry = 0;
   const put = (s: number, e: number, size: number, h: number, first: boolean, obj?: Item) => {
-    const tall = obj ? obj.h + OBJ_GAP * 2 : size * DOC_LINE, gap = first && y > 0 ? Math.max(h ? headingOver(size) : 0, under) : 0;
+    const largest = sizes.reduce((max, r) => r.s < e && r.e > s ? Math.max(max, r.fs!) : max, size);
+    const tall = obj ? obj.h + OBJ_GAP * 2 : largest * DOC_LINE, gap = first && y > 0 ? Math.max(h ? headingOver(size) : 0, under) : 0;
     // (A pixel's grace: a table stretched to the page's bottom, its rows rounded a little over, kept there.)
     if (y + gap + tall > area.h + 1 && y > 0) { page++; y = 0; }
     else y += gap;
-    lines.push({ s, e, size, h, page, y, indent, ...(first && mark && { mark }), ...(first && box && { box }), ...(a && { a }), ...(k && { k }), ...(obj && { o: obj.id, tall }) });
+    lines.push({ s, e, size, h, page, y, indent, ...(first && mark && { mark }), ...(first && box && { box }), ...(a && { a }), ...(k && { k }), ...(largest > size && { tall }), ...(obj && { o: obj.id, tall }) });
     y += tall;
   };
   for (const para of text.split('\n')) {
@@ -212,7 +216,7 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
       ctx.fillStyle = ink;
       ctx.globalAlpha = alpha * 0.07;
       ctx.beginPath();
-      ctx.roundRect(it.x + area.x + q, it.y + area.y + l.y, area.w - q, l.size * DOC_LINE, [opens ? r : 0, opens ? r : 0, ends ? r : 0, ends ? r : 0]);
+      ctx.roundRect(it.x + area.x + q, it.y + area.y + l.y, area.w - q, l.tall ?? l.size * DOC_LINE, [opens ? r : 0, opens ? r : 0, ends ? r : 0, ends ? r : 0]);
       ctx.fill();
       ctx.globalAlpha = alpha;
     }
@@ -223,7 +227,7 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
   function drawLine(l: DocLine): void {
     // (A table's place: the table itself drawn there, as it is on the board.)
     if (l.o) return;
-    const top = it.y + area.y + l.y, tall = l.size * DOC_LINE, rule = Math.max(1, l.size / 14), left = it.x + area.x, block = l.k === 'code';
+    const top = it.y + area.y + l.y, tall = l.tall ?? l.size * DOC_LINE, rule = Math.max(1, l.size / 14), left = it.x + area.x, block = l.k === 'code';
     // A divider: a faint line across, in the middle of its line.
     if (l.k === 'hr') {
       ctx.fillStyle = ink;
@@ -251,16 +255,18 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
       if (!r.c) { const tk = tokens.find((k) => k.s <= c && k.e >= e); if (tk) r.c = tk.c; }
       // (In a block of code, all of it monospaced, at its own size: no grey of its own round code there.)
       if (block) r.m = false;
-      const f = font(r.m ? l.size * CODE_SIZE : l.size, l.h || r.b ? 700 : st.weight, r.m || block ? 'mono' : st.family, !!r.i || st.italic);
+      const px = r.fs ?? (r.m ? l.size * CODE_SIZE : l.size);
+      const f = font(px, l.h || r.b ? 700 : st.weight, r.m || block ? 'mono' : st.family, !!r.i || st.italic);
       ctx.font = f;
       const t = text.slice(c, e);
-      return { t, r, f, w: ctx.measureText(t).width, link: links.find((k) => k.s <= c && k.e >= e) };
+      return { t, r, f, px, w: ctx.measureText(t).width, link: links.find((k) => k.s <= c && k.e >= e) };
     });
     const lw = pieces.reduce((s, p) => s + p.w, 0);
     const room = area.w - l.indent;
     const la = block ? 'left' : l.a ?? align;
     let x = left + l.indent + (la === 'center' ? (room - lw) / 2 : la === 'right' ? room - lw : 0);
     ctx.font = font(l.size, l.h ? 700 : st.weight, block ? 'mono' : st.family, st.italic);
+    if (l.tall) ctx.font = font(tall / DOC_LINE, l.h ? 700 : st.weight, st.family, st.italic);
     const fm = ctx.measureText('Hg'), base = top + (tall - fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2 + fm.fontBoundingBoxAscent, mid = top + tall / 2;
     // A list's marker in the room on its left (past a quote's bar); a checklist's box there.
     const markX = left + l.indent - LIST_IN + 4;
@@ -274,15 +280,15 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
         ctx.fillStyle = ink;
         ctx.globalAlpha = alpha * faint * 0.07;
         ctx.beginPath();
-        ctx.roundRect(x - 2, mid - l.size * 0.65, p.w + 4, l.size * 1.3, 4);
+        ctx.roundRect(x - 2, base - p.px, p.w + 4, p.px * 1.3, 4);
         ctx.fill();
         ctx.globalAlpha = alpha * faint;
       }
       ctx.font = p.f;
       ctx.fillStyle = color;
       ctx.fillText(p.t, x, base);
-      if (p.r.u || it.fu) ctx.fillRect(x, mid + l.size * 0.42, p.w, rule);
-      if (p.r.x || it.fx || done) ctx.fillRect(x, mid + l.size * 0.04 - rule / 2, p.w, rule);
+      if (p.r.u || it.fu) ctx.fillRect(x, base + p.px * 0.06, p.w, rule);
+      if (p.r.x || it.fx || done) ctx.fillRect(x, base - p.px * 0.32 - rule / 2, p.w, rule);
       if (p.link) {
         ctx.globalAlpha = alpha * faint * 0.4;
         ctx.fillRect(x, base + fm.fontBoundingBoxDescent - rule, p.w, rule);
@@ -310,7 +316,7 @@ export function drawDocSkeleton(ctx: CanvasRenderingContext2D, it: Item, n: numb
     const room = area.w - l.indent, w = Math.min(room, (l.e - l.s) * l.size * (l.h ? 0.58 : 0.5)), h = l.size * 0.62;
     ctx.lineWidth = h;
     const la = l.a ?? it.ta ?? 'left', x = it.x + area.x + l.indent + (la === 'center' ? (room - w) / 2 : la === 'right' ? room - w : 0);
-    const y = it.y + area.y + l.y + (l.size * DOC_LINE - h) / 2;
+    const y = it.y + area.y + l.y + ((l.tall ?? l.size * DOC_LINE) - h) / 2;
     // (Round at both ends however small it comes out: a stroke with round caps, its ends within the bar.)
     ctx.beginPath();
     ctx.moveTo(x + h / 2, y + h / 2);
@@ -363,9 +369,9 @@ export function docBoxAt(items: Item[], w: Point): { it: Item; at: number } | nu
     const n = pageShown(it), area = textArea(it);
     for (const l of docLines(it)) {
       if (l.page !== n || !l.box) continue;
-      const x = it.x + area.x + l.indent - LIST_IN + 4, mid = it.y + area.y + l.y + l.size * DOC_LINE / 2, s = Math.round(l.size * BOX_SIZE);
+      const x = it.x + area.x + l.indent - LIST_IN + 4, mid = it.y + area.y + l.y + (l.tall ?? l.size * DOC_LINE) / 2, s = Math.round(l.size * BOX_SIZE);
       // (Taken well round it, not aimed at: from the text's edge to its text's start, the line's height.)
-      if (w.x >= x - 10 && w.x <= x + s + 8 && Math.abs(w.y - mid) <= (l.size * DOC_LINE) / 2) return { it, at: l.s };
+      if (w.x >= x - 10 && w.x <= x + s + 8 && Math.abs(w.y - mid) <= (l.tall ?? l.size * DOC_LINE) / 2) return { it, at: l.s };
     }
   }
   return null;
@@ -373,6 +379,28 @@ export function docBoxAt(items: Item[], w: Point): { it: Item; at: number } | nu
 
 /** How many pages it has (one at least). */
 export const pageCount = (it: Item): number => Math.max(1, ...docLines(it).map((l) => l.page + 1));
+// The editor holds uncommitted text. Draw the hint on the live canvas only,
+// behind the transparent empty editor, so it never becomes selectable content.
+const emptyEditors = new Set<string>();
+export function setEmptyEditor(id: string, empty: boolean): void {
+  if (empty) emptyEditors.add(id);
+  else emptyEditors.delete(id);
+}
+
+export function needsDocHint(it: Item, editing: boolean): boolean {
+  return editing ? emptyEditors.has(it.id) : !it.text && !it.rs?.some(r => r.o || r.k || r.l);
+}
+
+export function drawDocHint(ctx: CanvasRenderingContext2D, it: Item, dark: boolean): void {
+  const ink = dark ? '#858B95' : '#B5B5B5';
+  const title = 'Заголовок';
+  const hint: Item = {
+    ...it, id: 'doc-placeholder', fs: 18, text: `${title}\nЗдесь будет находиться текст`,
+    rs: [{ s: title.length, e: title.length + 1, h: 1, z: 36 }], links: undefined, tc: undefined, to: 1, ta: 'left', fw: 500, fi: false,
+  };
+  drawDocPage(ctx, hint, 0, { ink, link: ink, tint: () => ink });
+}
+
 /** How many pages a sheet being typed in has as it's typed (its pager counting them as they come, before
  *  it's done with), by id. */
 const livePages = new Map<string, number>();

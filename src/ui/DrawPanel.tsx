@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DRAW_TOOLS, INK_RANGE, type Editor, type Pens, type PenTool, type Tool } from '../editor/editor';
-import { INK_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, MARKER_OPACITY } from '../model/types';
+import { useDarkTheme } from '../labs/theme';
+import { penColor } from '../editor/tools';
+import { resolveInk, INK_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, MARKER_OPACITY } from '../model/types';
 import { useLabs } from '../labs/labs';
 import { ERASER_SIZES, eraserStyle, setEraserStyle, subscribeEraser } from '../labs/eraseArea';
-import { useSyncExternalStore } from 'react';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { useSortable } from './sortable';
 import { ColorPicker } from './ColorPicker';
@@ -13,7 +14,8 @@ const PENS: Array<[Tool, PanelIconName, string]> = [
   ['marker', 'highlighter', 'Маркер (M)'],
   ['eraser', 'eraser', 'Ластик (E)'],
   // "Перо" (src/labs), while it's switched on.
-  ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter или двойной клик — линия'],
+  ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter, двойной клик или повторное касание последней точки — линия'],
+  ['smart', 'magic-wand', 'Смарт-рисование'],
 ];
 
 /** How opaque a pen's lines come out unless set otherwise. */
@@ -40,14 +42,67 @@ function Slider({ label, value, min, max, unit, onChange }: { label: string; val
 export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; pens: Pens }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [settings, setSettings] = useState(false);
+  useEffect(() => {
+    if (!settings) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('[data-draw-settings]')) setSettings(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setSettings(false); }
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [settings]);
   // Pen, highlighter and eraser can be rearranged by holding them; the presets stay put.
   const labs = useLabs(), pens0 = PENS.filter(([t]) => t !== 'nib' || labs.nib);
   const sort = useSortable('planx-order-draw', pens0.map(([t]) => t), 'y');
-  const pen = tool === 'nib' ? 'pen' : tool === 'pen' || tool === 'marker' ? tool : null;
-  const set = pen ? pens[pen] : null;
+  const pen = tool === 'nib' || tool === 'smart' ? 'pen' : tool === 'pen' || tool === 'marker' ? tool : null;
+  const dark = useDarkTheme();
+  const set = pen === 'pen' ? {
+    ...pens.pen,
+    presets: pens.pen.presets.map((p, i) => ({ ...p, color: resolveInk(penColor(p, i), dark) })),
+  } : pen ? pens[pen] : null;
   // "Ластик кружком" (src/labs): its size, or whole lines.
   const eraser = useSyncExternalStore(subscribeEraser, eraserStyle);
   const erasing = tool === 'eraser' && labs.softEraser;
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = popup.current;
+    const rail = box?.parentElement;
+    const preset = rail?.querySelector<HTMLElement>(':scope > .ink-preset.on');
+    if (!box || !rail || !preset) return;
+    const place = () => {
+      const rect = rail.getBoundingClientRect();
+      const y = rect.top + rail.clientTop;
+      const center = preset.offsetTop + preset.offsetHeight / 2;
+      const top = Math.max(8 - y, Math.min(center - box.offsetHeight / 2, innerHeight - 8 - y - box.offsetHeight));
+      box.style.top = top + 'px';
+      const right = innerWidth - rect.right;
+      const flip = right < box.offsetWidth + 18 && rect.left > right;
+      const x = rect.left + rail.clientLeft;
+      const preferred = flip ? `-${box.offsetWidth}px - var(--s10)` : '100% + var(--s10)';
+      box.style.left = `clamp(${8 - x}px, ${preferred}, ${innerWidth - x - box.offsetWidth - 8}px)`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(rail);
+    observer.observe(box);
+    window.addEventListener('resize', place);
+    rail.addEventListener('transitionend', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      rail.removeEventListener('transitionend', place);
+    };
+  }, [editing, tool, set?.active, erasing]);
+
+  const count = Math.max(pens.pen.presets.length, pens.marker.presets.length);
+  const missing = count - (set?.presets.length ?? (erasing ? 1 : 0));
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Рисование"
       {...sort.container}>
@@ -68,7 +123,7 @@ export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; 
             </button>
           ))}
           {editing && (
-            <div className="ink-style ink-style-color" role="dialog" aria-label="Цвет и толщина" data-nosort>
+            <div ref={popup} className="ink-style ink-style-color" role="dialog" aria-label="Цвет и толщина" data-nosort>
               <div className="ink-color-rows">
                 <div className="ink-colors">
                   {[...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH].map(([c, color]) => (
@@ -108,13 +163,31 @@ export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; 
             <i style={{ background: 'var(--ink)', width: Math.round(4 + (eraser.size / ERASER_SIZES[1]) * 18), height: Math.round(4 + (eraser.size / ERASER_SIZES[1]) * 18), opacity: eraser.whole ? 0.3 : 1 }} />
           </button>
           {editing && (
-            <div className="ink-style" role="dialog" aria-label="Ластик" data-nosort>
+            <div ref={popup} className="ink-style" role="dialog" aria-label="Ластик" data-nosort>
               <Slider label="Размер" unit=" px" min={ERASER_SIZES[0]} max={ERASER_SIZES[1]} value={eraser.size} onChange={(v) => setEraserStyle({ size: v })} />
               <label className="ink-check"><input type="checkbox" checked={!!eraser.whole} onChange={(e) => setEraserStyle({ whole: e.target.checked || undefined })} />Стирать линию целиком</label>
             </div>
           )}
         </>
       )}
+      <button className={`fb ${settings ? 'on' : ''}`} title="Настройки рисования" aria-label="Настройки рисования"
+        aria-expanded={settings} data-nosort data-draw-settings
+        onClick={() => { setEditing(false); setPicking(false); setSettings(!settings); }}>
+        <PanelIcon name="more" />
+      </button>
+      {settings && (
+        <div className="board-menu shape-menu drawing-settings" role="dialog" aria-label="Настройки рисования" data-nosort data-draw-settings>
+          {(['pen', 'marker'] as const).map(tool => (
+            <Slider key={tool} label={tool === 'pen' ? 'Сглаживание ручки' : 'Сглаживание фломастера'}
+              unit="%" min={0} max={100} value={pens[tool].presets[pens[tool].active].smoothing ?? 50}
+              onChange={value => editor.setDrawingSmoothing(tool, value)} />
+          ))}
+        </div>
+      )}
+      {/* Measure absent preset rows without adding space to the visible rail. */}
+      {missing > 0 && <span aria-hidden="true" className="draw-missing" style={{
+        height: `calc(${missing} * (var(--e34) + var(--gap)) + ${set || erasing ? '0px' : 'var(--s7) + var(--gap)'})`,
+      }} />}
     </div>
   );
 }

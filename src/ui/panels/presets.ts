@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { panelRuntime, type PanelRuntime } from './panelState';
 import {
+  normalizePanelSnapshot,
   ADVANCED_PRESET,
   BASIC_PRESET,
   overwritePreset,
@@ -9,7 +10,6 @@ import {
   requestPresetSave,
   type BuiltinPanelPreset,
   type PanelPresetFile,
-  type PanelSnapshot,
   type UserPanelPreset,
 } from './presetModel';
 
@@ -38,7 +38,6 @@ export interface PanelPresetController {
   overwrite(id: string): void;
   apply(id: string): void;
   delete(id: string): void;
-  resetToAdvanced(): void;
   markDirty(): void;
 }
 
@@ -47,8 +46,6 @@ export interface PanelPresetControllerDeps {
   storage: PresetStorage;
   createId: () => string;
 }
-
-const sameSnapshot = (a: PanelSnapshot, b: PanelSnapshot): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export function createPanelPresetController({ runtime, storage, createId }: PanelPresetControllerDeps): PanelPresetController {
   let raw: string | null = null;
@@ -59,7 +56,7 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   }
   let file: PanelPresetFile = parsePanelPresetFile(parsed);
   // Existing users keep their current customized layout as an unsaved state after this feature appears.
-  if (raw === null && !sameSnapshot(runtime.capture(), ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
+  if (raw === null && JSON.stringify(normalizePanelSnapshot(runtime.capture())) !== JSON.stringify(ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
   if (raw !== null && file.activeId) {
     const active = file.activeId === ADVANCED_PRESET.id ? ADVANCED_PRESET : file.activeId === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((preset) => preset.id === file.activeId);
     if (active) runtime.apply(active.snapshot);
@@ -70,8 +67,8 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   const makeView = (): PanelPresetViewState => ({
     activeId: file.activeId,
     presets: [
-      { ...ADVANCED_PRESET, builtin: true },
       { ...BASIC_PRESET, builtin: true },
+      { ...ADVANCED_PRESET, builtin: true },
       ...file.custom.map((preset) => ({ ...preset, builtin: false })),
     ],
   });
@@ -115,10 +112,6 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
       replace({ ...file, activeId: id });
     },
     delete(id) { replace(removePreset(file, id)); },
-    resetToAdvanced() {
-      runtime.apply(ADVANCED_PRESET.snapshot);
-      replace({ ...file, activeId: ADVANCED_PRESET.id });
-    },
     markDirty() {
       if (file.activeId === null) return;
       replace({ ...file, activeId: null });

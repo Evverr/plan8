@@ -1,3 +1,4 @@
+import { SETTINGS_LABS } from '../src/labs/labs';
 import { describe, expect, it } from 'vitest';
 import {
   ADVANCED_PRESET,
@@ -14,16 +15,38 @@ import { DEFAULT_LEFT_RAIL, DEFAULT_RIGHT_RAIL, PANEL_NUMBER_KEYS, PANEL_ORDER_D
 
 describe('panel preset model', () => {
   it('defines stable first-launch and basic layouts', () => {
-    expect(ADVANCED_PRESET).toMatchObject({ id: 'advanced', name: 'Продвинутый' });
+    expect(ADVANCED_PRESET).toMatchObject({ id: 'advanced', name: 'Компактный' });
     expect(ADVANCED_PRESET.snapshot).toMatchObject({ size: 's', glass: true, docked: true, rightPanel: true });
     expect(BASIC_PRESET).toMatchObject({ id: 'basic', name: 'Базовый' });
     expect(BASIC_PRESET.snapshot).toMatchObject({ size: 'l', glass: false, docked: false, rightPanel: false });
-    expect(BASIC_PRESET.snapshot.numbers).toEqual(ADVANCED_PRESET.snapshot.numbers);
+    expect(BASIC_PRESET.snapshot.numbers).toEqual({ ...ADVANCED_PRESET.snapshot.numbers, 'planx-topbar-priority': 1 });
     expect(BASIC_PRESET.snapshot.orders).toEqual(ADVANCED_PRESET.snapshot.orders);
     expect(BASIC_PRESET.snapshot.rails).toEqual(ADVANCED_PRESET.snapshot.rails);
     expect(PANEL_NUMBER_KEYS.every((key) => ADVANCED_PRESET.snapshot.numbers[key] === null)).toBe(true);
     expect(Object.keys(ADVANCED_PRESET.snapshot.orders).sort()).toEqual(Object.keys(PANEL_ORDER_DEFAULTS).sort());
     expect(ADVANCED_PRESET.snapshot.rails).toEqual({ left: [...DEFAULT_LEFT_RAIL], right: [...DEFAULT_RIGHT_RAIL] });
+  });
+
+  it('includes the theme and every settings switch in both built-ins', () => {
+    for (const { snapshot } of [BASIC_PRESET, ADVANCED_PRESET]) {
+      for (const key of ['dark', 'darkPanels', 'zoomWithKey', ...SETTINGS_LABS.map(l => l.id)]) {
+        expect(typeof snapshot.settings?.[key], key).toBe('boolean');
+      }
+    }
+  });
+
+  it('keeps both switch states on save, overwrite and reload, without inventing old settings', () => {
+    const old = normalizePanelSnapshot(null);
+    expect(normalizePanelSnapshot(old).settings).toBeUndefined();
+    const saved = requestPresetSave(parsePanelPresetFile(null), 'Работа', {
+      ...old, settings: { dark: true, follow: false },
+    }, 'mine');
+    if (saved.kind !== 'created') throw new Error('save failed');
+    expect(saved.preset.snapshot.settings).toEqual({ dark: true, follow: false });
+    const next = overwritePreset(saved.file, 'mine', { ...old, settings: { dark: false, follow: true } });
+    expect(parsePanelPresetFile(JSON.parse(JSON.stringify(next))).custom[0].snapshot.settings)
+      .toEqual({ dark: false, follow: true });
+    expect(normalizePanelSnapshot({ settings: { dark: 'false', follow: true } }).settings).toEqual({ follow: true });
   });
 
   it('normalizes malformed snapshots without losing valid known values', () => {
@@ -59,7 +82,7 @@ describe('panel preset model', () => {
   });
 
   it('reserves built-in names after trimming and case folding', () => {
-    expect(isReservedPresetName(' Продвинутый ')).toBe(true);
+    expect(isReservedPresetName(' Компактный ')).toBe(true);
     expect(isReservedPresetName('бАзОвЫй')).toBe(true);
     expect(isReservedPresetName('Мой')).toBe(false);
   });

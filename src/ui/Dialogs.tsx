@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS_LABS, setLab, useLabs } from '../labs/labs';
 import { setZoomsWithKey, useZoomsWithKey, zoomKeyName } from '../labs/wheelZoom';
 import { setGlass, useGlass } from '../labs/glass';
 import { setDarkPanels, useDarkPanels } from '../labs/darkPanels';
-import { readJSON, writeJSON } from '../storage';
+import { readJSON, writeJSON, readText, writeText } from '../storage';
 import { Switch } from './BoardMenu';
 import avatar from '../../assets/doodles/people/03-red-hair.png';
 
@@ -40,34 +40,96 @@ interface Profile { role: string; team: string; email: string; phone: string; zo
 const PROFILE_KEY = 'planx-profile';
 const ZONES = ['Москва (UTC+3)', 'Калининград (UTC+2)', 'Екатеринбург (UTC+5)', 'Новосибирск (UTC+7)', 'Владивосток (UTC+10)', 'Лондон (UTC+0)', 'Берлин (UTC+1)'];
 
+const AVATAR_KEY = 'planx-profile-avatar';
+
+function ProfileAvatar() {
+  const input = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState(() => readText(AVATAR_KEY) || avatar);
+  const [error, setError] = useState('');
+  const choose = async (file: File) => {
+    setError('');
+    const url = URL.createObjectURL(file);
+    try {
+      const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+      const png = [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
+      const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      if (!png && !jpeg) throw new Error();
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const side = Math.min(image.naturalWidth, image.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = Math.min(384, side);
+      canvas.getContext('2d')!.drawImage(image, (image.naturalWidth - side) / 2,
+        (image.naturalHeight - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL(png ? 'image/png' : 'image/jpeg', .92);
+      writeText(AVATAR_KEY, data);
+      if (readText(AVATAR_KEY) !== data) {
+        setError('Не удалось сохранить фото в браузере.');
+        return;
+      }
+      setPhoto(data);
+    } catch {
+      setError('Выберите изображение в формате JPEG или PNG.');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  return <div>
+    <button type="button" className="profile-avatar-button" aria-label="Изменить фото профиля" onClick={() => input.current?.click()}>
+      <img className="profile-avatar" src={photo} alt="" />
+      <span aria-hidden="true" />
+    </button>
+    <input ref={input} hidden type="file" accept="image/jpeg,image/png" onChange={e => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (file) void choose(file);
+    }} />
+    {error && <div role="alert">{error}</div>}
+  </div>;
+}
+
 /** "Профиль" (the board menu): a character for a picture, the name others see and a few things about you,
  *  kept in this browser. */
 export function ProfileDialog({ name, onRename, onClose, page }: { name: string; onRename: (n: string) => void; onClose: () => void; page?: boolean }) {
   const [me, setMe] = useState(name);
   const [p, setP] = useState<Profile>(() => ({ role: '', team: '', email: '', phone: '', zone: ZONES[0], about: '', ...readJSON<Partial<Profile>>(PROFILE_KEY) }));
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState(p);
   const field = (k: keyof Profile) => ({ value: p[k], onChange: (e: { target: { value: string } }) => setP({ ...p, [k]: e.target.value }) });
-  const save = () => { writeJSON(PROFILE_KEY, p); if (me.trim() && me.trim() !== name) onRename(me.trim()); onClose(); };
+  const cancel = () => { setMe(name); setP(saved); setEditing(false); };
+  const save = () => {
+    const nextName = me.trim() || name;
+    writeJSON(PROFILE_KEY, p);
+    if (nextName !== name) onRename(nextName);
+    setMe(nextName);
+    setSaved(p);
+    setEditing(false);
+  };
+  const display = (placeholder = '') => ({ readOnly: !editing, placeholder: editing ? placeholder : 'Нет данных' });
   return (
     <Modal title="Профиль" onClose={onClose} className="profile" page={page}>
       <div className="profile-top">
-        <img className="profile-avatar" src={avatar} alt="" />
+        <ProfileAvatar />
         <div>
           <div className="profile-name">{me.trim() || 'Без имени'}</div>
           <div className="profile-role">{p.role || 'Должность не указана'}</div>
         </div>
       </div>
-      <div className="form-grid">
-        <label>Имя<input value={me} maxLength={24} onChange={(e) => setMe(e.target.value)} /></label>
-        <label>Должность<input placeholder="Например, продакт-менеджер" {...field('role')} /></label>
-        <label>Команда<input placeholder="Например, Мобильная разработка" {...field('team')} /></label>
-        <label>Часовой пояс<select {...field('zone')}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></label>
-        <label>Почта<input type="email" placeholder="name@company.ru" {...field('email')} /></label>
-        <label>Телефон<input type="tel" placeholder="+7 900 000-00-00" {...field('phone')} /></label>
-        <label className="wide">О себе<textarea rows={3} placeholder="Пара слов о себе" {...field('about')} /></label>
+      <div className={editing ? "form-grid" : "form-grid profile-view"}>
+        <label>Имя<input {...display()} value={me} maxLength={24} onChange={(e) => setMe(e.target.value)} /></label>
+        <label>Должность<input {...display('Например, продакт-менеджер')} {...field('role')} /></label>
+        <label>Команда<input {...display('Например, Мобильная разработка')} {...field('team')} /></label>
+        <label>Часовой пояс<span className="select-field"><select disabled={!editing} {...field('zone')}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></span></label>
+        <label>Почта<input type="email" {...display('name@company.ru')} {...field('email')} /></label>
+        <label>Телефон<input type="tel" {...display('+7 900 000-00-00')} {...field('phone')} /></label>
+        <label className="wide">О себе<textarea rows={3} {...display('Пара слов о себе')} {...field('about')} /></label>
       </div>
       <div className="modal-foot">
-        <button className="btn" onClick={onClose}>Отмена</button>
-        <button className="btn primary" onClick={save}>Сохранить</button>
+        {editing ? <>
+          <button className="btn" onClick={cancel}>Отмена</button>
+          <button className="btn primary" onClick={save}>Сохранить</button>
+        </> : <button className="btn" onClick={() => setEditing(true)}>Изменить данные</button>}
       </div>
     </Modal>
   );

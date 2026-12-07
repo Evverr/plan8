@@ -21,6 +21,52 @@ const dblClick = async (p, [x, y]) => {
 };
 
 export const checks = {
+  async 'opacity digit shortcuts'(p) {
+    await put(p, `
+      const a=e.newItem('rect',X,Y), t=e.newItem('text',X+200,Y,{text:'A'}),
+        s=e.newItem('ellipse',X,Y+200,{smartShape:true,color:'none',sc:'blue'}),
+        m=e.newItem('ink',X+300,Y+200,{hl:true,pts:[0,0,10,10],iw:10,w:10,h:10});
+      for (const i of [a,t,s,m]) b.add(i);
+      b.addLink({id:'test-line',from:a.id,to:t.id});
+      e.setSelection([a.id,t.id,s.id,m.id,'test-line']);
+    `);
+    const digit = n => p.key(String(n), 'Digit'+n, 48+n);
+    const values = () => p.ev(`(()=>{const b=planx.board, get=t=>b.list().find(i=>i.type===t);
+      return [get('rect').fo??1,get('text').to??1,get('ellipse').so??1,get('ink').fo,b.getLink('test-line').lo??1].join()})()`);
+    for (const n of [4,5,6,7,8,9,0]) {
+      await digit(n);
+      const v = n === 4 ? .1 : n === 0 ? 1 : n/10;
+      expect(await values(), 'opacity for '+n).toBe(Array(5).fill(v).join());
+    }
+    await p.ev('planx.editor.undo();true');
+    expect(await values(), 'one undo restores the whole selection').toBe('0.9,0.9,0.9,0.9,0.9');
+  },
+
+  async 'wide finger taps in stylus mode'(p) {
+    await setLab(p, 'stylusOnly', true);
+    await put(p, "const it = e.newItem('rect', X, Y); b.add(it); e.setTool('smart'); e.setSelection([it.id]);");
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const tap = async (...points) => {
+      // Some tablets report a finger contact wider than 45 CSS pixels.
+      const touchPoints = points.map(([x, y], id) => ({ x, y, id, radiusX: 26, radiusY: 27 }));
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await p.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(100);
+    };
+    const burger = '.menu-wrap button[aria-label="Меню"]';
+    const expanded = () => p.ev(`document.querySelector('${burger}').getAttribute('aria-expanded')`);
+    await tap(await p.at(burger));
+    expect(await expanded(), 'menu opens').toBe('true');
+    await tap([760, 420]);
+    expect(await expanded(), 'one tap closes menu').toBe('false');
+    expect(await p.ev('planx.editor.selection.size'), 'selection cleared').toBe(0);
+    await tap([680, 410], [760, 410]);
+    expect(await p.ev("document.querySelector('.context-menu')?.getAttribute('aria-label')"), 'board menu').toBe('Доска');
+    await tap([510, 320]);
+    expect(await p.ev("!!document.querySelector('.context-menu')"), 'context menu dismissed').toBe(false);
+    expect(await p.ev('planx.board.list().length'), 'no accidental ink').toBe(1);
+  },
+
   async 'a task: put opened to its description, title then description typed in, closed on Ctrl+Enter; its ring makes it done or to do; opened by its arrow and a double click on its header (to its description first, «Задача сразу целиком» off); subtasks; closed by Esc or a click elsewhere, unless «Не сворачивать»; with subtasks, done by them; «Завершить»'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); e.setTool('task'); })()`);
     // (Low enough to be all on screen closed: it's put opened, by its middle.)
@@ -138,7 +184,12 @@ export const checks = {
     expect((await t()).subs.map((s) => !!s.done).join(), 'the first ticked off').toBe('true,false');
     it = await t();
     expect(it.h, 'as tall as all of it').toBe(await p.ev(`(async () => (await import('/src/canvas/task.ts')).taskLayout(planx.board.get('${id}')).h)()`));
-    // Subtasks left to do: its ring and «Завершить» (its buttons shown by its menu) only say it's done by them.
+    // The main checkbox completes the remaining subtasks in one undo step.
+    await p.click(await at('(t) => ({ x: t.x + 26, y: t.y + 26 })'));
+    expect((await t()).subs.map((s) => !!s.done).join(), 'all completed').toBe('true,true');
+    await p.ev('planx.board.undo()');
+    expect((await t()).subs.map((s) => !!s.done).join(), 'previous progress restored').toBe('true,false');
+    // The separate «Завершить» button still requires completed subtasks.
     await sleep(450);
     await menu('Кнопки');
     await sleep(450);
@@ -204,6 +255,11 @@ export const checks = {
     expect(!!(await p.rect('.peek')), 'the look into it opens').toBeTruthy();
     await p.escape();
     expect(!!(await p.rect('.peek')), 'and closes on Esc').toBeFalsy();
+    await p.click(await screen(p, bar.x + bar.w - 32, bar.y + bar.h / 2));
+    await p.click(await p.at('.peek-head .btn'));
+    expect(!!await p.rect('.peek'), 'unfold closes preview').toBe(false);
+    expect(await p.ev(`planx.board.get('${ids.f}').w`), 'unfold restores original width').toBe(400);
+    await p.ev(`planx.editor.setFolded('${ids.f}', true)`);
     await sleep(400);
     await twice(await screen(p, bar.x + 40, bar.y + bar.h / 2));
     const f = await p.ev(`planx.board.get('${ids.f}')`);
@@ -216,8 +272,8 @@ export const checks = {
     expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'not folded').toBeFalsy();
   },
 
-  async 'a frame lies under all it holds, a frame made in a frame too'(p) {
-    // The outer frame, a sticky in it, then a frame drawn inside it (new frames go to the bottom of the stack).
+  async 'a frame stays below its contents and rejects nested frames'(p) {
+    // Drawing inside an existing frame must leave its contents intact.
     const o = await origin(p), a = await screen(p, o.x, o.y), b = await screen(p, o.x + 500, o.y + 360);
     await p.key('f', 'KeyF', 70);
     await p.drag(a, b);
@@ -230,13 +286,27 @@ export const checks = {
     await p.drag(await screen(p, o.x + 40, o.y + 140), await screen(p, o.x + 300, o.y + 330));
     await p.escape();
     await p.escape();
-    const ids = await p.ev(`(() => { const fs = planx.board.list().filter((i) => i.type === 'frame').sort((m, n) => n.w - m.w); return { outer: fs[0].id, inner: fs[1].id, s: planx.board.list().find((i) => i.type === 'sticky').id }; })()`);
-    expect(await p.ev(`planx.board.get('${ids.inner}').z < planx.board.get('${ids.outer}').z`), 'the inner frame lower in the stack').toBe(true);
-    const at = await p.ev(`(() => { const ids = planx.editor.shown().map((i) => i.id); return { outer: ids.indexOf('${ids.outer}'), inner: ids.indexOf('${ids.inner}'), s: ids.indexOf('${ids.s}') }; })()`);
-    expect(at.outer < at.inner && at.outer < at.s, 'drawn under both').toBe(true);
-    // A click inside the inner frame picks it, not the outer one.
+    const ids = await p.ev(`(() => {
+      const items = planx.editor.shown();
+      const frames = items.filter(i => i.type === 'frame');
+      return { count: frames.length, outer: frames[0].id, s: items.find(i => i.type === 'sticky').id,
+        below: items.indexOf(frames[0]) < items.findIndex(i => i.type === 'sticky') };
+    })()`);
+    expect(ids.count, 'nested frame rejected').toBe(1);
+    expect(ids.below, 'frame below sticky').toBe(true);
+    // Older boards can still contain nested frames. Load one directly to check
+    // stacking and picking without going through the now restricted drawing tool.
+    await p.ev(`(() => {
+      const outer = planx.board.get('${ids.outer}');
+      const inner = planx.editor.newItem('frame', outer.x + 40, outer.y + 140,
+        { id: 'legacy-inner', w: 260, h: 190, z: outer.z - 1, members: [] });
+      planx.board.add(inner);
+      planx.board.update(outer.id, { members: [...(outer.members ?? []), inner.id] });
+    })()`);
+    const order = await p.ev('planx.editor.shown().map(i => i.id)');
+    expect(order.indexOf(ids.outer) < order.indexOf('legacy-inner'), 'outer below legacy inner').toBe(true);
     await p.click(await screen(p, o.x + 200, o.y + 250));
-    expect(await p.ev(`[...planx.editor.selection].join()`), 'the inner frame picked').toBe(ids.inner);
+    expect(await p.ev('[...planx.editor.selection].join()'), 'legacy inner frame picked').toBe('legacy-inner');
     // Brought to the top of the stack, the outer frame still lies under the sticky.
     await p.ev(`planx.board.update('${ids.outer}', { z: planx.board.maxZ() + 1 })`);
     const now = await p.ev(`planx.editor.shown().map((i) => i.id)`);
@@ -276,6 +346,21 @@ export const checks = {
     expect(f.members.join(), 'the topic in it').toBe(root);
     const outside = await p.ev(`planx.board.list().filter((i) => i.type === 'mind' && !(i.x > ${f.x} && i.y > ${f.y} && i.x + i.w < ${f.x + f.w} && i.y + i.h < ${f.y + f.h})).length`);
     expect(outside, 'all of them inside it').toBe(0);
+    // Sample the straight branch against the opaque frame just above it.
+    await p.ev(`(async () => {
+      const e = planx.editor, m = await import('/src/model/mind.ts'), parent = e.board.get('${kid}');
+      const child = e.board.list().find(i => i.parent === parent.id);
+      const pt = m.branchBase(parent, m.mindWay(child, parent));
+      e.setSelection([]); e.hotPlus = null;
+      e.cam = { x: 500 - pt.x, y: 350 - pt.y, z: 1 }; e.camChanged();
+    })()`);
+    await sleep(300);
+    expect(await p.ev(`(() => {
+      const canvas = planx.editor.canvas, k = canvas.width / canvas.clientWidth;
+      const pixel = y => canvas.getContext('2d').getImageData(Math.round(500*k), Math.round(y*k), 1, 1).data;
+      const line = pixel(350), paper = pixel(344);
+      return [0,1,2].some(i => Math.abs(line[i] - paper[i]) > 15);
+    })()`), 'branch visible over the frame').toBe(true);
   },
 
   async 'Tab while typing in a table cell goes on to the next cell, Shift+Tab back'(p) {
@@ -494,10 +579,10 @@ export const checks = {
     expect(await p.ev(`(async () => { const m = await import('/src/model/color.ts'); return m.autoInk(planx.board.get('${id}')); })()`), 'not by itself any more').toBe(null);
   },
 
-  async '"Сохранить доску" in the menu saves it in a file, which "Загрузить доску" opens as a new board just like it'(p) {
+  async '"Сохранить как…" in the menu saves it in a file, which "Загрузить доску" opens as a new board just like it'(p) {
     await put(p, `const a = e.newItem('sticky', X, Y, { text: 'Купить молоко' }), c = e.newItem('sticky', X + 260, Y, { text: 'Позвонить Ёжику' }); b.add(a); b.add(c);`);
-    await p.ev(`planx.board.setTitle('Доска для файла'); window.saved = null; URL.createObjectURL = (b) => { window.saved = b; return 'blob:x'; }`);
-    await p.menu('Сохранить доску');
+    await p.ev(`planx.board.setTitle('Доска для файла'); window.saved = null; window.showSaveFilePicker = undefined; URL.createObjectURL = (b) => { window.saved = b; return 'blob:x'; }`);
+    await p.menu('Сохранить как…');
     await sleep(200);
     expect(await p.ev(`(async () => new TextDecoder().decode(new Uint8Array(await window.saved.arrayBuffer()).subarray(0, 8)))()`), 'a board file').toBe('PLANPLNT');
     const was = await p.ev('location.search');
@@ -632,17 +717,13 @@ export const checks = {
   },
 
   async 'clearing the board plays the picture, and it goes'(p) {
-    // («Быстрое создание» takes its place on the top bar.)
-    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('quickCreate', false))()`);
-    await sleep(100);
     await p.make('sticky', [600, 380]);
-    await p.click(await p.at('.topbar button[aria-label="Очистить доску"]'));
+    await p.menu('Очистить доску');
     await p.click(await p.at('.confirm .btn.primary'));
     expect(!!(await p.rect('.clear-fx')), 'the picture shows').toBeTruthy();
     expect(await p.ev('planx.board.list().length'), 'the board is empty').toBe(0);
     await sleep(2300);
     expect(!!(await p.rect('.clear-fx')), 'and goes').toBeFalsy();
-    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('quickCreate', true))()`);
   },
 
   async 'text typed onto three lines keeps them all in sight when made bold while typing'(p) {
@@ -910,6 +991,99 @@ export const checks = {
     expect(await tv(), 'the corner by its arrow: closed').toBe('closed');
   },
 
+  async 'mind root links start beside the branch plus on mouse and touch'(p) {
+    const [x,y] = await p.ev(`(() => {
+      const { editor:e, board:b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('mind', 320, 320, {id:'root', text:'Central topic', w:200, h:56}));
+      b.add(e.newItem('rect', 750, 320, {id:'target'}));
+      e.setSelection(['root']);
+      const r=e.canvas.getBoundingClientRect(); return [r.left,r.top];
+    })()`);
+    await sleep(350);
+    const [right, mid, tab] = await p.ev("(() => { const r=planx.board.get('root'); return [r.x+r.w, r.y+r.h/2, r.y+r.h*0.84]; })()");
+    const at = (u,v) => [x+u,y+v];
+    await p.mouse('mouseMoved', ...at(right+11,mid));
+    expect(await p.ev('planx.editor.hotTab'), 'plus does not expand the tab').toBe(null);
+    await p.drag(at(right+1,tab), at(800,360));
+    expect(await p.ev("planx.board.linkList().some(l => l.from === 'root' && l.to === 'target' && l.fromAt > 0.5)"), 'offset connector').toBe(true);
+    await p.ev("planx.editor.setSelection(['root'])");
+    await sleep(300);
+    await p.cdp('Emulation.setTouchEmulationEnabled', {enabled:true,maxTouchPoints:2});
+    const tap = async (u,v) => {
+      await p.cdp('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:x+u,y:y+v}]});
+      await p.cdp('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+      await sleep(200);
+    };
+    try {
+      await tap(right+1,tab);
+      expect(await p.ev('planx.editor.touch.expanded'), 'lower tab expands').toBe('right');
+      await tap(right+11,mid);
+      expect(await p.ev("planx.board.list().some(i => i.parent === 'root')"), 'plus adds a branch').toBe(true);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', {enabled:false});
+    }
+  },
+
+  async 'touch link tabs expand, copy on a second tap and connect on drag'(p) {
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id, x, y] of [['a', 300, 260], ['b', 650, 260], ['c', 300, 510]]) {
+        planx.board.add(e.newItem('rect', x, y, { id, w: 160, h: 120 }));
+      }
+      e.setSelection([]);
+    })()`);
+    const [left, top] = await p.ev('(() => { const r = planx.editor.canvas.getBoundingClientRect(); return [r.left, r.top]; })()');
+    const touch = (type, x, y) => p.cdp('Input.dispatchTouchEvent', {
+      type, touchPoints: x === undefined ? [] : [{ x: left + x, y: top + y }],
+    });
+    const tap = async (x, y) => { await touch('touchStart', x, y); await touch('touchEnd'); await sleep(160); };
+    const drag = async (x, y, u, v) => {
+      await touch('touchStart', x, y);
+      await touch('touchMove', (x + u) / 2, (y + v) / 2);
+      await touch('touchMove', u, v);
+      await touch('touchEnd');
+      await sleep(160);
+    };
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    try {
+      await tap(380, 320);
+      expect(await p.ev("planx.editor.selection.has('a')"), 'tap selects').toBe(true);
+      await tap(448, 320);
+      expect(await p.ev('planx.editor.touch.expanded'), 'ball stays out after lifting finger').toBe('right');
+      expect(await p.ev('planx.board.list().length'), 'no copy').toBe(3);
+      await drag(478, 320, 710, 320);
+      expect(await p.ev("planx.board.hasLink('a','b')"), 'from expanded ball').toBe(true);
+      await tap(380, 320);
+      await drag(390, 379, 380, 550);
+      expect(await p.ev("planx.board.hasLink('a','c')"), 'directly from enlarged tab target').toBe(true);
+      await tap(380, 320);
+      await tap(297, 320);
+      await tap(600, 520);
+      expect(await p.ev('planx.editor.selection.size'), 'blank tap deselects').toBe(0);
+      expect(await p.ev('planx.editor.touch.expanded'), 'clears the ball').toBe(null);
+
+      await tap(380, 320);
+      await tap(297, 320);
+      await tap(282, 320);
+      expect(await p.ev('planx.board.list().length'), 'second tap creates one copy').toBe(4);
+      expect(await p.ev("planx.board.get([...planx.editor.selection][0])?.x < 300"), 'copy on the left is selected').toBe(true);
+
+      await p.ev("planx.editor.setTool('nib')");
+      await tap(540, 460);
+      await tap(740, 460);
+      await sleep(450);
+      await tap(748, 466);
+      expect(await p.ev('planx.editor.tool'), 'tap the last point to finish').toBe('select');
+      await p.ev("planx.editor.setTool('smart')");
+      await drag(640, 474, 640, 540);
+      expect(await p.ev("!!planx.board.list().find(i => i.type === 'ink')?.bends?.[0]"), 'finger can grab the bend near its dot').toBe(true);
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
   async '"Полукруги на рамке": a half circle on each side of the picked one\'s frame; under the pointer a ball; a click a copy that way, dragged a link'(p) {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); b.add(e.newItem('sticky', 400, 300, { id: 's', w: 160, h: 160 })); b.add(e.newItem('rect', 900, 300, { id: 'r', w: 160, h: 160 })); e.setSelection(['s']); })()`);
     await sleep(300);
@@ -1084,7 +1258,7 @@ export const checks = {
     expect([l.menu.x, l.pin, l.buttons].join(), 'its burger at its right, nothing else at its foot').toBe(`${l.w - 35},false,false`);
     await open();
     expect(await p.ev(`[...document.querySelectorAll('.task-pop .menu-row')].map((b) => b.textContent).join()`), 'its menu')
-      .toBe('Закрепить подробности,Описание,Подзадачи,Блок с ответственными,Дата завершения,Кнопки,Тег,Чекбокс,Заголовок в одну строку');
+      .toBe('Закрепить подробности,Описание,Подзадачи,Блок с ответственными,Дата завершения,Кнопки,Важное,Чекбокс,Заголовок в одну строку');
     await pick('Закрепить подробности');
     await open();
     await pick('Кнопки');

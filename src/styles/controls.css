@@ -1,10 +1,11 @@
 /* Shared Figma atoms: Button Primary 166:7628, Button 166:7630,
    Input 166:7666, Popup background 166:7626, Color 166:8554. */
 :root {
+  --button-height: 33px;
   --popup-radius: 16px;
   --popup-shadow: 0 6px 12px rgba(0, 0, 0, .15);
   --field-border: #bec5ce;
-  --field-ink: #333;
+  --field-ink: var(--ink);
   --field-placeholder: rgba(51, 51, 51, .2);
   --button-border: rgba(0, 0, 0, .12);
 }
@@ -20,8 +21,8 @@
 }
 
 .btn { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center;
-  box-sizing: border-box; height: 33px; padding: 9px 14px 9px; border: 0; border-radius: 7px; background: none;
-  font: 600 12px/15px Inter, var(--ui); color: var(--btn-ink); opacity: .9; white-space: nowrap; text-decoration: none; cursor: pointer; }
+  box-sizing: border-box; height: var(--button-height); padding: 9px 14px 9px; border: 0; border-radius: 7px; background: none;
+  font: var(--weight-medium) var(--type-small)/15px var(--ui); color: var(--btn-ink); opacity: .9; white-space: nowrap; text-decoration: none; cursor: pointer; }
 .btn::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   box-shadow: inset 0 0 0 1px var(--button-border); transition: filter .12s ease-out, background-color .12s ease-out; }
 .btn:hover:not(:disabled)::before { background-color: var(--fmt-hover); }
@@ -33,29 +34,79 @@
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary.danger::before { background: linear-gradient(to bottom, #F4594E, #ED1717); }
 
+/* Shared heading for canvas panels. Keep the same insets in popups and the discussion panel. */
+:is(.pop, .discussion):has(> .panel-heading) {
+  --panel-heading-height: 48px;
+  padding-top: var(--panel-heading-height);
+}
+.panel-heading { position: absolute; inset: 0 0 auto; height: var(--panel-heading-height); color: var(--menu-ink); }
+.panel-heading h2 { position: absolute; top: 14px; left: 21px; right: calc(24px + var(--e24)); margin: 0;
+  font: var(--weight-medium) var(--panel-type-title)/var(--s21) var(--ui);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel-heading-close { position: absolute; right: 12px; top: 12px; display: grid; place-items: center;
+  width: var(--e24); height: var(--e24); padding: 0; border: 0; border-radius: var(--s4);
+  background: none; color: inherit; cursor: pointer; opacity: .3; transition: opacity .12s ease-out; }
+.panel-heading-close:hover { opacity: .7; }
+.panel-heading-close .pi { width: var(--e24); height: var(--e24); }
+
 /* Shared surfaces; panel-specific placement, sizing and animations stay with their components. */
 .pop, .modal, .shelf-dialog, .tile-menu, .board-menu, .comment-menu, .color-picker, .tf-menu {
   border-radius: var(--popup-radius); background-color: var(--surface); box-shadow: var(--popup-shadow);
 }
 
+/* Compact fields share the height of the button beside them. */
+.input-compact { --field-height: var(--button-height); --field-padding-y: 5px; }
+
 /* Standard form fields only: toolbar editors, sliders, checkboxes and inline layer names keep their geometry. */
-:is(.shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
+:is(.input-compact, .shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
   .namepop input, .icon-pick input, .confirm .confirm-input, .swap-pop input,
   .comment-writer textarea, .wish-form textarea, .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name)) {
-  width: 100%; box-sizing: border-box; height: 40px; padding: 8px 14px;
+  width: 100%; box-sizing: border-box; height: var(--field-height, 40px); padding: var(--field-padding-y, 8px) 14px;
   border: 1px solid var(--field-border); border-radius: 8px; background: var(--surface); color: var(--field-ink);
-  font: 400 14px/21px Inter, var(--ui); box-shadow: none; outline: none;
+  font: var(--weight-medium) var(--type-body)/21px var(--ui); box-shadow: none; outline: none;
 }
-:is(.shelf-input, .form-grid input, .form-grid textarea, .namepop input, .icon-pick input,
+:is(.input-compact, .shelf-input, .form-grid input, .form-grid textarea, .namepop input, .icon-pick input,
   .confirm .confirm-input, .swap-pop input, .comment-writer textarea, .wish-form textarea,
   .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name))::placeholder { color: var(--field-placeholder); opacity: 1; }
-:is(.shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
+:is(.input-compact, .shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
   .namepop input, .icon-pick input, .confirm .confirm-input, .swap-pop input,
   .comment-writer textarea, .wish-form textarea, .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name)):focus {
   border-color: color-mix(in srgb, var(--field-border) 80%, #333); box-shadow: none; outline: none;
 }
+.select-field { position: relative; display: inline-flex; min-width: 0; }
+:is(.form-grid, .params-text) .select-field select {
+  appearance: none; min-width: 0; padding-right: 30px;
+}
+.select-field::after {
+  content: ""; position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 18px; height: 18px; pointer-events: none;
+  mask: url('../ui/panel-icons/chevron-down.svg') center / contain no-repeat;
+  background: var(--ink); opacity: .4;
+}
 .form-grid textarea, .comment-writer textarea, .wish-form textarea { height: auto; min-height: 84px; resize: vertical; }
-.search-pop .search-field input { padding-left: var(--s34); }
+/* Move only the grip artwork, keeping the native resize target intact. */
+textarea::-webkit-resizer {
+  --grip: color-mix(in srgb, currentColor 30%, transparent);
+  background: linear-gradient(135deg, transparent 48%, var(--grip) 48% 55%,
+    transparent 55% 68%, var(--grip) 68% 75%, transparent 75%)
+    right 3px bottom 3px / 9px 9px no-repeat;
+}
+
+/* The SVG already has 24% alpha. Tint the same silhouette for both themes. */
+.search-lens {
+  flex: none; width: 24px; height: 24px; pointer-events: none;
+  mask: url('../shelf/assets/search.svg') center / contain no-repeat;
+  background: var(--field-ink); opacity: .65;
+}
+:is(.shelf-search, .search-field):focus-within .search-lens { opacity: .9; }
+:is(.shelf-search, .search-field) input::-webkit-search-cancel-button { display: none; }
+:is(.search-clear, .preset-delete) { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: #333; opacity: .34; cursor: pointer; }
+:is(.search-clear, .preset-delete) > .pi { width: 24px; height: 24px; background: currentColor; }
+:is(.shelf-search, .search-field):focus-within .search-clear { opacity: .55; }
+:root[data-theme="dark"] :is(.search-clear, .preset-delete) { color: #fff; }
+.search-field .search-clear { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); color: var(--field-ink); }
+.search-pop .search-field input { padding-right: 40px; }
+.search-pop .search-field:has(.search-clear) input { padding-right: 66px; }
 
 .color-choices { display: flex; flex-wrap: wrap; gap: 0; }
 .color-choice { position: relative; display: grid; place-items: center; width: 36px; height: 36px; flex: none;
@@ -64,3 +115,28 @@
 .color-choice > span { position: relative; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; }
 .color-choice:hover { background: var(--fmt-hover); }
 .color-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Numeric fields use the compact input height and the same chevrons on every platform. */
+.number-field { position: relative; display: inline-flex; width: 76px; }
+.number-field input.input-compact[type="number"] {
+  appearance: textfield; -moz-appearance: textfield; margin: 0; min-width: 0;
+  padding-inline: 9px 32px; color: var(--menu-ink); font: inherit; text-align: right;
+}
+.number-field input::-webkit-inner-spin-button,
+.number-field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.number-steps { position: absolute; inset: 0 1px 0 auto; width: 29px; display: grid; grid-template-rows: 1fr 1fr; }
+.number-steps button {
+  display: grid; place-items: center; padding: 0; border: 0; background: transparent;
+  color: var(--menu-ink); opacity: .48; cursor: pointer; touch-action: none; -webkit-touch-callout: none; user-select: none;
+}
+.number-steps button::before {
+  content: ""; width: 15px; height: 15px; background: currentColor;
+  mask: url('../ui/panel-icons/chevron-down.svg') center / contain no-repeat;
+  transform: translateY(-2px);
+}
+.number-steps button:first-child::before { transform: translateY(1px) rotate(180deg); }
+.number-steps button:hover:not(:disabled), .number-steps button:active:not(:disabled) { opacity: .9; }
+.number-steps button:disabled { opacity: .24; cursor: default; }
+.number-stepping, .number-stepping * {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}

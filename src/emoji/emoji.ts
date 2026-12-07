@@ -1,3 +1,4 @@
+import { dimArtwork } from '../canvas/dimArtwork';
 import { EMOJI_FRAMES } from './frames';
 
 /** Emoji set: the PNGs in assets/emoji (emoji-0.png … emoji-80.png), drawn on the board as pictures. */
@@ -104,11 +105,11 @@ export function emojiRect(id: string, x: number, y: number, size: number): { x: 
 }
 
 /** Draws the emoji in the square at (x, y), as it lies in the Figma set; nothing until its picture is ready. */
-export function drawEmoji(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number): void {
+export function drawEmoji(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, dark = false): void {
   load(id);
   const pic = trimmed.get(id);
   if (!pic) return;
   const r = emojiRect(id, x, y, size);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(pic.canvas, r.x, r.y, r.w, r.h);
+  ctx.drawImage(dark ? dimArtwork(pic.canvas) : pic.canvas, r.x, r.y, r.w, r.h);
 }
