@@ -14,7 +14,7 @@ import { EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
-import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun, type RunStyle } from '../model/textLinks';
+import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -214,7 +214,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const md = rich && labs.docMd ? rich : null;
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
   const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
-  const partHas = (key: keyof RunStyle, value?: string) => (rich ? key !== 'c' && key !== 'h' && key !== 'l' && key !== 'z' && key !== 'a' && key !== 'o' && key !== 'g' && !!rich[key]
+  type TextToggle = 'b' | 'i' | 'u' | 'x';
+  const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
     : !!picked && runsHave(runsOf(picked), picked.s, picked.e, key, value));
   /** Where the caret is in a document being typed in (or what's picked there). */
   const caretIn = (): Part | null => {
@@ -234,8 +235,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   };
   /** Sets (or takes off) a style on the part picked (as it's picked now); false with none picked (the
    *  whole text's then). */
-  const stylePart = (key: keyof RunStyle, value?: string): boolean => {
-    if (rich && key !== 'h' && key !== 'l' && key !== 'z' && key !== 'a' && key !== 'k' && key !== 'm' && key !== 'd' && key !== 'o' && key !== 'g' && richStyle(key, value)) { setMenu(null); return true; }
+  const stylePart = (key: TextToggle | 'c', value?: string): boolean => {
+    if (rich && richStyle(key, value)) { setMenu(null); return true; }
     const now = item.type === 'page' ? pickedPart(editor, item) : null;
     if (!now) return false;
     const runs = runsOf(now), on = key === 'c' ? value !== undefined : !runsHave(runs, now.s, now.e, key);

@@ -6,7 +6,7 @@ import { DEFAULTS, type Item } from '../src/model/types';
 type FrameTitleBox = (item: { x: number; y: number; w: number }, textWidth: number, zoom: number) => {
   x: number; y: number; w: number; h: number;
 };
-type FrameFillColor = (color: string, dim: number) => string;
+type FrameFillColor = (color: string, dim: number, contrast?: boolean) => string;
 type FrameStrokeColor = (color: string, dim: number) => string;
 type FrameColorPatch = (color: string) => Partial<Item>;
 type FrameStrokeOpacity = (item: Item) => number;
@@ -64,13 +64,15 @@ describe('frame title plaque', () => {
     expect((100 + 300 - tiny.x - tiny.w) * 0.25).toBe(2);
   });
 
-  it('uses the special light-grey pair for new frames and the light-grey swatch', () => {
+  it('distinguishes the light and contrast grey swatches', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
     expect(colorPatch).toBeTypeOf('function');
     expect(strokeOpacity).toBeTypeOf('function');
     expect(DEFAULTS.frame).toMatchObject({ color: 'gray', sc: 'gray', so: 0.25 });
-    expect(fillColor!('gray', 1)).toBe('#FCFDFD');
+    expect(fillColor!('gray', 1)).toBe('rgb(255, 255, 255)');
+    expect(frame.frameColorPatch('gray', true)).toMatchObject({ frameContrast: true, so: 0.25 });
+    expect(fillColor!('gray', 1, true)).toBe('#FCFDFD');
     expect(strokeColor!('gray', 1)).toBe('#647283');
     expect(colorPatch!('gray')).toEqual({ color: 'gray', sc: 'gray', so: 0.25 });
     expect(strokeOpacity!(item('old-default'))).toBe(0.25);
@@ -80,7 +82,7 @@ describe('frame title plaque', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
     expect(colorPatch).toBeTypeOf('function');
-    expect(fillColor!('graphite', 1)).toBe('rgb(244, 244, 244)');
+    expect(fillColor!('graphite', 1, true)).toBe('rgb(244, 244, 244)');
     expect(strokeColor!('graphite', 1)).toBe('#787878');
     expect(colorPatch!('graphite')).toEqual({ color: 'graphite', sc: 'graphite', so: 0.3 });
     expect(strokeOpacity!(item('old-colour', { color: 'blue' }))).toBe(0.3);
@@ -90,7 +92,7 @@ describe('frame title plaque', () => {
     expect(appearance).toBeTypeOf('function');
     const open = item('blue', { color: 'blue', sc: 'blue', so: 0.3 });
     const folded = { ...open, fold: { w: open.w, h: open.h } };
-    const expected = { fill: 'rgb(238, 247, 255)', stroke: '#55ACFB', opacity: 0.3, radius: 8 };
+    const expected = { fill: 'rgb(248, 252, 255)', stroke: '#55ACFB', opacity: 0.3, radius: 8 };
 
     expect(appearance!(open, 1)).toEqual(expected);
     expect(appearance!(folded, 1)).toEqual(expected);
@@ -99,10 +101,11 @@ describe('frame title plaque', () => {
   it('keeps the colour mixing rule for the other frame colours and the dark theme', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
-    expect(fillColor!('blue', 1)).toBe('rgb(238, 247, 255)');
-    expect(fillColor!('blue', 0.75)).toBe('rgb(27, 31, 34)');
-    expect(fillColor!('gray', 0.75)).toBe('#1C2027');
-    expect(fillColor!('graphite', 0.75)).toBe('#181C22');
+    expect(fillColor!('blue', 1, true)).toBe('rgb(238, 247, 255)');
+    expect(fillColor!('blue', 0.75)).toBe('rgb(23, 27, 31)');
+    expect(fillColor!('blue', 0.75, true)).toBe('rgb(27, 31, 34)');
+    expect(fillColor!('gray', 0.75, true)).toBe('#1C2027');
+    expect(fillColor!('graphite', 0.75, true)).toBe('#181C22');
     expect(strokeColor!('gray', 0.75)).toBe('rgb(75, 86, 98)');
     expect(fillColor!('#E0572E', 1)).toBe('rgb(246, 205, 192)');
   });

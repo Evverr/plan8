@@ -46,7 +46,7 @@ export function packPanels(items: Wish[], width: number, height: number): Plan['
         bits & 1 && depth[j] ? depth[j] + gap : pad,
         size - (bits & 2 && depth[j + 1] ? depth[j + 1] + gap : pad), gap));
     });
-    // In Basic, reserve the top-left corner before comparing how many buttons fit.
+    // Keep the top bar at its requested position before comparing how many buttons fit.
     // If even a collapsed rail cannot fit below it, keep the collision-free fallback.
     let best: Plan | undefined;
     let leastShift = Infinity;
@@ -55,7 +55,12 @@ export function packPanels(items: Wish[], width: number, height: number): Plan['
       const rows = options.map((o, i) => o[indices[i]]);
       if (!rows.every((r): r is Plan => !!r)) continue;
       const cost = rows.reduce((sum, r) => sum + r.cost, 0);
-      const shift = preferred ? rows[sides.indexOf(preferred.side)].slots[preferred.id].at : 0;
+      let shift = 0;
+      if (preferred) {
+        const slot = rows[sides.indexOf(preferred.side)].slots[preferred.id];
+        const size = horizontal(preferred) ? width : height;
+        shift = Math.abs(slot.at - target(preferred, size, slot.length));
+      }
       if (!best || shift < leastShift || (shift === leastShift && cost < best.cost)) {
         leastShift = shift;
         best = { cost, slots: Object.assign({}, ...rows.map(r => r.slots)) };

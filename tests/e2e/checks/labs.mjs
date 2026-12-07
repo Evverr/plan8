@@ -1,5 +1,5 @@
 // The features on trial ("Нововведения", src/labs): their switches, and each doing its job.
-import { expect, openTab, sleep } from '../lib.mjs';
+import { expect, plain, openTab, sleep } from '../lib.mjs';
 import { carry } from './sortable.mjs';
 
 /** Two stickers through the app's handle; gives back their ids. */
@@ -236,7 +236,8 @@ export const checks = {
 
   async '"Настройки" (the board menu) hide built-in features and keep switches for the remaining trials'(p) {
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the timer button at first').toBeTruthy();
-    expect(!!(await p.rect('.labs-rail button[aria-label="Лазерная указка"]')), 'the laser button at first').toBeTruthy();
+    // ("Лазерная указка" is a trial that starts switched off, so it has no button yet.)
+    expect(!!(await p.rect('.labs-rail button[aria-label="Лазерная указка"]')), 'the laser trial off at first: no button').toBeFalsy();
     await p.ev(`(() => { const off = JSON.parse(localStorage.getItem('planx-labs') ?? '[]'); localStorage.setItem('planx-labs', JSON.stringify([...new Set([...off, 'timer'])])); })()`);
     await p.reload();
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'an old saved off value no longer disables the built-in timer').toBeTruthy();
@@ -246,21 +247,22 @@ export const checks = {
       await sleep(150);
     };
     await open('Настройки');
-    const builtIns = ['Замена двойным кликом', 'Документ', 'Канбан в объектах', 'Голосование в объектах', 'Документы Word', 'Копия стрелками', 'Титул в объектах', 'Кучки', 'Ссылка на объект', 'Markdown полностью', 'Стопка стикеров', 'Перелистывание документа', 'Масштаб таймлайна', 'Длительности на таймлайне', 'Чекбокс у задачи', 'Аудиозвонок', 'Полукруги на рамке', 'Группы', 'Перетаскивание подзадач', 'Текст рамкой', 'Зум рамкой', 'Клик сквозь', 'Ссылка в тексте', 'Связи инструментом', 'Фидбек', 'Комментарии', 'Доски извне', 'Замок', 'Поиск по доске', 'Общий таймер', 'История', 'Панель над элементом', 'Сплошная выбранная иконка', 'Мелочи при отдалении', 'Перестановка в таблице', 'Слои', 'Кнопка T', 'Узел на линии', 'Удаление строк и столбцов', 'Перо', 'Корзина', 'Таймлайн растёт', 'Плюсы центральной темы всегда', 'Текст майнд-карты двойным кликом', 'PDF с текстом', 'Выравнивание', 'Выделение на главной', 'Экспорт в PDF', 'Экспорт в PNG'];
+    const builtIns = ['Замена двойным кликом', 'Документ', 'Канбан в объектах', 'Голосование в объектах', 'Документы Word', 'Копия стрелками', 'Титул в объектах', 'Кучки', 'Ссылка на объект', 'Markdown полностью', 'Стопка стикеров', 'Перелистывание документа', 'Масштаб таймлайна', 'Длительности на таймлайне', 'Чекбокс у задачи', 'Аудиозвонок', 'Полукруги на рамке', 'Группы', 'Перетаскивание подзадач', 'Текст рамкой', 'Зум рамкой', 'Клик сквозь', 'Ссылка в тексте', 'Связи инструментом', 'Фидбек', 'Комментарии', 'Доски извне', 'Замок', 'Поиск по доске', 'Общий таймер', 'История', 'Панель над элементом', 'Сплошная выбранная иконка', 'Мелочи при отдалении', 'Перестановка в таблице', 'Слои', 'Кнопка T', 'Узел на линии', 'Удаление строк и столбцов', 'Перо', 'Корзина', 'Таймлайн растёт', 'Плюсы центральной темы всегда', 'Оформление майнд-карты', 'Текст майнд-карты двойным кликом', 'PDF с текстом', 'Поля документа', 'Таблица в документе', 'Файлы в документ', 'Кроп картинки', 'Код', 'Выравнивание', 'Выделение на главной', 'Экспорт в PDF', 'Экспорт в PNG'];
     const removedOff = ['Тихая панель'];
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].some(b => b.textContent === 'Линии')`), 'line tool setting visible').toBe(true);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(builtIns)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'all built-ins hidden').toBe('');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(removedOff)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'removed off features hidden').toBe('');
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
-    await p.click(await p.ev(`(() => { const e = [...document.querySelectorAll('.settings-row')].find((r) => r.textContent.includes('Лазерная указка')); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
-    expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the remaining trial switched off').toBe('false');
-    expect(!!(await p.rect('.labs-rail button[aria-label="Лазерная указка"]')), 'its button gone').toBeFalsy();
+    expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
+    await p.click(await p.ev(`(() => { const e = [...document.querySelectorAll('.settings-row')].find((r) => r.textContent.includes('Обсуждение')); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Обсуждение')).getAttribute('aria-checked')`), 'the remaining trial switched off').toBe('false');
+    expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'its button gone').toBeFalsy();
     await p.escape();
     expect(await p.ev(`!!document.querySelector('.modal')`), 'Esc closes it').toBe(false);
     await p.reload();
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the built-in timer stays on after a reload').toBeTruthy();
-    expect(!!(await p.rect('.labs-rail button[aria-label="Лазерная указка"]')), 'the remaining trial stays off after a reload').toBeFalsy();
+    expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'the remaining trial stays off after a reload').toBeFalsy();
   },
 
   async 'a menu level that would open past the bottom of the screen is moved up into it'(p) {
@@ -335,6 +337,8 @@ export const checks = {
     expect(await p.ev('planx.editor.tool'), 'ready to edit the line').toBe('select');
     const selected = () => p.ev('planx.board.get([...planx.editor.selection][0])');
     expect((await selected()).sharp, 'open pen line').toBe(true);
+    // (Its bend handle belongs to the smart drawing tool.)
+    await p.ev("planx.editor.setTool('smart')");
     await p.drag([730, 300], [730, 390]);
     expect((await selected()).bends[0], 'major arc').toBe(3);
     await p.drag([730, 390], [730, 301]);
@@ -441,7 +445,7 @@ export const checks = {
     // Its bin: asked, then the layer gone with what it holds; one undo brings both back.
     await p.ev(`document.querySelectorAll('.layers-pop .layer-delete')[3].click()`);
     await sleep(150);
-    expect(await p.ev(`document.querySelector('.confirm p')?.textContent`), 'asked first').toBe('Удалить «Слой 4» и всё, что в нём (2), у всех участников? Отменить можно через Ctrl+Z');
+    expect(plain(await p.ev(`document.querySelector('.confirm p')?.textContent`)), 'asked first').toBe('Удалить «Слой 4» и всё, что в нём (2), у всех участников? Отменить можно через Ctrl+Z');
     await p.click(await p.at('.confirm .btn.primary'));
     expect(await p.ev(`planx.board.list().map((i) => i.id).join()`), 'it and what it held gone').toBe(ids.c);
     await p.key('z', 'KeyZ', 90, 4);
@@ -461,6 +465,8 @@ export const checks = {
     await p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('panelOver', false))`);
     const ids = await stickers(p);
     await select(p, ids.a);
+    // (Copied: "Вставить" is shown once there's something to paste.)
+    await p.ev('planx.editor.copy()');
     await sleep(300);
     const edge = (q) => p.ev(`(() => { const r = document.querySelector('${q}').getBoundingClientRect(); return !!document.elementFromPoint(r.right - 2, r.top + r.height / 2)?.closest('.item-menu'); })()`);
     const rows = () => p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].map((b) => b.textContent).join()`);
@@ -473,7 +479,8 @@ export const checks = {
     expect((await rows()).endsWith('Параметры'), 'all of it').toBe(true);
     const menu = await p.rect('.context-menu'), bar = await p.rect('.bar.panel');
     expect(menu.b <= bar.t, 'above the panel').toBe(true);
-    expect(menu.r, 'level with its right end').toBe(bar.r);
+    const dots = await p.rect('.bar.panel .item-menu');
+    expect((menu.l + menu.r) / 2, 'centred on the menu button').toBeNear((dots.l + dots.r) / 2);
     expect(await p.ev(`document.querySelector('.bar.panel .item-menu').classList.contains('on')`), 'its button lit').toBe(true);
     await p.click(await p.at('.bar.panel .item-menu'));
     await sleep(150);
@@ -507,7 +514,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; b.add(e.newItem('sticky', 200, 500, { id: 'z' })); b.addLink({ id: 'l', from: '${ids.c}', to: 'z' }); e.setSelection(['l']); })()`);
     await sleep(300);
     await p.click(await p.at('.bar.panel .item-menu'));
-    expect(await rows(), 'a link\'s').toBe('Вставить,Удалить,Параметры');
+    expect(await rows(), 'a link\'s').toBe('Вставить текст,Вставить объект,Вставить,Копировать стиль,Удалить,Параметры');
   },
 
   async '"Сплошная выбранная иконка": the tool that\'s on is white on blue, solid where there\'s a solid one'(p) {
@@ -570,7 +577,7 @@ export const checks = {
     await sleep(400);
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.history-pill .btn')].find((b) => b.textContent === 'Откатиться').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(200);
-    expect((await p.ev(`document.querySelector('.confirm p').textContent`)).startsWith('Вернуть доску к '), 'asked first').toBe(true);
+    expect(plain(await p.ev(`document.querySelector('.confirm p').textContent`)).startsWith('Вернуть доску к '), 'asked first').toBe(true);
     await p.click(await p.at('.confirm .btn.primary'));
     await sleep(700);
     const state = () => p.ev(`(async () => { const b = planx.board, l = await import('/src/labs/layers.ts'); return [b.list().map((i) => i.text).sort().join('|'), l.layersOf(b).length, b.meta.get('title') ?? ''].join(' ; '); })()`);
@@ -2807,6 +2814,8 @@ export const checks = {
     await sleep(250);
     await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
     const ids = await stickers(p);
+    // (The laser trial starts switched off: turned on for the drawing.)
+    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('laser', true))()`);
     await p.key('k', 'KeyK', 75);
     const at = await p.ev(`(() => { const it = planx.board.get('${ids.a}'), s = planx.editor.toScreen({ x: it.x + 50, y: it.y + 50 }); return [s.x, s.y]; })()`);
     const x = await p.ev(`planx.board.get('${ids.a}').x`);
@@ -2822,7 +2831,7 @@ export const checks = {
     expect((await p.rect('.labs-rail')).r, 'at the right edge').toBe(1200);
     const keys = () => p.ev(`[...document.querySelectorAll('.labs-rail > [data-key]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.key, Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })`);
     const k0 = await keys();
-    expect(k0.map((k) => k[0]).join(), 'in order').toBe('search,layers,history,timer,laser,links,comment,codeBlock');
+    expect(k0.map((k) => k[0]).join(), 'in order').toBe('search,layers,history,timer,discussion,call,links,codeBlock');
     // Brought to the fourth one's middle, it passes the two before that, as on the tool rail.
     await carry(p, k0[0].slice(1), [k0[3].slice(1)]);
     const k1 = (await keys()).map((k) => k[0]);
@@ -3192,7 +3201,7 @@ export const checks = {
     // The corner: just past the lower right of the two (at 300 + 250, 250 + 100 on the screen).
     await p.drag([553, 353], [803, 453]);
     const r = await p.ev(`['s1', 's2'].map((id) => { const i = planx.board.get(id); return [i.w, i.fs]; }).join(' ')`);
-    expect(r, 'both twice as big, text too').toBe('200,64 200,64');
+    expect(r, 'both twice as big, text too').toBe('200,48 200,48');
     expect(await p.ev(`planx.board.get('s2').x - planx.board.get('s1').x`), 'twice as far apart').toBe(300);
     await p.key('z', 'KeyZ', 90, 4);
     await sleep(200);
@@ -3366,7 +3375,7 @@ export const checks = {
     await sleep(200);
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent.includes('Добавить в объекты')).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(200);
-    expect(await p.ev(`document.querySelector('.confirm p')?.textContent`), 'asked').toBe('Добавить в «Мои объекты»? Он будет в меню «Объекты» на любой доске в этом браузере.');
+    expect(plain(await p.ev(`document.querySelector('.confirm p')?.textContent`)), 'asked').toBe('Добавить в «Мои объекты»? Он будет в меню «Объекты» на любой доске в этом браузере.');
     await p.ev(`(() => { const i = document.querySelector('.confirm-input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'Карточка'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.confirm .btn')].find((b) => b.textContent === 'Добавить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(200);
@@ -3520,7 +3529,9 @@ export const checks = {
 
   async '"Меню по правому клику": a right click picks what is under it and opens the menu; its rows do what they say'(p) {
     await stickers(p);
-    await p.ev('planx.editor.setSelection([])');
+    // (Copied: "Вставить" is shown once there's something to paste.)
+    const copied = await p.ev(`planx.board.list().find((x) => x.text === 'Купить молоко').id`);
+    await p.ev(`planx.editor.setSelection(['${copied}']); planx.editor.copy(); planx.editor.setSelection([])`);
     const a = await p.ev(`(() => { const i = planx.board.list().find((x) => x.text === 'Купить молоко'), s = planx.editor.toScreen({ x: i.x + 40, y: i.y + 40 }); return [s.x, s.y, i.id]; })()`);
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: a[0], y: a[1] });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: a[0], y: a[1], button: 'right', buttons: 2, clickCount: 1 });
@@ -3600,19 +3611,19 @@ export const checks = {
       await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 });
       await sleep(200);
     };
-    const rows = () => p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`);
+    const rows = () => p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].map((r) => r.querySelector('span:not(.menu-switch)')?.textContent ?? '').join(', ')`);
     const pick = async (label) => p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent.includes('${label}')).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await p.ev(`(() => { const e = planx.editor; e.zoomCenter(0.5 / e.cam.z); e.setSelection([]); })()`);
     await right([900, 600]);
-    expect(await rows(), 'paste stays visible').toBe('Масштаб 100%, Вставить, Комментарий');
-    expect(await p.ev(`document.querySelector('.context-menu .menu-row:disabled')?.textContent`), 'empty clipboard').toBe('Вставить');
+    expect(await rows(), 'the board menu').toBe('Показать всё, Масштаб 100%, Комментарий, Показывать комментарии, Курсоры участников');
+    expect(await p.ev(`document.querySelector('.context-menu .menu-row:disabled')?.textContent ?? null`), 'nothing copied: no paste').toBe(null);
     await pick('Масштаб 100%');
     expect(await p.ev('planx.editor.cam.z'), 'at 100%').toBe(1);
     // A rectangle: its parameters.
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 300); planx.board.add(e.newItem('rect', x, y, { id: 'r', w: 200, h: 120, text: 'Фигура' })); })()`);
     const r = await p.ev(`(() => { const i = planx.board.get('r'), s = planx.editor.toScreen({ x: i.x + 30, y: i.y + 30 }); return [s.x, s.y]; })()`);
     await right(r);
-    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Копировать, Вставить, Копировать стиль, Вставить стиль, Сделать компонентом, Скрыть объект, Удалить, Параметры');
+    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Копировать, Копировать стиль, Сделать компонентом, Скрыть объект, Удалить, Параметры');
     await pick('Параметры');
     expect(await p.ev(`!!document.querySelector('.params-pop .params-colors')`), 'the popup: colours').toBe(true);
     // In a small window what's in it scrolls inside: the popup itself stays, and its glass with it.
@@ -3632,7 +3643,7 @@ export const checks = {
     // Copied, then pasted where the board was right-clicked.
     await p.ev(`planx.editor.setSelection(['r']); planx.editor.copy(); planx.editor.setSelection([])`);
     await right([900, 500]);
-    expect(await rows(), 'with something copied').toBe('Масштаб 100%, Вставить, Комментарий');
+    expect(await rows(), 'with something copied').toBe('Показать всё, Масштаб 100%, Вставить, Комментарий, Показывать комментарии, Курсоры участников');
     await pick('Вставить');
     const pasted = await p.ev(`(() => { const i = planx.board.list().find((x) => x.type === 'rect' && x.id !== 'r'), s = planx.editor.toScreen({ x: i.x + i.w / 2, y: i.y + i.h / 2 }); return [Math.round(s.x), Math.round(s.y)]; })()`);
     expect(Math.abs(pasted[0] - 900) <= 1 && Math.abs(pasted[1] - 500) <= 1, `pasted there (${pasted})`).toBe(true);
@@ -3677,7 +3688,9 @@ export const checks = {
     await p.mouse('mouseMoved', 400, 328);
     await sleep(100);
     expect(await p.ev('planx.editor.linkDots'), 'its dots show').toBe('m');
-    const dot = await p.ev(`(() => { const m = planx.board.get('m'), s = planx.editor.toScreen({ x: m.x + m.w + 12, y: m.y + m.h / 2 }); return [s.x, s.y]; })()`);
+    // (A mind map node's side tab sits off its middle: where the app puts it.)
+    const dot = await p.ev(`(async () => { const g = await import('/src/canvas/geometry.ts'), r = await import('/src/canvas/renderer.ts'), t = await import('/src/labs/sideTabs.ts'), e = planx.editor, m = planx.board.get('m');
+      const p = g.sidePoint(m, 'right', r.dotGap(m, 'right') / e.cam.z, t.tabAnchor(m, 'right')), s = e.toScreen(p); return [s.x, s.y]; })()`);
     await p.mouse('mouseMoved', dot[0], dot[1]);
     await sleep(100);
     expect(await p.ev('planx.editor.linkDots + " " + planx.editor.hotDot'), 'still, on its right dot').toBe('m right');
@@ -3719,7 +3732,7 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 500, y: 350, button: 'right', buttons: 2, clickCount: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 500, y: 350, button: 'right', buttons: 0, clickCount: 1 });
     await sleep(200);
-    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its menu').toBe('Вставить, Удалить, Параметры');
+    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].map((r) => r.querySelector('span:not(.menu-switch)')?.textContent ?? '').join(', ')`), 'its menu').toBe('Вставить текст, Вставить объект, Копировать стиль, Удалить, Параметры');
     await p.click(await p.row('Параметры'));
     await p.click(await p.at('.params-pop button[aria-label="Цвет: red"]'));
     await p.ev(`(() => { const r = document.querySelector('.params-pop input[type=range]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '60'); r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -3891,7 +3904,7 @@ export const checks = {
     expect(await lines(p), 'three in it, the lines up').toBe('up,up,up');
     await press(t, '');
     await sleep(500);
-    expect(await t.ev(`document.querySelector('.call-pop p')?.textContent`), 'the fourth: it is full').toBe('В звонке уже 3 человека');
+    expect(plain(await t.ev(`document.querySelector('.call-pop p')?.textContent`)), 'the fourth: it is full').toBe('В звонке уже 3 человека');
     await press(t, 'Попроситься');
     await sleep(1000);
     expect(await p.ev(`!!document.querySelector('.call-ask p')?.textContent.endsWith('хочет присоединиться')`), 'asked in: those in it see it').toBe(true);

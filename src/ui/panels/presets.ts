@@ -10,7 +10,6 @@ import {
   requestPresetSave,
   type BuiltinPanelPreset,
   type PanelPresetFile,
-  type PanelSnapshot,
   type UserPanelPreset,
 } from './presetModel';
 

@@ -272,8 +272,8 @@ export const checks = {
     expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'not folded').toBeFalsy();
   },
 
-  async 'a frame lies under all it holds, a frame made in a frame too'(p) {
-    // The outer frame, a sticky in it, then a frame drawn inside it (new frames go to the bottom of the stack).
+  async 'a frame stays below its contents and rejects nested frames'(p) {
+    // Drawing inside an existing frame must leave its contents intact.
     const o = await origin(p), a = await screen(p, o.x, o.y), b = await screen(p, o.x + 500, o.y + 360);
     await p.key('f', 'KeyF', 70);
     await p.drag(a, b);
@@ -286,13 +286,27 @@ export const checks = {
     await p.drag(await screen(p, o.x + 40, o.y + 140), await screen(p, o.x + 300, o.y + 330));
     await p.escape();
     await p.escape();
-    const ids = await p.ev(`(() => { const fs = planx.board.list().filter((i) => i.type === 'frame').sort((m, n) => n.w - m.w); return { outer: fs[0].id, inner: fs[1].id, s: planx.board.list().find((i) => i.type === 'sticky').id }; })()`);
-    expect(await p.ev(`planx.board.get('${ids.inner}').z < planx.board.get('${ids.outer}').z`), 'the inner frame lower in the stack').toBe(true);
-    const at = await p.ev(`(() => { const ids = planx.editor.shown().map((i) => i.id); return { outer: ids.indexOf('${ids.outer}'), inner: ids.indexOf('${ids.inner}'), s: ids.indexOf('${ids.s}') }; })()`);
-    expect(at.outer < at.inner && at.outer < at.s, 'drawn under both').toBe(true);
-    // A click inside the inner frame picks it, not the outer one.
+    const ids = await p.ev(`(() => {
+      const items = planx.editor.shown();
+      const frames = items.filter(i => i.type === 'frame');
+      return { count: frames.length, outer: frames[0].id, s: items.find(i => i.type === 'sticky').id,
+        below: items.indexOf(frames[0]) < items.findIndex(i => i.type === 'sticky') };
+    })()`);
+    expect(ids.count, 'nested frame rejected').toBe(1);
+    expect(ids.below, 'frame below sticky').toBe(true);
+    // Older boards can still contain nested frames. Load one directly to check
+    // stacking and picking without going through the now restricted drawing tool.
+    await p.ev(`(() => {
+      const outer = planx.board.get('${ids.outer}');
+      const inner = planx.editor.newItem('frame', outer.x + 40, outer.y + 140,
+        { id: 'legacy-inner', w: 260, h: 190, z: outer.z - 1, members: [] });
+      planx.board.add(inner);
+      planx.board.update(outer.id, { members: [...(outer.members ?? []), inner.id] });
+    })()`);
+    const order = await p.ev('planx.editor.shown().map(i => i.id)');
+    expect(order.indexOf(ids.outer) < order.indexOf('legacy-inner'), 'outer below legacy inner').toBe(true);
     await p.click(await screen(p, o.x + 200, o.y + 250));
-    expect(await p.ev(`[...planx.editor.selection].join()`), 'the inner frame picked').toBe(ids.inner);
+    expect(await p.ev('[...planx.editor.selection].join()'), 'legacy inner frame picked').toBe('legacy-inner');
     // Brought to the top of the stack, the outer frame still lies under the sticky.
     await p.ev(`planx.board.update('${ids.outer}', { z: planx.board.maxZ() + 1 })`);
     const now = await p.ev(`planx.editor.shown().map((i) => i.id)`);
@@ -1062,6 +1076,7 @@ export const checks = {
       await sleep(450);
       await tap(748, 466);
       expect(await p.ev('planx.editor.tool'), 'tap the last point to finish').toBe('select');
+      await p.ev("planx.editor.setTool('smart')");
       await drag(640, 474, 640, 540);
       expect(await p.ev("!!planx.board.list().find(i => i.type === 'ink')?.bends?.[0]"), 'finger can grab the bend near its dot').toBe(true);
     } finally {

@@ -1,7 +1,7 @@
 import type { Board } from '../model/board';
 import type { Item, Link } from '../model/types';
 import type { Point, Rect } from '../canvas/geometry';
-import { FRAME_LABEL, boxOf, center, fromLocal, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
+import { FRAME_LABEL, center, fromLocal, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
 import type { Scene, Theme } from '../canvas/renderer';
 import { frameButtons, type FrameButton } from '../model/frame';
 import { descendants, foldedAway } from '../model/mind';
