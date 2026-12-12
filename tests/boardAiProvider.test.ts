@@ -1,4 +1,5 @@
 import {expect,it,vi} from 'vitest';
+import {readCoworkReply} from '../server/ai/cowork';
 import {provider} from '../server/ai/provider';
 import {parseReply} from '../server/ai/protocol';
 import {ask} from '../src/ai/session';
@@ -41,4 +42,15 @@ it('stops before sending board data if the provider changed',async()=>{
     await expect(ask({},new AbortController().signal,'codex')).rejects.toThrow('изменился');
     expect(send).toHaveBeenCalledTimes(1);
   } finally { vi.unstubAllGlobals(); }
+});
+
+
+it('uses only the final Cowork result and rejects failed or incomplete replies', () => {
+  expect(provider({PLAN_AI:'cowork'})?.info.id).toBe('cowork');
+  const result = JSON.stringify({message:'Готово', operations:'[]'});
+  const final = {type:'result', is_error:false, result};
+  expect(readCoworkReply(JSON.stringify([{type:'system'}, final]))).toEqual({message:'Готово', actions:[]});
+  expect(() => readCoworkReply(JSON.stringify([{...final, is_error:true}]))).toThrow();
+  expect(() => readCoworkReply(JSON.stringify([{type:'assistant', result}]))).toThrow();
+  expect(() => readCoworkReply('broken')).toThrow();
 });

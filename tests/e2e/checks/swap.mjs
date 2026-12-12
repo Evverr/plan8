@@ -20,6 +20,72 @@ const pickTile = async (p, n) => {
 };
 
 export const checks = {
+  async 'recent emoji are shared between the rail and cards, newest first without duplicates'(p) {
+    const recent = () => p.ev(`[...document.querySelectorAll('.emoji-recent [data-emoji]')].map(el => el.dataset.emoji).join()`);
+    await p.key('i', 'KeyI', 73);
+    await sleep(300);
+    expect(await recent(), 'initial row').toBe('emoji-0,emoji-27,emoji-23,emoji-24,emoji-43,emoji-4,emoji-66');
+    await p.click(await p.at('.icon-pick .emoji-recent [data-emoji="emoji-24"]'));
+    await sleep(350);
+    await p.ev('planx.editor.addCard({x: 400, y: 320})');
+    await sleep(350);
+    await p.click(await p.at('.bar.panel button[aria-label="Заменить"]'));
+    await sleep(300);
+    expect(await recent(), 'heart moved to front').toBe('emoji-24,emoji-0,emoji-27,emoji-23,emoji-43,emoji-4,emoji-66');
+    await p.click(await p.at('.swap-pop .emoji-grid > [data-emoji="emoji-1"]'));
+    await p.click(await p.at('.swap-pop .emoji-recent [data-emoji="emoji-1"]'));
+    expect(await recent(), 'card choice counted once').toBe('emoji-1,emoji-24,emoji-0,emoji-27,emoji-23,emoji-43,emoji-4');
+    await p.click(await p.at('.swap-pop [aria-label="Скрыть эмодзи"]'));
+    await sleep(350);
+    await p.key('i', 'KeyI', 73);
+    await sleep(300);
+    expect(await recent(), 'hiding does not count as picking').toBe('emoji-1,emoji-24,emoji-0,emoji-27,emoji-23,emoji-43,emoji-4');
+  },
+
+  async 'batch flag changes icons in selected instances only'(p) {
+    await p.ev(`(() => {
+      const e = planx.editor, b = e.board, { x, y } = e.toWorld(300, 300);
+      b.transact(() => {
+        b.add(e.newItem('frame', x - 900, y, { id: 'source', comp: true, w: 120, h: 120, members: ['i'] }));
+        b.add(e.newItem('icon', x - 870, y + 30, { id: 'i', icon: 'kanban', w: 60, h: 60 }));
+        ['a', 'b', 'c'].forEach((id, k) => b.add(e.newItem('frame', x + k * 160, y, { id, inst: 'source', w: 120, h: 120, members: [] })));
+      });
+      e.setSelection(['a', 'b']);
+    })()`);
+    await sleep(350);
+    await p.click(await p.at('.bar.panel button[aria-label="Заменить"]'));
+    await sleep(250);
+    await pickTile(p, 0);
+    await sleep(150);
+    const [a, b, c, source] = await p.ev(`['a~i', 'b~i', 'c~i', 'i'].map(id => planx.board.get(id).icon)`);
+    expect(a === b && a !== 'kanban', 'both selected copies changed').toBe(true);
+    expect([c, source].join(), 'other copy and source unchanged').toBe('kanban,kanban');
+  },
+
+  async 'batch flag replaces card emoji together, reveals hidden ones and undoes in one step'(p) {
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.addCard({x: 300, y: 340});
+      const a = e.selectedItems()[0];
+      e.addCard({x: 710, y: 340});
+      const b = e.selectedItems()[0];
+      e.board.update(b.id, {hideCardEmoji: true});
+      e.setSelection([a.id, b.id]);
+    })()`);
+    await sleep(350);
+    const state = () => p.ev(`planx.editor.selectedItems().map(i => [planx.editor.cardParts(i).emoji.emoji, !!i.hideCardEmoji, !!i.manualCardEmoji].join()).join('|')`);
+    const before = await state();
+    await p.click(await p.at('.bar.panel button[aria-label="Заменить"]'));
+    await sleep(250);
+    await pickTile(p, 1);
+    await sleep(150);
+    const [a, b] = (await state()).split('|');
+    expect(a === b && a.endsWith(',false,true'), 'same visible manual emoji').toBe(true);
+    await p.ev('planx.board.undo()');
+    await sleep(150);
+    expect(await state(), 'both restored').toBe(before);
+  },
+
   async 'a double-clicked emoji shows the others and one picked takes its place, the popup staying'(p) {
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 250); planx.board.add(e.newItem('emoji', x, y, { id: 'em', emoji: 'emoji-3', w: 60, h: 60 })); e.setSelection([]); })()`);
     await dbl(p, [330, 280]);

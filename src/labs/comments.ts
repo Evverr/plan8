@@ -1,14 +1,25 @@
 import * as Y from 'yjs';
 import type { Board } from '../model/board';
 import type { Item } from '../model/types';
-import type { Point } from '../canvas/geometry';
+import { commentsHidden } from './commentVisibility';
+import { zoomShows, zoomSize } from './zoomFade';
+import { hitItem, hitLink, rectsIntersect, type Rect, type Point } from '../canvas/geometry';
+import type { Editor } from '../editor/editor';
 import { catFor } from '../emoji/emoji';
 import { labOn, myId } from './labs';
+
+/** Preview, placement and dragging must agree, including over a card's text or emoji. */
+export function commentTarget(editor: Editor, at: Point): Item | undefined {
+  const hit = hitItem(editor.shown(), at, editor.cam.z);
+  if (!hit) return;
+  if (hit.type === 'frame' && hitLink(editor.shownLinks(), id => editor.board.get(id), at, editor.cam.z)) return;
+  return (hit.host && editor.board.get(hit.host)) || hit;
+}
 
 /**
  * "Комментарии" (src/labs), as in Figma: a pin on the board with its author's cat, opened to read it,
  * tick it off as solved, answer it once; its author can change or take it and their answer away.
- * Kept in the board's own document beside its items (a map of its own, not undone with them), so
+ * Kept in the board's own document beside its items (a separate map, included in undo for region deletion), so
  * everyone on the board sees them; pinned to an item when put on one, it goes where the item goes.
  */
 export interface Note { text: string; author: string; by: string; at: number }
@@ -30,6 +41,29 @@ export function onComments(board: Board, fn: () => void): () => void {
   const m = map(board), on = () => fn();
   m.observeDeep(on);
   return () => m.unobserveDeep(on);
+}
+
+/** Pins extend right and up from their anchor. Ignore hidden layers and folded contents. */
+export function selectableComments(ed: Editor, shown: Item[], region?: Rect): Comment[] {
+  if (!labOn('comments') || (commentsHidden() && ed.tool !== 'comment') || !zoomShows('comments', ed.cam.z)) return [];
+  const pins = comments(ed.board);
+  if (!pins.length) return [];
+  const visible = new Set(shown.map(item => item.id));
+  const size = 32 * zoomSize('comments', ed.cam.z) / ed.cam.z;
+  return pins.filter(c => {
+    if (c.on && !visible.has(c.on)) return false;
+    if (!region) return true;
+    const p = pinAt(c, id => ed.board.get(id));
+    return rectsIntersect(region, { x: p.x, y: p.y - size, w: size, h: size });
+  });
+}
+
+/** Called inside the same local transaction as the selected objects. */
+export function removeSelectedComments(board: Board, pins: Comment[]): void {
+  if (!pins.length) return;
+  const entries = map(board);
+  board.undoManager.addToScope(entries);
+  for (const c of pins) if (mine(c)) entries.delete(c.id);
 }
 
 /** Where a comment's pin points on the board now. */

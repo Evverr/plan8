@@ -2,8 +2,7 @@ import { NumberField } from './NumberField';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor, Tool } from '../editor/editor';
 import { setShapeStyle, shapePatch, useShapeStyle, type ShapeStyle } from '../editor/shapeStyle';
-import { Glyph } from './glyphs';
-import { Switch } from './BoardMenu';
+import { Switch } from './Switch';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { useSortable } from './sortable';
 import { ToolPreview } from './ToolPreview';
@@ -11,6 +10,7 @@ import { ToolPreview } from './ToolPreview';
 export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['rect', 'landscape', 'Прямоугольник (R)'],
   ['ellipse', 'ellipse', 'Эллипс (O)'],
+  ['cloud', 'shape-cloud', 'Облако'],
   ['triangle', 'triangle', 'Треугольник'],
   ['rhombus', 'rhombus', 'Ромб'],
   ['pentagon', 'pentagon', 'Пятиугольник'],
@@ -22,25 +22,34 @@ export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['cross', 'shape-cross', 'Крест'],
 ];
 
+// The line uses the pen, but is not a replacement shape in the swap picker.
+const tools: typeof SHAPES = [...SHAPES, ['nib', 'shape-line', 'Линия']];
+
 /** Figures next to the tool rail, opened by holding its shapes button; pick one, then drag out its box
  *  on the board, or drag it off the panel onto the board. Under them a gear: how they come out (see
  *  ShapeMenu). */
-export function ShapePanel({ editor, tool, zoom, onPick }: { editor: Editor; tool: Tool; zoom: number; onPick: () => void }) {
-  const sort = useSortable('planx-order-shapes', SHAPES.map(([t]) => t), 'y', {}, {
-    preview: (key) => <ToolPreview tool={key as Tool} zoom={zoom} />,
-    drop: (key, at) => { editor.dropItem(key as Tool, at); onPick(); },
+export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; tool: Tool; zoom: number; onLine: () => void }) {
+  const sort = useSortable('planx-order-shapes', tools.map(([t]) => t), 'y', {}, {
+    preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="shape-line" /></span> : <ToolPreview tool={key as Tool} zoom={zoom} />,
+    drop: (key, at) => {
+      if (key !== 'nib') { editor.dropItem(key as Tool, at); return; }
+      editor.addLine([-1, 1].map(sign => {
+        const p = editor.toWorld(at.x + sign * 60, at.y - sign * 60);
+        return { p, i: p, o: p };
+      }));
+    },
   });
   const [menu, setMenu] = useState(false);
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel shape-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Фигуры"
       {...sort.container}>
-      {sort.render(Object.fromEntries(SHAPES.map(([t, icon, label]) => [t, (
+      <div className="shape-choices">{sort.render(Object.fromEntries(tools.map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label.replace(/ \(.*\)$/, '')} aria-pressed={tool === t}
-          onClick={() => { editor.setTool(t); onPick(); }}>
+          onClick={() => { if (t === 'nib') onLine(); else editor.setTool(t); }}>
           <PanelIcon name={icon} />
         </button>
-      )])))}
-      <button className={`fb ${menu ? 'on' : ''}`} title="Настройки фигур" aria-label="Настройки фигур" aria-expanded={menu} data-nosort
+      )])))}</div>
+      <button className={`fb ${menu ? 'on' : ''}`} data-shape-settings title="Настройки фигур" aria-label="Настройки фигур" aria-expanded={menu} data-nosort
         onClick={() => setMenu(!menu)}>
         <PanelIcon name="more" />
       </button>
@@ -55,7 +64,7 @@ function ShapeMenu({ editor, onClose }: { editor: Editor; onClose: () => void })
   const s = useShapeStyle();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element | null)?.closest?.('[aria-label="Настройки фигур"]')) onClose(); };
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element | null)?.closest?.('[data-shape-settings]')) onClose(); };
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [onClose]);
@@ -64,10 +73,9 @@ function ShapeMenu({ editor, onClose }: { editor: Editor; onClose: () => void })
     const shapes = editor.selectedItems().filter((i) => i.type === 'rect' || i.type === 'ellipse' || i.type === 'polygon');
     if (shapes.length) editor.board.transact(() => shapes.forEach((i) => editor.board.update(i.id, shapePatch(i.type, patch))));
   };
-  const row = (icon: string, label: string, end: React.ReactNode, onClick?: () => void) => (
+  const row = (label: string, end: React.ReactNode, onClick?: () => void) => (
     <div className="menu-item">
       <div className="menu-row" role="menuitem" tabIndex={-1} onClick={onClick}>
-        <Glyph id={icon} className="menu-icon" />
         <span>{label}</span>
         {end}
       </div>
@@ -75,14 +83,14 @@ function ShapeMenu({ editor, onClose }: { editor: Editor; onClose: () => void })
   );
   return (
     <div ref={ref} className="board-menu shape-menu" role="menu" data-nosort>
-      {row('collapse-l', 'Скругление', (
+      {row('Обводка', <Switch on={s.stroke} />, () => change({ stroke: !s.stroke }))}
+      {row('Заливка', <Switch on={!s.noFill} />, () => change({ noFill: !s.noFill }))}
+      {row('Текст по центру', <Switch on={s.center} />, () => change({ center: !s.center }))}
+      {row('Пропорционально', <Switch on={s.square} />, () => change({ square: !s.square }))}
+      {row('Скругление', (
         <NumberField smart={editor.tool === 'smart'} label="Скругление углов" min={0} max={200} unit="px" value={s.rad}
           onChange={rad => change({ rad })} />
       ))}
-      {row('broom', 'Обводка', <Switch on={s.stroke} />, () => change({ stroke: !s.stroke }))}
-      {row('server-settings', 'Без заливки', <Switch on={s.noFill} />, () => change({ noFill: !s.noFill }))}
-      {row('change-order', 'Текст по центру', <Switch on={s.center} />, () => change({ center: !s.center }))}
-      {row('link-settings', 'Квадратные', <Switch on={s.square} />, () => change({ square: !s.square }))}
     </div>
   );
 }

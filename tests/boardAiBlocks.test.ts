@@ -10,6 +10,14 @@ const blocks=[
   {kind:'timeline',title:'Пилот',start:'2027-02-01',tasks:[{text:'Интервью',day:0,days:7}]},
   {kind:'document',title:'Риски',text:'Проверить трафик.'}
 ];
+it('uses board mind switches for a new AI map',()=>{
+  const b=new Board();
+  b.add({id:'old',type:'mind',x:0,y:0,w:100,h:40,z:1});
+  b.configureMind('old',{mw:['down'],mrd:false,hideMindOutline:false});
+  prepare(b,[],[{op:'add_blocks',blocks:[blocks[0]]}]).commit();
+  expect(b.list().find(i=>i.text==='Кофейня')).toMatchObject({mw:['down'],mrd:false,hideMindOutline:false});
+});
+
 it('creates an editable business plan and undoes it together',()=>{
   const b=new Board();
   const p=prepare(b,[],[{op:'add_blocks',blocks}]);
@@ -58,4 +66,23 @@ it('keeps a new section clear of an existing section and uses palette keys',()=>
   expect(second.focus!.y).toBeGreaterThan(first.focus!.y+first.focus!.h);
   prepare(b,[],[{op:'add_items',items:[{ref:'s',type:'sticky',x:0,y:0,color:'green'}]}]).commit();
   expect(b.list().find(i=>i.type==='sticky')?.color).toBe('green');
+});
+
+it('loads the native timeline example for scheduling requests', async () => {
+  for (const prompt of ['Сделай таймлайн', 'Построй диаграмму Ганта', 'Create a timeline']) {
+    expect(await guide({prompt})).toContain('"kind":"timeline"');
+  }
+});
+
+it('places a finished mind map exactly as the native auto-layout would',async()=>{
+  const {tidyBranches}=await import('../src/model/mind');
+  const b=new Board(),nodes:{text:string,parent?:number}[]=[];
+  for(let k=0;k<7;k++){
+    const parent=nodes.push({text:'Topic '+k});
+    for(let j=0;j<3;j++) nodes.push({parent,text:'Detail '+j});
+  }
+  prepare(b,[],[{op:'add_blocks',blocks:[{kind:'mind',title:'Root',nodes}]}]).commit();
+  const items=b.list(),root=items.find(i=>!i.parent)!;
+  expect(items).toHaveLength(29);
+  expect(tidyBranches(root.id,items).size).toBe(0);
 });

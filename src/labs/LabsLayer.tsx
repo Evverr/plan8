@@ -52,7 +52,7 @@ const AWAY = '.labs-pop, .discussion, [data-rail-source="labs"], .labs-rail, .la
  * right edge, their popups, the timer and "following" at the top, and what they do with the
  * pointer and keys. Each shows only while it's switched on in the board menu.
  */
-export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Connection; docked: boolean; tool: string }) {
+export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; editor: Editor; conn: Connection; docked: boolean; tool: string }) {
   const labs = useLabs();
   const rightPanel = useRightPanel();
   const [pop, setPop] = useState<LabPop | null>(null);
@@ -377,7 +377,7 @@ export function Labs({ editor, conn, docked, tool }: { editor: Editor; conn: Con
       {pop === 'timer' && <TimerPop onClose={() => setPop(null)} placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
       {labs.swap && <SwapPop editor={editor} />}
       {labs.docx && <DocViewer editor={editor} />}
-      <ContextMenu editor={editor} />
+      <ContextMenu editor={editor} onAI={onAI} />
       {labs.comments && <CommentsLayer editor={editor} name={conn.me.name} />}
       <div className="labs-top">
         <HistoryLookBar editor={editor} onToast={setToast} />

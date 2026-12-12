@@ -2,14 +2,18 @@ import { starRound } from '../canvas/geometry';
 import { isLocked, labOn } from '../labs/labs';
 import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
 import { frameStrokeOpacity } from '../model/frame';
-import { fillOpacity, mindFillKey, mindFillPatch, mindStrokeKey } from '../model/mind';
-import { DEFAULTS, fillable, HAS_FONT, MARKER_OPACITY, STROKABLE, strokable, type Item, type Link } from '../model/types';
+import { branchColor, fillOpacity, displayedMindFill, paintMindFill, mindStrokeKey, mindOutlinesEnabled, mindRoot, displayedMindStroke } from '../model/mind';
+import { alignOf, DEFAULTS, fillable, HAS_FONT, MARKER_OPACITY, STROKABLE, strokable, type Item, type Link } from '../model/types';
 import { readJSON, writeJSON } from '../storage';
 import type { Editor } from './editor';
 
 const KEY = 'planx-style-clipboard';
 type Paint = { color?: string; opacity?: number };
+const fontKeys = ['fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls'] as const;
 interface Style {
+  fromMind?: boolean;
+  fromCard?: boolean;
+  font?: Pick<Item, typeof fontKeys[number]>;
   fromShape?: boolean;
   fill?: Paint;
   stroke?: Paint;
@@ -32,20 +36,26 @@ const outline = (i: Item) => !i.hd && !i.kb && (strokable(i) || i.type === 'mind
 const supported = (i: Item) => !i.code && !i.form && !i.poll &&
   (fillable(i) || HAS_FONT.includes(i.type) || tinted(i) || i.type === 'image' || i.type === 'emoji');
 
-function fromItem(editor: Editor, i: Item): Style {
+function fromItem(editor: Editor, i: Item, text = i): Style {
   const get = (id: string) => editor.board.get(id);
-  const s: Style = { fromShape: isShape(i) };
+  const s: Style = { fromShape: isShape(i), fromMind: i.type === 'mind' };
   if (tinted(i)) s.stroke = { color: i.color ?? (i.hd ? 'blue' : 'ink'), opacity: i.fo ?? (i.hl ? MARKER_OPACITY : 1) };
   else if (fillable(i)) {
-    const color = i.type === 'mind' ? mindFillKey(i, get) : i.color ?? DEFAULTS[i.type].color;
+    const color = i.type === 'mind' ? displayedMindFill(i, get) : i.color ?? DEFAULTS[i.type].color;
     s.fill = { color, opacity: fillOpacity(i) };
   }
   if (outline(i)) {
-    const color = i.type === 'mind' ? mindStrokeKey(i, get) : i.type === 'frame' ? i.sc ?? i.color ?? 'gray' : i.sc;
+    const color = i.type === 'mind' ? (mindOutlinesEnabled(mindRoot(i, get)) ? displayedMindStroke(i, get) : mindStrokeKey(i, get)) : i.type === 'frame' ? i.sc ?? i.color ?? 'gray' : i.sc;
     s.stroke = { color, opacity: i.type === 'frame' ? frameStrokeOpacity(i) : i.so };
   }
   if (i.type === 'table') s.vertical = { color: i.vc, opacity: i.vo };
-  if (textColors(i)) s.text = { tc: i.tc, to: i.to, mk: i.mk, mo: i.mo };
+  if (textColors(text)) s.text = { tc: text.tc, to: text.to, mk: text.mk, mo: text.mo };
+  if (isShape(i)) {
+    s.fromCard = text !== i;
+    s.font = Object.fromEntries(fontKeys.map(k => [k, text[k]]));
+    s.font.ta = alignOf(text);
+    s.font.fs = text.fs ?? DEFAULTS[text.type].fs;
+  }
   if (i.type === 'image' || i.type === 'emoji') s.opacity = i.fo ?? 1;
   if (rounded(i)) s.radius = i.rad ?? (i.type === 'rect' ? 8 : i.shape === 'star' ? starRound(i) : 0);
   if (i.type === 'ink' || i.smartShape) s.width = penWidth(i);
@@ -67,13 +77,13 @@ function visiblePaint(s: Style) {
   return undefined;
 }
 
-function itemPatch(i: Item, s: Style): Partial<Item> {
+function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   const p: Partial<Item> = {};
   if (tinted(i)) {
     const paint = visiblePaint(s);
     if (paint) { p.color = paint.color; p.fo = paint.opacity ?? 1; }
   } else if (fillable(i) && s.fill?.color && !(['task', 'sticky'].includes(i.type) && s.fill.color === 'none')) {
-    Object.assign(p, i.type === 'mind' ? mindFillPatch(i, s.fill.color) : { color: s.fill.color });
+    Object.assign(p, i.type === 'mind' ? paintMindFill(i, s.fill.color, id => editor.board.get(id)) : { color: s.fill.color });
     if (i.type !== 'task') p.fo = s.fill.opacity;
   }
   if (isShape(i) && s.width !== undefined) {
@@ -86,7 +96,14 @@ function itemPatch(i: Item, s: Style): Partial<Item> {
     if (i.type === 'table') { p.vc = s.vertical?.color; p.vo = s.vertical?.opacity; }
   }
   if (textColors(i) && s.text) {
-    p.tc = s.text.tc; p.to = s.text.to; p.mk = s.text.mk; p.mo = s.text.mo;
+    p.tc = s.text.tc; p.to = s.text.to;
+    if (!s.fromMind && i.type !== 'mind') { p.mk = s.text.mk; p.mo = s.text.mo; }
+  }
+  if (i.type === 'mind' && (s.fill || s.stroke)) {
+    const get = (id: string) => editor.board.get(id);
+    const before = branchColor(i, get);
+    const after = branchColor({ ...i, ...p, mindBranchInk: undefined }, get);
+    p.mindBranchInk = before === after ? undefined : before;
   }
   if (s.opacity !== undefined && (tinted(i) || (fillable(i) && i.type !== 'task'))) p.fo = s.opacity;
   if (rounded(i) && s.radius !== undefined) p.rad = s.radius;
@@ -99,17 +116,30 @@ function itemPatch(i: Item, s: Style): Partial<Item> {
 
 export function styleActions(editor: Editor) {
   const extended = labOn('extendedStylePaste');
-  const items = editor.selectedItems().filter(i => isLine(i) || (extended ? supported(i) : isShape(i)));
+  const items = editor.selectedItems().map(owner => {
+    const card = editor.cardParts(owner);
+    return { owner, i: card?.shape ?? owner, text: card?.text };
+  }).filter(({ i }) => isLine(i) || i.type === 'mind' || (extended ? supported(i) : isShape(i)));
   const links = editor.selectedLinks();
   if (!items.length && !links.length) return null;
   const copy = editor.selection.size === 1 ? () => {
-    writeJSON(KEY, items.length ? fromItem(editor, items[0]) : fromLink(links[0]));
+    writeJSON(KEY, items.length ? fromItem(editor, items[0].i, items[0].text) : fromLink(links[0]));
   } : undefined;
   const s = readJSON<Style>(KEY);
   if (!s) return { copy, paste: undefined };
 
-  const targets = items.filter(i => (extended || s.fromShape || isLine(i) || (s.line && isShape(i))) && !isLocked(i)).map(i => {
-    if (!isLine(i)) return { i, patch: itemPatch(i, s) };
+  const targets = items.filter(({ owner, i }) =>
+    (extended || s.fromShape || s.fromMind || isLine(i) || (s.line && isShape(i))) && !isLocked(owner)
+  ).flatMap(({ i, text }) => {
+    if (!isLine(i)) {
+      const face = itemPatch(editor, i, text ? { ...s, text: undefined } : s);
+      const label = text ? itemPatch(editor, text, { text: s.text }) : face;
+      if (s.font && (text || (s.fromCard && isShape(i)))) {
+        // JSON drops unset fields. Restore them explicitly to clear the previous formatting.
+        for (const key of fontKeys) Object.assign(label, { [key]: s.font[key] });
+      }
+      return text ? [{ i, patch: face }, { i: text, patch: label }] : [{ i, patch: face }];
+    }
     const patch: Partial<Item> = {};
     if (s.stroke && s.stroke.color !== 'none') {
       patch.color = s.stroke.color ?? 'gray';
@@ -120,7 +150,7 @@ export function styleActions(editor: Editor) {
       patch.inkDash = s.line.dash;
       patch.inkHeads = s.line.heads === 'none' ? undefined : s.line.heads ?? 'end';
     }
-    return { i, patch };
+    return [{ i, patch }];
   })
     .filter(({ patch }) => Object.keys(patch).length > 0);
   const paint = s.stroke?.color === 'none' ? undefined : s.stroke;

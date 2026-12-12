@@ -1,5 +1,7 @@
 import type { Item } from '../model/types';
 import { font } from './text';
+import { DAY, TL_STEPS } from './timelineMetrics';
+export { DAY, TL_STEPS };
 
 /**
  * Таймлайн (from the Figma "Доски" file, node 68:2105): a white card of days in a row, from the day
@@ -14,7 +16,6 @@ import { font } from './text';
 const TODAY = '#E5484D';
 
 /** A day across, the card's sides, and where its rows are, as in the mockup. */
-export const DAY = 23;
 export const TL_PAD = 19;
 const NAME_Y = 13, BOTTOM = 19;
 /** Its months' and day numbers' sizes at 1x, and the gaps under them. */
@@ -44,8 +45,6 @@ export function timelineSize(start: Date): { w: number; h: number } {
   return { w: TL_PAD * 2 + days * DAY, h: 380 };
 }
 
-/** The steps a timeline can have (see `ts`), and a day across at its own. */
-export const TL_STEPS = [1, 2, 4, 6];
 /** Stretched with Cmd (a step of its own): no less than this, no more, and drawn to one of TL_STEPS this
  *  near it (of it). */
 export const TL_LEAST = 0.5, TL_MOST = 8, TL_PULL = 0.06;
@@ -72,6 +71,24 @@ export const dayOf = (it: Item): number => DAY * (it.ts ?? 1);
  *  rectangle (not a header, a form, a poll, a block of code or an unseen point); anything else marks a day. */
 export const lastsOnTimeline = (it: Item): boolean => it.type === 'task' || (it.type === 'frame' && !!it.fold)
   || (it.type === 'rect' && !it.hd && !it.form && !it.poll && !it.code && !it.pt);
+
+const taskDates = {
+  ru: new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }),
+  en: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long' }),
+};
+const englishMonth = new Intl.DateTimeFormat('en-GB', { month: 'long' });
+const timelineLocale = () => typeof document !== 'undefined' && document.documentElement.lang === 'en' ? 'en' : 'ru';
+
+/** The right edge is exclusive. Allow half a board pixel for rounding snapped coordinates. */
+export function taskDateRange(tl: Item, task: Pick<Item, 'x' | 'w'>): string {
+  const day = dayOf(tl), left = task.x - tl.x - TL_PAD;
+  const first = Math.floor((left + 0.5) / day);
+  const last = Math.max(first, Math.ceil((left + task.w - 0.5) / day) - 1);
+  const start = tlStart(tl);
+  const taskDate = taskDates[timelineLocale()];
+  const label = (n: number) => taskDate.format(new Date(start.getFullYear(), start.getMonth(), start.getDate() + n));
+  return `${label(first)} - ${label(last)}`;
+}
 
 /** How many days its width holds. */
 export const tlDays = (it: Item): number => Math.max(1, Math.floor((it.w - TL_PAD * 2) / dayOf(it) + 0.01));
@@ -134,7 +151,7 @@ export function drawTimeline(ctx: CanvasRenderingContext2D, it: Item, colors: { 
       ctx.fillStyle = colors.ink;
       ctx.font = font(NAME_FS * k, 500, 'inter');
       ctx.textAlign = 'left';
-      ctx.fillText(`${MONTHS[d.getMonth()]}${d.getFullYear() !== thisYear ? ` ${d.getFullYear()}` : ''}`.toUpperCase(), x, it.y + NAME_Y);
+      ctx.fillText(`${timelineLocale() === 'en' ? englishMonth.format(d) : MONTHS[d.getMonth()]}${d.getFullYear() !== thisYear ? ` ${d.getFullYear()}` : ''}`.toUpperCase(), x, it.y + NAME_Y);
     }
   }
   ctx.restore();

@@ -1,16 +1,11 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { angleOf, center, fromLocal, toLocal, type Point } from '../canvas/geometry';
-import { croppedPicture, setPlainPicture } from '../canvas/pictures';
+import { fullPictureBox, setCropPreview } from '../canvas/pictures';
 import { isLocked } from './labs';
 
-/**
- * "Кроп картинки": the crop button on a picture's panel. Each of its edges moves in (and back, till it's
- * done), the ball at its lower left corner rounds its corners. Nothing changes on the board till it's
- * done (Enter, the button again, a press off it; Esc drops it all). Then what's cut off is gone for
- * good, not to be undone, so a board doesn't keep the pictures' cut-off parts; the rounding is only how
- * it's drawn, and can be set anew.
- */
+/** Crop handles move relative to the current visible edges. Negative offsets restore hidden
+ * pixels. Only committing changes the shared item, so Escape discards the entire preview. */
 
 /** The smallest a picture can be cut to, on the board. */
 const MIN = 16;
@@ -45,7 +40,7 @@ let keys: ((e: KeyboardEvent) => void) | null = null;
 function leave(): void {
   crop = null;
   held = null;
-  setPlainPicture(null);
+  setCropPreview(null);
   if (keys) window.removeEventListener('keydown', keys, true);
   keys = null;
 }
@@ -57,7 +52,8 @@ export function toggleCrop(ed: Editor): void {
   if (ed.selection.size !== 1 || !it || !canCrop(it)) return;
   ed.stopEditing();
   crop = { id: it.id, l: 0, t: 0, r: 0, b: 0, rad: it.rad ?? 0 };
-  setPlainPicture(it.id);
+  const c = crop;
+  setCropPreview({ id: it.id, bounds: picture => ({ ...kept(picture, c), rad: c.rad }) });
   keys = (e) => {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
     e.preventDefault();
@@ -68,18 +64,21 @@ export function toggleCrop(ed: Editor): void {
   changed(ed);
 }
 
-/** Done: what's cut off is gone for good; the rounding as any other change. */
+/** Keep the original pixels and rotate the new centre around the previous one. */
 export function finishCrop(ed: Editor): void {
   const c = crop;
   if (!c) return;
   const it = ed.board.get(c.id);
   if (it) {
     const rad = c.rad || undefined, b = kept(it, c);
-    const src = c.l || c.t || c.r || c.b ? croppedPicture(it, { x: c.l / it.w, y: c.t / it.h, w: b.w / it.w, h: b.h / it.h }) : null;
-    if (src) {
-      // (About its new middle, if it's turned.)
-      const m = fromLocal(it, center(b));
-      ed.board.updateForGood(it.id, { src, x: m.x - b.w / 2, y: m.y - b.h / 2, w: b.w, h: b.h, rad });
+    if (c.l || c.t || c.r || c.b) {
+      const full = fullPictureBox(it), m = fromLocal(it, center(b));
+      const x = (b.x - full.x) / full.w, y = (b.y - full.y) / full.h;
+      const w = b.w / full.w, h = b.h / full.h;
+      const imageCrop = w >= 1 - 1e-10 && h >= 1 - 1e-10 ? undefined : { x, y, w, h };
+      ed.board.undoManager.stopCapturing();
+      ed.board.update(it.id, { imageCrop, x: m.x - b.w / 2, y: m.y - b.h / 2, w: b.w, h: b.h, rad });
+      ed.board.undoManager.stopCapturing();
     } else if (rad !== it.rad) ed.board.update(it.id, { rad });
   }
   leave();
@@ -119,7 +118,8 @@ export function pressCrop(ed: Editor, sp: Point): boolean {
       : { part, dx: part.x ? edgeAt(it, p, part.x) - c[part.x] : 0, dy: part.y ? edgeAt(it, p, part.y) - c[part.y] : 0 };
     return true;
   }
-  if (p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return true;
+  const full = fullPictureBox(it);
+  if (p.x >= full.x && p.x <= full.x + full.w && p.y >= full.y && p.y <= full.y + full.h) return true;
   finishCrop(ed);
   return false;
 }
@@ -132,8 +132,10 @@ export function moveCrop(ed: Editor, sp: Point): void {
     const b = kept(it, c);
     c.rad = Math.round(Math.max(0, Math.min(ballAt(it, c, p) - dx, Math.min(b.w, b.h) / 2)));
   } else {
-    if (part.x) c[part.x] = Math.round(Math.max(0, Math.min(edgeAt(it, p, part.x) - dx, it.w - MIN - c[part.x === 'l' ? 'r' : 'l'])));
-    if (part.y) c[part.y] = Math.round(Math.max(0, Math.min(edgeAt(it, p, part.y) - dy, it.h - MIN - c[part.y === 't' ? 'b' : 't'])));
+    const full = fullPictureBox(it);
+    const limit = { l: full.x - it.x, t: full.y - it.y, r: it.x + it.w - full.x - full.w, b: it.y + it.h - full.y - full.h };
+    if (part.x) c[part.x] = Math.max(limit[part.x], Math.min(Math.round(edgeAt(it, p, part.x) - dx), it.w - MIN - c[part.x === 'l' ? 'r' : 'l']));
+    if (part.y) c[part.y] = Math.max(limit[part.y], Math.min(Math.round(edgeAt(it, p, part.y) - dy), it.h - MIN - c[part.y === 't' ? 'b' : 't']));
   }
   ed.requestRender();
 }
@@ -170,7 +172,8 @@ export function drawCrop(ctx: CanvasRenderingContext2D, ed: Editor): void {
   ctx.fillStyle = surface;
   ctx.globalAlpha = 0.7;
   ctx.beginPath();
-  ctx.rect(-W / 2, -H / 2, W, H);
+  const full = fullPictureBox(it);
+  ctx.rect((full.x - it.x) * z - W / 2, (full.y - it.y) * z - H / 2, full.w * z, full.h * z);
   ctx.roundRect(x, y, w, h, r);
   ctx.fill('evenodd');
   ctx.globalAlpha = 1;

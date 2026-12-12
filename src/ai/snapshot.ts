@@ -1,0 +1,164 @@
+import {displayedMindFill} from '../model/mind';
+import type {Editor} from '../editor/editor';
+import type {Item} from '../model/types';
+import {family,lockedIds} from './family';
+import {slot,assets} from './properties';
+import {DOODLES} from '../canvas/doodles';
+import {ICONS} from '../icons/icons';
+
+const emojiNames:Record<string,string> = {
+  "emoji-0": "улыбка",
+  "emoji-1": "подмигивание",
+  "emoji-2": "улыбка с зубами",
+  "emoji-3": "сердце у рта",
+  "emoji-4": "смех до слёз",
+  "emoji-5": "удивление",
+  "emoji-6": "грусть",
+  "emoji-7": "тревога",
+  "emoji-8": "плач",
+  "emoji-9": "язык",
+  "emoji-10": "подмигивание язык",
+  "emoji-11": "очки",
+  "emoji-12": "сомнение",
+  "emoji-13": "нейтральный",
+  "emoji-14": "румянец",
+  "emoji-15": "смущение",
+  "emoji-16": "злость",
+  "emoji-17": "чертёнок",
+  "emoji-18": "болеет",
+  "emoji-19": "ладонь",
+  "emoji-20": "какашка",
+  "emoji-21": "бицепс",
+  "emoji-22": "бомба",
+  "emoji-23": "огонь",
+  "emoji-24": "сердце",
+  "emoji-25": "аплодисменты",
+  "emoji-26": "стоп",
+  "emoji-27": "лайк",
+  "emoji-28": "дизлайк",
+  "emoji-29": "влюблённый",
+  "emoji-30": "сердечки",
+  "emoji-31": "грустные глаза",
+  "emoji-32": "умиление",
+  "emoji-33": "спасибо",
+  "emoji-34": "ок",
+  "emoji-35": "рок",
+  "emoji-36": "рок",
+  "emoji-37": "привет",
+  "emoji-38": "рукопожатие",
+  "emoji-39": "скрещённые пальцы",
+  "emoji-40": "клоун",
+  "emoji-41": "вопрос",
+  "emoji-42": "восклицание",
+  "emoji-43": "лампочка",
+  "emoji-44": "поцелуй",
+  "emoji-45": "хохот",
+  "emoji-46": "пот",
+  "emoji-47": "закатил глаза",
+  "emoji-48": "ухмылка",
+  "emoji-49": "гримаса",
+  "emoji-50": "спокойствие",
+  "emoji-51": "слеза",
+  "emoji-52": "вверх ногами",
+  "emoji-53": "шок",
+  "emoji-54": "разбитое сердце",
+  "emoji-55": "праздник",
+  "emoji-56": "искры",
+  "emoji-57": "торт",
+  "emoji-58": "кофе",
+  "emoji-59": "круассан",
+  "emoji-60": "сто",
+  "emoji-61": "взрыв",
+  "emoji-62": "молния",
+  "emoji-63": "звезда",
+  "emoji-64": "сияющая звезда",
+  "emoji-65": "галочка",
+  "emoji-66": "кот радость",
+  "emoji-67": "кот улыбка",
+  "emoji-68": "кот смех",
+  "emoji-69": "кот любовь",
+  "emoji-70": "кот довольный",
+  "emoji-71": "кот шок",
+  "emoji-72": "ракета",
+  "emoji-73": "рост",
+  "emoji-74": "не вижу",
+  "emoji-75": "не слышу",
+  "emoji-76": "не говорю",
+  "emoji-77": "восторг",
+  "emoji-78": "сон",
+  "emoji-79": "крест",
+  "emoji-80": "глаза"
+};
+
+// Send editable data only. Never serialize embedded files, image bytes or audio.
+export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection){
+  const selected=selection.size>0;
+  const shown=ed.shown();
+  const roots=shown.filter(i=>selected?selection.has(i.id):
+    i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y);
+  const pickedLinks=ed.board.linkList().filter(l=>selection.has(l.id));
+  if(selection!==ed.selection && roots.length+pickedLinks.length!==selection.size)
+    throw new Error('Выделение изменилось. Открой меню нужного объекта ещё раз.');
+  if(selected&&(!roots.length&&!pickedLinks.length||roots.length+pickedLinks.length>40))
+    throw new Error('Выдели от одного до 40 объектов или связей.');
+  const visible=selected?family(ed.board,roots.map(i=>i.id)):roots;
+  const locked=lockedIds(ed.board);
+  // Keep selected IDs even for large tables. Reserve request space for history,
+  // palette, asset names and the prompt under the local server's 64 KB limit.
+  let remaining=24000;
+  const items=visible.slice(0,40).map((i,index)=>{
+    const item=describe(i,locked.has(i.id),selection.has(i.id));
+    if(i.type==='mind') item.color=displayedMindFill(i,id=>ed.board.get(id));
+    const budget=Math.max(0,remaining-400*(Math.min(40,visible.length)-index-1));
+    const bytes=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
+    if(bytes(item)>budget){
+      item.truncated=true;
+      item.cells=undefined;
+      item.subs=undefined;
+      item.text=item.text?.slice(0,80);
+      item.desc=undefined;
+    }
+    remaining-=bytes(item);
+    return item;
+  });
+  const ids=new Set(items.map(i=>i.id));
+  const relevant=ed.board.linkList().filter(l=>!selection.has(l.id)&&ids.has(l.from)&&ids.has(l.to));
+  const links=[...pickedLinks,...relevant].slice(0,60).map(({id,from,to,style,color,lo,lw,dash,heads})=>
+    ({id,from,to,style,color,lo,lw,dash,heads,selected:selection.has(id)}));
+  const needs=(kind:string)=>items.some(i=>i.replace===kind);
+  const words=prompt.toLowerCase().match(/[а-яёa-z0-9-]{3,}/g)??[];
+  // Include the catalogue on empty boards too, but avoid matching «кот» in «который».
+  const wantsDoodles=needs('doodle') || /дудл|doodle|стикер|наклейк|капибар|котик/i.test(prompt)
+    || words.some(word=>/^кот(а|у|ом|е|ы|ов|ам|ами|ах)?$/.test(word))
+    || DOODLES.some(d=>prompt.toLowerCase().includes(d.name.toLowerCase()));
+  const icons=(needs('icon')||/икон|значок|icon/i.test(prompt))?ICONS.map(i=>({id:i.id,name:i.ru,score:words.reduce((n,w)=>
+    n+([i.id,i.ru,i.en].join(' ').toLowerCase().includes(w.slice(0,5))?1:0),0)}))
+    .sort((a,b)=>b.score-a.score).slice(0,32).map(i=>[i.id,i.name]):undefined;
+  // Nearby material is opt-in and read-only. Never include its IDs in the edit scope.
+  let nearby;
+  if(selection!==ed.selection && roots.length && /соседн|соседей|рядом стоящ|окружающ|вокруг|по соседству|nearby|surrounding|adjacent/i.test(prompt)){
+    const own=new Set(visible.map(i=>i.id));
+    const distance=(i:Item)=>Math.min(...roots.map(r=>Math.hypot(
+      Math.max(0,r.x-i.x-i.w,i.x-r.x-r.w),Math.max(0,r.y-i.y-i.h,i.y-r.y-r.h))));
+    nearby=shown.filter(i=>!own.has(i.id)&&i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y)
+      .map(i=>({i,d:distance(i)})).sort((a,b)=>a.d-b.d).slice(0,8)
+      .map(({i})=>({type:i.type,text:i.text?.slice(0,160),x:i.x,y:i.y,color:i.color,emoji:i.emoji,icon:i.icon}));
+  }
+  return {selected,nearby,partial:visible.length>items.length||pickedLinks.length+relevant.length>links.length,items,links,
+    choices:{emoji:assets.emoji.map(id=>[id,emojiNames[id]??id]),icon:icons,doodle:wantsDoodles?DOODLES.map(i=>[i.id,i.name]):undefined}};
+}
+
+function describe(i:Item,locked:boolean,selected:boolean){
+  const {id,type,x,y,w,h,z,text,color,parent,kb,tl,tie,cells,cols,st,code,hd,form,poll,pt,sc,tc,fs,shape,fc,host,inst,comp,
+    emoji,icon,doodle,gp,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,desc,due,subs}=i;
+  return {id,type,selected,kind:i.objectLayout?.frame.cardTemplate?'card':i.pad?'pad':comp?'component':inst?'instance':doodle?'doodle':tl?'timeline':kb?'kanban':
+    type==='page'?'document':code?'code':hd?'title':form?'form':poll?'poll':pt?'endpoint':type,
+    editable:!locked,locked,host,inst,comp,group:gp,replace:slot(i),emoji,icon,doodle,
+    code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),
+    ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,hideMindOutline:i.hideMindOutline,
+    members:i.members?.slice(0,40),sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,
+    truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12,
+    x,y,w,h,z,text:text?.slice(0,500),desc:desc?.slice(0,250),due,subs:subs?.slice(0,12).map(s=>({t:s.t.slice(0,100),done:s.done})),
+    color:type==='mind'?fc??color:color,parent,st,tie,stages:kb?.map(s=>s.n),start:tl,columns:cols?.length,
+    cells:cells?.slice(0,60).map(c=>c.slice(0,100))};
+}

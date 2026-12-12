@@ -24,13 +24,14 @@ export function withGroups(items: Item[], ids: Set<string>): Set<string> {
 
 const same = (a: Item[], ids: Set<string>) => a.length === ids.size && a.every((i) => ids.has(i.id));
 
-/** The group picked, all of it and nothing else: it, how deep it is in `gp`, and how many it holds
- *  (the groups and the items right in it). */
+/** The group picked, all of it and no other items, ignoring selected links. Its level and the
+ *  number of groups and items directly inside it. */
 export function pickedGroup(items: Item[], ids: Set<string>): { g: string; level: number; count: number } | null {
-  const first = items.find((i) => ids.has(i.id)), path = pathOf(first);
+  const picked = items.filter((i) => ids.has(i.id));
+  const pickedIds = new Set(picked.map((i) => i.id)), path = pathOf(picked[0]);
   for (let level = path.length - 1; level >= 0; level--) {
     const g = path[level], all = membersOf(items, g);
-    if (!same(all, ids)) continue;
+    if (!same(all, pickedIds)) continue;
     return { g, level, count: new Set(all.map((i) => pathOf(i)[level + 1] ?? i.id)).size };
   }
   return null;
@@ -53,6 +54,7 @@ export function levelIn(items: Item[], ids: Set<string>, it: Item): string[] | n
  *  picked is that group, not what's in it): the new `gp` of each, or null when there aren't two or more
  *  things to put in it. */
 export function grouped(items: Item[], picked: Item[]): Map<string, string[]> | null {
+  if (picked.length < 2) return null;
   const paths = picked.map(pathOf), ids = new Set(picked.map((i) => i.id));
   let common = 0;
   while (paths.every((p) => p.length > common && p[common] === paths[0][common])) common++;

@@ -1,6 +1,8 @@
-import type { Item, Link, PolyShape, Side } from '../model/types';
+import { CLOUD_SIZE, type Item, type Link, type PolyShape, type Side } from '../model/types';
 
 import { mindRadius } from './mindMetrics';
+import { branchCurve, branchFrom, mindWay } from '../model/mind';
+import { mindLinkSides } from '../model/mindLinks';
 
 export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -121,20 +123,61 @@ export const rectContains = (outer: Rect, inner: Rect): boolean =>
 export const pointInRect = (p: Point, r: Rect): boolean =>
   p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
+const ring = (n: number, inner?: number) => Array.from({ length: inner ? n * 2 : n }, (_, i) => {
+  const a = -Math.PI / 2 + (!inner && n % 2 === 0 ? Math.PI / n : 0) + (i * Math.PI * 2) / (inner ? n * 2 : n), r = inner && i % 2 ? inner : 1;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+});
+const fit = (pts: Point[]) => {
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  return pts.map((p) => ({ x: (p.x - x0) / w, y: (p.y - y0) / h }));
+};
+
+export const MAX_CORNERS = 32;
+export function cornerCount(it: Pick<Item, 'shape' | 'corners'>): number | undefined {
+  const n = it.shape === 'triangle' ? 3 : it.shape === 'hexagon' ? 6 :
+    it.shape === 'pentagon' || it.shape === 'star' ? 5 : undefined;
+  if (!n) return undefined;
+  return Number.isFinite(it.corners) ? Math.max(3, Math.min(MAX_CORNERS, Math.round(it.corners!))) : n;
+}
+
+// Original cubic outline from Figma 214:7083, in its 135 × 102 view box.
+// Paint the curves directly. Sample the same curves once for hits and connectors.
+const CLOUD_CURVES = [
+  [85.8545, 0, 97.2674, 8.3106, 101.851, 20.042],
+  [102.397, 20.0138, 102.947, 20, 103.5, 20],
+  [120.897, 20, 135, 34.103, 135, 51.5],
+  [135, 65.9342, 125.291, 78.0988, 112.048, 81.8242],
+  [107.028, 92.5604, 96.1343, 100, 83.5, 100],
+  [78.1174, 100, 73.0509, 98.6485, 68.6191, 96.2686],
+  [63.4943, 99.8787, 57.2452, 102, 50.5, 102],
+  [36.6236, 102, 24.8434, 93.0273, 20.6436, 80.5674],
+  [8.4426, 74.8042, 0, 62.3889, 0, 48],
+  [0, 28.1177, 16.1177, 12, 36, 12],
+  [39.6856, 12, 43.2416, 12.555, 46.5898, 13.584],
+  [52.2758, 5.37653, 61.7594, 0, 72.5, 0]
+];
+export function traceCloud(ctx: CanvasPath, b: Rect) {
+  const x = (v: number) => b.x + v * b.w / CLOUD_SIZE.w, y = (v: number) => b.y + v * b.h / CLOUD_SIZE.h;
+  ctx.moveTo(x(72.5), y(0));
+  for (const [a, b1, c, d, e, f] of CLOUD_CURVES) ctx.bezierCurveTo(x(a), y(b1), x(c), y(d), x(e), y(f));
+  ctx.closePath();
+}
+let cloudOutline: Point[] | undefined;
+function cloudPoints() {
+  const point = (x: number, y: number) => ({ x: x / CLOUD_SIZE.w, y: y / CLOUD_SIZE.h });
+  return cloudOutline ??= flattenPath(CLOUD_CURVES.map((curve, index) => {
+    const next = CLOUD_CURVES[(index + 1) % CLOUD_CURVES.length];
+    return { p: point(curve[4], curve[5]), i: point(curve[2], curve[3]), o: point(next[0], next[1]) };
+  }), true);
+}
+
 /** Corners of the polygon figures in a unit box, each stretched to fill it. */
 const POLY: Record<PolyShape, Point[]> = (() => {
-  const ring = (n: number, inner?: number) => Array.from({ length: inner ? n * 2 : n }, (_, i) => {
-    const a = -Math.PI / 2 + (i * Math.PI * 2) / (inner ? n * 2 : n), r = inner && i % 2 ? inner : 1;
-    return { x: Math.cos(a) * r, y: Math.sin(a) * r };
-  });
-  const fit = (pts: Point[]) => {
-    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
-    const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
-    return pts.map((p) => ({ x: (p.x - x0) / w, y: (p.y - y0) / h }));
-  };
   return {
     triangle: [{ x: 0.5, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
     rhombus: [{ x: 0.5, y: 0 }, { x: 1, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }],
+    get cloud() { return cloudPoints(); },
     pentagon: fit(ring(5)),
     // (Drawn from its icon: see polyPoints.)
     star: [],
@@ -272,6 +315,11 @@ export function traceStar(ctx: CanvasPath, b: { x: number; y: number; w: number;
 }
 
 export function polyPoints(it: Item): Point[] {
+  const count = cornerCount(it);
+  if (count && count !== cornerCount({ shape: it.shape })) {
+    const pts = fit(ring(count, it.shape === 'star' ? 0.5 : undefined));
+    return pts.map(p => ({ x: it.x + p.x * it.w, y: it.y + p.y * it.h }));
+  }
   // A star as its icon draws it, unless it's been given a corner radius of its own.
   if (it.shape === 'star' && it.rad !== undefined) return STAR_CORNERS.map((p) => ({ x: it.x + p.x * it.w, y: it.y + p.y * it.h }));
   if (it.shape === 'star') return starLine().map((p) => ({ x: it.x + ((p.x - STAR_BOX.x) / STAR_BOX.w) * it.w, y: it.y + ((p.y - STAR_BOX.y) / STAR_BOX.h) * it.h }));
@@ -386,13 +434,13 @@ export function curveBetween(a: Point, aSide: Side, b: Point, bSide: Side | null
 }
 
 /** Every link as a cubic Bezier; straight links have their control points on the ends. */
-export function linkCurve(link: Link, get: (id: string) => Item | undefined): Bezier | null {
+export function linkCurve(link: Link, get: (id: string) => Item | undefined, start?: Point): Bezier | null {
   const a = get(link.from), b = get(link.to);
   if (!a || !b) return null;
   // (One without sides, as made by the connector or before there were sides: from the middles of the sides
   // facing each other, a curve too, not straight from edge to edge, nor from inside where they overlap.)
   const ps = link.fromSide ?? nearestSide(a, center(b)), qs = link.toSide ?? nearestSide(b, center(a));
-  return curveBetween(endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5), ps, endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), qs, angleOf(a), angleOf(b));
+  return curveBetween(start ?? endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5), ps, endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), qs, angleOf(a), angleOf(b));
 }
 
 /** How a link runs: through these points, and, a smooth one, as this curve (its points then along it). */
@@ -417,13 +465,31 @@ export function linkShape(link: Link, getItem: (id: string) => Item | undefined)
   const get = (id: string) => { const found = getItem(id), it = found && linkBox(found); return it?.joint ? { ...it, x: it.x - JOINT_GAP, y: it.y - JOINT_GAP, w: it.w + JOINT_GAP * 2, h: it.h + JOINT_GAP * 2 } : it; };
   const a = get(link.from), b = get(link.to);
   if (!a || !b) return null;
+  if (link.mindStart && link.mind === link.to) {
+    if (!link.style && !link.via?.length && !link.fromSide && !link.toSide) {
+      const edges = link.mindEdge === undefined ? undefined : new Map([[b.id, link.mindEdge]]);
+      const [start, c1, c2, end] = branchCurve(a, b, edges);
+      const curve: Bezier = [start, c1, c2, end];
+      const from = branchFrom(a, mindWay(b, a));
+      const pts = [from, ...Array.from({ length: 25 }, (_, i) => bezierPoint(curve, i / 24))];
+      if (end.x > b.x + b.w) pts.push({ x: b.x + b.w, y: end.y });
+      return { pts };
+    }
+    const [fromSide, toSide] = mindLinkSides(a, b);
+    link = { ...link, fromSide: link.fromSide ?? fromSide, toSide: link.toSide ?? toSide };
+  }
+  // The first segment of an edited branch follows its child's direction even with a joint in between.
+  const child = link.mindStart && link.mind && a.type === 'mind' && !a.parent && !a.mnb ? getItem(link.mind) : undefined;
+  const start = child?.type === 'mind' ? branchFrom(a, mindWay(child, a)) : undefined;
+  if (start && child) link = { ...link, fromSide: mindLinkSides(a, child)[0], fromAt: 0.5 };
+  const outAt = (side: Side, at?: number) => start ?? endAt(a, side, 0, at);
   // Through its nodes: from its item's edge (or side) toward the first, on through each, into the other's
   // edge from the last; in a smooth curve through them, or straight from one to the next.
   // Right-angled, with its own bends: out of its sides, through them, square at every turn.
   if (link.via?.length && link.style === 'elbow') {
     const via = link.via, ps = link.fromSide ?? nearestSide(a, via[0]), qs = link.toSide ?? nearestSide(b, via[via.length - 1]);
     // Out of its side and into the other square to it (never along it): a bit straight out of each first.
-    const p = endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5), q = endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), S = 24;
+    const p = outAt(ps, link.fromSide ? link.fromAt : 0.5), q = endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), S = 24;
     const out = { x: p.x + NORMAL[ps].x * S, y: p.y + NORMAL[ps].y * S }, into = { x: q.x + NORMAL[qs].x * S, y: q.y + NORMAL[qs].y * S };
     // (Turning once to its bends from the bit out, and once from them to the bit in, so as to go straight on
     // out of it and into it: no knee of its own there.)
@@ -434,22 +500,22 @@ export function linkShape(link: Link, getItem: (id: string) => Item | undefined)
     return { pts: squared([p, out, ...start, ...via, ...end, into, q], level(ps)) };
   }
   if (link.via?.length) {
-    const via = link.via, p = link.fromSide ? endAt(a, link.fromSide, 0, link.fromAt) : edgePoint(a, via[0]);
+    const via = link.via, p = link.fromSide ? outAt(link.fromSide, link.fromAt) : edgePoint(a, via[0]);
     const q = link.toSide ? endAt(b, link.toSide, 0, link.toAt) : edgePoint(b, via[via.length - 1]), all = [p, ...via, q];
     return { pts: link.style && link.style !== 'arc' ? all : throughSmoothly(all) };
   }
   // An arc: out of its side (or the one facing the other), into its other end any way it comes.
   if (link.style === 'arc') {
-    const ps = link.fromSide ?? nearestSide(a, center(b)), p = endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5);
+    const ps = link.fromSide ?? nearestSide(a, center(b)), p = outAt(ps, link.fromSide ? link.fromAt : 0.5);
     const q = link.toSide ? endAt(b, link.toSide, 0, link.toAt) : edgePoint(b, p), curve = curveBetween(p, ps, q, null, angleOf(a), angleOf(b));
     return { curve, pts: Array.from({ length: 25 }, (_, i) => bezierPoint(curve, i / 24)) };
   }
   if (!link.style) {
-    const curve = linkCurve(link, get)!;
+    const curve = linkCurve(link, get, start)!;
     return { curve, pts: Array.from({ length: 25 }, (_, i) => bezierPoint(curve, i / 24)) };
   }
   const ps = link.fromSide ?? nearestSide(a, center(b)), qs = link.toSide ?? nearestSide(b, center(a));
-  const p = link.fromSide || link.style === 'elbow' ? endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5) : linkEnds(link, get)![0];
+  const p = link.fromSide || link.style === 'elbow' ? outAt(ps, link.fromSide ? link.fromAt : 0.5) : linkEnds(link, get)![0];
   const q = link.toSide || link.style === 'elbow' ? endAt(b, qs, 0, link.toSide ? link.toAt : 0.5) : linkEnds(link, get)![1];
   return { pts: link.style === 'straight' ? [p, q] : around(elbowRoute(p, ps, q, qs), ps, qs, a, b) };
 }
@@ -486,8 +552,20 @@ function straightened(pts: Point[]): Point[] {
 /** A right-angled route with its stretch `k` (from pts[k] to pts[k + 1]) moved across to `v` (its y if
  *  it runs across, its x if up and down). Its ends stay on their items: a stretch at an end moved gets a
  *  new bend `stub` out from it. Gives the bends between the ends. */
-export function movedStretch(pts: Point[], k: number, v: number, stub = 24): Point[] {
+export function movedStretch(pts: Point[], k: number, v: number, stub = 24, zoom = 1): Point[] {
   const a = pts[k], b = pts[k + 1], flat = Math.abs(a.y - b.y) <= 0.5, n = pts.length;
+  // Collapse the short perpendicular bend when the two parallel stretches line up.
+  // At either end the fixed stub is itself a neighbouring parallel stretch.
+  const axis = flat ? 'y' : 'x';
+  let nearest = 2 / zoom + 1e-9;
+  const pointer = v;
+  for (const neighbour of [pts[k - 1] ?? a, pts[k + 2] ?? b]) {
+    const distance = Math.abs(neighbour[axis] - pointer);
+    if (distance <= nearest) {
+      nearest = distance;
+      v = neighbour[axis];
+    }
+  }
   const at = (p: Point, w: number) => (flat ? { x: p.x, y: w } : { x: w, y: p.y });
   const along = (p: Point, d: number) => (flat ? { x: p.x + d, y: p.y } : { x: p.x, y: p.y + d });
   const dir = Math.sign(flat ? b.x - a.x : b.y - a.y) || 1;
@@ -659,14 +737,17 @@ export function spreadElbows(shapes: LinkShape[], step: number): void {
   }
 }
 
-/** Whether a line through points runs into the rectangle anywhere (each stretch tried at 12 points along it). */
+/** Intersect each drawn segment with the box, including contact with its boundary. */
 export function pathCrosses(pts: Point[], r: Rect): boolean {
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
-    for (let k = 0; k <= 12; k++) {
-      const x = a.x + ((b.x - a.x) * k) / 12, y = a.y + ((b.y - a.y) * k) / 12;
-      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
-    }
+    if (Math.max(a.x, b.x) < r.x || Math.min(a.x, b.x) > r.x + r.w ||
+        Math.max(a.y, b.y) < r.y || Math.min(a.y, b.y) > r.y + r.h) continue;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (!dx || !dy) return true;
+    const x1 = (r.x - a.x) / dx, x2 = (r.x + r.w - a.x) / dx;
+    const y1 = (r.y - a.y) / dy, y2 = (r.y + r.h - a.y) / dy;
+    if (Math.max(0, Math.min(x1, x2), Math.min(y1, y2)) <= Math.min(1, Math.max(x1, x2), Math.max(y1, y2))) return true;
   }
   return false;
 }

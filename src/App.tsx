@@ -1,4 +1,6 @@
+import {contextId,useConversations} from './ai/conversations';
 import { popupText } from './ui/popupText';
+import { device } from './device';
 import { toggleTheme, useDarkTheme } from './labs/theme';
 import { getProvider, type ProviderInfo } from './ai/session';
 import { lazy, Suspense } from 'react';
@@ -6,8 +8,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Board } from './model/board';
 import { Editor } from './editor/editor';
 import { Connection } from './collab/connection';
+import { CursorReplies } from './collab/CursorReplies';
 import { Toolbar } from './ui/Toolbar';
 import { IconPicker } from './ui/IconPicker';
+import { usePanelEntrance } from './ui/panels/entrance';
 import { SelectionPanel } from './ui/SelectionPanel';
 import { usePanelPlace } from './labs/panelPlace';
 import { TextEditor } from './ui/TextEditor';
@@ -24,7 +28,8 @@ import { Minimap } from './ui/Minimap';
 import { AudioRecorder } from './ui/AudioRecorder';
 import { catFor, emojiUrl } from './emoji/emoji';
 import { MAX_DOC_MB, readFiles } from './labs/docx';
-import { isTextDoc, placeTextDocs } from './labs/docImport';
+import { codeFileLanguage } from './labs/codeBlock';
+import { isTextDoc, placeTextFiles } from './labs/docImport';
 import { PageJump } from './labs/PageJump';
 import { cellItem } from './model/table';
 import { useSortable } from './ui/sortable';
@@ -49,6 +54,8 @@ import { joinDropped } from './labs/linkJoint';
 import { HelpPop } from './ui/HelpPop';
 import { useFollowing } from './labs/presence';
 import { readJSON, writeText } from './storage';
+import { nameOf, readShelf, updateEntry } from './shelf/boards';
+import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
 import { requestFullReset } from './shelf/fullReset';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
@@ -73,6 +80,7 @@ const DBL_WAIT = 300;
 const Assistant = lazy(() => import('./ai/Assistant'));
 
 export function App({ boardId }: { boardId: string }) {
+  usePanelEntrance();
   const conn = useMemo(() => new Connection(boardId), [boardId]);
   const board = useMemo(() => new Board(conn.doc), [conn]);
   const editor = useMemo(() => new Editor(board, { presence: conn, storageKey: `planx-cam-${boardId}` }), [board, conn, boardId]);
@@ -106,11 +114,31 @@ export function App({ boardId }: { boardId: string }) {
   // "Профиль" or "Настройки", open over the board.
   const [provider,setProvider]=useState<ProviderInfo|null>(null);
   useEffect(()=>{
-    const controller=new AbortController();
-    getProvider(controller.signal).then(setProvider).catch(()=>{});
-    return ()=>controller.abort();
+    let controller: AbortController;
+    function refresh() {
+      controller?.abort();
+      controller=new AbortController();
+      getProvider(controller.signal).then(setProvider).catch(()=>{});
+    }
+    const changed=(e:StorageEvent)=>{ if(e.key==='planx-ai-settings-change') refresh(); };
+    refresh();
+    window.addEventListener('focus',refresh);
+    window.addEventListener('storage',changed);
+    return ()=>{controller.abort();window.removeEventListener('focus',refresh);window.removeEventListener('storage',changed);};
   },[]);
+  const ai=useConversations(board,boardId);
   const [dialog, setDialog] = useState<'profile' | 'settings' | 'ai' | null>(null);
+  const [chatEntry,setChatEntry]=useState<'star'|'menu'|'switch'>('menu');
+  const backgroundCount=ai.chats.filter(chat=>chat.status==='busy' && (dialog!=='ai'||chat.id!==ai.active)).length;
+  const openChat=(id:string,entry:typeof chatEntry='switch')=>{
+    setChatEntry(entry);
+    ai.open(id);
+    setPop(null);
+    setDialog('ai');
+  };
+  useEffect(()=>{
+    if(dialog==='ai' && !ai.chats.some(c=>c.id===ai.active)) setDialog(null);
+  },[dialog,ai.chats,ai.active]);
   // A note at the bottom with a button (see src/labs/tidyMind.ts), sent as "planx:toast"; `top`: at the top
   // instead, `stay`: till its button's pressed rather than gone in 5 seconds.
   const [note, setNote] = useState<{ text: string; action: string; run: () => void; at: number; top?: boolean; stay?: boolean } | null>(null);
@@ -185,6 +213,37 @@ export function App({ boardId }: { boardId: string }) {
   // in a small square in the bottom right corner that brings them back.
   const [bare, setBare] = useState(false), [meHover, setMeHover] = useState(false);
   useEffect(() => { document.documentElement.dataset.ui = bare ? 'bare' : ''; }, [bare]);
+  const enteringFullscreen = useRef<Promise<void> | null>(null);
+  const [boardFullscreen, setBoardFullscreen] = useState(() => !!document.fullscreenElement);
+  useEffect(() => {
+    const sync = () => setBoardFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+  const clickCat = async (modified: boolean) => {
+    setMeHover(false);
+    if (modified && (document.fullscreenElement || enteringFullscreen.current)) {
+      setBare(false);
+      // A second click can arrive before the browser finishes entering fullscreen.
+      await enteringFullscreen.current;
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => setToast('Для выхода из полноэкранного режима нажмите Esc'));
+      }
+      return;
+    }
+    setBare(!bare);
+    const root = document.documentElement;
+    if (modified && !bare && root.requestFullscreen) {
+      // If fullscreen is unavailable, the ordinary panel toggle still works.
+      enteringFullscreen.current = root.requestFullscreen().catch(() => {});
+      await enteringFullscreen.current;
+      enteringFullscreen.current = null;
+    }
+  };
+  const modifiedClick = device.apple ? 'Command+Клик' : 'Ctrl+Клик';
+  const exitTip = `${modifiedClick} – выйти из полноэкранного режима`;
+  const hideTip = `Скрыть панели, ${boardFullscreen ? exitTip : modifiedClick + ' – полноэкранный режим'}`;
+  const restoreTip = boardFullscreen ? `Вернуть панели, ${exitTip}` : 'Вернуть панели';
   const [recorder, setRecorder] = useState(false);
   // (The audio note's button dropped on the board: where, on the screen.)
   const [recAt, setRecAt] = useState<{ x: number; y: number } | null>(null);
@@ -214,7 +273,19 @@ export function App({ boardId }: { boardId: string }) {
     history.replaceState(null, '', `${location.pathname}?${params}`);
   }, [board]);
 
-  const [title, setTitle] = useState(board.title);
+  const locale = useSyncExternalStore(subscribeLocale, currentLocale);
+  const [defaultTitle, setDefaultTitle] = useState(() => readShelf()?.find(entry => entry.id === boardId)?.defaultTitle);
+  useEffect(() => {
+    const refresh = () => setDefaultTitle(readShelf()?.find(entry => entry.id === boardId)?.defaultTitle);
+    window.addEventListener('planx:shelf', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('planx:shelf', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [boardId]);
+  const displayTitle = nameOf({ title: board.title, defaultTitle }, '');
+  const [title, setTitle] = useState(displayTitle);
   const [menuOpen, setMenuOpen] = useState(false);
   const burger = useRef<HTMLButtonElement>(null);
   const clearDialog = useRef<HTMLDivElement>(null);
@@ -256,8 +327,8 @@ export function App({ boardId }: { boardId: string }) {
     window.addEventListener('keydown', esc);
     return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', esc); };
   }, [menuOpen]);
-  useEffect(() => setTitle(board.title), [board.title]);
-  useEffect(() => { document.title = board.title ? `${board.title} · Plan` : 'Plan'; }, [board.title]);
+  useEffect(() => setTitle(displayTitle), [displayTitle, locale]);
+  useEffect(() => { document.title = displayTitle ? `${displayTitle} · Plan` : 'Plan'; }, [displayTitle]);
 
   // (For the panels, so none yet while it's still being picked: they come once, on letting go.)
   const picked = ui.selection.map((id) => board.get(id)).filter((i) => !!i);
@@ -322,7 +393,8 @@ export function App({ boardId }: { boardId: string }) {
   const [textMode, setTextMode] = useState<{ id: string; dock?: { cx: number; bottom: number } } | null>(null);
   // What it's for: what the text panel's for, or a mind map node (whose text the panel's for only by the T).
   // (Several picked, «Несколько сразу»: the text panel they share, see asOne.)
-  const tItem = selItems.length === 1 && (textItem?.id === selItems[0].id || selItems[0].type === 'mind') ? selItems[0] : selItems.length > 1 && textItem ? textItem : undefined;
+  const cardText = selItems.length === 1 ? editor.cardParts(selItems[0])?.text : undefined;
+  const tItem = cardText ?? (selItems.length === 1 && (textItem?.id === selItems[0].id || selItems[0].type === 'mind') ? selItems[0] : selItems.length > 1 && textItem ? textItem : undefined);
   useEffect(() => { if (textMode && textMode.id !== tItem?.id) setTextMode(null); }, [tItem?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const textModeRef = useRef(textMode);
   textModeRef.current = textMode;
@@ -546,17 +618,25 @@ export function App({ boardId }: { boardId: string }) {
 
   return (
     <>
-      {/* Image files dropped on the board land where they were let go. */}
+      {/* Files land where they were dropped on the board. */}
       <canvas ref={canvas} className="board-canvas" data-tool={ui.tool} aria-label="Доска" onPointerDown={() => setPop(null)}
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
         onDrop={(e) => {
           e.preventDefault();
           const at = { x: e.clientX, y: e.clientY }, files = [...e.dataTransfer.files];
-          // Text files («Файлы в документ», src/labs): each a «Документ», to be typed in; the rest as ever.
-          const texts = labOn('docPage') && labOn('docDrop') ? files.filter(isTextDoc) : [];
-          if (texts.length) void placeTextDocs(editor, texts, at).then((long) => { if (long.length) setToast(`«${long[0]}» длиннее ста страниц: показаны первые сто`); });
-          const rest = files.filter((f) => !texts.includes(f));
-          if (rest.length) void readFiles(rest, (name) => setToast(`«${name}» больше ${MAX_DOC_MB} МБ, такой не добавить`)).then((pics) => editor.addPictures(pics, at));
+          const texts: { file: File; language?: string }[] = [], rest: File[] = [];
+          const tooBig = (name: string) => setToast(`«${name}» больше ${MAX_DOC_MB} МБ, такой не добавить`);
+          for (const file of files) {
+            const language = labOn('codeBlock') ? codeFileLanguage(file) : undefined;
+            if (language && file.size > MAX_DOC_MB * 1024 * 1024) tooBig(file.name);
+            else if (language || (labOn('docPage') && labOn('docDrop') && isTextDoc(file))) texts.push({ file, language });
+            else rest.push(file);
+          }
+          if (texts.length) void placeTextFiles(editor, texts, at).then(({ long, failed }) => {
+            if (failed) setToast('Не получилось прочитать файл');
+            else if (long.length) setToast(`«${long[0]}» длиннее ста страниц: показаны первые сто`);
+          });
+          if (rest.length) void readFiles(rest, tooBig).then((pics) => editor.addPictures(pics, at));
         }} />
 
       <header ref={topSort.ref} className={`bar topbar sortable ${docked ? 'docked' : ''} ${topSort.sorting ? 'sorting' : ''}`} {...topSort.container}
@@ -572,7 +652,11 @@ export function App({ boardId }: { boardId: string }) {
             <div className="title-fit" title="Название доски, можно изменить" data-text={(title || 'Без названия').slice(0, 30)}>
               <input className="title-input" id="board-title" aria-label="Название доски" spellCheck={false} placeholder="Без названия" data-nosort
                 size={1} maxLength={30} value={title} onChange={(e) => setTitle(e.target.value)}
-                onBlur={() => { if (title.trim() !== board.title) board.setTitle(title.trim()); }}
+                onBlur={() => { const next = title.trim();
+                  if (next !== displayTitle) {
+                    if (defaultTitle) updateEntry(boardId, { defaultTitle: undefined });
+                    board.setTitle(next);
+                  } }}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }} />
             </div>
           ),
@@ -616,7 +700,13 @@ export function App({ boardId }: { boardId: string }) {
           // Light grey, and not pressable, while there's nothing to undo or redo.
           undo: <button className="ib" title="Отменить (Ctrl+Z)" aria-label="Отменить" disabled={!ui.canUndo} onClick={() => editor.undo()}><PanelIcon name="undo-on" /></button>,
           redo: <button className="ib" title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть" disabled={!ui.canRedo} onClick={() => editor.redo()}><PanelIcon name="redo-on" /></button>,
-          ai: <button className="ib" title="AI" aria-label="AI" aria-disabled={!provider} onClick={() => { if (provider) { setPop(null); setDialog('ai'); } }}><PanelIcon name="ai-two-stars" /></button>,
+          ai: <button className="ib" data-ai-status={ai.star}
+            title={ai.star==='ready'?'AI · Ответ готов':ai.star==='busy'?'AI · Обдумываю…':'AI'}
+            aria-label="AI" aria-haspopup="dialog" aria-expanded={dialog==='ai'} aria-disabled={!provider}
+            onClick={()=>{if(provider) openChat(ai.resume,'star');}}>
+            <PanelIcon name={ai.star==='ready'?'ai-two-stars-solid':'ai-two-stars'} />
+            {backgroundCount>1 && <span className="ai-process-count">{backgroundCount}</span>}
+          </button>,
           // Keep the legacy slot key so saved layouts retain the quick-create position.
           clear: labs.quickCreate
             ? <button className={`ib ${pop === 'quick' ? 'on' : ''}`} title="Быстрое создание" aria-label="Быстрое создание" onClick={() => toggle('quick')}><PanelIcon name="stress" /></button>
@@ -661,8 +751,8 @@ export function App({ boardId }: { boardId: string }) {
         onPointerLeave={zoomBar.grip.onPointerLeave}>
         {zoomSort.renderFit({
         people: <div className="avatars">
-          <button className="avatar me" title={`${conn.me.name} (вы). Нажмите, чтобы убрать все панели`}
-            aria-label="Убрать панели" onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)} onClick={() => { setMeHover(false); setBare(true); }}>
+          <button key={hideTip} className="avatar me" title={hideTip}
+            aria-label="Скрыть панели" onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)} onClick={e => clickCat(device.apple ? e.metaKey : e.ctrlKey)}>
             <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />
           </button>
         </div>,
@@ -670,11 +760,11 @@ export function App({ boardId }: { boardId: string }) {
         map: <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} data-minimap-toggle
           onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button>,
         'zoom-out': <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button>,
-        zoom: <button className="zpct" title="Масштаб 100% (3)" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
+        zoom: <button className="zpct" title="Масштаб 100%" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
         fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}><PanelIcon name="screen" /></button>,
-        comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
-          onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name="message" /></button> : undefined,
+        comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on solid-on comment-active' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
+          onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name={ui.tool === 'comment' ? 'note-comment-solid' : 'note-comment'} /></button> : undefined,
         // A component can't take the ref, so the dock button sits in a wrapper.
         dock: <span className="sort-wrap"><DockButton edge="bottom" docked={docked} onToggle={toggleDock} /></span>,
         }, zoomBar.space, zoomBar.place)}
@@ -684,7 +774,7 @@ export function App({ boardId }: { boardId: string }) {
       <FramePeek editor={editor} board={board} />
       {cleared && <ClearFx key={cleared} onDone={endCleared} />}
       <Tooltips />
-      <Labs editor={editor} conn={conn} docked={docked} tool={ui.tool} />
+      <Labs editor={editor} conn={conn} docked={docked} tool={ui.tool} onAI={provider ? () => openChat(contextId(editor.selection),'menu') : undefined} />
 
       {/* Typing in a table cell, the panel shows and sets that cell's own formatting. */}
       {/* A basic sticker's panel once its text is being typed, not on just picking it. */}
@@ -713,6 +803,7 @@ export function App({ boardId }: { boardId: string }) {
       {/* «Документ»: the page to go to typed in over its pager's number. */}
       {labs.docPage && <PageJump editor={editor} />}
       {/* A task's people and date, picked where its row was pressed. */}
+      <CursorReplies key={boardId} editor={editor} conn={conn} showPeers={labs.cursors} />
       <TaskPop editor={editor} me={conn.me} peers={peers} />
       <TaskTipBubble />
       <TaskKeepPop editor={editor} />
@@ -760,9 +851,14 @@ export function App({ boardId }: { boardId: string }) {
         </div>
       )}
 
-      {dialog === 'ai' && provider && <Suspense fallback={null}>
-        <Assistant provider={provider} key={JSON.stringify([boardId,conn.me.name])} editor={editor} boardId={boardId} profile={conn.me.name} onClose={() => setDialog(null)} />
-      </Suspense>}
+      {provider && ai.chats.map(chat=>
+        <Suspense key={JSON.stringify([boardId,conn.me.name,provider.id,chat.id])} fallback={null}>
+          <Assistant minimized={dialog!=='ai'||ai.active!==chat.id}
+            onMinimize={()=>setDialog(null)} onStatus={status=>ai.status(chat.id,status)}
+            entry={chatEntry} target={chat.target} options={ai.options} onSwitch={openChat}
+            provider={provider} editor={editor} boardId={boardId} profile={conn.me.name}
+            onClose={()=>{ai.close(chat.id);if(ai.active===chat.id) setDialog(null);}} />
+        </Suspense>)}
       {dialog === 'profile' && <ProfileDialog name={conn.me.name} onRename={(n) => conn.rename(n)} onClose={() => setDialog(null)} />}
       {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} dark={darkTheme} onDark={toggleTheme} />}
 
@@ -793,8 +889,9 @@ export function App({ boardId }: { boardId: string }) {
         } }));
       }} />
       {bare && (
-        <button className="cat-corner" title="Вернуть панели" aria-label="Вернуть панели"
-          onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)} onClick={() => { setMeHover(false); setBare(false); }}>
+        <button key={restoreTip} className="cat-corner" title={restoreTip} aria-label={restoreTip}
+          onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)}
+          onClick={e => clickCat(device.apple ? e.metaKey : e.ctrlKey)}>
           <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />
         </button>
       )}

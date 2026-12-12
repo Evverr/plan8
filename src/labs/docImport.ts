@@ -1,4 +1,5 @@
 import type { Editor } from '../editor/editor';
+import { newCodeBlock } from './codeBlock';
 import { PAGE } from '../model/types';
 import { setRun, type RunStyle, type TextLink, type TextRun } from '../model/textLinks';
 import { docLines } from './docPage';
@@ -130,28 +131,43 @@ export function fromRtf(bytes: Uint8Array): DocText {
   return { text: out, rs };
 }
 
-/** The text files dropped at `at` (on the screen), each a «Документ» there, side by side, picked: the
- *  names of those longer than its hundred pages (what's past them kept, not shown). */
-export async function placeTextDocs(ed: Editor, files: File[], at: { x: number; y: number }): Promise<string[]> {
-  const read = await Promise.allSettled(files.map(readTextDoc));
-  const w = ed.toWorld(at.x, at.y), ids: string[] = [], long: string[] = [], GAP = 40;
+/** Place source files and documents in drop order, sharing one selection and undo step. */
+export async function placeTextFiles(ed: Editor, files: { file: File; language?: string }[], at: { x: number; y: number }) {
+  const center = ed.toWorld(at.x, at.y);
+  const read = await Promise.allSettled(files.map(async ({file, language}) => {
+    if (language) return { language, text: (await file.text()).replace(/\r\n?/g, '\n') };
+    return { doc: await readTextDoc(file) };
+  }));
+  const ids: string[] = [], long: string[] = [];
+  let failed = false, nextX: number | undefined;
   ed.board.beginGesture();
   read.forEach((r, k) => {
-    if (r.status !== 'fulfilled') return;
-    const x = w.x - PAGE.W / 2 + ids.length * (PAGE.W + GAP), y = w.y - PAGE.H / 4;
-    let it = ed.newItem('page', x, y, { text: r.value.text, ...(r.value.fw && { fw: r.value.fw }), ...(r.value.rs && { rs: r.value.rs }), ...(r.value.links && { links: r.value.links }) });
+    if (r.status === 'rejected') { failed = true; return; }
+    const value = r.value;
+    if (value.doc === undefined) {
+      const it = newCodeBlock(ed, center, value.language, value.text);
+      if (nextX !== undefined) it.x = nextX;
+      ed.addItem(it);
+      nextX = it.x + it.w + 40;
+      ids.push(it.id);
+      return;
+    }
+    const doc = value.doc;
+    const x = nextX ?? center.x - PAGE.W / 2, y = center.y - PAGE.H / 4;
+    nextX = x + PAGE.W + 40;
+    let it = ed.newItem('page', x, y, { text: doc.text, ...(doc.fw && { fw: doc.fw }), ...(doc.rs && { rs: doc.rs }), ...(doc.links && { links: doc.links }) });
     ed.addItem(it);
     ids.push(it.id);
     // Its tables («Markdown полностью»), ours in its text where they were.
-    if (r.value.tables?.length) {
-      const t = placeMdTables(ed, it, r.value.tables);
+    if (doc.tables?.length) {
+      const t = placeMdTables(ed, it, doc.tables);
       ed.board.update(it.id, { text: t.text, rs: t.rs, links: t.links });
       it = ed.board.get(it.id) ?? it;
     }
     const lines = docLines(it);
-    if (lines.length && lines[lines.length - 1].e < r.value.text.length) long.push(files[k].name);
+    if (lines.length && lines[lines.length - 1].e < doc.text.length) long.push(files[k].file.name);
   });
   ed.board.endGesture();
   if (ids.length) ed.setSelection(ids);
-  return long;
+  return { long, failed };
 }

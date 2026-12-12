@@ -8,6 +8,26 @@ const panelsRec = `(() => { window.__f = []; const t0 = performance.now(); const
 const panelsSeen = `window.__f.filter((v, i, a) => v.split('@')[0] !== (a[i - 1] ?? '').split('@')[0]).join(' ')`;
 
 export const checks = {
+  async 'menu setup hint covers the rows beneath it and closes without toggling setup'(p) {
+    await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('customize', true))()`);
+    await p.submenu('Интерфейс');
+    const setup = () => p.ev("document.querySelector('.menu-row.has-hint .menu-switch').classList.contains('on')");
+    const before = await setup();
+    await p.click(await p.at('.menu-setting-hint .hint-trigger'));
+    await sleep(250);
+    expect(await p.ev(`(() => {
+      const hint = document.querySelector('.hint-pop');
+      const r = hint.querySelector('p').getBoundingClientRect();
+      for (let y = r.top + 6; y < r.bottom; y += 12) {
+        if (!hint.contains(document.elementFromPoint(r.left + r.width / 2, y))) return false;
+      }
+      return true;
+    })()`), 'hint text is in front of the other menu rows').toBe(true);
+    await p.click(await p.at('.hint-pop .btn'));
+    expect(!!await p.rect('.hint-pop:not(.gone)'), 'hint closed').toBe(false);
+    expect(await setup(), 'setup unchanged').toBe(before);
+  },
+
   async 'something to type in clicked: its panel after a moment (a second click may come); double-clicked: the text panel straight away, never its panel before'(p) {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); b.add(e.newItem('sticky', 500, 300, { w: 160, h: 160, color: 'yellow', fs: 32, text: 'Привет' })); b.add(e.newItem('rect', 800, 300, { w: 160, h: 100, text: 'Рамка' })); e.setSelection([]); })()`);
     await sleep(300);
@@ -65,22 +85,73 @@ export const checks = {
     expect(ways, 'rising, rising, rising, rising, falling, falling').toBe('5.33px,5.33px,5.33px,5.33px,-5.33px,-5.33px');
   },
 
-  async 'an edge shows its cursor after half a second, then at once on every panel'(p) {
-    const top = await p.edge('.tools', 'top');
-    await p.mouse('mouseMoved', top[0], top[1] + 30);
-    await p.mouse('mouseMoved', ...top);
-    await sleep(200);
-    expect(await cursor(p, '.tools'), 'rail cursor at 0.2 s').toBe('auto');
-    await sleep(450);
-    expect(await cursor(p, '.tools'), 'rail cursor at 0.65 s').toBe('move');
+  async 'an edge shows its blue grip immediately in menu setup and can be dragged without waiting'(p) {
+    await p.ev(`(async () => {
+      (await import('/src/labs/labs.ts')).setLab('customize', true);
+      (await import('/src/labs/customize.ts')).setCustomize(true);
+    })()`);
+    await sleep(1300);
+    for (const [panel, edge, expected] of [['.topbar', 'left', 'move'], ['.bar.zoom', 'right', 'ew-resize'], ['.tools', 'top', 'move'], ['.tools', 'bottom', 'ns-resize']]) {
+      await p.mouse('mouseMoved', ...(await p.edge(panel, edge)));
+      expect(await cursor(p, panel), edge).toBe(expected);
+      expect(await p.ev(`document.querySelector('${panel}').dataset.gripEdge`), 'highlighted edge').toBe(edge);
+    }
+    const before = await p.rect('.tools'), a = await p.edge('.tools', 'bottom');
+    await p.drag(a, [a[0], a[1] - 180]);
+    await sleep(300);
+    expect((await p.rect('.tools')).h < before.h, 'shorter without waiting').toBe(true);
     await p.mouse('mouseMoved', 600, 400);
-    await sleep(800);
-    await p.mouse('mouseMoved', ...(await p.edge('.bar.zoom', 'left')));
-    await sleep(50);
-    expect(await cursor(p, '.bar.zoom'), 'zoom bar left edge right after').toBe('move');
-    await p.mouse('mouseMoved', ...(await p.edge('.bar.zoom', 'right')));
-    await sleep(50);
-    expect(await cursor(p, '.bar.zoom'), 'zoom bar right edge right after').toBe('ew-resize');
+    expect(await p.ev(`!!document.querySelector('[data-grip-edge]')`), 'highlight cleared').toBe(false);
+  },
+
+  async 'an edge stays inactive outside menu setup even after waiting'(p) {
+    await p.customize(false);
+    const a = await p.edge('.tools', 'top'), before = await p.rect('.tools');
+    await p.mouse('mouseMoved', ...a);
+    await sleep(650);
+    expect(await cursor(p, '.tools'), 'no move cursor').toBe('auto');
+    expect(await p.ev(`!!document.querySelector('[data-grip-edge]')`), 'no highlight').toBe(false);
+    await p.drag(a, [a[0], a[1] + 80]);
+    expect((await p.rect('.tools')).t, 'fixed rail').toBe(before.t);
+  },
+
+  async 'an edge moves the bottom link panel only in menu setup'(p) {
+    await p.ev(`(() => {
+      const e = planx.editor, b = e.board;
+      for (const [id,x] of [['a',200],['b',600]]) b.add(e.newItem('rect',x,200,{id,w:100,h:80}));
+      b.addLink({id:'l',from:'a',to:'b'}); e.setSelection(['l']);
+    })()`);
+    await sleep(500);
+    const q = '.bar.panel:not(.panel-over)';
+    await p.ev(`(async () => (await import('/src/ui/panels/dock.tsx')).setPanelsDocked(true))()`);
+    await sleep(350);
+    const pinned = await p.rect(q);
+    await p.dragEdge(q, 'left', -65, -120);
+    const slid = await p.rect(q);
+    expect(slid.l, 'slides horizontally').toBeNear(pinned.l - 65, 3);
+    expect(slid.b, 'stays flush with bottom').toBeNear(pinned.b, 1);
+    await p.ev("planx.editor.setSelection(['a'])");
+    await sleep(350);
+    await p.ev("planx.editor.setSelection(['l'])");
+    await sleep(400);
+    expect((await p.rect(q)).l, 'same docked position after selecting again').toBeNear(slid.l, 2);
+    expect(await p.ev(`getComputedStyle(document.querySelector('${q}')).borderBottomLeftRadius`), 'square docked corners').toBe('0px');
+    await p.ev(`(async () => (await import('/src/ui/panels/dock.tsx')).setPanelsDocked(false))()`);
+    await sleep(350);
+    const before = await p.rect(q);
+    await p.dragEdge(q, 'left', 0, -120);
+    const moved = await p.rect(q);
+    expect(moved.t, 'lifted from bottom').toBeNear(before.t - 120, 3);
+    const a = await p.edge(q, 'left');
+    await p.drag(a, [a[0], a[1] - 60]);
+    expect((await p.rect(q)).t, 'fixed after leaving setup').toBeNear(moved.t, 1);
+    await p.reload();
+    await sleep(1200);
+    await p.ev("planx.editor.setSelection(['l'])");
+    await sleep(400);
+    const restored = await p.rect(q);
+    expect(restored.l, 'horizontal position after reload').toBeNear(moved.l, 2);
+    expect(restored.t, 'vertical position after reload').toBeNear(moved.t, 2);
   },
 
   async 'the rail moves up and over to the right, keeping its length'(p) {
@@ -140,6 +211,7 @@ export const checks = {
   async 'moving the rail keeps how many buttons it shows'(p) {
     await p.open(1200, 700);
     const n = (await p.rail()).n;
+    await p.customize(true);
     const a = await p.edge('.tools', 'top');
     await p.mouse('mouseMoved', a[0], a[1] + 30);
     await p.mouse('mouseMoved', ...a);
@@ -177,7 +249,7 @@ export const checks = {
     const switches = () => p.ev(`[...document.querySelectorAll('.settings-row')].map(b => b.getAttribute('aria-checked')).join()`);
     const flip = () => p.ev(`(() => {
       const rows = [...document.querySelectorAll('.settings-row')];
-      for (const b of [...rows.slice(0, 4), ...rows.filter(b => /Лазерная указка|Линия в пустоту|Предложить создать элемент/.test(b.textContent))]) b.click();
+      for (const b of [...rows.slice(0, 4), ...rows.filter(b => /Лазерная указка|Линии со свободным концом|Предпросмотр копии/.test(b.textContent))]) b.click();
     })()`);
     await open();
     const before = await switches();
@@ -284,6 +356,7 @@ export const checks = {
   },
 
   async 'as the window is resized, the zoom bar keeps to its corner at once, without gliding'(p) {
+    await p.waitForPanels();
     await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1000, height: 700, deviceScaleFactor: 1, mobile: false });
     await sleep(30);
     const z = await p.rect('.bar.zoom');

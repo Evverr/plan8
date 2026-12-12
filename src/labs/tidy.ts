@@ -10,6 +10,12 @@ import type { AlignTo } from './align';
  * have a handle each, dragged to set them, as in Figma.
  */
 
+/** A dedicated toolbar button is available for a branch, or for multiple objects without the alignment panel. */
+export function hasTidyButton(ed: Editor, items: Item[], align: boolean): boolean {
+  if (items.length !== 1) return items.length > 1 && !align;
+  return items[0].type === 'mind' && ed.board.list().some(i => i.parent === items[0].id);
+}
+
 /** The grid now: what's in it in order (row by row), how many columns, the gaps across and down. */
 /** `ax`, `ay`: how they were lined up meanwhile («Выравнивание»), kept as the grid's laid out again. */
 export interface Tidy { ids: string[]; cols: number; gx: number; gy: number; ax?: AlignTo; ay?: AlignTo }

@@ -1,6 +1,8 @@
+import { interfaceText, tooltipSource } from '../i18n/english';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { panelScale } from './panels/size';
+import { labOn } from '../labs/labs';
 import { layerRoot } from '../labs/sideViewport';
 
 /** How long the pointer has to stay on a button before its hint shows, in ms (moving about on the
@@ -24,8 +26,7 @@ function tipWidth(text: string): number {
 }
 
 /**
- * The hints of the panels' buttons, from the Figma "Alt" bubble, once the pointer has been on one
- * for a second (then at once for the rest of that panel's buttons): shown in place of the browser's own, which they take over by moving each
+ * Panel hints appear immediately or after a short wait. They replace browser hints by moving each
  * button's title into data-tip when the pointer comes.
  * Beside the upright panels the bubble points at its button; over or under the flat bars it sits
  * centred on it; where that doesn't fit on screen, it goes to whichever side does.
@@ -39,7 +40,7 @@ export function Tooltips() {
     let warm: Element | null = null, leftAt: number | null = null;
     const panelOf = (el: Element) => el.closest('.bar, .tfmt, .tools, .draw-panel, .tools-more, .more-pop, .op-pop');
     const show = (el: HTMLElement) => {
-      const text = el.dataset.tip;
+      const text = interfaceText(el.dataset.tip ?? '');
       warm = panelOf(el);
       leftAt = null;
       if (!text) return;
@@ -98,9 +99,9 @@ export function Tooltips() {
       hide();
       if (!el || el.closest('.board-canvas')) return;
       // Take the hint over from the browser.
-      if (el.title) { el.dataset.tip = el.title; el.removeAttribute('title'); }
+      if (el.title) { el.dataset.tip = tooltipSource(el); el.removeAttribute('title'); }
       current = el;
-      if (warm && panelOf(el) === warm) show(el);
+      if (labOn('instantTips') || (warm && panelOf(el) === warm)) show(el);
       else timer = window.setTimeout(() => show(el), WAIT);
     };
     // On the board («Ссылка на объект», src/labs/itemLink.ts): a link in a text under the pointer, its hint
@@ -115,7 +116,7 @@ export function Tooltips() {
         // (`y`, the top of the link's line: over it, its pointer just clear of it.)
         const w = tipWidth(d.text), left = Math.min(Math.max(x - w / 2, EDGE), innerWidth - EDGE - w), above = y - 8 - H >= EDGE;
         setTip({ text: d.text, left, top: above ? y - 8 - H : y + 30, side: above ? 'above' : 'below', px: Math.min(Math.max(x - left, 15), w - 15) });
-      }, WAIT);
+      }, labOn('instantTips') ? 0 : WAIT);
     };
     window.addEventListener('planx:board-tip', onBoard);
     window.addEventListener('pointerover', over);

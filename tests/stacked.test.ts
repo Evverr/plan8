@@ -9,6 +9,19 @@ const order = (items: Item[]) => {
   return stacked(board, items.sort((a, b) => a.z - b.z)).map((i) => i.id);
 };
 
+describe('doodle stacking', () => {
+  const d = item('d', 1, { type: 'image', doodle: '01-love' });
+  it('floats above later pictures and shapes, unless manually lowered', () => {
+    const rest = [item('photo', 2, { type: 'image' }), item('shape', 3)];
+    expect(order([d, ...rest])).toEqual(['photo', 'shape', 'd']);
+    expect(order([{ ...d, floatAbove: false }, ...rest])).toEqual(['d', 'photo', 'shape']);
+  });
+  it('respects frames and the order of layers', () => {
+    expect(order([d, item('f', 0, { type: 'frame', members: ['d', 's'] }), item('s', 2), item('x', 3)])).toEqual(['f', 's', 'd', 'x']);
+    expect(order([d, item('x', 2, { ly: 'other' })])).toEqual(['d', 'x']);
+  });
+});
+
 describe('frames in the stack', () => {
   it('a frame higher up than what it holds goes under it; what it doesn\'t hold keeps its place', () => {
     expect(order([item('a', 1), item('b', 2), item('f', 3, { type: 'frame', members: ['b'] })])).toEqual(['a', 'f', 'b']);

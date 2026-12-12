@@ -2,7 +2,10 @@ export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon'
 /** How opaque a highlighter's line is unless set otherwise. */
 export const MARKER_OPACITY = 0.45;
 
-export type PolyShape = 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
+export const CLOUD_SIZE = { w: 135, h: 102 } as const;
+const CROSS_SIZE = { w: 160, h: 160 } as const;
+export const specialShapeSize = (shape?: string) => shape === 'cloud' ? CLOUD_SIZE : shape === 'cross' ? CROSS_SIZE : undefined;
+export type PolyShape = 'cloud' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
 
 export interface Item {
   id: string;
@@ -43,16 +46,22 @@ export interface Item {
   iw?: number;
   /** Picture or recording as a data URL, image and audio items only. */
   src?: string;
+  /** Visible rectangle in fractions of the original picture. src always retains the original. */
+  imageCrop?: { x: number; y: number; w: number; h: number };
   /** A picture that's a Word document's first page ("Документы Word", src/labs/docx.ts): the file as a
    *  data URL, and its name. */
   doc?: string;
   dn?: string;
   /** A picture that's one of the game stickers (see canvas/doodles.ts), by its id. */
   doodle?: string;
+  /** Manual stacking override. Only doodles float above ordinary siblings by default. */
+  floatAbove?: boolean;
   /** Mind map nodes: the node this one branches from; the central topic has none (see model/mind.ts). */
   parent?: string;
   /** Which figure a polygon item is. */
   shape?: PolyShape;
+  /** Polygon vertices or outer rays of a star. Omitted for the original silhouette. */
+  corners?: number;
   /** A figure drawn corner by corner ("Перо", src/labs), with no `shape`: its corners in its box, x0, y0, x1, y1… from 0 to 1. */
   vx?: number[];
   /** An ink line through its points straight, corner to corner ("Перо"), not smoothed. */
@@ -77,11 +86,16 @@ export interface Item {
   nm?: number;
   /** The layer it's in ("Слои", src/labs); none, the first. */
   ly?: string;
-  /** Outline colour of shapes and tasks: a key of STROKE_COLORS, '#rrggbb', or 'none' for no outline;
-   *  unset is the usual grey (see strokeOf in the renderer). */
+  /** Outline colour of shapes, tasks and pictures: a key of STROKE_COLORS, '#rrggbb', or 'none' for no outline;
+   *  unset means no outline for pictures and the usual grey for shapes (see strokeOf in the renderer). */
   sc?: string;
   /** Child mind node fill. Without an override its level supplies the palette key. */
   fc?: string;
+  /** Per-node fill when automatic branch colours are off. Unset follows the theme surface. */
+  plainMindFill?: string;
+  mindLineHex?: string; // Explicit incoming line colour, independent of node styling.
+  mindLineOpacity?: number;
+  mindBranchInk?: string; // Incoming branch retained when pasting node colours.
   /** Opacity of the fill and of the outline, 0…1; unset is solid (an icon's and a drawing's: theirs). */
   fo?: number;
   so?: number;
@@ -156,6 +170,8 @@ export interface Item {
   /** A text drawn as a box («Текст рамкой», src/labs): as wide and as tall as it's set, what doesn't fit
    *  showing past it; stretched both ways. */
   tb?: boolean;
+  /** Click-created text follows its longest line until manually resized. */
+  autoWidth?: boolean;
   /** A line's end let go on nothing («Линия в пустоту», src/labs): an unseen point it's tied to (a shape
    *  of no size, no fill and no line, see unseen in editor/frames.ts). */
   pt?: boolean;
@@ -179,8 +195,10 @@ export interface Item {
   collapsed?: boolean;
   /** The ways a mind map's central topic has its branches folded away, each on its own. */
   foldedWays?: Array<'right' | 'left' | 'down' | 'up'>;
-  /** The ways a mind map's central topic offers to grow branches by its "+" (none set: right and up). */
+  /** The ways a mind map's central topic offers to grow branches by its "+" (unset: right). */
   mw?: Array<'right' | 'left' | 'down' | 'up'>;
+  /** Which edge the columns on a central topic's left share. Right unless explicitly set to left. */
+  mindLeftAlign?: 'left' | 'right';
   /** A mind map's central topic: its nodes without the strip down their left edge (mns), without their
    *  card (mnb, the text alone), "Конфигурация". */
   mns?: boolean;
@@ -193,9 +211,6 @@ export interface Item {
   mrd?: boolean;
   /** Some nodes have been moved by hand since the last automatic layout. */
   mhand?: boolean;
-  /** A mind map's central topic: its nodes may be moved by hand («Передвигать вручную»); without, a node
-   *  dragged goes only to another family, let go by its own it goes back where it was. */
-  mfree?: boolean;
   /** In groups («Группы», src/labs/groups.ts): the groups it's in, the outermost first; picked, all of the
    *  outermost is picked with it. */
   gp?: string[];
@@ -216,6 +231,11 @@ export interface Item {
   comp?: boolean;
   /** A component that's one of this board's own objects ("Мои объекты" in "Объекты", src/labs), under its title. */
   obj?: boolean;
+  cardTemplate?: boolean;
+  /** Private geometry for an independent object. Source IDs are local to this layout. */
+  objectLayout?: { frame: Item; parts: Item[]; links: Link[] };
+  hideCardEmoji?: boolean;
+  manualCardEmoji?: boolean;
   /** The entry of "Мои объекты" (in a browser, see labs/myObjects.ts) this component was kept as or came from. */
   lib?: string;
   /** A component's first instance: the one it turned into (its diamond solid; the component's changed in
@@ -234,6 +254,8 @@ export interface Item {
   from?: string;
   host?: string;
   ovr?: string[];
+  /** Explicit local adjustments in an instance. Offsets follow the master when it moves. */
+  localGeometry?: { dx?:number; dy?:number; w?:number; h?:number };
   /** An instance stretched: how much wider and taller its contents are than its component's. */
   grow?: { w: number; h: number };
   sw?: number;
@@ -321,7 +343,7 @@ export const CANVAS_PALETTE = [
   ['orange', '#FCE2C6', '#F2A14F'],
   ['yellow', '#FFEEC3', '#F9CE56'],
   ['green', '#D6F5D7', '#7FD07B'],
-  ['teal', '#D1FAF8', '#77D5CC'],
+  ['teal', '#C5F5F3', '#77D5CC'],
   ['blue', '#C6E4FE', '#55ACFB'],
   ['purple', '#D6CAFD', '#7E5CF9'],
   ['pink', '#FAC8EE', '#E85FBE'],
@@ -332,10 +354,16 @@ export const STRONG_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
 const STICKY_GRAY = '#f9f9f9';
+export const CARD_EMOJIS = new Map<string, string>([
+  ['#ffffff', 'emoji-63'], ['#eaeaea', 'emoji-28'], ['red', 'emoji-79'],
+  ['orange', 'emoji-24'], ['yellow', 'emoji-23'], ['green', 'emoji-65'],
+  ['teal', 'emoji-43'], ['purple', 'emoji-17'], ['pink', 'emoji-77'], ['blue', 'emoji-27'],
+]);
 export const STICKY_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, hex]) =>
   key === 'graphite' ? [STICKY_DEFAULT, STICKY_DEFAULT] :
   key === 'gray' ? [STICKY_GRAY, STICKY_GRAY] : [key, hex]);
 export const LIGHT_COLORS: Record<string, string> = Object.fromEntries(LIGHT_SWATCHES);
+export const CARD_SWATCHES: Array<[string, string]> = Array.from(CARD_EMOJIS.keys(), key => [key, LIGHT_COLORS[key] ?? key]);
 export const STRONG_COLORS: Record<string, string> = Object.fromEntries(STRONG_SWATCHES);
 
 /** Text colours; legacy `ink`, `black` and `white` still open old boards, but the panel shows the ten strong colours. */
@@ -353,6 +381,13 @@ export interface Link {
   id: string;
   from: string;
   to: string;
+  /** The child whose mind-map branch this link draws, and whether it starts at its current parent. */
+  mind?: string;
+  mindStart?: boolean;
+  /** Drawn for an unedited branch, without storing a link. */
+  mindVirtual?: boolean;
+  /** Row edge for the default leftward curve, calculated from visible nodes. */
+  mindEdge?: number;
   /** Sides the link is pinned to. Links drawn from the selection dots have them and are drawn as curves. */
   fromSide?: Side;
   toSide?: Side;

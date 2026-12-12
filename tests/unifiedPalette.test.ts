@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { CANVAS_PALETTE, ICON_COLORS, type Item } from '../src/model/types';
-import { MIND_FILLS, MIND_STROKES, mindColorsVisible, mindOutlineVisible, mindEdgeColor, branchColor, mindFillKey, mindStrokeKey, mindFillPatch } from '../src/model/mind';
+import { MIND_FILLS, MIND_STROKES, mindColorsVisible, mindOutlineVisible, mindEdgeColor, branchColor, mindFillKey, mindStrokeKey, mindFillPatch, displayedMindFill, paintMindFill, fillOpacity } from '../src/model/mind';
 import { STAGE_COLORS, STAGE_TINTS } from '../src/labs/kanban';
 
 const root = { id: 'root', type: 'mind' } as Item;
@@ -60,4 +60,22 @@ it('matches automatic cards to the incoming branch at every depth', () => {
   }
   expect(mindFillKey({...root,sc:'green'},get)).toBe('green');
   expect(mindFillKey({...root,sc:'teal'},get)).toBe('blue');
+});
+
+it.each([true, false])('keeps manual mind fills independent of branch colours (round %s)', mrd => {
+  const map = { ...root, mrd };
+  const lookup = (id: string) => id === map.id ? map : undefined;
+  const node = { ...root, id: 'child', parent: map.id, fo: 0.63 };
+  expect(displayedMindFill(node, lookup)).toBe('#ffffff');
+  expect(fillOpacity(map)).toBe(0.95);
+  const painted = { ...node, ...paintMindFill(node, '#123456', lookup) };
+  expect(displayedMindFill(painted, lookup)).toBe('#123456');
+  expect(fillOpacity(painted)).toBe(0.63);
+  expect(branchColor(painted, lookup)).toBe(branchColor(node, lookup));
+  map.hideMindColors = false;
+  expect(displayedMindFill(painted, lookup)).toBe(mindFillKey(node, lookup));
+  map.hideMindColors = true;
+  expect(displayedMindFill(painted, lookup)).toBe('#123456');
+  map.mnb = true;
+  expect(displayedMindFill(painted, lookup)).toBe('none');
 });

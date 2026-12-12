@@ -28,6 +28,7 @@
 .menu-row { position: relative; display: flex; align-items: center; gap: var(--s11); width: 100%; border: 0; background: none; padding: 0;
   font: var(--weight-medium) var(--panel-type-menu)/normal var(--ui); color: var(--menu-ink); text-align: left; white-space: nowrap; cursor: pointer; }
 .menu-row.light { color: var(--ink); }
+.menu-row.accent { --menu-ink: var(--fmt-on-ink); --icon-faint: var(--fmt-on-ink); }
 .menu-row img { flex: none; display: block; }
 .menu-icon { flex: none; width: var(--e24); height: var(--e24); color: var(--icon-faint); }
 .pi.menu-icon { background: currentColor; }
@@ -71,7 +72,7 @@
   border: 0;
   padding: 0;
   font: inherit;
-  color: color-mix(in srgb, var(--menu-ink) 48%, transparent);
+  color: color-mix(in srgb, color-mix(in srgb, var(--menu-ink) 48%, transparent) 92%, white);
 }
 .menu-shortcut::before { content: attr(data-keys); }
 .menu-row { --menu-switch-gap: 28px; }
@@ -102,7 +103,9 @@
 .hint-trigger::after { content: ""; position: absolute; inset: calc(-1 * var(--s4)); border-radius: 50%; }
 .hint-trigger .pi { width: var(--s16); height: var(--s16); background: var(--menu-ink); opacity: .3; transition: opacity .12s ease-out; }
 .hint-trigger:hover .pi, .hint-trigger[aria-expanded="true"] .pi { opacity: 1; }
-.menu-setting-hint { z-index: 2; }
+/* Each menu row is isolated. Raise the row itself while its hint is visible. */
+.menu-row.has-hint:has(.hint-pop) { z-index: 4; }
+.menu-setting-hint .hint-pop p { white-space: pre-line; }
 .menu-setting-hint .hint-pop { width: min(380px, 100vw - 16px); margin-left: 0; translate: -50% 0; }
 .hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
@@ -169,9 +172,26 @@
   background: transparent;
   animation: none;
 }
+/* Keep the whole hint and its close button in the phone menu's scroll flow. */
+.phone-menu-page .menu-row.has-hint:has(.hint-pop) { display: grid; grid-template-columns: auto 1fr auto; z-index: auto; }
+.phone-menu-page .menu-setting-hint:has(.hint-pop) { display: contents; }
+.phone-menu-page .menu-setting-hint .hint-pop {
+  position: relative; inset: auto; grid-column: 1 / -1; grid-row: 2; width: 100%; margin-top: var(--s8); translate: none;
+}
 .phone-menu-back { position: sticky; top: 0; z-index: 3; background: var(--surface); }
 :root[data-device="phone"] .drill-menu .menu-row > span:first-of-type:not(.menu-switch) {
   min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Reserve the leading icon and its gap only for menus that actually have them. */
+.board-menu, .tf-menu:not(.grid) {
+  --menu-min: calc(188px * var(--k));
+  --menu-text-min: min(calc(100vw - 24px), calc(var(--menu-min) - var(--e24) - var(--s11)));
+  min-width: var(--menu-text-min);
+}
+.tf-menu:not(.grid) { min-width: max(100%, var(--menu-text-min)); }
+.board-menu:has(> .menu-item > .menu-row > .menu-icon, > .menu-row > .menu-icon) {
+  min-width: min(calc(100vw - 24px), var(--menu-min));
 }

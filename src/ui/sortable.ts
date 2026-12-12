@@ -48,6 +48,16 @@ const trimSeparators = (ks: string[]) => {
 /** The "more" button's width in a bar, with the gap before it. */
 const MORE_SIZE = 40;
 
+// Upgrade the original line position in saved layouts, preserving custom shape orders.
+function shapeOrder(order: string[]): string[] {
+  const next = [...order];
+  if (!next.includes('cloud')) next.splice(Math.max(0, next.indexOf('ellipse') + 1), 0, 'cloud');
+  const line = next.indexOf('nib');
+  if (line >= 0 && next[line + 1] === 'cloud') next.splice(line, 1);
+  if (!next.includes('nib')) next.push('nib');
+  return next;
+}
+
 /** The saved order (with renamed keys renamed), minus anything no longer in the panel, plus anything new at the end. */
 export function readOrder(storageKey: string, defaults: string[], renames: Record<string, string>): string[] {
   const saved = readJSON<string[]>(storageKey);
@@ -60,7 +70,7 @@ export function readOrder(storageKey: string, defaults: string[], renames: Recor
     const next = defaults.slice(i + 1).find((d) => order.includes(d));
     order.splice(next ? order.indexOf(next) : order.length, 0, k);
   });
-  return order;
+  return storageKey === 'planx-order-shapes' ? shapeOrder(order) : order;
 }
 
 const liveOrders = new Map<string, string[]>();
@@ -87,7 +97,7 @@ export function panelOrders(): Record<string, string[]> {
 export function applyPanelOrders(values: Record<string, string[]>, options?: ChangeOptions): void {
   Object.entries(PANEL_ORDER_DEFAULTS).forEach(([key, defaults]) => {
     const next = Array.isArray(values[key]) ? values[key].filter((value, index, all) => typeof value === 'string' && all.indexOf(value) === index) : [...defaults];
-    setPanelOrder(key, next, options, false);
+    setPanelOrder(key, key === 'planx-order-shapes' ? shapeOrder(next) : next, options, false);
   });
   notePanelChange(options);
 }
@@ -385,8 +395,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     const long = (ks: string[], more: boolean) => pad + ks.reduce((t, k) => t + (sizes.current.get(k) ?? 0), 0) + (more ? moreSize : 0) + gap * (ks.length - (more ? 0 : 1));
     const all = keys.current;
     if (el.matches('.topbar, .bar.zoom')) {
-      lengths.current = all.map((_, i) => Math.ceil(i === all.length - 1
-        ? long(all, false) : long(trimSeparators(all.slice(0, i + 1)), true)));
+      // The last button can be narrower than the ellipsis. Once the full row fits,
+      // renderFit shows it, so packing must never reserve a wider overflow layout.
+      const full = Math.ceil(long(all, false));
+      lengths.current = all.map((_, i) => i === all.length - 1
+        ? full : Math.min(full, Math.ceil(long(trimSeparators(all.slice(0, i + 1)), true))));
     }
     let n = all.length;
     if (long(all, false) > room.current) {

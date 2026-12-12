@@ -1,0 +1,38 @@
+.cursor-reply {
+  position: fixed;
+  z-index: 38;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: max-content;
+  min-width: min(84px, calc(100vw - 12px));
+  max-width: min(300px, calc(100vw - 12px));
+  box-sizing: border-box;
+  padding: 13px 20px 15px;
+  border-radius: 6px 24px 24px;
+  box-shadow: 0 3px 6px rgb(0 0 0 / 7.5%);
+  font: 500 14px/20px Inter, sans-serif;
+  transition-property: opacity;
+  transition-timing-function: ease-out;
+}
+.cursor-reply > span, .cursor-reply > textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cursor-reply > span[aria-hidden] { visibility: hidden; }
+.cursor-reply > textarea {
+  position: absolute;
+  inset: 13px 20px 15px;
+  width: calc(100% - 40px);
+  height: calc(100% - 28px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  caret-color: currentColor;
+  font: inherit;
+}

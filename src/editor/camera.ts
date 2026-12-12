@@ -53,16 +53,19 @@ export function wheelMove(e: WheelEvent, cam: Camera, zoomByKey = false): { pan:
   // trackpad deltas at 3 legacy units per pixel, including fast vertical swipes.
   const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
   const precise = legacy !== undefined && Math.abs(legacy + 3 * e.deltaY) < 1;
-  const wheel = e.deltaMode !== 0 || (!precise && e.deltaX === 0 &&
-    (legacy ? Math.abs(legacy) % 120 === 0 : Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50));
-  if (!wheel) {
+  const trackpad = e.deltaMode === 0 && (precise || e.deltaX !== 0);
+  if (trackpad) {
     if (e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
     return { pan: [e.deltaX, e.deltaY] };
   }
+  // Mouse wheels can send small or accelerated deltas that aren't multiples of 120.
+  // Keep the original fixed notch step and proportional smooth scrolling.
+  const notch = e.deltaMode !== 0 || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
   if (e.shiftKey) return { pan: [e.deltaX || e.deltaY, 0] };
-  if (!zoomByKey && e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
+  if (e.ctrlKey && (!zoomByKey || !notch)) return { zoom: Math.exp(-e.deltaY * 0.004) };
   if (zoomByKey ? !e.metaKey && !e.ctrlKey : e.metaKey) return { pan: [e.deltaX, e.deltaY] };
-  return { zoom: (cam.z - Math.sign(e.deltaY) * WHEEL_STEP) / cam.z };
+  const step = (notch ? Math.sign(e.deltaY) : e.deltaY / 100) * WHEEL_STEP;
+  return { zoom: (cam.z - step) / cam.z };
 }
 
 /** The camera that shows `r` in the middle of the screen, at most `fill` of it across, zoomed in no

@@ -1,27 +1,18 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
 import { navigate } from '../route';
+import { currentLocale, setLocale } from '../i18n/english';
 import menuIcon from './assets/menu.svg';
 import planLogo from './assets/plan-logo.svg';
 import planLogoDark from './assets/plan-logo-dark.svg';
 
-export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled }: {
-  query: string; onQuery: (value: string) => void; searchRef: RefObject<HTMLInputElement>;
-  onHome: () => void; feedback: boolean; trashEnabled: boolean;
-}) {
+function HeaderMenu({ language = false, children }: { language?: boolean; children: ReactNode }) {
+  const label = language ? 'Язык' : 'Меню';
   const [open, setOpen] = useState(false);
   const focusOnOpen = useRef(false);
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
-  // The home background is plain now; clear a previously selected pattern during hot reload too.
-  useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
-  useEffect(() => {
-    const blurSearch = (e: PointerEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.shelf-search')) searchRef.current?.blur();
-    };
-    window.addEventListener('pointerdown', blurSearch);
-    return () => window.removeEventListener('pointerdown', blurSearch);
-  }, [searchRef]);
+  const focusFirst = () => wrap.current?.querySelector<HTMLButtonElement>('.home-menu:not(.gone) .menu-row')?.focus();
   useEffect(() => {
     if (!open) return;
     // A touch can blur a button before its click, with no next focus target.
@@ -32,7 +23,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
     window.addEventListener('focusin', outside);
     window.addEventListener('keydown', escape);
     window.addEventListener('popstate', close);
-    if (focusOnOpen.current) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    if (focusOnOpen.current) focusFirst();
     return () => {
       window.removeEventListener('pointerdown', outside);
       window.removeEventListener('focusin', outside);
@@ -40,16 +31,70 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
       window.removeEventListener('popstate', close);
     };
   }, [open]);
-  const go = (page: string) => { setOpen(false); navigate(`${location.pathname}?page=${page}`); };
+  return <div className="home-menu-wrap" ref={wrap}>
+    <button ref={trigger} className={language ? 'home-language-button' : 'home-menu-button'}
+      aria-label={label} title={label} aria-expanded={open} aria-haspopup="menu"
+      onClick={(e) => { focusOnOpen.current = e.detail === 0; setOpen(!open); }}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        focusOnOpen.current = true;
+        if (open) focusFirst();
+        else setOpen(true);
+      }}>
+      {language ? <Glyph id="earth" /> : <img src={menuIcon} alt="" />}
+    </button>
+    {open && <div className={language ? 'home-menu board-menu plain check-menu' : 'home-menu board-menu'}
+      role="menu" aria-label={language ? label : 'Главное меню'}
+      onClick={(e) => { if ((e.target as Element).closest('.menu-row')) setOpen(false); }}
+      onKeyDown={(e) => {
+        const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > .menu-item > button'));
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(index + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
+      }}>
+      {children}
+    </div>}
+  </div>;
+}
+
+export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled }: {
+  query: string; onQuery: (value: string) => void; searchRef: RefObject<HTMLInputElement>;
+  onHome: () => void; feedback: boolean; trashEnabled: boolean;
+}) {
+  // The home background is plain now; clear a previously selected pattern during hot reload too.
+  useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
+  useEffect(() => {
+    const blurSearch = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.('.shelf-search')) searchRef.current?.blur();
+    };
+    window.addEventListener('pointerdown', blurSearch);
+    return () => window.removeEventListener('pointerdown', blurSearch);
+  }, [searchRef]);
+  const go = (page: string) => navigate(`${location.pathname}?page=${page}`);
+  const locale = currentLocale();
   return <header className="shelf-head">
     <div className="shelf-head-inner">
-      <a className="home-brand" href={location.pathname} aria-label="На главную" onClick={(e) => {
-          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); setOpen(false); onHome(); }
-        }}>
-        <img className="home-logo home-logo-light" src={planLogo} alt="Plan" draggable={false} />
-        <img className="home-logo home-logo-dark" src={planLogoDark} alt="" aria-hidden="true" draggable={false} />
-        <span className="home-tagline" aria-hidden="true">ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
-      </a>
+      <div className="home-brand-group">
+        <HeaderMenu>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><Glyph id="roles-library" className="menu-icon" /><span>Профиль</span></button></div>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><Glyph id="service" className="menu-icon" /><span>Настройки</span></button></div>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
+          {feedback && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => navigate(`${location.pathname}?wishlist`)}><PanelIcon name="message" className="menu-icon" /><span>Фидбек</span></button></div>}
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('about')}><Glyph id="info-circle" className="menu-icon" /><span>О программе</span></button></div>
+          {trashEnabled && <>
+            <div className="menu-line" />
+            <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => navigate(`${location.pathname}?trash`)}><PanelIcon name="trashcan" className="menu-icon" /><span>Корзина</span></button></div>
+          </>}
+        </HeaderMenu>
+        <a className="home-brand" href={location.pathname} aria-label="На главную" onClick={(e) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onHome(); }
+          }}>
+          <img className="home-logo home-logo-light" src={planLogo} alt="Plan" draggable={false} />
+          <img className="home-logo home-logo-dark" src={planLogoDark} alt="" aria-hidden="true" draggable={false} />
+          <span className="home-tagline" aria-hidden="true">ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
+        </a>
+      </div>
       <div className="shelf-tools">
         <div className="shelf-search">
           <input ref={searchRef} type="search" aria-label="Найти доску или папку" value={query} onChange={(e) => onQuery(e.target.value)} />
@@ -57,28 +102,17 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
           <span className="search-lens" aria-hidden="true" />
         </div>
-        <div className="home-menu-wrap" ref={wrap}>
-          <button ref={trigger} className="home-menu-button" aria-label="Меню" title="Меню" aria-expanded={open} aria-haspopup="menu"
-            onClick={(e) => { focusOnOpen.current = e.detail === 0; setOpen(!open); }}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowDown') return;
-              e.preventDefault();
-              focusOnOpen.current = true;
-              if (open) wrap.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-              else setOpen(true);
-            }}><img src={menuIcon} alt="" /></button>
-          {open && <div className="home-menu board-menu" role="menu" aria-label="Главное меню" onKeyDown={(e) => {
-            const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(':scope > .menu-item > button'));
-            const index = items.indexOf(document.activeElement as HTMLButtonElement);
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(index + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
-          }}>
-            <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><Glyph id="user-profile" className="menu-icon" /><span>Профиль</span></button></div>
-            <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><PanelIcon name="settings" className="menu-icon" /><span>Настройки</span></button></div>
-            <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
-            {feedback && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => { setOpen(false); navigate(`${location.pathname}?wishlist`); }}><PanelIcon name="message" className="menu-icon" /><span>Фидбек</span></button></div>}
-            {trashEnabled && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => { setOpen(false); navigate(`${location.pathname}?trash`); }}><PanelIcon name="trashcan" className="menu-icon" /><span>Корзина</span></button></div>}
-          </div>}
-        </div>
+        <HeaderMenu language>
+          {([['ru', 'Русский'], ['en', 'English']] as const).map(([code, name]) => (
+            <div className="menu-item" key={code}>
+              <button className={`menu-row task-check${locale === code ? ' on' : ''}`} role="menuitemradio"
+                aria-checked={locale === code} onClick={() => setLocale(code)}>
+                <span lang={code} translate="no">{name}</span>
+                <PanelIcon name="check-m" style={locale === code ? undefined : { visibility: 'hidden' }} />
+              </button>
+            </div>
+          ))}
+        </HeaderMenu>
       </div>
     </div>
   </header>;

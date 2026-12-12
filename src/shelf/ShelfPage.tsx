@@ -1,6 +1,7 @@
+import { currentLocale, interfaceText, subscribeLocale } from '../i18n/english';
 import { popupText } from '../ui/popupText';
 import { toggleTheme, useDarkTheme } from '../labs/theme';
-import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ColorChoices } from '../ui/ColorChoices';
 import { newBoardId } from '../collab/connection';
 import { readText, writeText } from '../storage';
@@ -125,6 +126,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', away, true); };
   }, [dialog]);
 
+  const locale = useSyncExternalStore(subscribeLocale, currentLocale);
   const darkTheme = useDarkTheme();
 
   // A folder that's gone (deleted in another tab) leaves you at the top.
@@ -132,8 +134,8 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const path = useMemo(() => pathTo(current?.id ?? null, folders), [current, folders]);
   useEffect(() => {
     const title = page ? PAGE_TITLES[page] : wish ? 'Фидбек' : trash ? 'Корзина' : current ? nameOf(current, UNTITLED_FOLDER) : 'Мои доски';
-    document.title = `${title} · Plan`;
-  }, [current, wish, page, trash]);
+    document.title = `${current ? title : interfaceText(title)} · Plan`;
+  }, [current, wish, page, trash, locale]);
   const shelfFolderUrl = (id: string | null) => trash ? `${location.pathname}?trash${id ? `&folder=${encodeURIComponent(id)}` : ''}` : folderUrl(id);
   const go = (id: string | null) => {
     setMenu(null);
@@ -510,7 +512,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         : <main className="shelf-main" aria-label="Мои доски">
           {searching ? <>
             <div className="shelf-section-head"><h1 className="shelf-title">Результаты поиска</h1></div>
-            {boards !== null && !shownFolders.length && !shownBoards.length && <p className="shelf-none">Ничего не нашлось по «{query.trim()}»</p>}
+            {boards !== null && !shownFolders.length && !shownBoards.length && <p className="shelf-none">{`Ничего не нашлось по «${query.trim()}»`}</p>}
             {shownFolders.length > 0 && <section><h2 className="shelf-title">Папки: {shownFolders.length}</h2><FolderShelf>{shownFolders.map(folderTile)}</FolderShelf></section>}
             {shownBoards.length > 0 && <section><h2 className="shelf-title">Доски: {shownBoards.length}</h2><div className="cards">{shownBoards.map(boardTile('found'))}</div></section>}
             {placeholderAction && <section><div className="cards">{newBoardTile}</div></section>}
@@ -546,7 +548,10 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         placeholder="Название, например «Работа»" action="Создать" onClose={() => setDialog(null)} onSave={createBoard}
         more={labOn('boardImport') ? <FromElsewhere onFile={(f) => void loadFile(f)} /> : undefined} />}
       {dialog?.kind === 'folder' && <FolderDialog folder={dialog.folder} inside={dialog.folder ? undefined : current} onClose={() => setDialog(null)} onSave={(title, color) => {
-        if (dialog.folder) updateFolder(dialog.folder.id, { title, color });
+        if (dialog.folder) {
+          const renamed = title !== nameOf(dialog.folder, '');
+          updateFolder(dialog.folder.id, renamed ? { title, color, defaultTitle: undefined } : { color });
+        }
         else {
           const fs = readFolders(), parent = current?.id ?? null;
           if (parent === null && rootFolderCount(fs) >= MAX_ROOT_FOLDERS) {
@@ -557,10 +562,11 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         reread();
         setDialog(null);
       }} />}
-      {dialog?.kind === 'rename' && <NameDialog heading="Переименовать доску" initial={dialog.board.title} placeholder="Без названия" action="Сохранить"
+      {dialog?.kind === 'rename' && <NameDialog heading="Переименовать доску" initial={nameOf(dialog.board, '')} placeholder="Без названия" action="Сохранить"
         onClose={() => setDialog(null)} onSave={(title) => {
-          changeBoard(dialog.board.id, { title });
           setDialog(null);
+          if (title === nameOf(dialog.board, '')) return;
+          changeBoard(dialog.board.id, { title, defaultTitle: undefined });
           void renameBoard(dialog.board.id, title).catch(() => setToast({ text: 'Не удалось переименовать саму доску, только на полке' }));
         }} />}
       {dialog?.kind === 'color' && <Modal label="Цвет уголка доски" onClose={() => setDialog(null)}>
@@ -574,7 +580,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
         onClose={() => setDialog(null)} onMove={(to) => { move(dialog.what, to); setDialog(null); }} />}
       {dialog?.kind === 'remove' && (
         <Modal label="Убрать доску с полки" onClose={() => setDialog(null)}>
-          <h3>Убрать «{nameOf(dialog.board)}» {popupText('с полки?')}</h3>
+          <h3>{popupText(`Убрать «${nameOf(dialog.board)}» с полки?`)}</h3>
           <p>{popupText(labs.shelfTrash ? 'Доска переместится в корзину. Оттуда её можно восстановить.' : 'Доска пропадёт из списка, но не удалится: по ссылке её можно открыть снова, и она вернётся на полку.')}</p>
           <div className="row">
             <button className="btn" onClick={() => setDialog(null)}>Отмена</button>
@@ -584,7 +590,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
       )}
       {dialog?.kind === 'delete-folder' && (
         <Modal label="Удалить папку" onClose={() => setDialog(null)}>
-          <h3>Удалить папку «{nameOf(dialog.folder, UNTITLED_FOLDER)}»?</h3>
+          <h3>{`Удалить папку «${nameOf(dialog.folder, UNTITLED_FOLDER)}»?`}</h3>
           <p>{labs.shelfTrash ? popupText('Папка вместе с содержимым переместится в корзину. Оттуда её можно восстановить.') : <>{popupText('Доски и папки из неё не удалятся, а переедут в «')}{placeName(parentOf(dialog.folder))}».</>}</p>
           <div className="row">
             <button className="btn" onClick={() => setDialog(null)}>Отмена</button>
@@ -663,7 +669,7 @@ function FromElsewhere({ onFile }: { onFile: (f: File) => void }) {
 
 /** A new folder, or a folder's name and colour, next to the folder as it'll look. */
 function FolderDialog({ folder, inside, onClose, onSave }: { folder?: FolderEntry; inside?: FolderEntry | null; onClose: () => void; onSave: (title: string, color: string) => void }) {
-  const [title, setTitle] = useState(folder?.title ?? '');
+  const [title, setTitle] = useState(folder ? nameOf(folder, '') : '');
   const [color, setColor] = useState(() => folder?.color ? folderColor(folder.color) : randomColor());
   const heading = folder ? 'Папка' : inside ? `Новая папка в «${nameOf(inside, UNTITLED_FOLDER)}»` : 'Новая папка';
   return (
@@ -702,7 +708,7 @@ function MoveDialog({ what, folders, from, onClose, onMove }:
   walk(null, 1);
   return (
     <Modal label="Переместить" onClose={onClose}>
-      <h3>Переместить {what.kind === 'folder' ? 'папку' : 'доску'}</h3>
+      <h3>{what.kind === 'folder' ? 'Переместить папку' : 'Переместить доску'}</h3>
       <div className="move-list">
         <button className="move-row" disabled={from === null} onClick={() => onMove(null)}>Мои доски (верхняя полка)</button>
         {rows.map(({ f, depth }) => (

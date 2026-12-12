@@ -142,6 +142,7 @@ export const checks = {
   },
 
   async 'buttons in a bar\'s "more" popover rearrange'(p) {
+    await p.customize(true);
     await p.dragEdge('.bar.zoom', 'right', -180, 0);
     await p.click(await p.at('.bar.zoom .more-wrap > button'));
     const k0 = await moreKeys(p, '.more-pop');
@@ -151,6 +152,7 @@ export const checks = {
   },
 
   async 'a button dragged from a bar\'s "more" lands on the bar'(p) {
+    await p.customize(true);
     await p.dragEdge('.bar.zoom', 'right', -180, 0);
     await p.click(await p.at('.bar.zoom .more-wrap > button'));
     const k0 = await moreKeys(p, '.more-pop'), m0 = await mainKeys(p, '.bar.zoom');

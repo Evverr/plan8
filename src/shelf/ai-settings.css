@@ -1,0 +1,13 @@
+.ai-preferences-body { width: min(100%, 520px); }
+.ai-preferences-body > p { margin: 0 0 20px; }
+.ai-provider-row { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.ai-provider-row > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 14px 4px; background: transparent; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.ai-provider-row > button:first-child > span:first-child { overflow-wrap: anywhere; }
+.ai-provider-row > button:first-child:hover { color: var(--accent); }
+.ai-preferences-body > p + .ai-provider-row { border-top: 1px solid var(--line); }
+.ai-preferences-body > .btn, .ai-provider-form { margin-top: 20px; }
+.ai-provider-form, .ai-provider-form label { display: grid; gap: 8px; }
+.ai-provider-form { gap: 16px; }
+.ai-provider-form input { box-sizing: border-box; width: 100%; padding: 9px 12px; font: inherit; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+.ai-provider-form > div { display: flex; gap: 8px; flex-wrap: wrap; }
+.ai-preferences-body [role="alert"] { margin-top: 12px; color: var(--danger, #d54a46); }

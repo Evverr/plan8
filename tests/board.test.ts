@@ -14,6 +14,25 @@ function pair() {
   return [a, b] as const;
 }
 
+it('remembers only the last mind configuration on this board, including disabled switches', () => {
+  const b = new Board();
+  b.add({ ...sticky('a'), type: 'mind', mrd: true, mns: true, hideMindColors: false });
+  b.add({ ...sticky('b'), type: 'mind', mrd: true, mns: true });
+  b.configureMind('a', { mw: [], mrd: undefined, mns: undefined, mnb: true, hideMindOutline: false });
+  const saved = { mw: [], mrd: false, mns: false, mnb: true, hideMindOutline: false, hideMindColors: false };
+  expect(b.mindDefaults()).toEqual(saved);
+  expect(b.get('b')?.mrd).toBe(true);
+  const reopened = new Board();
+  expect(reopened.mindDefaults()).toEqual({});
+  Y.applyUpdate(reopened.doc, Y.encodeStateAsUpdate(b.doc));
+  expect(reopened.mindDefaults()).toEqual(saved);
+  b.configureMind('b', { mw: ['left'] });
+  expect(b.mindDefaults()).toMatchObject({ mw: ['left'], mrd: true, hideMindColors: true });
+  b.undo();
+  expect(b.mindDefaults()).toEqual(saved);
+  expect(b.get('b')?.mw).toBeUndefined();
+});
+
 describe('a change for good', () => {
   it('is not undone, and what it replaced is gone from what\'s stored; undoing what came before leaves it', () => {
     const b = new Board();

@@ -1,10 +1,10 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import { alignOf, TEXT_COLORS, textPad, textPadB, textPadR, textPadY, type Item } from '../model/types';
-import { fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
+import { naturalTextSize, fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
 import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, lightFrameTitle, frameStrokeColor, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
 import { center, instanceBounds } from '../canvas/geometry';
-import { COMPONENT_COLOR } from '../model/components';
+import { COMPONENT_COLOR, instanceTextBox } from '../model/components';
 import { descLook, oneLineTitle, TASK_FONT, taskFieldBox } from '../canvas/task';
 import { headerFieldBox } from '../labs/header';
 import { addChild } from '../model/mind';
@@ -44,7 +44,12 @@ const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): 
  * A textarea laid over the item being edited, scaled with the board so the
  * text stays where it will be drawn.
  */
-export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
+export function TextEditor({ editor, item: source }: { editor: Editor; item: Item }) {
+  const [draft, setDraft] = useState<string>();
+  const freeLabel = source.type === 'text' && source.host && source.autoWidth && !source.tb;
+  const item = freeLabel && draft !== undefined
+    ? { ...source, ...instanceTextBox(source, naturalTextSize(source, draft)) }
+    : source;
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
   const id = item.id;
@@ -161,7 +166,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
       className={`text-edit ${item.type} ${code ? 'code' : ''} ${folded ? 'folded' : ''} ${plainFrame ? 'frame-title' : ''} ${item.color === 'none' ? 'nofill' : ''}`}
       aria-label="Текст"
       spellCheck={false}
-      wrap={code || sub || plainFrame ? 'off' : undefined}
+      wrap={code || sub || plainFrame || item.autoWidth || item.lineLabel ? 'off' : undefined}
       style={{
         left: p.x, top: p.y, width,
         height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
@@ -185,9 +190,10 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
           fontStyle: item.fi ? 'italic' : undefined,
           textAlign: alignOf(item),
           textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
-          color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id)) || undefined,
+          color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
         }),
         padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
+        ...((item.autoWidth || item.lineLabel) && { whiteSpace: 'pre', overflowWrap: 'normal' }),
         ...(code && { color: 'transparent', caretColor: '#E6E7EC', whiteSpace: 'pre', overflowWrap: 'normal', tabSize: 2 }),
         ...(field && { fontFamily: FONTS[field.family ?? TASK_FONT].css, fontWeight: field.weight, fontStyle: undefined, textAlign: 'left', textDecoration: undefined, color: 'var(--ink)',
           // (Its title on one line, or wrapping as drawn, «Заголовок задачи в три строки».)
@@ -224,6 +230,7 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
       onInput={(e) => {
         if (code) { setLiveCode(id, e.currentTarget.value); editor.previewText(id, e.currentTarget.value); editor.requestRender(); return; }
         if (plainFrame) { fitFrameTitle(e.currentTarget, frameTitleMaxWidth(item, z), titlePad); return; }
+        if (freeLabel) setDraft(e.currentTarget.value);
         if (item.type === 'sticky' || item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
         if (field) {
           if (!sub || !oneLineTitle(item)) e.currentTarget.style.height = `${fieldHeight(e.currentTarget.value)}px`;
@@ -277,10 +284,6 @@ export function TextEditor({ editor, item }: { editor: Editor; item: Item }) {
           commit();
           const it = editor.board.get(id);
           if (cell && typed && it) editor.startEditing(id, addSub(editor.board, it, cell - 1) + 1, 'end');
-        } else if (editor.lineDraft?.id === id && e.key === 'Escape') {
-          e.preventDefault();
-          e.currentTarget.value = '';
-          commit();
         } else if (e.key === 'Escape' || (e.key === 'Enter' && (isFrame || item.tie))) {
           // (A header tied to a kanban or timeline: a line of title, Enter done with it.)
           e.preventDefault();

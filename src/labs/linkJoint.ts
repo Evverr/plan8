@@ -2,6 +2,7 @@ import type { Editor } from '../editor/editor';
 import { uid, type Item, type Link } from '../model/types';
 import { center, linkHandles, linkShape, pathMiddle, nearestSide, type Point } from '../canvas/geometry';
 import { isLocked } from './labs';
+import { mindJoints } from '../model/mindLinks';
 import { itemTextHeight } from '../canvas/text';
 import { linkWidth } from '../canvas/renderer';
 
@@ -167,6 +168,42 @@ export function joinDropped(ed: Editor, linkId: string | null, it: Item | undefi
   if (hit) joinLine(ed, link, it, hit.at, hit.p);
 }
 
+/** Keep labels, inserted objects and manual bends between their topics as a mind map is laid out. */
+export function moveMindInserts(ed: Editor, moves: Map<string, Point>): void {
+  if (!moves.size) return;
+  const board = ed.board, groups = new Map<string, Link[]>();
+  for (const l of board.linkList()) if (l.mind) {
+    const parts = groups.get(l.mind) ?? [];
+    parts.push(l);
+    groups.set(l.mind, parts);
+  }
+  const offset = (it: Item) => {
+    const p = moves.get(it.id);
+    return p ? { x: p.x - it.x, y: p.y - it.y } : { x: 0, y: 0 };
+  };
+  for (const [id, parts] of groups) {
+    const child = board.get(id), parent = child?.parent ? board.get(child.parent) : undefined;
+    if (!child || !parent || (!moves.has(child.id) && !moves.has(parent.id))) continue;
+    const a = center(parent), b = center(child), dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+    const p = offset(parent), q = offset(child);
+    if (!p.x && !p.y && !q.x && !q.y) continue;
+    const delta = (at: Point): Point => {
+      const t = length ? Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / length)) : 0.5;
+      return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+    };
+    for (const jointId of mindJoints(parts, new Set([id]))) {
+      const joint = board.get(jointId);
+      if (!joint || moves.has(jointId)) continue;
+      const d = delta(center(joint));
+      moves.set(jointId, { x: Math.round(joint.x + d.x), y: Math.round(joint.y + d.y) });
+    }
+    for (const l of parts) if (l.via?.length) board.updateLink(l.id, { via: l.via.map((v) => {
+      const d = delta(v);
+      return { x: Math.round(v.x + d.x), y: Math.round(v.y + d.y) };
+    }) });
+  }
+}
+
 /** Things put into lines going: each line through one is made one again, as it was (from the start of
  *  the one into it to the end of the one out of it, its nodes, sides and heads theirs). The links made,
  *  to be added once they're gone (the two halves go with them). */
@@ -174,7 +211,17 @@ export function rejoined(ed: Editor, gone: Set<string>): Link[] {
   const links = ed.board.linkList(), out: Link[] = [];
   for (const id of gone) {
     if (!ed.board.get(id)?.joint) continue;
-    const into = links.filter((l) => l.to === id), from = links.filter((l) => l.from === id);
+    for (const start of links.filter((l) => l.mind && l.to === id && !gone.has(l.from) && !gone.has(l.mind))) {
+      let joined: Link | null = start;
+      const visited = new Set<string>();
+      while (joined && gone.has(joined.to) && !visited.has(joined.to)) {
+        visited.add(joined.to);
+        const next = links.find((l) => l.mind === start.mind && l.from === joined!.to);
+        joined = next ? throughOne(joined.to, joined, next) : null;
+      }
+      if (joined && !gone.has(joined.to)) out.push(joined);
+    }
+    const into = links.filter((l) => !l.mind && l.to === id), from = links.filter((l) => !l.mind && l.from === id);
     if (into.length !== 1 || from.length !== 1) continue;
     const a = into[0], z = from[0];
     if (gone.has(a.from) || gone.has(z.to) || a.from === z.to) continue;
@@ -196,6 +243,7 @@ export function pullOut(ed: Editor, ids: Iterable<string>): void {
     const it = b.get(id), touching = b.linkList().filter((l) => l.from === id || l.to === id);
     if (!it || touching.length !== 2) continue;
     const line = throughOne(id, touching[0], touching[1]);
+    if (!line && touching.some((l) => l.mind)) continue;
     b.transact(() => {
       if (it.joint) b.update(id, { joint: undefined });
       if (line) { b.remove(touching.map((l) => l.id)); b.addLink(line); }
@@ -206,6 +254,9 @@ export function pullOut(ed: Editor, ids: Iterable<string>): void {
 
 /** Two links meeting at `id` as one, between their other ends (none if those are the same). */
 function throughOne(id: string, a: Link, z: Link): Link | null {
+  if (a.mind !== z.mind) return null;
+  if (a.mind && z.to === id) [a, z] = [z, a];
+  if (a.mind && (a.to !== id || z.from !== id)) return null;
   // Each half from its other end to `id`: that end, its arrowhead there, its side, its nodes that way.
   const half = (l: Link) => {
     const atFrom = l.from !== id, end = atFrom ? l.from : l.to, via = l.via ?? [];
@@ -217,6 +268,7 @@ function throughOne(id: string, a: Link, z: Link): Link | null {
   if (p.end === q.end || p.end === id || q.end === id) return null;
   const via = [...p.via, ...[...q.via].reverse()], sided = !!(p.side && q.side);
   return { id: uid(), from: p.end, to: q.end, style: a.style, color: a.color, lo: a.lo, dash: a.dash, lw: a.lw,
+    ...(a.mind && { mind: a.mind, mindStart: a.mindStart }),
     ...(p.head ? { heads: q.head ? 'both' as const : 'start' as const } : q.head ? {} : { heads: 'none' as const }),
     ...(via.length && { via }), ...(sided && { fromSide: p.side, toSide: q.side, fromAt: p.at, toAt: q.at }) };
 }
@@ -233,8 +285,10 @@ export function joinLine(ed: Editor, link: Link, it: Item, at: number, p: Point,
   const look = { style: link.style, color: link.color, lo: link.lo, dash: link.dash, lw: link.lw };
   // Pinned to its ends' sides, each meets the thing in the middle by the side facing the other end.
   const first: Link = { id: uid(), from: link.from, to: it.id, ...look, heads: startHead ? 'start' : 'none',
+    ...(link.mind && { mind: link.mind, mindStart: link.mindStart }),
     ...(before?.length && { via: before }), ...(link.fromSide && { fromSide: link.fromSide, fromAt: link.fromAt, toSide: nearestSide(mid, before?.length ? before[before.length - 1] : center(a)) }) };
   const second: Link = { id: uid(), from: it.id, to: link.to, ...look, ...(endHead ? {} : { heads: 'none' as const }),
+    ...(link.mind && { mind: link.mind }),
     ...(after?.length && { via: after }), ...(link.toSide && { fromSide: nearestSide(mid, after?.length ? after[0] : center(z)), toSide: link.toSide, toAt: link.toAt }) };
   if (route) {
     // Follow the segment at the cut, including when the line loops back.

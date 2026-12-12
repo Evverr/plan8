@@ -334,7 +334,7 @@ function call(name: string, a: Record<string, unknown>, use: UseBoard): unknown 
           const id = uid(), z = b.maxZ() + 1, text = n.text as string;
           let it: Item;
           if (!parent) {
-            it = { ...DEFAULTS.mind, type: 'mind', id, z, x: Number(n.x ?? 0), y: Number(n.y ?? 0), text, fs: 18 } as Item;
+            it = { ...DEFAULTS.mind, ...b.mindDefaults(), type: 'mind', id, z, x: Number(n.x ?? 0), y: Number(n.y ?? 0), text, fs: 18 } as Item;
             Object.assign(it, mindFits(it));
             b.add(it);
           } else {

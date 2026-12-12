@@ -3,9 +3,10 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, itemWeight, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
-import { boxOf, type Rect } from '../canvas/geometry';
+import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
 import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
 import { PanelIcon as Icon, type PanelIconName as IconName } from './PanelIcon';
@@ -132,8 +133,21 @@ export function placeOver(editor: Editor, box: HTMLElement, b: Rect, dots = DOT_
   const reach = dots + DOT_R + GAP;
   const bar = document.querySelector('.topbar')?.getBoundingClientRect();
   const underBar = bar && top.x - w / 2 < bar.right && top.x + w / 2 > bar.left;
-  const fits = top.y - reach - h >= (underBar ? bar.bottom : 0) + EDGE, over = under === undefined ? fits : !under;
-  const y = over ? top.y - reach - h : bottom + reach;
+  let above = top.y - reach - h;
+  // Keep the stage controls reachable after creating or selecting the first card.
+  const picked = editor.selection.size === 1 ? editor.board.get([...editor.selection][0]) : undefined;
+  if (picked?.type === 'task' && editor.gesture?.type === 'resize' &&
+      editor.board.list().some(i => i.tl && i.members?.includes(picked.id))) {
+    const z = editor.cam.z;
+    above = Math.min(above, top.y - (FRAME_TITLE_H + FRAME_TITLE_GAP) * frameTitleScale(z) * z - EDGE - h);
+  }
+  const kanban = picked?.type === 'task' ? kanbanOf(editor.board.list(), picked.id) : undefined;
+  if (kanban) {
+    const header = editor.toScreen(kanban).y, end = header + KB.HEAD * editor.cam.z;
+    if (above < end && above + h > header) above = header - h - EDGE;
+  }
+  const fits = above >= (underBar ? bar.bottom : 0) + EDGE, over = under === undefined ? fits : !under;
+  const y = over ? above : bottom + reach;
   // Stay clear of the tool rail when level with it.
   const rail = document.querySelector('.tools')?.getBoundingClientRect();
   const minX = rail && rail.top < y + h && rail.bottom > y ? rail.right + EDGE : EDGE;
@@ -164,8 +178,11 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
       box.style.top = `${dock.bottom - box.offsetHeight}px`;
       return;
     }
-    // A turned item's box square to the screen; as far over it as the selection panel stands.
-    placeOver(editor, box, boxOf(item));
+    // Format the inner text while keeping both panels anchored to the whole card.
+    const host = item.host ? editor.board.get(item.host) : undefined;
+    const anchor = host && editor.cardParts(host)?.text.id === item.id
+      ? instanceBounds(host, editor.board.list()) : boxOf(item);
+    placeOver(editor, box, anchor);
   });
   // Typing and the T button change the panel's contents, not its temporary screen place.
   useLayoutEffect(() => panelDrag.restoreSession());
@@ -369,7 +386,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           if (part) {
             const current = editor.board.get(item.id);
             if (current) editor.board.update(item.id, linkPartPatch(current, part.text, part.s, part.e, typed));
-          } else for (const it of editor.selectedItems()) editor.board.update(it.id, linkPatch(it, typed));
+          } else for (const it of editor.styleItems('text')) editor.board.update(it.id, linkPatch(it, typed));
           editor.endChange();
           setMenu(null);
         }} />}>

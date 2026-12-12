@@ -1,12 +1,13 @@
 import type { PolyShape } from '../model/types';
 import { readJSON } from '../storage';
 
-export type Tool = 'select' | 'hand' | 'sticky' | 'pad' | 'text' | 'rect' | 'ellipse' | 'link' | 'frame' | 'pen' | 'marker' | 'eraser' | 'smart' | 'nib' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'kanban' | 'header' | 'page' | 'comment' | 'code' | PolyShape;
+export type Tool = 'select' | 'lasso' | 'hand' | 'sticky' | 'pad' | 'text' | 'rect' | 'ellipse' | 'link' | 'frame' | 'pen' | 'marker' | 'eraser' | 'smart' | 'nib' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'kanban' | 'header' | 'page' | 'comment' | 'code' | PolyShape;
 export type PenTool = 'pen' | 'marker';
 export const DRAW_TOOLS: Tool[] = ['pen', 'marker', 'eraser', 'nib', 'smart'];
 /** Tools that draw a figure by dragging out its box; the polygons are one item type with a `shape`. */
-export const SHAPE_TOOLS: Tool[] = ['rect', 'ellipse', 'triangle', 'rhombus', 'pentagon', 'star'];
-export const isPoly = (t: Tool): t is PolyShape => ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross'].includes(t);
+const POLYGONS: PolyShape[] = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'cloud'];
+export const SHAPE_TOOLS: Tool[] = ['rect', 'ellipse', ...POLYGONS];
+export const isPoly = (t: Tool): t is PolyShape => POLYGONS.includes(t as PolyShape);
 
 /** What a new mind map's central topic says until it's typed over. */
 export const MIND_TOPIC = 'Центральная тема';

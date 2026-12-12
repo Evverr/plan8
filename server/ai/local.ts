@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import { AssistantError } from './protocol';
-import { provider } from './provider';
+import { aiSettings, SettingsError } from './settings';
 
 export function allowed(h:IncomingHttpHeaders,port:number,secret:string) {
   const host=h.host;
@@ -15,27 +15,57 @@ function localHost(host:string|undefined,port:number) {
 }
 
 export function assistantHandler(env=process.env) {
-  const engine=provider(env);
-  if(env.PLAN_AI==='custom' && !engine) console.warn('Plan AI выключен. Проверь PLAN_AI_URL и PLAN_AI_MODEL.');
-  const secret=randomBytes(32).toString('hex');
-  let busy=false;
+  const stores=new Map<number,ReturnType<typeof aiSettings>>();
+  let secret=randomBytes(32).toString('hex');
+  let active=0;
   return async(req:IncomingMessage,res:ServerResponse,path:string)=>{
     res.setHeader('Content-Type','application/json');
     res.setHeader('Cache-Control','no-store');
     const reply=(status:number,data:unknown)=>{res.statusCode=status;res.end(JSON.stringify(data));};
     const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') &&
       localHost(req.headers.host,req.socket.localPort!);
-    if(path==='/config' && req.method==='GET') return reply(200,local && engine ? engine.info : null);
-    if(!local || !engine) return reply(403,{error:'Помощник недоступен.'});
+    if(!local || env.PLAN_AI==='off') {
+      if(path==='/config') return reply(200,null);
+      return reply(403,{error:'Настройка AI доступна в локальном Plan с разрешённым AI.'});
+    }
+    const port=req.socket.localPort!;
+    let store=stores.get(port);
+    if(!store) {
+      try { store=aiSettings(env,port); stores.set(port,store); }
+      catch { return reply(503,{error:'Не удалось прочитать настройки AI.'}); }
+    }
+    const engine=store.current();
+    if(path==='/config' && req.method==='GET') return reply(200,engine?.info ?? null);
     const session=path==='/session';
-    if(req.method!=='POST' ||
-      req.headers['sec-fetch-site']!=='same-origin' ||
-      !allowed(req.headers,req.socket.localPort!,session?'start':secret))
+    const settings=path==='/settings';
+    if(req.method!=='POST' || req.headers['sec-fetch-site']!=='same-origin' ||
+      !allowed(req.headers,port,session || settings ? 'start' : secret))
       return reply(403,{error:'Открой Plan по локальному адресу 127.0.0.1.'});
+    if(settings) {
+      let body='';
+      req.setEncoding('utf8');
+      for await(const chunk of req) {
+        body+=chunk;
+        if(body.length>16000) return reply(413,{error:'Слишком длинные параметры подключения.'});
+      }
+      try {
+        const input=JSON.parse(body);
+        if(!input || typeof input!=='object') return reply(400,{error:'Проверьте параметры подключения.'});
+        if(input.action==='list') return reply(200,store.state());
+        const updated=store.apply(input);
+        secret=randomBytes(32).toString('hex');
+        return reply(200,updated);
+      } catch(e) {
+        if(e instanceof SettingsError || e instanceof SyntaxError)
+          return reply(400,{error:e instanceof SettingsError ? e.message : 'Проверьте параметры подключения.'});
+        return reply(500,{error:'Не удалось сохранить настройки.'});
+      }
+    }
+    if(!engine) return reply(403,{error:'Помощник недоступен.'});
     if(session) return reply(200,{secret,id:engine.info.id});
     if(path!=='/ask') return reply(404,{error:'Нет такого действия.'});
-    if(busy) return reply(429,{error:'Дождись завершения предыдущего запроса.'});
-    busy=true;
+    if(active>=4) return reply(429,{error:'Уже выполняются четыре запроса. Дождись завершения одного из них.'});
+    active++;
     const controller=new AbortController();
     res.once('close',()=>controller.abort());
     try {
@@ -51,7 +81,7 @@ export function assistantHandler(env=process.env) {
       reply(200,await engine.propose(input,controller.signal));
     } catch(e) {
       reply(502,{error:e instanceof AssistantError ? e.message : 'Не удалось получить ответ помощника. Доска не изменилась.'});
-    } finally { busy=false; }
+    } finally { active--; }
   };
 }
 

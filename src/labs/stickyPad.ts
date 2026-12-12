@@ -48,25 +48,25 @@ export function tearOff(ed: Editor, pad: Item, d: Point): Item {
 /** Where a sticker torn off a pad starts from: its top sticker's corner. */
 export const padStart = (pad: Item): Point => { const r = padSticker(pad); return { x: r.x, y: r.y }; };
 
-/** Its holder, as a folded frame is drawn (its fill, a hairline round it, round corners), «Стикеры» along
+/** The rounded holder with a faint resting outline and «Стикеры» along
  *  its top; then one darker sticker below and to the right of the top sticker. */
-export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { frame: string; line: string; hot: string; glow: number; ink: string; z: number }, under: string): void {
+export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { surface: string; line: string; hot: string; glow: number; ink: string; z: number }, under: string): void {
   ctx.save();
-  ctx.fillStyle = look.frame;
+  const alpha = ctx.globalAlpha;
+  ctx.fillStyle = look.surface;
   ctx.strokeStyle = look.line;
   ctx.lineWidth = 1 / look.z;
   ctx.beginPath();
   ctx.roundRect(it.x, it.y, it.w, it.h, 16);
+  ctx.globalAlpha = alpha * 0.95;
   ctx.fill();
-  ctx.stroke();
-  // (Its holder under the pointer: its line part way to the darker one, as much as it's come in, see PAD_HOT.)
+  // Mix the hover tint into one stroke so the two colours share the same opacity.
+  ctx.globalAlpha = alpha * (0.01 + 0.29 * look.glow);
   if (look.glow > 0) {
-    const a = ctx.globalAlpha;
-    ctx.globalAlpha = a * look.glow * PAD_HOT;
-    ctx.strokeStyle = look.hot;
-    ctx.stroke();
-    ctx.globalAlpha = a;
+    const tint = `color-mix(in srgb, ${look.hot} 88%, white)`;
+    ctx.strokeStyle = `color-mix(in srgb, ${look.line}, ${tint} ${look.glow * PAD_HOT * 100}%)`;
   }
+  ctx.stroke();
   ctx.font = font(12, 500);
   ctx.fillStyle = look.ink;
   ctx.globalAlpha = 0.45;
@@ -77,9 +77,9 @@ export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { f
   const r = padSticker(it);
   ctx.fillStyle = under;
   ctx.globalAlpha = 0.8;
-  ctx.fillRect(r.x + 4, r.y + 4, r.w, r.h);
+  ctx.fillRect(r.x + 3, r.y + 3, r.w, r.h);
   ctx.fillStyle = '#000';
   ctx.globalAlpha = 0.06;
-  ctx.fillRect(r.x + 4, r.y + 4, r.w, r.h);
+  ctx.fillRect(r.x + 3, r.y + 3, r.w, r.h);
   ctx.restore();
 }

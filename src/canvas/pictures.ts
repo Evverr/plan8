@@ -6,12 +6,13 @@ import type { Item } from '../model/types';
  * Pictures put on the board. Each is kept in its item as a data URL (so it syncs with the board
  * like everything else) and drawn from a cache of loaded images, keyed by item.
  */
-const images = new Map<string, { src: string; img: HTMLImageElement | HTMLCanvasElement }>();
+const images = new Map<string, { src: string; img: HTMLImageElement }>();
 const listeners = new Set<() => void>();
 
 /** The picture being cut ("Кроп картинки", src/labs): drawn whole, with no rounding. */
-let plain: string | null = null;
-export const setPlainPicture = (id: string | null) => { plain = id; };
+type CropPreview = { id: string; bounds: (it: Item) => Pick<Item, 'x' | 'y' | 'w' | 'h' | 'rad'> };
+let preview: CropPreview | null = null;
+export const setCropPreview = (next: CropPreview | null) => { preview = next; };
 
 /** Called whenever another picture finishes loading, so the board can redraw. */
 export function onPictureLoad(fn: () => void): () => void {
@@ -20,7 +21,7 @@ export function onPictureLoad(fn: () => void): () => void {
 }
 
 /** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */
-export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false): void {
+export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false, outline?: string): void {
   // A game sticker, with its white outline.
   const src = (it.doodle && doodle(it.doodle)?.outlined) || it.src || '';
   let c = images.get(it.id);
@@ -31,39 +32,51 @@ export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder
     c = { src, img };
     images.set(it.id, c);
   }
-  if (c.img instanceof HTMLImageElement && (!c.img.complete || !c.img.naturalWidth)) {
+  if (!c.img.complete || !c.img.naturalWidth) {
     ctx.fillStyle = placeholder;
     ctx.fillRect(it.x, it.y, it.w, it.h);
     return;
   }
   ctx.imageSmoothingQuality = 'high';
-  const rad = it.id === plain ? 0 : it.rad ?? 0;
+  const crop = preview?.id === it.id ? preview.bounds(it) : null;
+  const rad = crop ? 0 : it.rad ?? 0;
   if (rad) {
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(it.x, it.y, it.w, it.h, rad);
     ctx.clip();
   }
-  ctx.drawImage(dark && it.doodle ? dimArtwork(c.img) : c.img, it.x, it.y, it.w, it.h);
+  const image = dark && it.doodle ? dimArtwork(c.img) : c.img;
+  const part = it.imageCrop;
+  if (part && !crop) {
+    const { naturalWidth: w, naturalHeight: h } = c.img;
+    ctx.drawImage(image, part.x * w, part.y * h, part.w * w, part.h * h, it.x, it.y, it.w, it.h);
+  } else {
+    const b = crop ? fullPictureBox(it) : it;
+    ctx.drawImage(image, b.x, b.y, b.w, b.h);
+  }
   if (rad) ctx.restore();
+  if (outline) {
+    // Clip the outer half so even a thick outline stays inside the visible crop.
+    const b = crop ?? it;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(b.rad ?? 0, b.w / 2, b.h / 2));
+    ctx.clip();
+    ctx.globalAlpha = it.so ?? 1;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2 * (it.sw ?? 2);
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
-/** The part of a picture (each from 0 to 1 of its size) as a picture of its own, at its own pixels,
- *  ready to be drawn; none if it hasn't loaded. */
-export function croppedPicture(it: Item, part: { x: number; y: number; w: number; h: number }): string | null {
-  const img = images.get(it.id)?.img;
-  if (!img) return null;
-  const W = img instanceof HTMLImageElement ? img.naturalWidth : img.width, H = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
-  if (!W || !H) return null;
-  const w = Math.max(1, Math.round(part.w * W)), h = Math.max(1, Math.round(part.h * H));
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  canvas.getContext('2d')!.drawImage(img, Math.round(part.x * W), Math.round(part.y * H), w, h, 0, 0, w, h);
-  const src = canvas.toDataURL('image/webp', 0.85);
-  // (Drawn at once from this, so it doesn't blink as the new one loads.)
-  images.set(it.id, { src, img: canvas });
-  return src;
+/** Original bounds in the visible item's unrotated coordinates, including any later resize. */
+export function fullPictureBox(it: Item) {
+  const part = it.imageCrop;
+  if (!part) return it;
+  const w = it.w / part.w, h = it.h / part.h;
+  return { x: it.x - part.x * w, y: it.y - part.y * h, w, h };
 }
 
 /** Longest side a picture is stored at; bigger ones are scaled down so the board stays light. */

@@ -13,8 +13,18 @@ import { descendants } from './mind';
  * id is its instance's and its original's together, the same for everyone working on the board.
  */
 
+/** Keep the emoji and matching insets inside the card, even when the emoji is hidden. */
+export function clampCardGrowth(grow: { w: number; h: number }, parts: Item[]) {
+  const face = parts.find(i => i.type === 'rect'), emoji = parts.find(i => i.type === 'emoji');
+  if (!face || !emoji) return;
+  const right = face.x + face.w - emoji.x - emoji.w, top = emoji.y - face.y;
+  grow.w = Math.max(grow.w, emoji.w + 2 * right - face.w);
+  grow.h = Math.max(grow.h, emoji.h + 2 * top - face.h);
+}
+
 /** Fields a copy can have changed in its instance: its text and how it looks, not where it is. */
-export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'emoji', 'type', 'shape', 'url', 'links', 'to', 'mo', 'hid']);
+export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'inkHeads', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
+  'ntag', 'nck', 't1', 'tsb', 'tpp', 'tdu', 'tbtn', 'nd', 'people', 'dfs', 'nt', 'tb', 'type', 'shape', 'corners', 'url', 'links', 'to', 'mo', 'hid']);
 /** Items sized by their text: a copy with its own text keeps its own size. */
 const SIZED_BY_TEXT = new Set(['text', 'mind', 'task']);
 
@@ -151,8 +161,15 @@ export interface SyncOps {
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+// Keep the aligned edge (or centre) in place as an instance label changes length.
+export function instanceTextBox(it: Item, size: Pick<Item, 'w' | 'h'>) {
+  const align = alignOf(it);
+  const shift = align === 'right' ? 1 : align === 'center' ? 0.5 : 0;
+  return { x: it.x + (it.w - size.w) * shift, w: size.w, h: size.h };
+}
+
 /** What it takes for every instance to be what its component is now; nothing when they are. */
-export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number | null, push = false): SyncOps {
+export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number | null, push = false, measureText?: (it: Item) => Pick<Item, 'w' | 'h'>): SyncOps {
   const ops: SyncOps = { add: [], change: new Map(), remove: [], addLinks: [], removeLinks: [] };
   const byId = new Map(items.map((i) => [i.id, i]));
   const patch = (id: string, p: Partial<Item>) => {
@@ -164,11 +181,11 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
   for (const inst of items.filter((i) => i.inst)) {
     // A task of before, one that came with PlanX ("@task-…"): kept as it is, till it's made a task (see
     // renewTasks in model/task.ts).
-    if (inst.inst!.startsWith('@')) {
+    if (!inst.objectLayout && inst.inst!.startsWith('@')) {
       for (const c of items.filter((i) => i.host === inst.id)) wanted.add(c.id);
       continue;
     }
-    const comp = byId.get(inst.inst!);
+    const comp = inst.objectLayout?.frame ?? byId.get(inst.inst!);
     // With its component gone, an instance is left an ordinary frame, its copies ordinary items.
     if (!comp?.comp) {
       patch(inst.id, { inst: undefined });
@@ -176,13 +193,25 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       continue;
     }
     // An instance put inside its own component (or copies of copies of copies) would never end.
-    const inside = layered(inst, contents(comp, byId, items).filter((i) => i.id.split('~').length < 4)), ids = new Set(inside.map((i) => i.id));
+    const parts = inst.objectLayout?.parts ?? contents(comp, byId, items).filter((i) => i.id.split('~').length < 4);
+    const inside = layered(inst, parts), ids = new Set(inside.map((i) => i.id));
     if (ids.has(inst.id)) continue;
+    // Freeze the layout once, including for objects on older boards. Keep child IDs
+    // stable so edits, selections and external links survive the transition.
+    const sourceLinks = inst.objectLayout?.links ?? links;
+    if (comp.obj && !inst.objectLayout && !comp.standsIn) {
+      const internal = links.filter(l => ids.has(l.from) && ids.has(l.to));
+      patch(inst.id, { inst: '@object', objectLayout: { frame: comp, parts, links: internal } });
+    }
     // A folded component keeps where it was and its size unfolded.
     const dx = inst.x - comp.x, dy = inst.y - comp.y, cw = comp.fold?.w ?? comp.w, ch = comp.fold?.h ?? comp.h;
     const map = (id: string) => copyId(inst.id, id);
-    const grow = inst.grow ?? { w: 0, h: 0 }, box = inside.length ? around(inside) : null;
-    patch(inst.id, { w: cw + grow.w, h: ch + grow.h, text: comp.text, members: (comp.members ?? []).filter((m) => ids.has(m)).map(map), fold: undefined, air: comp.air });
+    const grow = { w: 0, h: 0, ...inst.grow }, box = inside.length ? around(inside) : null;
+    if (comp.cardTemplate) {
+      clampCardGrowth(grow, inside);
+      if (inst.grow) patch(inst.id, { grow });
+    }
+    patch(inst.id, { w: cw + grow.w, h: ch + grow.h, text: inst.ovr?.includes('text') ? inst.text : comp.text, members: (comp.members ?? []).filter((m) => ids.has(m)).map(map), fold: undefined, air: comp.air });
     const made: Array<{ src: Item; old: Item | undefined; want: Item }> = [];
     for (const src of inside) {
       const id = map(src.id), old = byId.get(id), at = box && (grow.w || grow.h) ? stretched(src, box, grow) : src;
@@ -194,10 +223,25 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       for (const k of kept) (want as unknown as Record<string, unknown>)[k] = (old as unknown as Record<string, unknown>)[k];
       // Text made wider or narrower (stretched with the instance) is measured again, by `fit` (the
       // editor's, which knows the fonts), its own text if it has one.
-      if (old && kept.includes('text') && SIZED_BY_TEXT.has(src.type)) {
+      if (comp.cardTemplate && src.type === 'text') {
+        // Clip the label to its slot. Keep the content when only the emoji fits.
+        want.w = at.w;
+        want.h = Math.max(at.h, Math.min(26, ch + grow.h - (src.y - comp.y)));
+      } else if (want.type === 'text' && want.autoWidth && !want.tb) {
+        // The component provides the anchor. Only measure labels with their own content or typography.
+        const own = old && kept.some(k => ['text', 'fs', 'fw', 'ff', 'fi', 'ls', 'rs'].includes(k));
+        Object.assign(want, instanceTextBox(want, own ? measureText?.(want) ?? old : src));
+      } else if (old && kept.includes('text') && SIZED_BY_TEXT.has(src.type)) {
         want.w = src.type === 'text' ? at.w : old.w;
         want.h = want.w !== old.w ? fit?.(want) ?? old.h : old.h;
       } else if (src.type === 'text' && at.w !== src.w) want.h = fit?.(want) ?? want.h;
+      if (want.localGeometry) {
+        const g = want.localGeometry;
+        want.x += g.dx ?? 0;
+        want.y += g.dy ?? 0;
+        want.w = g.w ?? want.w;
+        want.h = g.h ?? want.h;
+      }
       want.ovr = kept.length ? kept : undefined;
       made.push({ src, old, want });
     }
@@ -216,11 +260,11 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       const gone = Object.fromEntries(Object.keys(old).filter((k) => !(k in want) || (want as unknown as Record<string, unknown>)[k] === undefined).map((k) => [k, undefined]));
       patch(id, { ...gone, ...want });
     }
-    for (const l of links) {
-      if (!ids.has(l.from) || !ids.has(l.to)) continue;
+    for (const l of sourceLinks) {
+      if (!ids.has(l.from) || !ids.has(l.to) || (l.mind && !ids.has(l.mind))) continue;
       const id = map(l.id);
       wantedLinks.add(id);
-      if (!links.some((k) => k.id === id)) ops.addLinks.push({ ...l, id, from: map(l.from), to: map(l.to) });
+      if (!links.some((k) => k.id === id)) ops.addLinks.push({ ...l, id, from: map(l.from), to: map(l.to), ...(l.mind && { mind: map(l.mind) }) });
     }
   }
   // Copies of what's no longer in a component, or in an instance that's gone.

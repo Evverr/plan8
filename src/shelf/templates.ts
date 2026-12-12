@@ -5,7 +5,7 @@ import { newTable } from '../model/table';
 import { DEFAULTS, uid, type Item, type ItemType, type Link } from '../model/types';
 import { fitHeight, mindSize } from '../canvas/text';
 import { newBoardId } from '../collab/connection';
-import { readText, writeJSON, writeText } from '../storage';
+import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { FOLDER_PALETTE, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, writeThumb, placeOf, type FolderEntry } from './boards';
 import { previewOf } from './preview';
 
@@ -41,7 +41,7 @@ function addDefaultFolders(now: number): void {
     const existing = roots.find((f) => f.title === item.title);
     if (existing) defaults.push({ ...existing, color: item.color });
     else if (rootCount < 5) {
-      defaults.push({ id: newBoardId(), ...item, parent: null, created: now, opened: now });
+      defaults.push({ id: newBoardId(), ...item, defaultTitle: item.title, parent: null, created: now, opened: now });
       rootCount++;
     }
   }
@@ -183,6 +183,42 @@ function pictureOf(t: Template): string | null {
   }
 }
 
+/** Older shelves used random IDs and no origin flag. Match the creation batch that
+ * addDefaultFolders and addTemplates wrote, so a later user-created namesake stays literal. */
+export function upgradeDefaultTitles(): void {
+  if (readText(DONE_KEY) !== '1') return;
+  const folders = readFolders(), boards = readShelf() ?? [];
+  const folderTitles = new Set(DEFAULT_FOLDERS.map(f => f.title));
+  const batches = new Map<number, Set<string>>();
+  function record(time: number, title: string) {
+    const names = batches.get(time) ?? new Set<string>();
+    names.add(title);
+    batches.set(time, names);
+  }
+  for (const f of folders) if (folderTitles.has(f.title)) record(f.created, f.title);
+  function seedTime(b: { title: string; created: number }) {
+    const index = TEMPLATE_TITLES.indexOf(b.title);
+    return index < 0 ? undefined : b.created - (TEMPLATE_TITLES.length - index);
+  }
+  for (const b of boards) {
+    const time = seedTime(b);
+    if (time !== undefined) record(time, b.title);
+  }
+  // There was only one initial shelf. A later set of same-named copies cannot also be the seed.
+  const seed = [...batches].filter(([, names]) => names.size > 1)
+    .sort(([a, left], [b, right]) => right.size - left.size || a - b)[0]?.[0];
+  const isDemo = (b: typeof boards[number]) => {
+    const time = seedTime(b);
+    if (time === undefined) return false;
+    return time === seed || readJSON<{ title?: string }>(COPY_KEY + b.id)?.title === b.title;
+  };
+  if (folders.some(f => folderTitles.has(f.title) && f.created === seed))
+    writeFolders(folders.map(f => folderTitles.has(f.title) && f.created === seed ? { ...f, defaultTitle: f.title } : f));
+  const marked = boards.map(b => isDemo(b) ? { ...b, defaultTitle: b.title } : b);
+  if (marked.some((b, i) => b !== boards[i])) writeShelf(marked);
+  writeText(DONE_KEY, '2');
+}
+
 /** Puts the default folders and ready-made boards on the shelf, once per browser. */
 export function addTemplates(now = Date.now()): void {
   addDefaultFolders(now);
@@ -198,7 +234,7 @@ export function addTemplates(now = Date.now()): void {
     if (boards.some((b, i) => b !== saved[i])) writeShelf(boards);
     return;
   }
-  writeText(DONE_KEY, '1');
+  writeText(DONE_KEY, '2');
   const made = TEMPLATES.map((make, index) => {
     const t = make(), id = newBoardId();
     writeJSON(`${COPY_KEY}${id}`, { items: t.items, links: t.links, title: t.title });
@@ -206,7 +242,7 @@ export function addTemplates(now = Date.now()): void {
     // The default shelf sorts by most recently opened. Give earlier demo cards a later timestamp so
     // their left-to-right order follows their creation order.
     const order = TEMPLATES.length - index;
-    return newEntry(id, { title: t.title, folder: folder?.id, items: t.items.length, color: nextCardColor(), opened: now + order, edited: now + order, created: now + order }, now);
+    return newEntry(id, { title: t.title, defaultTitle: t.title, folder: folder?.id, items: t.items.length, color: nextCardColor(), opened: now + order, edited: now + order, created: now + order }, now);
   });
   writeShelf([...boards, ...made]);
 }

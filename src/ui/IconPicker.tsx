@@ -1,14 +1,50 @@
-import { useEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { EDGE, shownRects } from '../layout';
+import { useRailLayout } from './panels/railLayout';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Point } from '../canvas/geometry';
-import { ICONS, isSolid, searchIcons } from '../icons/icons';
+import { ICONS, iconLabel, isSolid, searchIcons } from '../icons/icons';
+import { currentLocale, subscribeLocale } from '../i18n/english';
 import { EMOJI, emojiRect, emojiSrc, onEmojiLoad } from '../emoji/emoji';
 import { DEFAULTS, FILLS } from '../model/types';
 import { Glyph } from './glyphs';
-import { DOODLE_SIZE, DOODLES, doodle } from '../canvas/doodles';
+import { DOODLE_SETS, doodleSize, DOODLES, doodle } from '../canvas/doodles';
 import { readOrder } from './sortable';
-import { writeJSON } from '../storage';
+import { readJSON, writeJSON } from '../storage';
 import { layerRoot } from '../labs/sideViewport';
+
+const RECENT_KEY = 'planx-recent-emoji';
+const FIRST_CAT = 'emoji-66';
+const INITIAL = ['emoji-0', 'emoji-27', 'emoji-23', 'emoji-24', 'emoji-43', 'emoji-4', FIRST_CAT];
+const available = new Set(EMOJI.map(e => e.id));
+function recentEmoji() {
+  const saved = readJSON<string[]>(RECENT_KEY);
+  const valid = Array.isArray(saved) ? saved.filter(id => available.has(id)) : [];
+  // Fill the new seventh slot without displacing any of the six saved recents.
+  const defaults = valid.length ? [FIRST_CAT, ...INITIAL] : INITIAL;
+  return [...new Set([...valid, ...defaults])].slice(0, INITIAL.length);
+}
+
+export function rememberEmoji(id: string) {
+  if (!available.has(id)) return;
+  writeJSON(RECENT_KEY, [id, ...recentEmoji().filter(other => other !== id)].slice(0, INITIAL.length));
+  window.dispatchEvent(new Event(RECENT_KEY));
+}
+
+export function RecentEmoji({ tile }: { tile: (id: string) => ReactNode }) {
+  const [ids, setIds] = useState(recentEmoji);
+  useEffect(() => {
+    const refresh = () => setIds(recentEmoji());
+    const storage = (e: StorageEvent) => { if (!e.key || e.key === RECENT_KEY) refresh(); };
+    window.addEventListener(RECENT_KEY, refresh);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener(RECENT_KEY, refresh);
+      window.removeEventListener('storage', storage);
+    };
+  }, []);
+  return <div className="emoji-recent" role="group" aria-label="Недавние эмодзи">{ids.map(tile)}</div>;
+}
 
 type Tab = 'emoji' | 'stickers' | 'icons';
 export type PickKind = 'emoji' | 'sticky' | 'icon' | 'doodle';
@@ -26,6 +62,11 @@ export const pickerOrder = (kind: 'emoji' | 'icon'): string[] => {
 /** How far the pointer moves before a press on a tile becomes a drag. */
 const DRAG_SLOP = 4;
 
+// Match the original doodles visually, accounting for transparent margins and denser artwork.
+const stickerPreviewSize: Record<keyof typeof DOODLE_SETS, number> = {
+  bright: 55, cat: 48, doodle: 52, capybara: 44, objects: 43, volume: 40, people: 44,
+};
+
 /** Picture of a tile: in the grid, twice as big while dragged around the picker, and outside it
  *  at the size it will have on the board (`px` across). */
 export function Tile({ kind, id, px }: { kind: PickKind; id: string; px?: number }): ReactNode {
@@ -41,7 +82,12 @@ export function Tile({ kind, id, px }: { kind: PickKind; id: string; px?: number
   }
   if (kind === 'sticky') return <i className="pick-sticky" style={{ background: FILLS[id], ...size }} />;
   // A game sticker: as it is here, with its white outline once it's on the board (and over it, dragged).
-  if (kind === 'doodle') return <img className="pick-doodle" src={px ? doodle(id)?.outlined : doodle(id)?.url} alt="" draggable={false} style={size} />;
+  if (kind === 'doodle') {
+    const item = doodle(id);
+    const side = px ?? stickerPreviewSize[item?.set ?? 'doodle'];
+    return <img className="pick-doodle" src={px ? item?.outlined : item?.url} alt="" draggable={false}
+      style={{ width: side, height: side }} />;
+  }
   return <span className="pick-glyph" style={size}><Glyph id={id} /></span>;
 }
 
@@ -64,8 +110,52 @@ export function IconSections({ ids, tile }: { ids: string[]; tile: (id: string) 
  * of the screen. Drag one around the picker to rearrange the tab (kept in this browser), or out of
  * it: it turns into a preview at its board size and lands where it's let go (`at`, a screen point).
  */
-export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: PickKind, id: string, at?: Point) => void }) {
+export function IconPicker({ zoom, onPick: place }: { zoom: number; onPick: (kind: PickKind, id: string, at?: Point) => void }) {
   const root = useRef<HTMLDivElement>(null);
+  const secondary = useRailLayout().right.includes('smile');
+  useLayoutEffect(() => {
+    const popup = root.current!;
+    const place = () => {
+      const rail = document.querySelector(secondary ? '.tools.labs-rail' : '.tools:not(.labs-rail)')
+        ?? document.querySelector('.tools');
+      if (!rail) return;
+      const r = rail.getBoundingClientRect();
+      const { width, height } = popup.getBoundingClientRect();
+      const x = r.left + r.width / 2 < innerWidth / 2 ? r.right + EDGE : r.left - EDGE - width;
+      const y = r.bottom - height;
+      const panels = shownRects('.tools, .tools-more, .bar, .topbar, .draw-panel');
+      // Try the nearest free position along panel edges. On tiny screens minimise overlap.
+      const xs = [x, ...panels.flatMap(b => [b.left - EDGE - width, b.right + EDGE])];
+      const ys = [y, ...panels.flatMap(b => [b.top - EDGE - height, b.bottom + EDGE])];
+      let best = Infinity, bestLeft = x, bestTop = y;
+      for (const px of xs) for (const py of ys) {
+        const left = Math.max(EDGE, Math.min(px, innerWidth - width - EDGE));
+        const top = Math.max(0, Math.min(py, innerHeight - height));
+        let score = Math.hypot(left - x, top - y);
+        for (const b of panels) {
+          const dx = Math.min(left + width, b.right + EDGE) - Math.max(left, b.left - EDGE);
+          const dy = Math.min(top + height, b.bottom + EDGE) - Math.max(top, b.top - EDGE);
+          if (dx > 0 && dy > 0) score += 10000 + dx * dy;
+        }
+        if (score >= best) continue;
+        best = score;
+        bestLeft = left;
+        bestTop = top;
+      }
+      Object.assign(popup.style, { left: bestLeft + 'px', top: bestTop + 'px', right: 'auto', transform: 'none' });
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(popup);
+    window.addEventListener('resize', place);
+    window.addEventListener('planx:side-panels', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('planx:side-panels', place);
+    };
+  }, [secondary]);
+  const locale = useSyncExternalStore(subscribeLocale, currentLocale);
   const [tab, setTab] = useState<Tab>('emoji');
   // The emoji show as they come ready, cut to size.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -86,11 +176,15 @@ export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: Pick
     const found = new Set(searchIcons(q).map((i) => i.id));
     return orders.icons.filter((id) => found.has(id));
   };
-  const label = (t: Tab, id: string) => (t === 'emoji' ? 'Эмодзи' : t === 'stickers' ? doodle(id)?.name ?? 'Стикер' : ICONS.find((i) => i.id === id)?.ru ?? id);
+  const label = (t: Tab, id: string) => (t === 'emoji' ? 'Эмодзи' : t === 'stickers' ? doodle(id)?.name ?? 'Стикер' : iconLabel(id, locale));
 
+  const onPick = (kind: PickKind, id: string, at?: Point) => {
+    place(kind, id, at);
+    if (kind === 'emoji') rememberEmoji(id);
+  };
   const tiles = useRef(new Map<string, HTMLElement>());
   const [drag, setDrag] = useState<{ tab: Tab; id: string; x: number; y: number; outside: boolean } | null>(null);
-  const press = useRef<{ tab: Tab; id: string; x: number; y: number; dragged: boolean; moved: boolean; before: string[] } | null>(null);
+  const press = useRef<{ tab: Tab; id: string; x: number; y: number; recent: boolean; dragged: boolean; moved: boolean; before: string[] } | null>(null);
 
   const isInside = (x: number, y: number) => {
     const r = root.current!.getBoundingClientRect();
@@ -119,10 +213,10 @@ export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: Pick
     };
   }, []);
 
-  const down = (t: Tab, id: string) => (e: ReactPointerEvent<HTMLButtonElement>) => {
+  const down = (t: Tab, id: string, recent: boolean) => (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    press.current = { tab: t, id, x: e.clientX, y: e.clientY, dragged: false, moved: false, before: orders[t] };
+    press.current = { tab: t, id, recent, x: e.clientX, y: e.clientY, dragged: false, moved: false, before: orders[t] };
   };
   const move = (e: PointerEvent) => {
     const p = press.current;
@@ -130,7 +224,7 @@ export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: Pick
     p.dragged = true;
     const outside = !isInside(e.clientX, e.clientY);
     // Inside the picker the tile takes the place of the one under the pointer.
-    if (!outside) {
+    if (!outside && !p.recent) {
       for (const [id, el] of tiles.current) {
         if (id === p.id) continue;
         const r = el.getBoundingClientRect();
@@ -161,17 +255,17 @@ export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: Pick
 
   handlers.current = { move, up };
 
-  const tile = (t: Tab, id: string) => (
-    <button key={id} ref={(el) => { if (el) tiles.current.set(id, el); else tiles.current.delete(id); }}
-      className={drag?.id === id && drag.tab === t ? 'dragging' : ''} title={t === 'icons' ? label(t, id) : undefined} aria-label={label(t, id)}
-      onPointerDown={down(t, id)}
+  const tile = (t: Tab, id: string, recent = false) => (
+    <button key={id} data-emoji={t === 'emoji' ? id : undefined} ref={recent ? undefined : (el) => { if (el) tiles.current.set(id, el); else tiles.current.delete(id); }}
+      className={drag?.id === id && drag.tab === t && press.current?.recent === recent ? 'dragging' : ''} title={t === 'icons' ? label(t, id) : undefined} aria-label={label(t, id)}
+      onPointerDown={down(t, id, recent)}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(KIND[t], id); } }}>
       <Tile kind={KIND[t]} id={id} />
     </button>
   );
 
   // Outside the picker, the size the dropped item will have on screen (at least big enough to see).
-  const boardPx = drag ? Math.max(16, (KIND[drag.tab] === 'doodle' ? DOODLE_SIZE : DEFAULTS[KIND[drag.tab] as 'emoji' | 'icon'].w) * zoom) : 0;
+  const boardPx = drag ? Math.max(16, (KIND[drag.tab] === 'doodle' ? doodleSize(drag.id) : DEFAULTS[KIND[drag.tab] as 'emoji' | 'icon'].w) * zoom) : 0;
   return (
     <div ref={root} className="pop icon-pick" role="dialog" aria-label="Эмодзи, стикеры и иконки">
       <div className="pick-tabs" role="tablist">
@@ -179,22 +273,27 @@ export function IconPicker({ zoom, onPick }: { zoom: number; onPick: (kind: Pick
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{name}</button>
         ))}
       </div>
-      {tab === 'emoji' && <div className="icon-grid emoji-grid">{shown('emoji').map((id) => tile('emoji', id))}</div>}
-      {tab === 'stickers' && <div className="icon-scroll">
-        <div className="icon-grid doodle-grid">{shown('stickers').filter((id) => doodle(id)?.set === 'doodle').map((id) => tile('stickers', id))}</div>
-        <div className="icon-sub">Значки</div>
-        <div className="icon-grid doodle-grid">{shown('stickers').filter((id) => doodle(id)?.set === 'volume').map((id) => tile('stickers', id))}</div>
-        <div className="icon-sub">Персонажи</div>
-        <div className="icon-grid doodle-grid">{shown('stickers').filter((id) => doodle(id)?.set === 'people').map((id) => tile('stickers', id))}</div>
-      </div>}
-      {tab === 'icons' && (
-        <>
-          <input ref={input} id="icon-search" type="search" placeholder="Найти иконку" aria-label="Найти иконку"
-            autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} />
-          <IconSections ids={shown('icons')} tile={(id) => tile('icons', id)} />
-          {!shown('icons').length && <p className="muted">Ничего не нашлось</p>}
-        </>
-      )}
+      <div className="picker-content">
+        {tab === 'emoji' && <div className="icon-grid emoji-grid">
+          <RecentEmoji tile={id => tile('emoji', id, true)} />
+          {shown('emoji').map(id => tile('emoji', id))}
+        </div>}
+        {tab === 'stickers' && <div className="icon-scroll">
+          {Object.entries(DOODLE_SETS).map(([set, title]) => (
+            <div key={set} data-set={set} className="icon-grid doodle-grid" role="group" aria-label={title || 'Дудлы'}>
+              {shown('stickers').filter(id => doodle(id)?.set === set).map(id => tile('stickers', id))}
+            </div>
+          ))}
+        </div>}
+        {tab === 'icons' && (
+          <>
+            <input ref={input} id="icon-search" type="search" placeholder="Найти иконку" aria-label="Найти иконку"
+              autoComplete="off" value={q} onChange={(e) => setQ(e.target.value)} />
+            <IconSections ids={shown('icons')} tile={(id) => tile('icons', id)} />
+            {!shown('icons').length && <p className="muted">Ничего не нашлось</p>}
+          </>
+        )}
+      </div>
       {/* The picker is a transformed box, so the ghost goes to the body to be placed by the screen. */}
       {drag && createPortal(
         <div className={`pick-ghost ${KIND[drag.tab]} ${drag.outside ? 'preview' : ''}`} style={{ left: drag.x, top: drag.y }}>

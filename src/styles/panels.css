@@ -12,7 +12,6 @@
 [data-transient-panel] { translate: var(--panel-drag-x, 0px) var(--panel-drag-y, 0px); }
 .panel-user-dragging { transition: none !important; user-select: none; }
 .panel-user-dragging, .panel-user-dragging * { cursor: grabbing !important; }
-.panel.docked.panel-user-moved { border-radius: var(--panel-radius); }
 .bar { position: fixed; z-index: 5; display: flex; align-items: center; gap: var(--s4); padding: var(--s6); }
 .ib { position: relative; width: var(--e40); height: var(--e40); border: 0; background: transparent; border-radius: var(--s6); display: grid; place-items: center; cursor: pointer; color: var(--ink); padding: 0; transition: background-color .12s ease-out; }
 /* Hovers everywhere match the tool panel's (.fb): a neutral grey, the pressed state light blue. */
@@ -33,6 +32,10 @@
 .topbar { --gap: var(--s8); }
 .tfmt { --gap: var(--s14); --bar-h: var(--panel-h); }
 .draw-panel { --gap: var(--s18); }
+.shape-choices { display: flex; flex-direction: column; align-items: center; gap: inherit;
+  max-height: calc(100dvh - 16px - 2 * var(--s21) - var(--e34) - var(--gap));
+  overflow-y: auto; scrollbar-width: none; width: var(--e62); }
+.shape-choices > * { flex: none; }
 .tb, .zpct, .bar .sw:not(.custom) { position: relative; }
 .bar .ib::after, .bar .tb::after, .bar .zpct::after, .bar .sw:not(.custom)::after,
 .tfmt .sort-wrap > .fb::after, .tfmt .tf-drop > .fb::after, .tfmt .tf-drop > .fpick::after {

@@ -3,7 +3,7 @@ import { FILLS, itemWeight, MARK_COLORS, STRONG_COLORS, TEXT_COLORS } from '../m
 import { drawIcon } from '../icons/icons';
 import { font, LINE_HEIGHT, textBlockHeight, withList, wrapText } from './text';
 import { drawnLinks } from '../model/textLinks';
-import { DAY, TL_STEPS } from './timeline';
+import { DAY, TL_STEPS } from './timelineMetrics';
 import { labOn } from '../labs/labs';
 import type { Point, Rect } from './geometry';
 

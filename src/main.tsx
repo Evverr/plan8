@@ -5,11 +5,16 @@ import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
 import { boardIdFromUrl } from './collab/connection';
 import './styles.css';
+import './i18n/english';
 import { keepMenusOnScreen } from './ui/onScreen';
 import { fadeOutPopups } from './ui/leaving';
 import { keepLinksHere } from './route';
 import { homePageFromUrl } from './shelf/Navigation';
 import { FULL_RESET_KEY, runBrowserFullReset } from './shelf/fullReset';
+
+import { upgradeDefaultTitles } from './shelf/templates';
+
+upgradeDefaultTitles();
 
 /** The canvas or the home page, with profile, settings and help under the same header. */
 function Root() {

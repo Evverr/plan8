@@ -6,15 +6,16 @@ import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { fillable, FILLS, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS, TEXT_COLORS } from '../model/types';
-import { MIND_FILLS, MIND_STROKES, fillOpacity, mindFillKey, mindStrokeKey } from '../model/mind';
+import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS, TEXT_COLORS } from '../model/types';
+import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke, mindOutlinesEnabled } from '../model/mind';
 import { colsOf, rowsOf } from '../model/table';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { openSwap, swapKind } from '../labs/swap';
 import { useSortable } from './sortable';
 import { ColorPicker } from './ColorPicker';
 import { crowds, EDGE, fitPopovers, shownRects } from '../layout';
-import { labOn, useLabs } from '../labs/labs';
+import { isLocked, labOn, useLabs } from '../labs/labs';
+import { hasTidyButton } from '../labs/tidy';
 import { AlignButton, LockButton, ReactButton, TidyButton } from '../labs/SelectionLabs';
 import { CodeLang } from '../labs/CodeLang';
 import { DocSave } from '../labs/DocSave';
@@ -24,6 +25,8 @@ import { placeOver } from './FormatPanel';
 import { cellAnchor } from './cellAnchor';
 import { canCrop, croppingId, subscribeCrop, toggleCrop } from '../labs/imageCrop';
 import { pickedGroup } from '../labs/groups';
+import { rememberSelectionPosition, usePanelNumber } from './panels/store';
+import { useGrip } from './panels/grip';
 import { customizeOn } from '../labs/customize';
 import { panelDragIdentity, useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
 import { taskColorSwatches } from '../model/task';
@@ -95,7 +98,7 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
   down?: string | null; downLabel?: string; text?: string | null;
 }) {
   const fillLook = !fill ? 'var(--line)' : fill.startsWith('#') ? fill : fill === 'none' ? 'transparent' : FILLS[fill] ?? FILLS.blue;
-  const lineLook = (c: string | null | undefined) => !c ? 'var(--line)' : c.startsWith('#') ? c : c === 'none' ? 'transparent'
+  const lineLook = (c: string | null | undefined) => !c || c === 'none' ? 'var(--line)' : c.startsWith('#') ? c
     : c === 'ink' ? 'var(--ink)' : STROKE_COLORS[c] || INK_COLORS[c] || 'var(--shape-stroke)';
   const strokeLook = lineLook(stroke);
   return (
@@ -108,13 +111,13 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
         {stroke !== undefined && (
           <button className={`ib ${paint.includes('stroke') ? 'on' : ''}`} title={`${strokeLabel} (с Shift — вместе)`} aria-label={strokeLabel}
             aria-pressed={paint.includes('stroke')} onClick={(e) => pick('stroke', e.shiftKey)}>
-            <span className={`paint-stroke ${stroke === 'none' ? 'none' : ''}`} style={{ borderColor: strokeLook }} />
+            <span className="paint-stroke" style={{ borderColor: strokeLook }} />
           </button>
         )}
         {down !== undefined && (
           <button className={`ib ${paint.includes('down') ? 'on' : ''}`} title={`${downLabel} (с Shift — вместе)`} aria-label={downLabel}
             aria-pressed={paint.includes('down')} onClick={(e) => pick('down', e.shiftKey)}>
-            <span className={`paint-stroke ${down === 'none' ? 'none' : ''}`} style={{ borderColor: lineLook(down) }} />
+            <span className="paint-stroke" style={{ borderColor: lineLook(down) }} />
           </button>
         )}
         {text !== undefined && (
@@ -131,11 +134,11 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
 }
 
 /** Colour circles (the picked one marked) and any colour from the browser's own picker. */
-function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCustom = true }: {
-  swatches: Array<[string, string]>; current: string | null; onPick: (c: string) => void; label: string; noneLabel: string; editor: Editor; showCustom?: boolean;
+function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCustom = true, pickerHex }: {
+  swatches: Array<[string, string]>; current: string | null; onPick: (c: string) => void; label: string; noneLabel: string; editor: Editor; showCustom?: boolean; pickerHex?: string;
 }) {
   const custom = current?.startsWith('#') && !swatches.some(([k]) => k === current) ? current : null;
-  const selectedHex = swatches.find(([key]) => key === current)?.[1] ?? INK_COLORS[current ?? ''];
+  const selectedHex = pickerHex ?? swatches.find(([key]) => key === current)?.[1] ?? INK_COLORS[current ?? ''];
   // Any colour: the picker opens over its circle; a press anywhere else closes it.
   const [picking, setPicking] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -160,6 +163,42 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
   );
 }
 
+// A named colour means a light fill but a strong stroke or text colour.
+// Keep native keys for those cases and use the exact HEX for the opposite row.
+function mindPaintValue(row: Array<[string, string]>, hex: string) {
+  return row.find(([, value]) => value.toLowerCase() === hex.toLowerCase())?.[0] ?? hex;
+}
+
+function MindSwatches({ editor, target, current, onPick, allowNone }: {
+  editor: Editor; target: 'fill' | 'stroke' | 'text'; current: string | null;
+  onPick: (hex: string) => void; allowNone: boolean;
+}) {
+  const light = target === 'text' ? LIGHT_SWATCHES : MIND_FILLS;
+  const strong = target === 'text' ? STRONG_SWATCHES : MIND_STROKES;
+  const native = target === 'fill' ? light : strong;
+  const hex = native.find(([key]) => key === current)?.[1] ?? current ?? '';
+  const top = mindPaintValue(light, hex), bottom = mindPaintValue(strong, hex);
+  const inLight = top !== hex;
+  const none = target === 'stroke' || (target === 'fill' && allowNone);
+  const label = target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста';
+  return (
+    <div className="ink-palette-rows">
+      <div className="ink-palette-row">
+        <Swatches editor={editor} swatches={none ? [...light, NONE_SWATCH] : light}
+          current={inLight || hex === 'none' ? top : null} showCustom={false}
+          onPick={key => onPick(key === 'none' ? key : FILLS[key])}
+          label={target === 'fill' ? label : label + ' (светлый)'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />
+      </div>
+      <div className="ink-palette-row">
+        <Swatches editor={editor} swatches={strong} current={inLight ? null : bottom}
+          pickerHex={hex.startsWith('#') ? hex : undefined}
+          onPick={key => onPick(strong.find(([name]) => name === key)?.[1] ?? key)}
+          label={target === 'fill' ? 'Контрастная заливка' : label} noneLabel="" />
+      </div>
+    </div>
+  );
+}
+
 /** The opacity slider with its percent, after a line; dragging it is one change. */
 function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; value: number; onChange: (v: number) => void; targets?: Paint[] }) {
   useLayoutEffect(() => {
@@ -179,22 +218,30 @@ function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; v
   );
 }
 
-/** The colours of the selected stickers, shapes, tasks and mind map nodes, and of icons. */
 function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   const [paint, pick] = usePaint(items.every(i => i.smartShape) ? 'stroke' : 'fill');
   const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon');
   // (A kanban, «Канбан», src/labs: its fill and how opaque only; a «Титул», its icon's colour and how opaque.)
-  const strokable = items.filter((i) => (canStroke(i) || i.type === 'mind') && !i.kb && !i.hd), texted = !colorable.every((i) => i.kb || i.hd);
+  const strokable = items.filter((i) => (i.type === 'mind' ? mindOutlinesEnabled(mindRoot(i, id => editor.board.get(id))) : canStroke(i)) && !i.kb && !i.hd), texted = !colorable.every((i) => i.kb || i.hd || (i.host && editor.cardParts(editor.board.get(i.host))));
   const get = (id: string) => editor.board.get(id);
-  const fill = same(colorable.map(i => i.type === 'mind' ? mindFillKey(i, get) : i.hd ? strongKey(i.color ?? 'blue') : i.color));
+  const fill = same(colorable.map(i => i.type === 'mind' ? displayedMindFill(i, get) : i.hd ? strongKey(i.color ?? 'blue') : i.color));
   const smart = strokable.filter(i => i.smartShape);
-  const stroke = same(strokable.map(i => i.type === 'mind' ? mindStrokeKey(i, get)
+  const stroke = same(strokable.map(i => i.type === 'mind' ? displayedMindStroke(i, get)
     : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
   const text = same(colorable.map((i) => i.tc ?? 'ink'));
   const shown = paint.filter((p) => (p !== 'stroke' || strokable.length) && (p !== 'text' || texted)), targets: Paint[] = shown.length ? shown : ['fill'];
   const target = targets.includes('fill') ? 'fill' : targets.includes('stroke') ? 'stroke' : 'text', both = targets.length > 1;
+  const mind = colorable.some(i => i.type === 'mind');
   const setColor = (c: string) => {
     editor.beginChange();
+    if (mind) {
+      const strong = mindPaintValue(target === 'text' ? STRONG_SWATCHES : MIND_STROKES, c);
+      if (targets.includes('stroke')) editor.setStroke(strong);
+      if (targets.includes('fill')) editor.setColor(mindPaintValue(MIND_FILLS, c));
+      if (targets.includes('text')) editor.setTextStyle({ tc: strong });
+      editor.endChange();
+      return;
+    }
     // Frames restore their paired outline when the fill is applied last.
     if (targets.includes('stroke')) editor.setStroke(both && c !== 'none' && FILLS[c] ? FILLS[c] : c, c);
     if (targets.includes('fill')) editor.setColor(c);
@@ -202,17 +249,17 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
     if (targets.includes('text')) editor.setTextStyle({ tc: c === 'ink' ? undefined : c });
     editor.endChange();
   };
-  const mind = colorable.some(i => i.type === 'mind');
   const titles = colorable.length > 0 && colorable.every(i => i.hd);
   const allowNone = colorable.every((i) => i.type !== 'sticky' && !i.hd);
   // Tasks use the light grey swatch instead of graphite.
+  const cards = colorable.length > 0 && colorable.every(i => i.host && editor.cardParts(get(i.host))?.shape.id === i.id);
   const stickers = colorable.length > 0 && colorable.every((i) => i.type === 'sticky');
   const tasks = colorable.some((i) => i.type === 'task');
   const swatches: Array<[string, string]> = target === 'text' ? TEXT_SWATCHES : titles ? STRONG_SWATCHES : target === 'fill'
-    ? [...(mind ? MIND_FILLS : tasks ? taskColorSwatches() : stickers ? STICKY_SWATCHES : LIGHT_SWATCHES), ...(allowNone ? [NONE_SWATCH] : [])]
-    : [...(mind ? MIND_STROKES : STRONG_SWATCHES), NONE_SWATCH];
+    ? [...(tasks ? taskColorSwatches() : stickers ? STICKY_SWATCHES : cards ? CARD_SWATCHES : LIGHT_SWATCHES), ...(allowNone ? [NONE_SWATCH] : [])]
+    : [...STRONG_SWATCHES, NONE_SWATCH];
   const opacity = Number(same(target === 'fill' ? colorable.map((i) => String(fillOpacity(i))) : target === 'text' ? colorable.map((i) => String(i.to ?? 1))
-    : strokable.map((i) => String(i.sc === 'none' ? 0 : i.so ?? 1))) ?? 1);
+    : strokable.map((i) => String((i.type === 'mind' ? displayedMindStroke(i, get) : i.sc) === 'none' ? 0 : i.so ?? 1))) ?? 1);
   const darkInk = darkThemeOn();
   const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => resolveInk(i.color ?? 'ink', darkInk)));
   const lines = inks.filter(i => i.sharp);
@@ -239,12 +286,15 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
-    <Palette label="Цвет" className={inks.length > 0 ? 'ink-palette-pop' : ''}>
+    <Palette label="Цвет" className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
       {colorable.length > 0 && <>
         {/* (Nothing but a fill to colour, a kanban's or a «Титул»'s icon: no switch, the colour picked shows it.) */}
         {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={fill} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
-        <Swatches editor={editor} swatches={swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
-          label={target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />
+        {mind
+          ? <MindSwatches editor={editor} target={target} allowNone={allowNone} onPick={setColor}
+              current={target === 'fill' ? fill : strongKey(target === 'stroke' ? stroke : text)} />
+          : <Swatches editor={editor} swatches={swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
+              label={target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />}
         {target === 'stroke' && smart.length > 0 && <PenWidth editor={editor} lines={smart} />}
         <OpacitySlider editor={editor} targets={targets} value={opacity} onChange={(v) => targets.forEach((t) => t !== 'down' && editor.setOpacity(t, v))} />
       </>}
@@ -358,7 +408,33 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   // Hooks come before the early return; buttons can be rearranged by holding them.
   const sort = useSortable('planx-order-selection', ORDER, 'x');
   const links = editor.selectedLinks();
-  const panelDrag = useTransientPanelDrag(sort.ref, panelDragIdentity(over ? 'over' : 'bottom', items.map((i) => i.id), cells, links.map((l) => l.id)), () => !customizeOn(), session);
+  const panelDrag = useTransientPanelDrag(sort.ref, panelDragIdentity(over ? 'over' : docked ? 'docked' : 'bottom', items.map((i) => i.id), cells, links.map((l) => l.id)), () => !!over && !customizeOn(), session);
+  const [savedCenter] = usePanelNumber('planx-selection-center');
+  const [savedBottom] = usePanelNumber('planx-selection-bottom');
+  const dragging = useRef<{ center: number; bottom: number } | null>(null);
+  // The bottom toolbar moves by either end. Its buttons remain available for sorting.
+  const moveEnd = {
+    cursor: 'move',
+    start: () => {
+      const el = sort.ref.current;
+      if (!el) return null;
+      const rect = el.getBoundingClientRect(), cx = rect.left + rect.width / 2;
+      return {
+        move(dx: number, dy: number) {
+          dragging.current = { center: cx + dx, bottom: innerHeight - rect.bottom - dy };
+          redraw();
+        },
+        done() {
+          if (!dragging.current) return;
+          dragging.current = null;
+          const r = el.getBoundingClientRect();
+          rememberSelectionPosition(r.left + r.width / 2, docked ? null : innerHeight - r.bottom);
+          redraw();
+        },
+      };
+    },
+  };
+  const grip = useGrip(sort.ref, over ? {} : { left: moveEnd, right: moveEnd });
   const labs = useLabs();
   // Centred at the bottom, clear of the tool rail (on whichever side); where another panel stands
   // there (wherever it's been moved), it goes up above it instead.
@@ -450,38 +526,57 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
     for (const r of shownRects('.tools, .tools-more, .draw-panel')) {
       if (r.left < innerWidth / 2) lo = Math.max(lo, r.right + EDGE); else hi = Math.min(hi, r.left - EDGE - w);
     }
-    const centred = (innerWidth - w) / 2, left = Math.max(lo, Math.min(hi, centred));
-    // Up: from the bottom, above every panel it would lie over.
-    const base = docked ? 0 : EDGE, others = shownRects('.topbar, .bar.zoom');
-    let bottom = base;
-    for (let tries = 0; tries < 4; tries++) {
-      const top = innerHeight - bottom - h;
-      const hit = others.find((r) => crowds({ left, top, width: w, height: h }, r));
-      if (!hit) break;
-      bottom = innerHeight - hit.top + EDGE;
+    const centred = (innerWidth - w) / 2, base = docked ? 0 : EDGE;
+    const others = shownRects('.topbar, .bar.zoom');
+    const center = dragging.current?.center ?? savedCenter;
+    const desired = center === null ? centred : center - w / 2;
+    let left = Math.max(lo, Math.min(hi, desired));
+    const maxBottom = Math.max(base, innerHeight - h - EDGE);
+    const preferredBottom = docked ? 0 : dragging.current?.bottom ?? savedBottom ?? base;
+    let bottom = Math.max(base, Math.min(maxBottom, preferredBottom));
+    // Keep the preferred row when possible, especially when attached to the bottom edge.
+    if (center !== null) {
+      const candidates = [left, ...others.flatMap(r => [r.left - EDGE - w, r.right + EDGE])];
+      const free = candidates.filter(x => x >= lo && x <= hi &&
+        !others.some(r => crowds({ left: x, top: innerHeight - bottom - h, width: w, height: h }, r)));
+      left = free.sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired))[0] ?? left;
     }
+    const rows = [bottom, ...others.flatMap(r => [innerHeight - r.top + EDGE, innerHeight - r.bottom - EDGE - h])];
+    const clear = rows.filter(y => y >= base && y <= maxBottom &&
+      !others.some(r => crowds({ left, top: innerHeight - y - h, width: w, height: h }, r)));
+    bottom = clear.sort((a, b) => Math.abs(a - bottom) - Math.abs(b - bottom))[0] ?? bottom;
     // How far off the middle it stands (moved by a shift, so it slides there and back).
     const next = { left: Math.round(left - centred), bottom: bottom === base ? null : Math.round(bottom) };
     if (next.left !== place.left || next.bottom !== place.bottom) setPlace(next);
   });
   // A changed/remounted panel keeps the screen anchor of this selection session.
-  useLayoutEffect(() => panelDrag.restoreSession());
+  useLayoutEffect(() => { if (over) panelDrag.restoreSession(); });
   if (!items.length && (over || !linkCount)) return null;
   const tables = items.filter((i) => i.type === 'table');
   // (Shapes, not blocks of code: «Без текста».)
-  // The one thing among what's picked, or in it (a group's, a frame's, a component's, an instance's), that
-  // can have another put in its place: an emoji, an icon, a game sticker, a header's icon.
+  // A single picker can replace any number of compatible parts, including hidden card emoji.
   const swappable = (() => {
-    const all = editor.board.list(), seen = new Set<string>(), found: Item[] = [];
+    const seen = new Set<string>(), found: Item[] = [];
+    let children: Map<string, Item[]> | undefined;
     const walk = (it: Item | undefined) => {
-      if (!it || seen.has(it.id)) return;
+      if (!it || seen.has(it.id) || isLocked(it) || (it.host && isLocked(editor.board.get(it.host)))) return;
       seen.add(it.id);
-      if (it.hd || swapKind(it)) found.push(it);
-      (it.members ?? []).forEach((m) => walk(editor.board.get(m)));
-      if (it.inst) all.filter((i) => i.host === it.id).forEach(walk);
+      if (swapKind(it)) found.push(it);
+      it.members?.forEach(id => walk(editor.board.get(id)));
+      if (!it.inst) return;
+      if (!children) {
+        children = new Map();
+        for (const child of editor.board.list()) {
+          if (!child.host) continue;
+          if (!children.has(child.host)) children.set(child.host, []);
+          children.get(child.host)!.push(child);
+        }
+      }
+      children.get(it.id)?.forEach(walk);
     };
     items.forEach(walk);
-    return found.length === 1 ? found[0] : null;
+    const kind = swapKind(found[0]);
+    return kind && found.every(it => swapKind(it) === kind) ? found.map(it => it.id) : null;
   })();
   const hugBack = (() => {
     const c = items.length === 1 && items[0].comp && items[0].air && !items[0].fold ? items[0] : null;
@@ -496,7 +591,11 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   // that aren't one, to be made one.
   const oneGroup = labs.groups ? pickedGroup(editor.board.list(), editor.selection) : null;
   // (Not a folded frame: drawn as a bar of its own, it has no colour to set.)
-  const colored = items.some((i) => (fillable(i) && !i.code && !i.fold) || i.type === 'icon' || i.type === 'ink');
+  const paintItems = items.map(item => editor.cardParts(item)?.shape ?? item)
+    .filter(item => item.type !== 'mind' || !mindRoot(item, id => editor.board.get(id)).mnb);
+  const colored = paintItems.some((i) => (fillable(i) && !i.code && !i.fold) || i.type === 'icon' || i.type === 'ink');
+  const tidyButton = labs.tidy && hasTidyButton(editor, items, labs.align)
+    ? <TidyButton editor={editor} mind={items.length === 1 ? items[0].id : undefined} /> : undefined;
   const btn = (icon: PanelIconName, title: string, fn: () => void) => (
     <button className="ib" title={title} aria-label={title} onClick={fn}><PanelIcon name={icon} /></button>
   );
@@ -505,8 +604,8 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       style={over ? undefined : { transform: `translateX(calc(-50% + ${place.left}px))`, ...(place.bottom !== null && { bottom: place.bottom }) }}
       role="toolbar" aria-label="Выделенное" {...sort.container} data-transient-panel
       onPointerDownCapture={panelDrag.onPointerDownCapture}
-      onPointerDown={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerDown(e); }}
-      onPointerMove={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerMove(e); }}
+      onPointerDown={(e) => { if (!panelDrag.ownsPointer(e.pointerId) && !grip.onPointerDown(e)) sort.container.onPointerDown(e); }}
+      onPointerMove={(e) => { if (!sort.sorting) grip.onPointerMove(e); if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerMove(e); }}
       onPointerUp={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerUp(); }}
       onPointerCancel={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerCancel(); }}
       onClickCapture={(e) => { panelDrag.onClickCapture(e); if (!e.defaultPrevented) sort.container.onClickCapture(e); }}
@@ -516,6 +615,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       // when it goes; gone before that, it goes unseen, see ui/leaving.ts.)
       onAnimationStart={(e) => { if (e.target === e.currentTarget) e.currentTarget.dataset.seen = ''; }}
       onPointerLeave={(e) => {
+        grip.onPointerLeave();
         if (!hold.current) return;
         // Over the table again, gliding there.
         const el = e.currentTarget;
@@ -526,10 +626,10 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       }}>
       {sort.renderFit({
         // A block of code's language ("Код", src/labs).
-        // The one thing that can have another put in its place, in what's picked or picked itself: a flag first,
-        // a click on it (as a double click there) its neighbours to take.
         hdIcon: swappable ? (
-          <button className="ib" title="Заменить" aria-label="Заменить" onClick={() => openSwap(swappable.id)}><PanelIcon name="flag" /></button>
+          <button className="ib" title="Заменить" aria-label="Заменить" onClick={e => openSwap(swappable.length === 1
+            ? swappable[0]
+            : { ids: swappable, anchor: e.currentTarget.getBoundingClientRect() })}><PanelIcon name="flag" /></button>
         ) : undefined,
         sepHd: swappable ? <div className="sep" /> : undefined,
         lang: labs.codeBlock && items.length === 1 && items[0].code ? <CodeLang key={items[0].id} editor={editor} item={items[0]} /> : undefined,
@@ -545,7 +645,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         // All the colours are under the palette: a table's own when it's selected alone.
         // (Picking something else closes the palette: the key changes with the selection.)
         colors: tables.length === 1 && items.length === 1 ? <TableColors key={tables[0].id} editor={editor} table={tables[0]} cells={cells} />
-          : colored ? <ItemColors key={items.map((i) => i.id).join()} editor={editor} items={items} />
+          : colored ? <ItemColors key={items.map((i) => i.id).join()} editor={editor} items={paintItems} />
           // Links alone: their colour, opacity, dashes and arrowheads, all of them at once.
           : links.length > 0 ? <Palette key={links.map((l) => l.id).join()} label="Цвет и стрелки линий"><LinkParams editor={editor} ids={links.map((l) => l.id)} /></Palette> : undefined,
         // "Кроп картинки" (src/labs).
@@ -594,8 +694,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
             onClick={() => editor.board.transact(() => shapes.forEach((s) => editor.board.update(s.id, { nt: noText ? undefined : true })))}><PanelIcon name="text-off" /></button>
         ) : undefined,
         // (Several picked: «Авторасположение» in the alignment's menu, below, while that's on.)
-        tidy: labs.tidy && items.length > 1 && !labs.align ? <TidyButton editor={editor} />
-          : labs.tidy && items.length === 1 && items[0]?.type === 'mind' && editor.board.list().some((i) => i.parent === items[0].id) ? <TidyButton editor={editor} mind={items[0].id} /> : undefined,
+        tidy: tidyButton,
         align: labs.align && items.length > 1 ? <AlignButton editor={editor} tidy={labs.tidy} /> : undefined,
         lock: labs.lock && items.length > 0 ? <LockButton editor={editor} items={items} /> : undefined,
         react: labs.reactions && items.length > 0 ? <ReactButton editor={editor} items={items} /> : undefined,

@@ -9,6 +9,24 @@ const count = (p, type) => p.ev(`planx.board.list().filter((i) => i.type === '${
 const sticky = (p, dx = 0) => put(p, `const s = e.newItem('sticky', X + ${dx}, Y, { w: 160, h: 160 }); b.add(s); return s.id;`);
 
 export const checks = {
+  async 'slash opens a temporary cursor reply without adding a board item'(p) {
+    await p.mouse('mouseMoved', 430, 390);
+    await p.key('/', 'Slash', 191);
+    expect(await p.ev(`document.activeElement.getAttribute('aria-label')`), 'ready to type').toBe('Временная реплика');
+    await p.cdp('Input.insertText', { text: 'Привет/' });
+    const reply = () => p.ev('planx.conn.provider.awareness.getLocalState().reply?.text ?? null');
+    expect(await reply(), 'live text including slash').toBe('Привет/');
+    await sleep(2500);
+    expect(await p.ev('planx.conn.provider.awareness.getLocalState().reply?.fading'), 'still visible before three seconds').toBe(false);
+    await sleep(1800);
+    expect(await reply(), 'expired').toBe(null);
+    expect(await p.ev('planx.board.list().length'), 'no permanent item').toBe(0);
+    await p.key('/', 'Slash', 191);
+    await p.cdp('Input.insertText', { text: 'Отмена' });
+    await p.escape();
+    expect(await reply(), 'dismissed').toBe(null);
+  },
+
   async 'an item is dragged, resized by its handle and turned by its corner, and undone'(p) {
     const id = await sticky(p);
     const s0 = await item(p, id);
@@ -22,8 +40,8 @@ export const checks = {
     await p.drag(await screen(p, s.x + s.w + 3, s.y + s.h + 3), await screen(p, s.x + s.w + 63, s.y + s.h + 63));
     s = await item(p, id);
     expect(s.w, 'wider').toBeAtLeast(200);
-    // Turned by the top right corner, from just outside it.
-    await p.drag(await screen(p, s.x + s.w + 8, s.y - 8), await screen(p, s.x + s.w + 60, s.y + s.h / 2));
+    // Turned by the top left corner, from just outside it.
+    await p.drag(await screen(p, s.x - 8, s.y - 8), await screen(p, s.x - 60, s.y + s.h / 2));
     s = await item(p, id);
     expect(!!s.rot, 'turned').toBeTruthy();
     // Two steps back: the turn and the resize; the move stays.
@@ -208,19 +226,26 @@ export const checks = {
     expect(after.y + after.h, 'its lower edge holds still').toBe(u.bottom);
   },
 
-  async 'a mind map branch dragged nearer another family hangs from that one, its line from there as it goes'(p) {
+  async 'a mind map branch dragged with Command nearer another family hangs from that one, its line from there as it goes'(p) {
     await p.ev(`(async () => { const { mindSize } = await import('/src/canvas/text.ts'); const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
       const mk = (id, x, y, text, extra = {}) => { const it = e.newItem('mind', x, y, { id, text, ...extra }); Object.assign(it, mindSize(it)); b.add(it); };
       mk('r', 200, 300, 'Тема'); mk('a', 420, 200, 'Первая', { parent: 'r' }); mk('b', 420, 420, 'Вторая', { parent: 'r' });
       mk('a1', 620, 200, 'Внук', { parent: 'a' }); mk('x', 620, 440, 'Перенести', { parent: 'b' }); e.setSelection(['x']); })()`);
     await sleep(300);
     const from = await p.ev(`(() => { const i = planx.board.get('x'), s = planx.editor.toScreen({ x: i.x + 20, y: i.y + i.h / 2 }); return [s.x, s.y]; })()`);
-    // Up by the other family: the line's from its parent as it goes.
+    // Moving without the modifier keeps the new position and the original parent.
     await p.mouse('mousePressed', ...from);
-    for (let i = 1; i <= 10; i++) await p.mouse('mouseMoved', from[0], from[1] - 22 * i);
+    await p.mouse('mouseMoved', from[0], from[1] - 160);
+    await p.mouse('mouseReleased', from[0], from[1] - 160);
+    expect(await p.ev("planx.board.get('x').parent"), 'same parent').toBe('b');
+    expect(await p.ev("planx.board.get('x').y"), 'keeps the new position').toBe(280);
+    await p.ev("planx.editor.undo(); planx.editor.setSelection(['x'])");
+    // Up by the other family: the line's from its parent as it goes.
+    await p.mouse('mousePressed', ...from, 4);
+    for (let i = 1; i <= 10; i++) await p.mouse('mouseMoved', from[0], from[1] - 22 * i, 4);
     await sleep(100);
     expect(await p.ev(`planx.editor.gesture?.mindTo`), 'nearer the other family').toBe('a');
-    await p.mouse('mouseReleased', from[0], from[1] - 220);
+    await p.mouse('mouseReleased', from[0], from[1] - 220, 4);
     await sleep(200);
     expect(await p.ev(`planx.board.get('x').parent`), 'hangs from it now').toBe('a');
     await p.ev('planx.editor.undo()');
@@ -231,11 +256,11 @@ export const checks = {
     await sleep(200);
     const x0 = await p.ev(`(() => { const i = planx.board.get('x'), s = planx.editor.toScreen({ x: i.x + 20, y: i.y + i.h / 2 }); return [s.x, s.y]; })()`);
     const to = await p.ev(`(() => { const l = planx.board.get('l'), s = planx.editor.toScreen({ x: l.x - 140, y: l.y + l.h / 2 }); return [s.x, s.y]; })()`);
-    await p.mouse('mousePressed', ...x0);
-    for (let i = 1; i <= 20; i++) await p.mouse('mouseMoved', x0[0] + (to[0] - x0[0]) * i / 20, x0[1] + (to[1] - x0[1]) * i / 20);
+    await p.mouse('mousePressed', ...x0, 4);
+    for (let i = 1; i <= 20; i++) await p.mouse('mouseMoved', x0[0] + (to[0] - x0[0]) * i / 20, x0[1] + (to[1] - x0[1]) * i / 20, 4);
     await sleep(100);
     expect(await p.ev(`planx.editor.gesture?.mindTo`), 'over on the left: the left family').toBe('l');
-    await p.mouse('mouseReleased', ...to);
+    await p.mouse('mouseReleased', ...to, 4);
   },
 
   async '"Ровная ветка после плюсов": nodes added by "+" after one, it staying put; it picked no more, its parent\'s branches even round it'(p) {
@@ -326,7 +351,7 @@ export const checks = {
     }
   },
 
-  async 'a box over mind map branches picks the nodes they lead to; a central topic folds each way on its own'(p) {
+  async 'a box over mind map branches picks only their lines; a central topic folds each way on its own'(p) {
     await p.make('mind', [600, 400]);
     await p.escape();
     const root = await p.ev(`planx.board.list().find((i) => i.type === 'mind').id`);
@@ -336,10 +361,19 @@ export const checks = {
     const box = await p.ev(`(() => { const r = planx.board.get('${root}'), e = planx.editor, c = e.canvas.getBoundingClientRect();
       const a = e.toScreen({ x: r.x + r.w + 15, y: r.y - 30 }), b = e.toScreen({ x: r.x + r.w + 45, y: r.y + r.h + 30 });
       return [[a.x + c.left, a.y + c.top], [b.x + c.left, b.y + c.top]]; })()`);
-    await p.drag(...box);
-    const picked = await p.ev(`[...planx.editor.selection].map((id) => planx.board.get(id))`);
-    expect(picked.length, 'two picked').toBe(2);
-    expect(picked.every((i) => i.parent === root && i.x > 0), 'the branches on the right').toBe(true);
+    await p.mouse('mousePressed', ...box[0]);
+    await p.mouse('mouseMoved', ...box[1]);
+    const picked = () => p.ev(`planx.editor.selectedLinks().map(l => ({ from: l.from, to: l.to, style: l.style, color: l.color }))`);
+    expect((await picked()).length, 'two branches highlighted before release').toBe(2);
+    expect(await p.ev(`!!document.querySelector('[aria-label="Цвет и стрелки линий"]')`), 'no line panel during drag').toBe(false);
+    await p.mouse('mouseReleased', ...box[1]);
+    expect(await p.ev(`planx.editor.selectedItems().length`), 'no nodes picked').toBe(0);
+    expect((await picked()).every(l => l.from === root), 'only the incoming branch links').toBe(true);
+    await p.click(await p.at('[aria-label="Прямая линия"]'));
+    expect((await picked()).map(l => l.style).join(), 'both branches change shape').toBe('straight,straight');
+    await p.click(await p.at('[aria-label="Цвет и стрелки линий"]'));
+    await p.click(await p.at('[aria-label="Цвет: red"]'));
+    expect((await picked()).map(l => l.color).join(), 'both lines recoloured').toBe('red,red');
     await p.ev(`planx.editor.setCollapsed('${root}', 'right', true)`);
     expect(await p.ev(`planx.editor.shown().filter((i) => i.type === 'mind').length`), 'the right side folded away, the left still there').toBe(2);
     expect(JSON.stringify(await p.ev(`[...planx.editor.folded().get('${root}')]`)), 'its count').toBe('[["right",2]]');
@@ -484,10 +518,10 @@ export const checks = {
     await p.click(await p.at('.topbar button[aria-label="Меню"]'));
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.board-menu .menu-row')].find((b) => b.textContent === 'Настройки').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(150);
-    // (Second, after the theme.)
-    const row = () => p.ev(`(() => { const r = document.querySelector('.modal.settings .settings-list:not(.labs-list) .settings-row:nth-child(2)'); return r.querySelector('b').textContent.startsWith('Зум с') + ' ' + r.getAttribute('aria-checked'); })()`);
+    // Locate the zoom switch by its visible label.
+    const row = () => p.ev(`(() => { const r = [...document.querySelectorAll('.modal.settings .settings-row')].find(b => b.querySelector('b').textContent.startsWith('Масштабирование с')); return r.querySelector('b').textContent.startsWith('Масштабирование с') + ' ' + r.getAttribute('aria-checked'); })()`);
     expect(await row(), 'off at first').toBe('true false');
-    await p.click(await p.at('.modal.settings .settings-list:not(.labs-list) .settings-row:nth-child(2)'));
+    await p.click(await p.at('.modal.settings [data-setting="wheel-zoom"]'));
     expect(await row(), 'switched on').toBe('true true');
     await p.escape();
     await sleep(150);

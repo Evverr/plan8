@@ -1,3 +1,4 @@
+import { PanelIcon } from '../ui/PanelIcon';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Editor, Tool } from '../editor/editor';
 import { useSubmenu } from '../ui/useSubmenu';
@@ -72,8 +73,8 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
         <span>{name}</span>
         {take && <span className="menu-x menu-take" role="button" aria-label={`«${name}» в «Мои объекты»`} title="В «Мои объекты»: на любую доску"
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); take(); redraw((n) => n + 1); }}>+</span>}
-        <span className="menu-x" role="button" aria-label={`Удалить «${name}» из списка`} title="Убрать из списка"
-          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); remove(); }}>×</span>
+        <span className="menu-x menu-delete" role="button" aria-label={`Удалить «${name}» из списка`} title="Убрать из списка"
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); remove(); }}><PanelIcon name="cross" /></span>
       </button>
     </div>
   );
@@ -100,6 +101,13 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
           </button>
         </div>
       ))}
+      <div className="menu-item" onPointerEnter={() => hover(null)}>
+        <button className="menu-row" role="menuitem" title="Клик — в середину экрана, или перетащите на доску"
+          onPointerDown={e => press(at => editor.addCard(at), e)}>
+          <PanelIcon name="text-format-top" className="menu-icon" />
+          <span>Карточка</span>
+        </button>
+      </div>
       {(mine.length > 0 || doc.length > 0) && <div className="menu-line" />}
       {level('mine', 'Мои объекты', mine.map((o) => row(o.id, o.name, (at) => editor.placeMyObject(o.id, at),
         () => ask(`Удалить «${o.name}» из «Мои объекты»? На досках его копии останутся.`, () => dropMyObject(o.id)))))}

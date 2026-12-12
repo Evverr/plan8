@@ -1,6 +1,6 @@
 import type { Item } from './types';
 import { FILLS } from './types';
-import { mindColorsVisible, mindRoot, savedMindFill } from './mind';
+import { displayedMindFill, mindColorsVisible, mindRoot } from './mind';
 
 /** How light a '#rrggbb', 'rgb()' or 'rgba()' colour looks, 0 (black) to 1 (white). */
 export function luminance(color: string): number {
@@ -24,15 +24,26 @@ export const isDark = (color: string): boolean => luminance(color) < WHITE_TEXT_
 /** The colour an item's text sits on: its fill, when it has one solid enough to matter. */
 export function fillUnder(it: Item, get?: (id: string) => Item | undefined): string | null {
   if ((it.fo ?? 1) < 0.5) return null;
-  if (it.type === 'mind' && !mindColorsVisible(get ? mindRoot(it, get) : it)) return null;
-  const c = it.type === 'mind' ? savedMindFill(it) : ['sticky', 'rect', 'ellipse', 'polygon', 'task'].includes(it.type) ? it.color : null;
+  const c = it.type === 'mind' ? displayedMindFill(it, get ?? (() => undefined)) : ['sticky', 'rect', 'ellipse', 'polygon', 'task'].includes(it.type) ? it.color : null;
   if (!c || c === 'none') return null;
   return c.startsWith('#') ? c : FILLS[c] ?? null;
 }
 
 /** The text colour an item takes by itself, with none given it: white on a dark fill, else its usual (null). */
-export function autoInk(it: Item, get?: (id: string) => Item | undefined): string | null {
+export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkInk = '#333333'): string | null {
   if (it.tc) return null;
+  // Card text and its background are separate items. Match ordinary shape contrast,
+  // falling back to the canvas theme when the background is transparent.
+  if (it.type === 'text' && it.host && get) {
+    const card = get(it.host);
+    if (card?.objectLayout?.frame.cardTemplate) {
+      const shape = card.members?.map(get).find(part => part?.type === 'rect');
+      const fill = shape && fillUnder(shape, get);
+      return fill ? (isDark(fill) ? '#FFFFFF' : darkInk) : null;
+    }
+  }
   const bg = fillUnder(it, get);
+  if (it.type === 'mind' && bg && bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it))
+    return isDark(bg) ? '#FFFFFF' : darkInk;
   return bg && isDark(bg) ? '#FFFFFF' : null;
 }

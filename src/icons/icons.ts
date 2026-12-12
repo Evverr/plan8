@@ -10,6 +10,11 @@ export const ICONS = data as IconDef[];
 export const isSolid = (id: string): boolean => !!ICON_BY_ID.get(id)?.solid;
 export const ICON_BY_ID = new Map(ICONS.flatMap((i) => [i.id, ...(i.aliases ?? [])].map((id) => [id, i] as const)));
 
+/** Display name for the icon picker and the replacement menu. */
+export function iconLabel(id: string, locale: 'ru' | 'en'): string {
+  return ICON_BY_ID.get(id)?.[locale] ?? id;
+}
+
 /** Icons are drawn on a 24×24 grid. */
 const GRID = 24;
 const pathCache = new Map<string, Path2D>();

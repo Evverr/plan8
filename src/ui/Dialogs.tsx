@@ -1,21 +1,121 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS_LABS, setLab, useLabs } from '../labs/labs';
 import { setZoomsWithKey, useZoomsWithKey, zoomKeyName } from '../labs/wheelZoom';
 import { setGlass, useGlass } from '../labs/glass';
 import { setDarkPanels, useDarkPanels } from '../labs/darkPanels';
 import { readJSON, writeJSON, readText, writeText } from '../storage';
-import { Switch } from './BoardMenu';
+import { Switch } from './Switch';
 import avatar from '../../assets/doodles/people/03-red-hair.png';
 
 /** A big popup over a dimmed board: its title, a cross, and what it holds; Esc or a click on the dim
  *  closes it. */
-export function Modal({ title, onClose, children, className = '', page }: { title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
+export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey }: { positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = dialogRef.current;
+    if (!movable || !box) return;
+    let drag: {id:number; x:number; y:number; edge:string; rect:DOMRect; alt:boolean; lastX:number; lastY:number} | undefined;
+    let position: {x:number; y:number; centered?:boolean} | undefined;
+    const keepCenter = () => {
+      if (position?.centered) return;
+      const r = box.getBoundingClientRect();
+      position = {x:r.left+r.width/2, y:r.top+r.height/2, centered:true};
+    };
+    const saved = positionKey ? readJSON<{x:number; y:number}>(positionKey) : null;
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      position = {...saved, centered:true};
+    }
+    const place = () => {
+      if (!position || !box.getClientRects().length) return;
+      const r = box.getBoundingClientRect();
+      const x = Math.max(0, Math.min(position.x - (position.centered ? r.width/2 : 0), window.innerWidth - r.width));
+      const y = Math.max(0, Math.min(position.y - (position.centered ? r.height/2 : 0), window.innerHeight - r.height));
+      // Layout offsets exclude the entrance animation and the previous translation.
+      const dx = x - box.offsetLeft;
+      const dy = y - box.offsetTop;
+      box.style.translate = `${dx}px ${dy}px`;
+    };
+    const down = (e:PointerEvent) => {
+      const target = e.target as Element;
+      const handle = target.closest<HTMLElement>('[data-modal-resize]');
+      const edge = handle?.dataset.modalResize ?? '';
+      if (drag || e.button !== 0) return;
+      if (!edge && target.closest('button, input, textarea, select, label, a, p, small, .pi, [data-modal-no-drag], [contenteditable], [role="button"], [role="scrollbar"]')) return;
+      const scroll = target.closest<HTMLElement>('[role="log"]');
+      if (scroll && scroll.scrollHeight > scroll.clientHeight && e.clientX >= scroll.getBoundingClientRect().right - 12) return;
+      e.preventDefault();
+      drag = {id:e.pointerId, edge, alt:e.altKey, lastX:e.clientX, lastY:e.clientY, rect:box.getBoundingClientRect(), x:e.clientX, y:e.clientY};
+      (handle ?? box).setPointerCapture(e.pointerId);
+    };
+    const move = (e:PointerEvent) => {
+      if (drag?.id !== e.pointerId) return;
+      // Keep the current size and pointer anchor when Alt changes mid-drag.
+      if (drag.edge && drag.alt !== e.altKey) {
+        drag.rect = box.getBoundingClientRect();
+        drag.x = drag.lastX;
+        drag.y = drag.lastY;
+        drag.alt = e.altKey;
+      }
+      drag.lastX = e.clientX;
+      drag.lastY = e.clientY;
+      const {edge, rect:r, alt} = drag;
+      const x = e.clientX-drag.x, y = e.clientY-drag.y;
+      if (edge) {
+        const west = edge.includes('w'), north = edge.includes('n');
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const scale = alt ? 2 : 1;
+        if (west || edge.includes('e')) {
+          const limit = alt ? 2 * Math.min(cx, innerWidth - cx) : (west ? r.right : innerWidth - r.left);
+          const width = Math.min(limit, Math.max(Math.min(420,r.width), r.width + scale * (west ? -x : x)));
+          box.style.setProperty('--modal-width', width+'px');
+        }
+        if (north || edge.includes('s')) {
+          const limit = alt ? 2 * Math.min(cy, innerHeight - cy) : (north ? r.bottom : innerHeight - r.top);
+          const height = Math.min(limit, Math.max(Math.min(380,r.height), r.height + scale * (north ? -y : y)));
+          box.style.setProperty('--modal-height', height+'px');
+        }
+        const size = box.getBoundingClientRect();
+        position = alt ? {x:cx, y:cy, centered:true}
+          : {x:west ? r.right-size.width : r.left, y:north ? r.bottom-size.height : r.top};
+      } else {
+        position = {x:r.left+x,y:r.top+y};
+      }
+      place();
+    };
+    const end = (e:PointerEvent) => {
+      if (drag?.id !== e.pointerId) return;
+      drag = undefined;
+      // Both sizes share the last deliberately placed center, including after minimization.
+      const rect = box.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      position = {x, y, centered:true};
+      if (positionKey) writeJSON(positionKey, {x, y});
+    };
+    place();
+    box.addEventListener('planx:modal-keep-center',keepCenter);
+    box.addEventListener('pointerdown',down);
+    box.addEventListener('pointermove',move);
+    box.addEventListener('lostpointercapture',end);
+    const observer = new ResizeObserver(place);
+    observer.observe(box);
+    window.addEventListener('resize',place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize',place);
+      box.removeEventListener('planx:modal-keep-center',keepCenter);
+      box.removeEventListener('pointerdown',down);
+      box.removeEventListener('pointermove',move);
+      box.removeEventListener('lostpointercapture',end);
+      box.style.removeProperty('translate');
+    };
+  }, [movable,page,positionKey]);
   useEffect(() => {
-    if (page) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    if (page || minimized) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog:modal'))) { e.stopPropagation(); (onMinimize ?? onClose)(); } };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [onClose, page]);
+  }, [onClose, page, minimized, onMinimize]);
   if (page) return (
     <section className={`page-view ${className}`} aria-label={title}>
       <h1>{title}</h1>
@@ -23,10 +123,11 @@ export function Modal({ title, onClose, children, className = '', page }: { titl
     </section>
   );
   return (
-    <div className="modal-dim" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="modal-dim" style={minimized ? {display:"none"} : undefined} onPointerDown={(e) => { if (!keepOpenOutside && e.target === e.currentTarget) (onMinimize ?? onClose)(); }}>
+      <div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
+          {onMinimize && <button className="ai-minimize" aria-label="Свернуть" title="Свернуть" onClick={onMinimize} />}
           <button className="modal-close" aria-label="Закрыть" onClick={onClose}>×</button>
         </div>
         <div className="modal-body">{children}</div>
@@ -112,8 +213,8 @@ export function ProfileDialog({ name, onRename, onClose, page }: { name: string;
       <div className="profile-top">
         <ProfileAvatar />
         <div>
-          <div className="profile-name">{me.trim() || 'Без имени'}</div>
-          <div className="profile-role">{p.role || 'Должность не указана'}</div>
+          <div className="profile-name" translate={me.trim() ? "no" : undefined}>{me.trim() || 'Без имени'}</div>
+          <div className="profile-role" translate={p.role ? "no" : undefined}>{p.role || 'Должность не указана'}</div>
         </div>
       </div>
       <div className={editing ? "form-grid" : "form-grid profile-view"}>
@@ -142,19 +243,19 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
     <Modal title="Настройки" onClose={onClose} className="settings" page={page}>
       <div className="settings-list">
         <button className="settings-row" role="menuitemcheckbox" aria-checked={dark} onClick={onDark}>
-          <span><b>Тёмная тема</b><i>Тёмная доска и панели</i></span>
+          <span><b>Тёмная тема</b><i>Применяет тёмную тему к доске и панелям.</i></span>
           <Switch on={dark} />
         </button>
-        <button className="settings-row" role="menuitemcheckbox" aria-checked={byKey} onClick={() => setZoomsWithKey(!byKey)}>
-          <span><b>Зум с {zoomKeyName()}</b><i>{`Масштаб — ${zoomKeyName()} + колесо, а просто колесо листает доску по вертикали. Выключено: масштаб просто колесом`}</i></span>
+        <button className="settings-row" role="menuitemcheckbox" data-setting="wheel-zoom" aria-checked={byKey} onClick={() => setZoomsWithKey(!byKey)}>
+          <span><b>{`Масштабирование с ${zoomKeyName()}`}</b><i>{`Удерживайте ${zoomKeyName()} и прокручивайте колесо, чтобы изменить масштаб. Без ${zoomKeyName()} колесо прокручивает доску по вертикали. Если настройка выключена, колесо меняет масштаб без клавиши.`}</i></span>
           <Switch on={byKey} />
         </button>
         <button className="settings-row" role="menuitemcheckbox" aria-checked={glass} onClick={() => setGlass(!glass)}>
-          <span><b>Стекло</b><i>Панели и попапы полупрозрачные (84%), доска за ними размыта</i></span>
+          <span><b>Полупрозрачные панели и окна</b><i>Панели и всплывающие окна становятся полупрозрачными, а доска за ними размывается.</i></span>
           <Switch on={glass} />
         </button>
         <button className="settings-row" role="menuitemcheckbox" aria-checked={darkPanels} onClick={() => setDarkPanels(!darkPanels)}>
-          <span><b>Панели тёмного цвета</b><i>Панели, меню и попапы как в тёмной теме, доска и всё на ней светлые</i></span>
+          <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
       </div>

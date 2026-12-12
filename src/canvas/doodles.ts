@@ -1,13 +1,11 @@
-/**
- * Game stickers ("Стикеры" in the picker): drawings from assets/doodles, picked as they are and put on
- * the board on a white ground (assets/doodles/outlined), then a set of round badges under them, as a picture item that names its sticker
- * (`doodle`), so boards keep them whatever the build calls their files.
- */
+// Stable sticker IDs are stored on boards independently of bundled asset URLs.
 const PLAIN = import.meta.glob<string>('../../assets/doodles/*.svg', { eager: true, query: '?url', import: 'default' });
 const OUTLINED = import.meta.glob<string>('../../assets/doodles/outlined/*.svg', { eager: true, query: '?url', import: 'default' });
-/** A second set, round "volume" badges (assets/doodles/volume): on the board as they are. */
+const BRIGHT = import.meta.glob<string>('../../assets/doodles/bright/*.png', { eager: true, query: '?url', import: 'default' });
+const CATS = import.meta.glob<string>('../../assets/doodles/cat/*.png', { eager: true, query: '?url', import: 'default' });
+const CAPYBARAS = import.meta.glob<string>('../../assets/doodles/capybara/*.png', { eager: true, query: '?url', import: 'default' });
+const OBJECTS = import.meta.glob<string>('../../assets/doodles/objects/*.png', { eager: true, query: '?url', import: 'default' });
 const VOLUME = import.meta.glob<string>('../../assets/doodles/volume/*.svg', { eager: true, query: '?url', import: 'default' });
-/** A third set, characters (assets/doodles/people, pictures 384 across): on the board as they are. */
 const PEOPLE = import.meta.glob<string>('../../assets/doodles/people/*.png', { eager: true, query: '?url', import: 'default' });
 
 const NAMES: Record<string, string> = {
@@ -22,21 +20,66 @@ const NAMES: Record<string, string> = {
 const idOf = (path: string) => path.match(/([^/]+)\.(svg|png)$/)![1];
 
 /** A sticker: its picture in the picker, on the board (`outlined`), and its set (the picker shows them apart). */
-export interface Doodle { id: string; name: string; url: string; outlined: string; set: 'doodle' | 'volume' | 'people' }
+export const DOODLE_SETS = {
+  cat: 'Коты', capybara: 'Капибара', bright: 'Яркие стикеры', doodle: '', objects: 'Предметы', volume: 'Значки', people: 'Персонажи',
+} as const;
+
+export interface Doodle { id: string; name: string; url: string; outlined: string; set: keyof typeof DOODLE_SETS }
+
+const labels: Record<string,string> = {
+  '01-grapes': 'Виноград',
+  '01-letter': 'Письмо',
+  '02-cloud': 'Облако',
+  '02-round-monster': 'Круглый монстрик',
+  '03-pink-cyclops': 'Розовый циклоп',
+  '03-rocket': 'Ракета',
+  '04-cupcake': 'Кекс',
+  '04-orange-alien': 'Оранжевый пришелец',
+  '05-pink-watermelon': 'Розовый арбуз',
+  '05-saturn': 'Сатурн',
+  '06-ghost': 'Привидение',
+  '06-light-bulb': 'Лампочка',
+  '07-pickle': 'Огурчик',
+  '08-teal-book': 'Бирюзовая книга',
+  '09-banana': 'Банан',
+  '10-blue-ornament': 'Синий ёлочный шар',
+  '11-cactus': 'Кактус',
+  '12-blue-monster': 'Синий монстрик',
+  '13-watermelon-half': 'Половинка арбуза',
+  '14-biscuit': 'Печенье',
+  '15-avocado': 'Авокадо',
+  '16-lollipop': 'Леденец',
+  '17-orange-dinosaur': 'Оранжевый динозавр',
+  '18-orange-face': 'Оранжевая мордочка',
+  '19-green-watermelon': 'Зелёный арбуз',
+  '21-robot': 'Робот',
+  '22-open-book': 'Открытая книга',
+  'already-doing':'Уже делаю', approved:'Согласовано', coffee:'Кофе', deadline:'Дедлайн', done:'Готово',
+  'in-progress':'В работе', online:'На связи', question:'Вопрос', revisions:'Правки', vacation:'Отпуск',
+  brush:'Кисть', camera:'Камера', controller:'Геймпад', cup:'Кубок', football:'Мяч',
+  gloves:'Перчатки', guitar:'Гитара', headphones:'Наушники', poster:'Постер', sneaker:'Кроссовок',
+};
+
+function pack(set: Exclude<Doodle['set'],'doodle'>, files: Record<string,string>, prefix: string = set): Doodle[] {
+  return Object.entries(files).map(([path,url]) => {
+    const key = idOf(path).normalize('NFC');
+    const id = `${prefix}-${key}`;
+    const name = NAMES[id] ?? labels[key] ?? key.replace(/^\d+\s+|\s+1$/g,'');
+    return {id,name,url,outlined:url,set};
+  }).sort((a,b)=>a.id.localeCompare(b.id,'ru',{numeric:true}));
+}
 
 export const DOODLES: Doodle[] = [
   ...Object.entries(PLAIN).map(([path, url]): Doodle => {
     const id = idOf(path);
     return { id, name: NAMES[id] ?? id, url, outlined: OUTLINED[`../../assets/doodles/outlined/${id}.svg`] ?? url, set: 'doodle' };
   }).sort((a, b) => a.id.localeCompare(b.id)),
-  ...Object.entries(VOLUME).map(([path, url]): Doodle => {
-    const id = `v-${idOf(path)}`;
-    return { id, name: NAMES[id] ?? id, url, outlined: url, set: 'volume' };
-  }).sort((a, b) => a.id.localeCompare(b.id)),
-  ...Object.entries(PEOPLE).map(([path, url]): Doodle => {
-    const id = `p-${idOf(path)}`;
-    return { id, name: NAMES[id] ?? id, url, outlined: url, set: 'people' };
-  }).sort((a, b) => a.id.localeCompare(b.id)),
+  ...pack('bright', BRIGHT),
+  ...pack('cat', CATS),
+  ...pack('capybara', CAPYBARAS),
+  ...pack('objects', OBJECTS),
+  ...pack('volume', VOLUME, 'v'),
+  ...pack('people', PEOPLE, 'p'),
 ];
 
 const BY_ID = new Map(DOODLES.map((d) => [d.id, d]));
@@ -44,3 +87,4 @@ export const doodle = (id: string | undefined) => (id ? BY_ID.get(id) : undefine
 
 /** How big a sticker comes onto the board, across. */
 export const DOODLE_SIZE = 128;
+export const doodleSize = (id: string, base = DOODLE_SIZE) => doodle(id)?.set === 'volume' ? base * 0.75 : base;
