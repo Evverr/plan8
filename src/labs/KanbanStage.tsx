@@ -1,35 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ColorChoices } from '../ui/ColorChoices';
 import type { Editor } from '../editor/editor';
-import { STAGE_COLORS, STAGE_TINTS, cardsByColumn, deleteStage, setStage, stageAt } from './kanban';
+import { STAGE_COLORS, STAGE_TINTS, cardsByColumn, deleteStage, setStage } from './kanban';
 
-/**
- * «Канбан» (kanban.ts): a stage's menu, opened by a click on its pill, under it: its name to type over,
- * its colour, and deleting it (asked first when it holds cards). It's moved left or right by its pill
- * dragged along the header (see stageDrag in editor/gestures.ts).
- */
-export function KanbanStage({ editor, zoom }: { editor: Editor; zoom: number }) {
-  const [at, setAt] = useState<{ id: string; i: number } | null>(null);
-  const box = useRef<HTMLDivElement>(null);
+const names: Record<string,string> = {graphite:'Графитовый',gray:'Серый',red:'Красный',orange:'Оранжевый',yellow:'Жёлтый',green:'Зелёный',teal:'Аквамариновый',blue:'Голубой',purple:'Фиолетовый',pink:'Розовый'};
+const choices = STAGE_COLORS.map(key => ({ color: STAGE_TINTS[key], name: names[key] }));
+
+export function KanbanStage({ editor }: { editor: Editor; zoom: number }) {
+  const [at, setAt] = useState<{ id: string; i: number; name: string; color: string } | null>(null);
   useEffect(() => {
-    const open = (e: Event) => setAt((e as CustomEvent<{ id: string; i: number }>).detail);
+    const open = (e: Event) => {
+      const {id,i} = (e as CustomEvent<{id:string;i:number}>).detail;
+      const stage = editor.board.get(id)?.kb?.[i];
+      if (stage) setAt({id,i,name:stage.n,color:stage.c});
+    };
     window.addEventListener('planx:stage', open);
     return () => window.removeEventListener('planx:stage', open);
-  }, []);
-  // A press elsewhere, or Esc, closes it.
-  useEffect(() => {
-    if (!at) return;
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setAt(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null); };
-    // (Not the press that opened it.)
-    const t = setTimeout(() => window.addEventListener('pointerdown', away, true), 0);
-    window.addEventListener('keydown', esc);
-    return () => { clearTimeout(t); window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc); };
-  }, [at]);
+  }, [editor]);
   const f = at ? editor.board.get(at.id) : undefined, stage = f?.kb?.[at!.i];
-  const r = editor.canvas?.getBoundingClientRect();
-  if (!at || !f || !stage || !r) return null;
-  const p = stageAt(f, at.i), n = f.kb!.length, cam = editor.cam;
+  if (!at || !f || !stage) return null;
+  const n = f.kb!.length;
   const drop = () => {
     const cards = cardsByColumn(editor.board, f)[at.i].length;
     setAt(null);
@@ -40,19 +31,27 @@ export function KanbanStage({ editor, zoom }: { editor: Editor; zoom: number }) 
     } }));
   };
   return createPortal(
-    <div ref={box} className="pop stage-pop" role="dialog" aria-label="Стадия"
-      style={{ left: r.left + cam.x + p.x * zoom, top: r.top + cam.y + p.y * zoom + 8 }}>
-      <input className="stage-name" autoFocus value={stage.n} aria-label="Название стадии" onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setStage(editor.board, f, at.i, { n: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') setAt(null); }} />
-      <div className="sw-group stage-colors">
-        {STAGE_COLORS.map((c) => (
-          <button key={c} className={`sw ${stage.c === c ? 'on' : ''}`} style={{ background: STAGE_TINTS[c] }} aria-label={`Цвет ${c}`} title="Цвет стадии"
-            onClick={() => setStage(editor.board, f, at.i, { c })} />
-        ))}
-      </div>
-      <div className="stage-row">
-        <button className="btn stage-delete" disabled={n < 2} onClick={drop}>Удалить</button>
-      </div>
+    <div className="shelf-backdrop stage-backdrop" onPointerDown={e=>{if(e.target===e.currentTarget)setAt(null);}}
+      onKeyDown={e=>{e.stopPropagation();if(e.key==='Escape')setAt(null);}}>
+      <form className="shelf-dialog stage-pop" role="dialog" aria-modal="true" aria-label="Стадия"
+        onSubmit={e=>{
+          e.preventDefault();
+          const current=editor.board.get(at.id);
+          if(current?.kb?.[at.i] && at.name.trim()) setStage(editor.board,current,at.i,{n:at.name.trim(),c:at.color});
+          setAt(null);
+        }}>
+        <h3>Стадия канбана</h3>
+        <input className="shelf-input stage-name" autoFocus value={at.name} aria-label="Название стадии"
+          placeholder="Название стадии" onFocus={e=>e.currentTarget.select()} onChange={e=>setAt({...at,name:e.target.value})}/>
+        <div className="cover-label">Цвет</div>
+        <ColorChoices choices={choices} value={STAGE_TINTS[at.color] ?? ''}
+          onChange={color=>setAt({...at,color:STAGE_COLORS[choices.findIndex(c=>c.color===color)]})}/>
+        <div className="row">
+          <button type="button" className="btn stage-delete" disabled={n<2} onClick={drop}>Удалить</button>
+          <button type="button" className="btn" onClick={()=>setAt(null)}>Отмена</button>
+          <button type="submit" className="btn primary" disabled={!at.name.trim()}>Сохранить</button>
+        </div>
+      </form>
     </div>,
     document.body,
   );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/model/board';
 import type { Item } from '../src/model/types';
-import { addStage, columns, deleteStage, kanbanSize, moveStage, tidyKanbans } from '../src/labs/kanban';
+import { addStage, columns, stageHeader, headerAt, newCardBox, deleteStage, kanbanSize, moveStage, tidyKanbans } from '../src/labs/kanban';
 
 // Three stages (a new one has four, FIRST_STAGES).
 const STAGES = [{ n: 'Не начато', c: 'gray' }, { n: 'В работе', c: 'blue' }, { n: 'Готово', c: 'green' }];
@@ -19,6 +19,20 @@ const make = () => {
 };
 
 describe('«Канбан»', () => {
+  it('hits the plus beside the count and places the new card first in that column', () => {
+    const { b, col } = make();
+    tidyKanbans(b);
+    const f = b.get('k')!, get = (id: string) => b.get(id);
+    const h = stageHeader(f, 1, 1);
+    expect(headerAt(b.list(), h.plus)?.part).toEqual({ addTask: 1 });
+    const box = newCardBox(f, get, 1)!;
+    b.add({ ...b.get('t1')!, ...box, id: 'new' });
+    b.update('k', { members: [...f.members!, 'new'] });
+    tidyKanbans(b);
+    expect(b.get('new')!.x).toBe(col[1].x);
+    expect(b.get('new')!.y).toBeLessThan(b.get('r')!.y);
+  });
+
   it('stands each card in its column, in the order let go, one under another; a rectangle as wide as the column; a sticker left as it is', () => {
     const { b, col } = make();
     tidyKanbans(b);

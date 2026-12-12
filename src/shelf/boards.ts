@@ -1,3 +1,4 @@
+import { currentLocale, interfaceText } from '../i18n/english';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { LIGHT_COLORS, LIGHT_SWATCHES } from '../model/types';
 
@@ -11,6 +12,7 @@ export interface BoardEntry {
   trashedAt?: number;
   id: string;
   title: string;
+  defaultTitle?: string;
   /** The folder it's in; none (or a folder since deleted) is the top of the shelf. */
   folder?: string | null;
   created: number;
@@ -28,6 +30,7 @@ export interface FolderEntry {
   trashedAt?: number;
   id: string;
   title: string;
+  defaultTitle?: string;
   color: string;
   /** The folder it's in, or none at the top. */
   parent?: string | null;
@@ -60,6 +63,7 @@ const KEY = 'planx-boards', FOLDERS = 'planx-folders', THUMB = 'planx-thumb-';
 // Freeze the appearance of legacy cards even if the palette for new boards changes.
 const LEGACY_PAGE_COLORS: Record<string, string> = {
   '#E2E4E9': '#DBDBDB', '#C4C8D0': '#DBDBDB', '#B5B5B5': '#DBDBDB',
+  '#D1FAF8': LIGHT_COLORS.teal,
   '#FFE27A': '#FFEEC3', '#FFBC78': '#FCE2C6',
   '#FFA8C8': '#FAC8EE', '#CDBBFF': '#D6CAFD',
   '#A6D4FF': '#C6E4FE', '#B0E6A6': '#D6F5D7',
@@ -197,13 +201,16 @@ export const writeThumb = (id: string, url: string | null): void => writeText(`$
 /** Lower case, ё as е: what's looked for and where. */
 export const fold = (s: string) => s.toLocaleLowerCase('ru').replace(/ё/g, 'е');
 
-export const nameOf = (x: { title: string }, untitled = 'Без названия') => x.title || untitled;
+export function nameOf(x: { title: string; defaultTitle?: string }, untitled = 'Без названия'): string {
+  if (!x.title) return interfaceText(untitled);
+  return x.title === x.defaultTitle ? interfaceText(x.title) : x.title;
+}
 
 /** Those matching the search, in the chosen order. `when` gives the time each is sorted by. */
 export function arrange<T extends { title: string }>(list: T[], query: string, sort: SortBy, when: (x: T, by: Exclude<SortBy, 'title'>) => number): T[] {
   const q = fold(query.trim());
   const found = q ? list.filter((x) => fold(nameOf(x)).includes(q)) : list.slice();
-  const byTitle = (a: T, b: T) => nameOf(a).localeCompare(nameOf(b), 'ru', { numeric: true });
+  const byTitle = (a: T, b: T) => nameOf(a).localeCompare(nameOf(b), currentLocale(), { numeric: true });
   return found.sort(sort === 'title' ? byTitle : (a, b) => when(b, sort) - when(a, sort) || byTitle(a, b));
 }
 

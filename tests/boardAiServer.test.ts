@@ -56,3 +56,39 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
     await rm(dir,{recursive:true,force:true});
   }
 });
+
+it('serves independent requests concurrently and releases capacity when they finish',async()=>{
+  const {createServer}=await import('node:http');
+  const {assistantHandler}=await import('../server/ai/local');
+  const custom=await import('../server/ai/custom');
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const engine=vi.spyOn(custom,'propose').mockImplementation(async(_,input)=>{
+    await gate;
+    return {message:(input as {prompt:string}).prompt,actions:[]};
+  });
+  const handle=assistantHandler({PLAN_AI:'custom',PLAN_AI_URL:'http://localhost',PLAN_AI_MODEL:'test'});
+  const server=createServer((req,res)=>void handle(req,res,req.url!));
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const address=server.address();
+    if(!address||typeof address==='string') throw Error('Missing port');
+    const origin='http://127.0.0.1:'+address.port;
+    const post=(path:string,secret:string,prompt:string)=>fetch(origin+path,{method:'POST',
+      headers:{origin,'sec-fetch-site':'same-origin','content-type':'application/json','x-plan-session':secret},
+      body:JSON.stringify({prompt})});
+    const {secret}=await (await post('/session','start','')).json();
+    const ask=(p:string)=>post('/ask',secret,p);
+    const pending=Promise.all(['a','b','c','d'].map(async p=>(await (await ask(p)).json()).message));
+    await vi.waitFor(()=>expect(engine).toHaveBeenCalledTimes(4));
+    expect((await ask('extra')).status).toBe(429);
+    release();
+    expect(await pending).toEqual(['a','b','c','d']);
+    expect((await ask('next')).status).toBe(200);
+  } finally {
+    release();
+    server.close();
+    server.closeAllConnections();
+    engine.mockRestore();
+  }
+});

@@ -5,17 +5,6 @@ import { colsOf, rowsOf, tableLook } from '../model/table';
 import { DOC_LINE, docLines, docObject, OBJ_GAP, PAGE_TEXT, pageShown, showPage, textArea, type DocLine } from './docPage';
 import { drawScene, readTheme } from '../canvas/renderer';
 
-/**
- * «Таблица в документе» (src/labs): one of our tables put in a document's text. In its place there a
- * paragraph of its own, empty, holds its id (`o`, see setPara in model/textLinks.ts); the sheet leaves
- * room as tall as the table there (docLines), the text after it going down, on to the next page as it
- * must. The table itself stays a table on the board (`inDoc` the document's id), put where its room is
- * whenever anything changes (tidyDocObjects), seen only with its page; picked on its own (its cells
- * typed in as ever), moved, copied and deleted with the document (withTies in header.ts). Dragged onto a
- * sheet, it goes in its text where it's let go; dragged off it, out of it.
- */
-
-/** Where a table put in a document stands on the board, and on which of its pages (null: not in its text). */
 export function slotOf(doc: Item, id: string): { x: number; y: number; page: number } | null {
   const l = docLines(doc).find((d) => d.o === id);
   const a = textArea(doc);
@@ -30,10 +19,10 @@ export function offPage(it: Item, get: (id: string) => Item | undefined): boolea
   return !!s && s.page !== pageShown(doc);
 }
 
-/** Each table put in a document: on which page it was last, at what size (see tidyDocObjects). */
+/** Each object put in a document: on which page it was last, at what size (see tidyDocObjects). */
 const lastSeen = new Map<string, { page: number; w: number; h: number }>();
 
-/** Each table put in a document where its room there is (for good: undone, it's put back again). One
+/** Each object put in a document where its room there is (for good: undone, it's put back again). One
  *  whose document's gone, its own again. */
 export function tidyDocObjects(board: Board): void {
   const moves = new Map<string, Partial<Item>>();
@@ -105,7 +94,7 @@ function withoutPlace(t: Text, at: number): Text {
   return { text: t.text.slice(0, at - 1), rs: rs?.filter((r) => r.s < at), links: t.links };
 }
 
-/** The ids of the tables put in a document's text. */
+/** The ids of the objects put in a document's text. */
 export const objectsIn = (doc: Item): string[] => ((doc.rs ?? []) as TextRun[]).filter((r) => r.o).map((r) => r.o!);
 
 /** Where a table let go with its top at `y` goes in a sheet's page shown: after which paragraph (−1: over
@@ -126,12 +115,18 @@ function spotAt(doc: Item, y: number, skip?: string): { after: number; y: number
   return { after, y: Math.round(from + Math.min((to - from) / 2, OBJ_GAP)) };
 }
 
-/** The sheet a table goes into if let go where it is now: one half of it or more is over (the top one), and
+function canDrop(it: Item): boolean {
+  return !it.host && (it.type === 'table' || (it.type === 'text' && !!it.text?.trim()
+    && !it.lock && !it.gp?.length && !it.lineLabel && !it.tie && !it.hd));
+}
+
+/** The sheet an item goes into if let go where it is now: one half of it or more is over (the top one), and
  *  where in it (see spotAt), the blue line across its text there. */
 export function docDropAt(board: Board, it: Item): { doc: Item; after: number; x: number; y: number; w: number } | null {
+  if (!canDrop(it)) return null;
   const half = (it.w * it.h) / 2, over = (d: Item) => Math.max(0, Math.min(it.x + it.w, d.x + d.w) - Math.max(it.x, d.x)) * Math.max(0, Math.min(it.y + it.h, d.y + d.h) - Math.max(it.y, d.y));
   const doc = board.list().filter((i) => i.type === 'page' && !i.hid).reverse().find((d) => over(d) >= half);
-  if (!doc) return null;
+  if (!doc || (it.type === 'text' && doc.lock)) return null;
   const area = textArea(doc), spot = spotAt(doc, it.y + 10, it.id);
   return { doc, after: spot.after, x: doc.x + area.x, y: spot.y, w: area.w };
 }
@@ -146,7 +141,7 @@ export const docTableLook = (n: number): Partial<Item> => {
   return { ...look, so: (look.so ?? 0.08) * 2, vo: (look.vo ?? 0.04) * 2, cellFmt: look.cellFmt?.map((f) => (f ? { ...f, bg: DOC_TABLE_HEAD, bgo: 1 } : f)) };
 };
 
-/** A table fitted to a sheet: as wide as its text at most, as tall as a page (see inDocLimit). */
+/** An object fitted to a sheet: as wide as its text at most, as tall as a page (see inDocLimit). */
 const fitted = (it: Item, doc: string): Partial<Item> => inDocLimit({ ...it, inDoc: doc }, {}) ?? {};
 
 /** How big a table put in a document may be: as wide as its text, as tall as a page of it (ГОСТ's margins;
@@ -186,15 +181,47 @@ export function inDocLimit(it: Item, patch: Partial<Item>, here = true): Partial
   return out;
 }
 
-/** Tables let go after being dragged: onto a sheet (half of one or more over it), into its text there (out
- *  of the one they were in, if another; moved in it, if the same); off one they were in, out of its text,
- *  tables of their own again. */
-export function dropTables(board: Board, ids: Iterable<string>): void {
+/** Paragraph styles live on newlines, including a virtual newline at the end.
+ * Appending turns that last anchor into a real newline without moving its marks. */
+export function withBoardText(doc: Text, item: Item, after: number): Text {
+  const value = item.text ?? '';
+  const paragraphs = doc.text || doc.rs?.some(r => r.o) ? doc.text.split('\n') : [];
+  const index = Math.max(0, Math.min(after + 1, paragraphs.length));
+  const at = paragraphs.slice(0, index).reduce((n, line) => n + line.length + 1, 0);
+  paragraphs.splice(index, 0, value);
+
+  // Split crossing ranges so surrounding links and formatting don't leak into the insertion.
+  function insert<T extends { s: number; e: number }>(old: T[] = [], added: T[] = []): T[] {
+    const n = value.length + 1;
+    return [
+      ...old.filter(r => r.s < at).map(r => ({ ...r, e: Math.min(r.e, at) })),
+      ...added.map(r => ({ ...r, s: r.s + at, e: r.e + at })),
+      ...old.filter(r => r.e > at).map(r => ({ ...r, s: Math.max(at, r.s) + n, e: r.e + n })),
+    ];
+  }
+
+  const base: TextRun = { s: 0, e: value.length, fs: item.fs, c: item.tc,
+    b: item.fw === 700 || undefined, i: item.fi, u: item.fu, x: item.fx };
+  let runs = setPara(value, [base, ...(item.rs ?? [])], 0, value.length, 'a', item.ta);
+  if (item.ls) runs = setPara(value, runs, 0, value.length, 'l', item.ls);
+  const links = insert(doc.links, item.links);
+  return { text: paragraphs.join('\n'), rs: insert(doc.rs, runs), links: links.length ? links : undefined };
+}
+
+/** Tables remain objects. Text becomes native paragraphs in the same undo step as the drag. */
+export function dropDocObjects(board: Board, ids: Iterable<string>): void {
   const textOf = (d: Item): Text => ({ text: d.text ?? '', rs: d.rs as TextRun[] | undefined, links: d.links });
   for (const id of ids) {
     const it = board.get(id);
-    if (it?.type !== 'table' || it.host) continue;
+    if (!it || !canDrop(it)) continue;
     const spot = docDropAt(board, it), was = it.inDoc ? board.get(it.inDoc) : undefined;
+    if (it.type === 'text') {
+      if (spot) board.transact(() => {
+        board.update(spot.doc.id, withBoardText(textOf(spot.doc), it, spot.after));
+        board.remove([id]);
+      });
+      continue;
+    }
     if (!spot && !was) continue;
     board.transact(() => {
       // (Out of where it was; moved in the same one, put in again in what's left, its paragraphs after its
@@ -217,7 +244,7 @@ export function dropTables(board: Board, ids: Iterable<string>): void {
   }
 }
 
-/** A table as a picture (its data URL), for the field a document's typed in (which covers the sheet and
+/** An embedded object as a picture (its data URL), for the field a document's typed in (which covers the sheet and
  *  what's on it): drawn as the board draws it, at twice the size, kept while it's the same. */
 const pictures = new Map<string, { key: string; url: string }>();
 export function objectPicture(it: Item): string {

@@ -47,6 +47,19 @@ describe('a right-angled link moved by its stretches', () => {
   // Out of the right side at (100, 50), across, down, across into (400, 250).
   const route = [{ x: 100, y: 50 }, { x: 250, y: 50 }, { x: 250, y: 250 }, { x: 400, y: 250 }];
 
+  it.each([0.25, 1, 3])('joins adjacent stretches within two screen pixels at zoom %s', zoom => {
+    const path = [{ x: 0, y: 10.5 }, { x: 40, y: 10.5 }, { x: 40, y: 60 }, { x: 80, y: 60 }, { x: 80, y: 100 }, { x: 120, y: 100 }];
+    const swap = ({ x, y }: { x: number; y: number }) => ({ x: y, y: x });
+    for (const sign of [-1, 1]) {
+      const v = 10.5 + sign * 2 / zoom;
+      const joined = [{ x: 80, y: 10.5 }, { x: 80, y: 100 }];
+      expect(movedStretch(path, 2, v, 24, zoom)).toEqual(joined);
+      expect(movedStretch(path.map(swap), 2, v, 24, zoom)).toEqual(joined.map(swap));
+      expect(movedStretch(path, 2, 10.5 + sign * 3 / zoom, 24, zoom)).toHaveLength(4);
+      expect(movedStretch(path, 2, 100 + sign / zoom, 24, zoom)).toEqual([{ x: 40, y: 10.5 }, { x: 40, y: 100 }]);
+    }
+  });
+
   it('a stretch between bends moves across, the bends either side with it', () => {
     expect(movedStretch(route, 1, 320)).toEqual([{ x: 320, y: 50 }, { x: 320, y: 250 }]);
   });

@@ -75,7 +75,12 @@ export class Connection implements Presence {
       this.peerCache = [];
       aw.getStates().forEach((st, id) => {
         if (id === aw.clientID || !st.user) return;
-        this.peerCache.push({ id, name: st.user.name, color: peerColor(st.user.color, id), cursor: st.cursor ?? null, selection: st.selection ?? [] });
+        const color = peerColor(st.user.color, id);
+        const at = st.cursor ?? st.lastCursor;
+        const reply = typeof st.reply?.text === 'string' && st.reply.text && Number.isFinite(at?.x) && Number.isFinite(at?.y)
+          ? { text: st.reply.text.slice(0, 280), fading: !!st.reply.fading, at,
+              color: PEER_COLORS.includes(st.reply.color) ? st.reply.color : color } : undefined;
+        this.peerCache.push({ id, reply, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
       });
       this.notify();
     });
@@ -94,8 +99,23 @@ export class Connection implements Presence {
     return this.peerCache;
   }
 
+  localCursor(): Point | null {
+    const state = this.provider.awareness.getLocalState();
+    return state?.cursor ?? state?.lastCursor ?? null;
+  }
+
+  // Like the pointer, a live reply belongs only to this session, never to the board document.
+  setReply(reply: { text: string; fading: boolean; color: string } | null): void {
+    const aw = this.provider.awareness;
+    if (aw.getLocalState() && (reply || aw.getLocalState()?.reply)) aw.setLocalStateField('reply', reply);
+  }
+
   setCursor(p: Point | null): void {
-    this.provider.awareness.setLocalStateField('cursor', p);
+    const aw = this.provider.awareness;
+    const state = aw.getLocalState();
+    // Leaving the canvas hides the pointer, but its last reply still has a position.
+    if (!p && state?.cursor) aw.setLocalState({ ...state, cursor: null, lastCursor: state.cursor });
+    else aw.setLocalStateField('cursor', p);
   }
 
   setSelection(ids: string[]): void {

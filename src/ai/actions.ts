@@ -1,6 +1,13 @@
+import {duplicate,erase} from './copies';
+import {editItem,editLink,object,number} from './properties';
+import {family,lockedIds} from './family';
 import {addBlocks,appendCards} from './blocks';
-import {FILLS,STROKE_COLORS,TEXT_COLORS} from '../model/types';
-import {boundsOf} from '../canvas/geometry';
+import {clearSpace} from './space';
+import {creator,placeBatch} from './create';
+import {grouped} from '../labs/groups';
+import {DEFAULTS,specialShapeSize,FILLS,STROKE_COLORS,TEXT_COLORS,uid} from '../model/types';
+import {addComment} from '../labs/comments';
+import {boundsOf,MAX_CORNERS} from '../canvas/geometry';
 import * as Y from 'yjs';
 import { Board, LOCAL } from '../model/board';
 import { answer } from '../../server/mcp';
@@ -33,16 +40,46 @@ function props(value:unknown,extra:string) {
 
 // Stage against an independent replica. Yjs transactions alone do not roll back on exceptions.
 // Only the new updates are merged into the editor, with its normal local undo origin.
-export function prepare(board:Board,scope:string[],actions:unknown,layer?:string,center={x:0,y:0}) {
+export function prepare(board:Board,scope:string[],actions:unknown,layer?:string,center={x:0,y:0},selection:string[]=scope) {
   check(Array.isArray(actions) && actions.length<=40);
   const version=board.getVersion(), allowed=new Set(scope), refs=new Map<string,string>();
   const draft=new Board(), updates:Uint8Array[]=[];
   const changed=new Set<string>(), generated:string[]=[];
-  let removed=0, count=0, used=false;
+  const create=creator();
+  function register(id:string,ref:unknown){
+    if(ref!==undefined){
+      check(typeof ref==='string'&&/^[\w-]{1,64}$/.test(ref)&&!refs.has(ref)&&!draft.get(ref)&&!draft.getLink(ref));
+      refs.set(ref,id);
+    }
+    allowed.add(id);
+    generated.push(id);
+  }
+  const copies:string[]=[],pins:string[]=[],newLinks:string[]=[];
+  const batches:string[][]=[];
+  function place(ids:string[]){
+    clearSpace(draft,ids);
+    batches.push(ids);
+  }
+  let removed=0, removedMasters=0, count=0, used=false;
+  const implicit=new Set<string>(),locked=lockedIds(board);
+  function requested(ids:unknown){
+    check(Array.isArray(ids));
+    const values=ids.length===1&&ids[0]==='$selection'?selection:ids;
+    check(values.length>0&&values.length<=40,'Выбери объекты на доске.');
+    return [...new Set(values.map(exposed))];
+  }
+  function exposed(ref:unknown){
+    check(typeof ref==='string');
+    const id=refs.get(ref)??ref,link=draft.getLink(id);
+    check(allowed.has(id)&&!locked.has(id)&&
+      (link ? !locked.has(link.from)&&!locked.has(link.to) : !!draft.get(id)),
+      'Объект недоступен. Проверь выделение и блокировку.');
+    return id;
+  }
   function target(ref:unknown) {
     check(typeof ref==='string');
     const id=refs.get(ref)??ref, item=draft.get(id);
-    check(allowed.has(id) && item && !item.lock && !item.host && !item.inst && !item.comp,
+    check(allowed.has(id) && item && !locked.has(id),
       'Объект недоступен. Проверь выделение и блокировку.');
     return id;
   }
@@ -75,6 +112,7 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           fields(a,'op blocks');
           const result=addBlocks(draft,a.blocks,center,layer,40-count);
           count+=result.count;
+          place(result.ids);
           generated.push(...result.ids);
           break;
         }
@@ -115,50 +153,108 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           }
           break;
         }
+        case 'add_comment': {
+          fields(a,'op on text x y');
+          check(typeof a.text==='string'&&!!a.text.trim()&&a.text.length<=4000);
+          const on=a.on===undefined?undefined:draft.get(target(a.on));
+          const x=number(a.x??(on?on.x+on.w-16:center.x),-1e7,1e7);
+          const y=number(a.y??(on?on.y+16:center.y),-1e7,1e7);
+          pins.push(addComment(draft,{x,y},on,a.text,'Plan AI'));
+          break;
+        }
+        case 'group_items':
+        case 'make_component': {
+          fields(a,a.op==='group_items'?'op ids':'op ids text ref');
+          const ids=requested(a.ids), items=ids.map(id=>draft.get(target(id))!);
+          check(items.every(i=>!i.host && i.ly===items[0].ly));
+          if(a.op==='group_items'){
+            const groups=grouped(draft.list(),items);
+            check(groups);
+            for(const [id,gp] of groups) draft.update(id,{gp});
+          }else{
+            check(items.every(i=>i.type!=='frame'&&!i.inst&&!i.comp));
+            const box=boundsOf(items)!;
+            const id=uid(),text=a.text??'Компонент';
+            check(typeof text==='string'&&text.length<=160);
+            draft.add({...DEFAULTS.frame,id,type:'frame',comp:true,text,members:ids,ly:items[0].ly,
+              x:box.x-20,y:box.y-20,w:box.w+40,h:box.h+40,z:Math.min(...items.map(i=>i.z))-1});
+            register(id,a.ref);
+            // Keep the wrapper with its contents on subsequent layout checks.
+            // A wrapper around pre-existing objects must stay anchored to them.
+            const joined=new Set([id]);
+            for(let n=batches.length-1;n>=0;n--){
+              const batch=batches[n];
+              if(!batch.some(child=>ids.includes(child))) continue;
+              for(const child of batch) joined.add(child);
+              batches.splice(n,1);
+            }
+            if(ids.every(child=>joined.has(child))) place([...joined]);
+          }
+          break;
+        }
+        case 'add_doodles':
         case 'add_items': {
           fields(a,'op items');
-          const items=list(a.items).map(v=>props(v,'ref type'));
-          const {ids}=call(a.op,{items:items.map(({ref,...p})=>p)});
-          ids.forEach((id,i)=>{
-            const ref=items[i].ref;
-            check(typeof ref==='string' && /^[\w-]{1,64}$/.test(ref) && !refs.has(ref) && !draft.get(ref));
-            refs.set(ref,id); allowed.add(id);
-            if(layer!==undefined) draft.update(id,{ly:layer});
-            const item=draft.get(id)!;
-            if(item.type==='frame' && item.color && items[i].sc===undefined)
-              draft.update(id,{sc:item.color,so:item.color==='gray'?0.25:0.3});
+          const batch=list(a.items).map(value=>{
+            const p:Fields=a.op==='add_doodles'?{...fields(value,'ref doodle x y size'),type:'doodle'}:object(value);
+            if(p.color!==undefined && !(['ink','icon'].includes(String(p.type)) && p.color==='ink')) props({color:p.color},'');
+            const native=create(p);
+            let id:string;
+            if(native){
+              id=native.id;
+              draft.add({...native,z:draft.maxZ()+1});
+            }else{
+              const {ref,corners,...data}=p;
+              const cloud=data.type==='polygon'&&data.shape==='cloud';
+              const input=props({...data,x:data.x??0,y:data.y??0},'type');
+              if(cloud) delete input.shape;
+              id=call('add_items',{items:[input]}).ids[0];
+              const item=draft.get(id)!;
+              if(cloud) draft.update(id,{shape:'cloud',...specialShapeSize('cloud'),...(data.w!==undefined&&{w:item.w}),...(data.h!==undefined&&{h:item.h})});
+              if(corners!==undefined){
+                check(item.type==='polygon'&&['triangle','pentagon','hexagon','star'].includes(item.shape??'')&&!cloud);
+                draft.update(id,{corners:number(corners,3,MAX_CORNERS,true)});
+              }
+              if(item.type==='frame'&&item.color&&p.sc===undefined)
+                draft.update(id,{sc:item.color,so:item.color==='gray'?0.25:0.3});
+            }
+            register(id,p.ref);
+            return {p,item:draft.get(id)!};
           });
+          placeBatch(draft,batch,center,layer);
+          const roots=new Set(batch.map(({item})=>item.id));
+          place(draft.list().filter(i=>roots.has(i.id)||!!i.host&&roots.has(i.host)).map(i=>i.id));
+          break;
+        }
+        case 'duplicate_items': {
+          fields(a,'op ids count vary variants columns gap x y independent');
+          check(Array.isArray(a.ids)&&a.ids.length>0&&a.ids.length<=40);
+          const result=duplicate(draft,requested(a.ids),a,40-count);
+          place(result.made);
+          copies.push(...result.picked);
+          count+=result.count;
+          for(const id of result.made){allowed.add(id);generated.push(id);}
           break;
         }
         case 'update_items':
           fields(a,'op changes');
-          const changes=list(a.changes).map(v=>{
-            const p=props(v,'id');
-            return {...p,id:target(p.id)} as Fields & {id:string};
-          });
-          // A child stores its fill separately from the legacy branch colour.
-          call(a.op,{changes:changes.map(p=>{
-            const item=draft.get(p.id)!;
-            if(item.type!=='mind' || !item.parent || p.color===undefined) return p;
-            const {color,...rest}=p;
-            draft.update(p.id,{fc:color as string});
-            return rest;
-          })});
-          for(const p of changes) {
-            const item=draft.get(p.id)!;
-            if(typeof p.color!=='string') continue;
-            if(item.type==='frame' && !item.kb && !item.tl && p.sc===undefined)
-              draft.update(item.id,{sc:p.color,so:p.color==='gray'?0.25:0.3});
+          for(const value of list(a.changes)){
+            const {id:ref,...data}=object(value),id=exposed(ref);
+            if(draft.getLink(id)) editLink(draft,id,data);
+            else {
+              if('x' in data||'y' in data) for(const child of family(draft,[id])) implicit.add(child.id);
+              editItem(draft,id,data);
+            }
           }
           break;
         case 'add_links':
           fields(a,'op links');
-          call(a.op,{links:list(a.links).map(v=>{
+          newLinks.push(...call(a.op,{links:list(a.links).map(v=>{
             const p=fields(v,'from to style');
             const from=target(p.from),to=target(p.to);
             check(from!==to);
             return {...p,from,to};
-          })});
+          })}).ids);
           break;
         case 'arrange_items':
           fields(a,'op ids layout gap columns x y');
@@ -168,7 +264,11 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           break;
         case 'delete_items':
           fields(a,'op ids');
-          call(a.op,{ids:list(a.ids).map(target)});
+          {
+            const ids=requested(a.ids);
+            check((count+=ids.length)<=40);
+            removedMasters+=erase(draft,ids,implicit);
+          }
           break;
         default: throw new Error('Такое действие пока недоступно.');
       }
@@ -177,18 +277,35 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
     for(const id of changed) {
       const old=board.get(id);
       if(!old) continue;
-      check(allowed.has(id) && !old.lock && !old.host && !old.inst && !old.comp,
+      check((allowed.has(id)||implicit.has(id)) && !locked.has(id),
         'Действие затрагивает другие или заблокированные объекты.');
       if(!draft.get(id)) removed++;
     }
+    // A later arrangement or size edit can invalidate the initial placement.
+    // Keep new content attached to existing kanbans and mind maps in its native layout.
+    if(actions.some(a=>a.op==='arrange_items'||a.op==='update_items')){
+      for(const ids of batches) clearSpace(draft,ids);
+    }
+    const copied=new Set(copies);
+    const nested=new Set<string>();
+    for(const id of generated){
+      const i=draft.get(id);
+      if(i?.type==='frame') for(const child of i.members??[]) nested.add(child);
+    }
+    const selected=[...new Set([...generated,...copies])].filter(id=>{
+      const i=draft.get(id);
+      return i?!i.host&&!nested.has(id):copied.has(id)&&!!draft.getLink(id);
+    });
+    if(!selected.length) selected.push(...newLinks.filter(id=>draft.getLink(id)));
     const patch=updates.length ? Y.mergeUpdates(updates) : null;
-    const focus=boundsOf(generated.map(id=>draft.get(id)!));
-    return {removed,focus,changed:!!patch,commit(confirmRemoval=false) {
+    const focus=boundsOf(generated.flatMap(id=>draft.get(id)??[]));
+    return {removed,removedMasters,focus,selection:selected,pins,copies:copies.filter(id=>draft.get(id)||draft.getLink(id)),changed:!!patch,commit(confirmRemoval=false) {
       check(!used && board.getVersion()===version,'Доска изменилась. Повтори запрос.');
       check(!removed || confirmRemoval,'Подтверди удаление.');
       used=true;
       if(!patch) return;
       board.undoManager.stopCapturing();
+      if(actions.some(a=>a.op==='add_comment')) board.undoManager.addToScope(board.doc.getMap('comments'));
       Y.applyUpdate(board.doc,patch,LOCAL);
       board.undoManager.stopCapturing();
     }};

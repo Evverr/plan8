@@ -26,3 +26,26 @@ describe('«Документ» laid out', () => {
     expect(pageCount(page('строка\n'.repeat(6000)))).toBe(100);
   });
 });
+
+describe('Board text inserted as document paragraphs', () => {
+  it('fills an empty sheet without spare lines and preserves inline overrides', async () => {
+    const { withBoardText } = await import('../src/labs/docObjects');
+    const t = withBoardText({ text: '', rs: undefined, links: undefined },
+      { ...page('A\nB', [{ s: 2, e: 3, fs: 32 }]), type: 'text', ta: 'right' }, 0);
+    expect(t.text).toBe('A\nB');
+    expect(t.rs).toContainEqual(expect.objectContaining({ s: 2, fs: 32 }));
+    expect(t.rs?.filter(r => r.a === 'right')).toHaveLength(2);
+  });
+
+  it('keeps a table and a heading anchored and separates surrounding links', async () => {
+    const { withBoardText } = await import('../src/labs/docObjects');
+    const t = withBoardText({ text: 'A\n\nB', rs: [{ s: 2, e: 3, o: 'table' }, { s: 4, e: 5, h: 1 }],
+      links: [{ s: 0, e: 4, url: 'old' }] },
+      { ...page('X'), type: 'text', links: [{ s: 0, e: 1, url: 'new' }] }, 0);
+    expect(t.text).toBe('A\nX\n\nB');
+    expect(t.links).toEqual([{ s: 0, e: 2, url: 'old' }, { s: 2, e: 3, url: 'new' }, { s: 4, e: 6, url: 'old' }]);
+    expect(t.rs).toContainEqual({ s: 4, e: 5, o: 'table' });
+    expect(t.rs).toContainEqual({ s: 6, e: 7, h: 1 });
+    expect(withBoardText(t, page('End'), 3).rs).toContainEqual({ s: 6, e: 7, h: 1 });
+  });
+});

@@ -1,3 +1,4 @@
+import { cardEndpoint } from './cardLinks';
 import { hasGrips, penGripAt, straightEdgeAt } from '../labs/paths';
 import type { Item, Link, Side } from '../model/types';
 import { DEFAULTS, EDITABLE, ROTATABLE, textPad, textPadB, textPadR, textPadY } from '../model/types';
@@ -32,24 +33,30 @@ import { zoomShows, zoomSize } from '../labs/zoomFade';
 /** How far outside a corner (in screen pixels) the pointer turns the item. */
 const ROTATE_ZONE = 18;
 
-/** Whether the point is on the item's resize handle, at its lower right corner (or `more` round it). */
-export function onHandle(ed: Editor, it: Item, w: Point, more = 0): boolean {
+/** The visible handle stays at bottom right. Top right is a cursor-only resize target. */
+export const onHandle = (ed: Editor, it: Item, w: Point, more = 0) => rightCorner(ed, it, w, true, more);
+export const onTopRight = (ed: Editor, it: Item, w: Point) => rightCorner(ed, it, w, false, 0);
+
+function rightCorner(ed: Editor, it: Item, w: Point, bottom: boolean, more: number): boolean {
   it = smartFrame(it);
   // What's in an instance is as big as the instance makes it; the instance's handle is at its contents' corner.
   // A folded frame keeps the corner handle, but it stretches across only (see press.ts).
   if (it.type === 'mind' || it.host) return false;
   // (Under something solid over it there, it's neither drawn nor taken hold of.)
-  if (!it.inst && !it.comp && !it.rot && coveredAt(ed.shown(), it, { x: it.x + it.w, y: it.y + it.h })) return false;
+  if (!it.inst && !it.comp && !it.rot && coveredAt(ed.shown(), it, { x: it.x + it.w, y: bottom ? it.y + it.h : it.y })) return false;
   // (An instance's or a component's at the corner of what it holds, or of its frame with room of its own.)
   const hug = hugsContents(it), hs = ed.reach((HANDLE + 6 + more) / 2) * 2, off = 3 / ed.cam.z, b = hug ? instanceBounds(it, ed.board.list()) : it;
-  return pointInRect(hug ? w : toLocal(it, w), { x: b.x + b.w + off - hs / 2, y: b.y + b.h + off - hs / 2, w: hs, h: hs });
+  const p = hug ? w : toLocal(it, w);
+  // On very thin lines the hit areas overlap. Use the nearer corner.
+  if ((p.y >= b.y + b.h / 2) !== bottom) return false;
+  return pointInRect(p, { x: b.x + b.w + off - hs / 2, y: (bottom ? b.y + b.h + off : b.y - off) - hs / 2, w: hs, h: hs });
 }
 
 /** Whether the point is on the picked item's top left corner (or with `bottom`, its bottom left one):
  *  stretched from there as by its handle (nothing drawn there, the pointer says so). */
 export function onTopLeft(ed: Editor, it: Item, w: Point, bottom = false): boolean {
   it = smartFrame(it);
-  if (it.type === 'mind' || it.fold || it.host || it.inst || it.comp || ed.editingId) return false;
+  if ((!bottom && ROTATABLE.includes(it.type)) || it.type === 'mind' || it.fold || it.host || it.inst || it.comp || ed.editingId) return false;
   const hs = ed.reach((HANDLE + 6) / 2) * 2, off = 3 / ed.cam.z, y = bottom ? it.y + it.h + off : it.y - off;
   return pointInRect(toLocal(it, w), { x: it.x - off - hs / 2, y: y - hs / 2, w: hs, h: hs });
 }
@@ -97,7 +104,7 @@ export function linkHandleAt(ed: Editor, w: Point): { id: string; node?: number;
 
 /** Which of a mind map node's buttons is under the point, once they're showing. */
 export function plusAt(ed: Editor, it: Item, w: Point): MindButtonAt | null {
-  if (it.type !== 'mind' || it.host || (ed.alwaysPlus(it) ? ed.rootPlusFade() : ed.plusFade()) === 0) return null;
+  if (it.type !== 'mind' || it.host || (ed.alwaysPlus(it) ? ed.rootPlusFade() : ed.plusFade(ed.selection.size === 1 && ed.selection.has(it.id))) === 0) return null;
   if (!it.parent && !ed.byFinger && ed.selection.size === 1 && ed.selection.has(it.id)
     && tabsFor(it, ed.editingId, ed.cam.z) && tabAt(ed, it, w)) return null;
   // Enlarge the target in screen pixels, without taking over the text inside small nodes.
@@ -126,6 +133,9 @@ export function rootPlusAt(ed: Editor, w: Point): { it: Item; b: MindButtonAt } 
 /** The ring folding a mind map node's branches growing one way, under the point: where they leave it
  *  (see branchBase), the nearest one, and how far off. */
 export function ringAt(ed: Editor, w: Point): { id: string; way: Way; d: number } | null {
+  // A selected node's visible add button owns its full mouse and touch target.
+  const picked = ed.selection.size === 1 ? ed.plusNode() : undefined;
+  if (picked && ed.selection.has(picked.id) && plusAt(ed, picked, w)) return null;
   const items = ed.board.list(), hidden = ed.hidden(), reach = Math.max(ringRadius(ed.cam.z) + 6 / ed.cam.z, ed.reach(0));
   // (Each node's ways with branches, from one look at them all.)
   const ways = new Map<string, Set<Way>>();
@@ -159,6 +169,7 @@ export function linkEndAt(ed: Editor, w: Point): { link: Link; start: boolean } 
   }
   const links = ed.shownLinks(), reach = Math.max(9 / ed.cam.z, ed.reach(0));
   for (let i = links.length - 1; i >= 0; i--) {
+    if (links[i].mind) continue;
     const shape = linkShape(links[i], (id) => ed.board.get(id)), tip = shape?.pts[shape.pts.length - 1], first = shape?.pts[0];
     if (tip && Math.hypot(w.x - tip.x, w.y - tip.y) <= reach) return { link: links[i], start: false };
     if (first && Math.hypot(w.x - first.x, w.y - first.y) <= reach) return { link: links[i], start: true };
@@ -204,7 +215,7 @@ export function offComponent(ed: Editor, w: Point, hit: Item | null): boolean {
   if ((hit && ed.carried([c]).has(hit.id)) || pointInRect(toLocal(c, w), c)) return false;
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   return !tickAt(ed, w) && frameButtonUnder(ed, w)?.id !== c.id
-    && !(picked && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w)));
+    && !(picked && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w)));
 }
 
 /** The folded mind map node whose count is under the point, picked or not, and the way it's on. */
@@ -220,12 +231,12 @@ export function foldBadgeAt(ed: Editor, w: Point, pad = ed.reach(4)): { id: stri
   return null;
 }
 
-/** Whether the point is just outside the item's top right corner, where it is turned. */
+/** Whether the point is at the item's top left corner, where it is turned. */
 export function onRotate(ed: Editor, it: Item, w: Point): boolean {
   it = smartFrame(it);
   if (!ROTATABLE.includes(it.type) || it.fold || it.inst || it.host) return false;
   const p = toLocal(it, w);
-  return !pointInRect(p, it) && Math.hypot(p.x - (it.x + it.w), p.y - it.y) <= ed.reach(ROTATE_ZONE);
+  return p.x <= it.x + ed.reach(3) && p.y <= it.y + ed.reach(3) && Math.hypot(p.x - it.x, p.y - it.y) <= ed.reach(ROTATE_ZONE);
 }
 
 /** The link dot under the point, if any. */
@@ -233,12 +244,12 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
   // ("Связи инструментом", src/labs: only with «Связи» on.)
   if (it.type === 'mind' || it.host || (labOn('linkTool') && !dotsOn())) return null;
   // (An instance's round its contents.)
-  return anyDotAt(ed, it.inst ? { ...it, ...instanceBounds(it, ed.board.list()) } : it, w);
+  return anyDotAt(ed, it, w);
 }
 
 /** The same, for any item (with the line tool, every item has its dots). */
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
-  it = smartFrame(it);
+  it = smartFrame(it.inst ? linkBox(it) : it);
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
   for (const side of SIDES) {
     const p = sidePoint(it, side, dotGap(it, side) / ed.cam.z, tabAnchor(it, side));
@@ -251,8 +262,8 @@ export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
  *  mind map nodes too), and keeps them while the pointer's on one, to be pressed and dragged from. */
 function lineToolHover(ed: Editor, w: Point): void {
   const shown = ed.linkDots ? ed.board.get(ed.linkDots) : undefined, dot = shown ? anyDotAt(ed, shown, w) : null;
-  const hit = dot ? shown : hitItem(ed.shown(), w, ed.cam.z);
-  const id = hit && !hit.inst ? hit.id : null;
+  const hit = dot ? shown : cardEndpoint(ed.board, hitItem(ed.shown(), w, ed.cam.z));
+  const id = hit && (!hit.inst || ed.cardParts(hit)) ? hit.id : null;
   if (id !== ed.linkDots || dot !== ed.hotDot) { ed.linkDots = id; ed.hotDot = dot; ed.requestRender(); }
   ed.canvas!.style.cursor = id ? 'crosshair' : '';
 }
@@ -313,7 +324,9 @@ export function pickedUnder(ed: Editor, w: Point): Item | null {
   for (let i = picked.length - 1; i >= 0; i--) {
     const it = picked[i];
     const frame = smartFrame(it);
-    if (!pointInRect(toLocal(frame, w), frame)) continue;
+    // The visible outline sits 3 px outside the ink. Allow a little finger/mouse tolerance too.
+    const pad = it.type === 'ink' ? 3 / ed.cam.z + ed.reach(4) : 0;
+    if (!pointInRect(toLocal(frame, w), { x: frame.x - pad, y: frame.y - pad, w: frame.w + 2 * pad, h: frame.h + 2 * pad })) continue;
     // (Not from under something solid over it there, a task or a sticker say: that's what's seen, and taken.)
     const top = hitItem(ed.shown(), w, ed.cam.z);
     return top && top.id !== it.id && top.z > it.z && solid(top) ? null : it;
@@ -334,24 +347,29 @@ export function smartTarget(ed: Editor, w: Point, hit: Item | null) {
     const offset = smartHandleOffset(ed.byFinger) - 3;
     const radius = ed.byFinger ? 15 : 9;
     const rotateOffset = smartRotateOffset(ed.byFinger);
-    if (Math.max(Math.abs(x + rotateOffset), Math.abs(y + rotateOffset)) <= radius + 1)
+    if (Math.max(Math.abs(x + rotateOffset), Math.abs(y + rotateOffset)) <= radius + 1 || Math.hypot(x + 3, y + 3) <= 4)
       return { kind: 'rotate', it, cursor: rotateCursor(0) } as const;
     if (Math.max(Math.abs(x - right - offset), Math.abs(y - bottom - offset)) <= radius)
       return { kind: 'resize', it, only: undefined, cursor: 'nwse-resize' } as const;
+    if (Math.hypot(x - right, y + 3) <= 4)
+      return { kind: 'resize', it, only: 'tr', cursor: 'nesw-resize' } as const;
     const grip = penGripAt(ed, it, w);
     if (grip) return { kind: 'grip', it, grip, cursor: 'grab' } as const;
     const pad = ed.byFinger ? 9 : 4;
     // Give the nearer
     // line priority so the side and the resize frame both remain reachable.
     const inFrame = x >= -3-pad && x <= right+pad && y >= -3-pad && y <= bottom+pad;
+    // On a narrow stroke the two edge targets crowd out the move target.
+    // Keep the explicit handles and vertices, but let the outline move the line.
+    if (inFrame && it.type === 'ink' && Math.min(frame.w, frame.h) * z <= 2 * pad + 16)
+      return { kind: 'move', it, cursor: 'move' } as const;
     const frameDistance = Math.min(Math.abs(x+3), Math.abs(x-right), Math.abs(y+3), Math.abs(y-bottom));
     const edge = straightEdgeAt(ed, it, w, inFrame && frameDistance <= pad ? frameDistance / z : Infinity);
     if (edge) return { kind: 'grip', it, grip: edge, cursor: 'grab' } as const;
     if (inFrame) {
       const l = Math.abs(x+3) <= pad, r = Math.abs(x-right) <= pad;
       const t = Math.abs(y+3) <= pad, b = Math.abs(y-bottom) <= pad;
-      // A thin pen line needs its stroke available as a drag target.
-      if ((l || r || t || b) && !(it.type === 'ink' && hit?.id === it.id && Math.min(right,bottom) < pad*2+6)) {
+      if (l || r || t || b) {
         const only = l ? (t ? 'tl' : b ? 'bl' : 'l') : r ? (t ? 'tr' : b ? undefined : 'w') : t ? 't' : 'h';
         const cursor = (l || r) && (t || b) ? (l === t ? 'nwse-resize' : 'nesw-resize') : l || r ? 'ew-resize' : 'ns-resize';
         return { kind: 'resize', it, only, cursor } as const;
@@ -452,14 +470,15 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ?? (labOn('docPage') && ed.editingId !== over?.id ? ((b) => (b ? `box:${b.it.id}:${b.at}` : null))(docBoxAt(ed.board.list(), w)) : null);
   if (hot !== ed.hotPlus) { ed.hotPlus = hot; ed.requestRender(); }
   if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
-  else if (hot || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
+  else if ((hot && !/^kb:.*:head:\d+$/.test(hot)) || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
   else if (linkHandleAt(ed, w)) cursor = 'move';
   else if (tab) cursor = 'pointer';
   else if (dot) cursor = 'crosshair';
+  else if (single && onRotate(ed, single, w)) cursor = rotateCursor(smartFrame(single).rot ?? 0);
+  else if (single && onTopRight(ed, single, w)) cursor = single.fold ? 'ew-resize' : 'nesw-resize';
   else if (single && (onHandle(ed, single, w) || onTopLeft(ed, single, w))) cursor = 'nwse-resize';
   else if (single && onBottomLeft(ed, single, w)) cursor = 'nesw-resize';
   else if (single && sideAt(ed, single, w)) cursor = sideAt(ed, single, w) === 'h' || sideAt(ed, single, w) === 't' ? 'ns-resize' : 'ew-resize';
-  else if (single && onRotate(ed, single, w)) cursor = rotateCursor((single.rot ?? 0) + 90);
   else if (line) cursor = line.axis === 'col' ? 'col-resize' : 'row-resize';
   // (Its ends as the rest of it: it's taken anywhere along it.)
   else if (link) cursor = 'pointer';

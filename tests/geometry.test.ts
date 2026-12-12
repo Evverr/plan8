@@ -7,6 +7,24 @@ const box = (type: Item['type'], extra: Partial<Item> = {}): Item =>
   ({ id: type, type, x: 0, y: 0, w: 100, h: 50, z: 0, ...extra });
 
 describe('geometry', () => {
+  it('changes polygon corners and star rays within the same box', () => {
+    for (const shape of ['triangle', 'pentagon', 'hexagon', 'star'] as const) {
+      for (const corners of [3, 4, 7, 32]) {
+        const pts = polyPoints(box('polygon', { shape, corners, rad: 0 }));
+        expect(pts).toHaveLength(shape === 'star' ? corners * 2 : corners);
+        expect(Math.min(...pts.map(p => p.x))).toBeCloseTo(0);
+        expect(Math.max(...pts.map(p => p.y))).toBeCloseTo(50);
+      }
+    }
+  });
+
+  it('uses the cloud silhouette for picking and line attachment', () => {
+    const cloud = box('polygon', { shape: 'cloud', w: 135, h: 102 });
+    expect(hitItem([cloud], { x: 12, y: 40 }, 1)?.id).toBe(cloud.id);
+    expect(hitItem([cloud], { x: 2, y: 2 }, 1)).toBeFalsy();
+    expect(edgePoint(cloud, { x: 200, y: 51 }).x).toBeCloseTo(135, 0);
+  });
+
   it('an instance is picked by its contents and the title above them, without its component padding', () => {
     const inst = box('frame', { id: 'instance', inst: 'source', w: 300, h: 200 });
     const a = box('rect', { id: 'a', host: 'instance', x: 40, y: 40, w: 80, h: 80 });

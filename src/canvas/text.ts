@@ -109,15 +109,21 @@ export const itemTextHeight = (it: Item, text = it.text ?? '', width = it.w): nu
   measureTextHeight(withList(text || ' ', it.ls), width, it.fs ?? 20, fontOf(it));
 
 
-// Keep a line label centred as it grows in either direction.
-export function lineLabelBox(it: Item, text: string) {
-  measureCtx ??= document.createElement('canvas').getContext('2d');
-  if (!measureCtx) return {};
+export const FREE_TEXT = { autoWidth: true, w: 24 };
+
+export function naturalTextSize(it: Item, text = it.text ?? '') {
+  if (typeof document !== 'undefined') measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return { w: it.w, h: it.h };
   const st = fontOf(it);
   measureCtx.font = font(it.fs ?? 20, st.weight, st.family, st.italic);
-  let w = 24;
-  for (const line of text.split('\n')) w = Math.max(w, Math.ceil(measureCtx.measureText(line).width) + 6);
-  const h = itemTextHeight(it, text, w);
+  let w = FREE_TEXT.w;
+  for (const line of withList(text, it.ls).split('\n')) w = Math.max(w, Math.ceil(measureCtx.measureText(line).width) + 6);
+  return { w, h: itemTextHeight(it, text, w) };
+}
+
+// Keep a line label centred as it grows in either direction.
+export function lineLabelBox(it: Item, text: string) {
+  const { w, h } = naturalTextSize(it, text);
   return { w, h, x: it.x + (it.w - w) / 2, y: it.y + (it.h - h) / 2 };
 }
 

@@ -37,6 +37,15 @@ describe('groups in groups («Группы»)', () => {
     expect(grouped([...items, item('d')], [items[0], item('d')])).not.toBeNull();
   });
 
+  it('recognizes and ungroups an entire group selected along with a connector', () => {
+    const items = [item('a', ['G']), item('b', ['G'])];
+    const mixed = ids('a', 'b', 'link');
+    expect(pickedGroup(items, mixed)).toEqual({ g: 'G', level: 0, count: 2 });
+    expect(ungrouped(items, mixed)).toEqual(new Map([['a', undefined], ['b', undefined]]));
+    expect(pickedGroup(items, ids('a', 'link'))).toBeNull();
+    expect(grouped(items, [])).toBeNull();
+  });
+
   it('copies in groups of their own, the same for all copied from one', () => {
     const fresh = copyGroups([item('a', ['G', 'A']), item('b', ['G'])]);
     const a = fresh(['G', 'A'])!, b = fresh(['G'])!;

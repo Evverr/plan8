@@ -41,6 +41,7 @@ export const checks = {
   },
 
   async 'the hints of a row stand level'(p) {
+    await p.waitForPanels();
     const tops = [];
     for (const q of ['.bar.zoom .avatar.me', '.bar.zoom .zpct', '.bar.zoom [aria-label="Отдалить"]']) {
       await p.mouse('mouseMoved', ...(await p.at(q)));

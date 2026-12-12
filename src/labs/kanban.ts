@@ -2,9 +2,9 @@ import type { Board } from '../model/board';
 import { LIGHT_COLORS, LIGHT_SWATCHES, KB, kanbanCol, kanbanLane, type Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { font } from '../canvas/text';
-import { taskSize } from '../canvas/task';
+import { taskPaint, taskSize } from '../canvas/task';
 import { membersOf } from '../editor/frames';
-import { labOn } from './labs';
+import { isLocked, labOn } from './labs';
 import { tlNewCardBox } from '../canvas/timeline';
 
 /**
@@ -20,7 +20,7 @@ import { tlNewCardBox } from '../canvas/timeline';
 export interface Stage { n: string; c: string }
 
 /** Its stages when it's put on the board. */
-export const FIRST_STAGES: Stage[] = [{ n: 'Постановка', c: 'blue' }, { n: 'В работе', c: 'green' }, { n: 'Ревью', c: 'yellow' }, { n: 'Финал', c: 'gray' }];
+export const FIRST_STAGES: Stage[] = [{ n: 'Постановка', c: 'blue' }, { n: 'В работе', c: 'green' }, { n: 'Ревью', c: 'yellow' }, { n: 'Финал', c: 'purple' }];
 
 /** In board units (KB in model/types.ts besides): between cards, how tall a column is at least. Its
  *  stages' pills: corners as a mind map node's. */
@@ -28,8 +28,7 @@ const { PAD, LEFT, HEAD, IN, GAP: COL_GAP, ADD: ADD_W } = KB, CARD_GAP = 12, MIN
 /** A stage's pill: its middle's height in the header, how tall (its ends round), its text's size and the
  *  room round its text. */
 const PILL_Y = 30, PILL_H = 28, PILL_FS = 15, PILL_PAD = 12;
-/** Room kept right of a stage's pill for how many are in it. */
-const COUNT_W = 36;
+const COUNT_GAP = 12, PLUS_GAP = 16, PLUS_HIT = 13;
 /** «Создать задачу»: as tall as a new task; its text's size. */
 const NEW_H = 52, NEW_FS = 16;
 
@@ -46,13 +45,30 @@ function pillW(name: string): number {
 }
 
 /** A stage's name as its pill shows it: cut off with "…" so the pill and its count keep to its column. */
-function pillName(f: Item, name: string): string {
-  const room = kanbanCol(f) - COUNT_W;
+function pillName(name: string, room: number): string {
   if (pillW(name) <= room) return name;
   let n = name.length;
   while (n > 1 && pillW(`${name.slice(0, n).trimEnd()}…`) > room) n--;
   return `${name.slice(0, n).trimEnd()}…`;
 }
+function stageCounts(f: Item, get: (id: string) => Item | undefined) {
+  const counts = (f.kb ?? []).map(() => 0);
+  for (const id of f.members ?? []) {
+    const it = get(id);
+    if (it && snaps(it)) counts[columnOf(f, it.x + it.w / 2)]++;
+  }
+  return counts;
+}
+
+// Drawing and hit testing share the same measurements, including multi-digit counts.
+export function stageHeader(f: Item, i: number, count: number, col = columns(f)[i]) {
+  const digits = pillW(String(count)) - 2 * PILL_PAD;
+  const room = col.w - COUNT_GAP - digits - PLUS_GAP - PLUS_HIT;
+  const name = pillName(f.kb![i].n, room), pw = pillW(name), py = f.y + PILL_Y;
+  const countX = col.x + pw + COUNT_GAP;
+  return { name, pw, py, countX, plus: { x: countX + digits + PLUS_GAP, y: py } };
+}
+
 export const KANBAN_RAD = 12;
 
 /** What goes into its cells: tasks, folded frames, and rectangles that are only that (not a block of code, a form…). */
@@ -160,12 +176,13 @@ export function dropTarget(items: Item[], it: Item | undefined, skip: Set<string
 
 /** «Создать задачу» under the first stage, while it has no cards (one dragged in, it's gone); on a timeline,
  *  from today («Создать задачу на таймлайне», src/labs). */
-export function newCardBox(f: Item, get: (id: string) => Item | undefined): { x: number; y: number; w: number; h: number } | null {
+export function newCardBox(f: Item, get: (id: string) => Item | undefined, firstIn?: number): { x: number; y: number; w: number; h: number } | null {
   if (f.tl) return labOn('tlNewTask') ? tlNewCardBox(f, get) : null;
-  if (!f.kb || !labOn('kanban') || (f.members ?? []).some((id) => get(id))) return null;
-  const c = columns(f)[0];
+  if (!f.kb || !labOn('kanban') || (firstIn === undefined && (f.members ?? []).some(id => get(id)))) return null;
+  const c = columns(f)[firstIn ?? 0];
   if (!c) return null;
-  return { x: Math.round(c.x), y: c.y + IN, w: kanbanLane(f), h: NEW_H };
+  // Layout sorts by top edge. Start just above the first slot to avoid an ID tie.
+  return { x: Math.round(c.x), y: c.y + IN - (firstIn === undefined ? 0 : 1), w: kanbanLane(f), h: NEW_H };
 }
 
 /** Draws a «Создать задачу» (`b`): a frame as big as a task, a «+» and its words in the middle; under the
@@ -208,15 +225,21 @@ export function newCardAt(items: Item[], w: Point, over?: Item | null): Item | n
 export const addAt = (f: Item): Point => ({ x: f.x + f.w - PAD - ADD_W / 2 + 8, y: f.y + PILL_Y });
 
 /** The kanban whose header a point's on, and what of it: a stage (its index) or its «+». */
-export function headerAt(items: Item[], w: Point): { f: Item; part: { stage: number } | 'add' | 'head' } | null {
+export function headerAt(items: Item[], w: Point): { f: Item; part: { stage: number } | { addTask: number } | 'add' | 'head'; column?: number } | null {
   for (let k = items.length - 1; k >= 0; k--) {
     const f = items[k];
     if (!f.kb || w.x < f.x || w.x > f.x + f.w || w.y < f.y || w.y > f.y + HEAD) continue;
     const a = addAt(f);
     if (Math.hypot(w.x - a.x, w.y - a.y) <= 16) return { f, part: 'add' };
     // On a stage's pill; elsewhere in the header, the header (the whole kanban's taken by it).
-    const py = f.y + PILL_Y, i = (f.kb ?? []).findIndex((s, n) => { const c = columns(f)[n]; return w.x >= c.x && w.x <= c.x + pillW(pillName(f, s.n)) && Math.abs(w.y - py) <= PILL_H / 2 + 2; });
-    return { f, part: i >= 0 ? { stage: i } : 'head' };
+    const i = columnOf(f, w.x), col = columns(f)[i];
+    if (!col || w.x < col.x || w.x > col.x + col.w) return { f, part: 'head' };
+    const byId = new Map(items.map(it => [it.id, it]));
+    const h = stageHeader(f, i, stageCounts(f, id => byId.get(id))[i], col);
+    if (!isLocked(f) && Math.abs(w.x - h.plus.x) <= PLUS_HIT && Math.abs(w.y - h.py) <= PLUS_HIT)
+      return { f, part: { addTask: i } };
+    if (w.x <= col.x + h.pw && Math.abs(w.y - h.py) <= PILL_H / 2 + 2) return { f, part: { stage: i } };
+    return { f, part: 'head', column: i };
   }
   return null;
 }
@@ -230,13 +253,16 @@ export function kanbanHot(items: Item[], w: Point, over?: Item | null): string |
   if (nc) return `kb:${nc.id}:new`;
   if (!labOn('kanban')) return null;
   const h = headerAt(items, w);
-  return !h || h.part === 'head' ? null : `kb:${h.f.id}:${h.part === 'add' ? 'add' : `stage:${h.part.stage}`}`;
+  if (!h || (over && over.id !== h.f.id)) return null;
+  const prefix = `kb:${h.f.id}:`;
+  if (h.part === 'add') return prefix + 'add';
+  if (h.part === 'head') return h.column === undefined || isLocked(h.f) ? null : prefix + 'head:' + h.column;
+  return prefix + ('addTask' in h.part ? 'task:' + h.part.addTask : 'stage:' + h.part.stage);
 }
 
 /** Show the shared palette in its usual order. Keep the established automatic sequence. */
 export const STAGE_COLORS = LIGHT_SWATCHES.map(([key]) => key);
-const preferred = ['gray', 'blue', 'green', 'yellow', 'orange', 'pink', 'purple', 'graphite'];
-const stageOrder = [...preferred, ...STAGE_COLORS.filter(key => !preferred.includes(key))];
+export const stageOrder = ['blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'teal', 'red'];
 
 /** One more stage on its right, in the next colour none has yet. */
 export function addStage(board: Board, f: Item): void {
@@ -284,7 +310,7 @@ export function deleteStage(board: Board, f: Item, i: number): void {
 export const stageAt = (f: Item, i: number) => ({ x: columns(f)[i]?.x ?? f.x, y: f.y + PILL_Y + PILL_H / 2 });
 
 /** (`fill`: its own, as a frame's, none if null; `alpha`, how opaque.) */
-interface Look { surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
+interface Look { dim?: number; surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
 
 /** Draws it: the card, each stage's pill (its colour, its name) and how many are in it, a column under
  *  each (the cells), and the «+». */
@@ -303,7 +329,7 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
   ctx.strokeStyle = look.line;
   ctx.stroke();
   // (It always keeps a list of what it holds: it's made with one.)
-  const cols = columns(f), counts = cols.map(() => 0);
+  const cols = columns(f), counts = stageCounts(f, get);
   // The column a card's dragged over: a light grey (a third of the board's grey), coming and going; a little
   // wider than its cards, under its stage too.
   cols.forEach((c, i) => {
@@ -316,7 +342,6 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     ctx.fill();
     ctx.globalAlpha = 1;
   });
-  for (const id of f.members ?? []) { const it = get(id); if (it && snaps(it)) counts[columnOf(f, it.x + it.w / 2)]++; }
   // The line under the stages, across it: light, half seen.
   ctx.beginPath();
   ctx.moveTo(f.x + LEFT, f.y + HEAD);
@@ -331,20 +356,34 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     // (The columns aren't drawn: all on the white, the stages over them show where they are.)
     const c = cols[i];
     // The stage: its pill, round at its ends, in its pastel colour, then how many.
-    const name = pillName(f, s.n), pw = pillW(name), py = f.y + PILL_Y;
+    const { name, pw, py, countX, plus } = stageHeader(f, i, counts[i], c);
     ctx.beginPath();
     ctx.roundRect(c.x, py - PILL_H / 2, pw, PILL_H, PILL_H / 2);
-    ctx.fillStyle = STAGE_TINTS[s.c] ?? STAGE_TINTS.gray;
+    const dark = (look.dim ?? 1) < 1;
+    ctx.fillStyle = dark ? taskPaint(s.c, 'todo', true).tint : STAGE_TINTS[s.c] ?? STAGE_TINTS.gray;
     ctx.fill();
     // (Under the pointer, a shade darker: it's taken by it.)
-    if (hot === `stage:${i}`) { ctx.fillStyle = 'rgba(0, 0, 0, .06)'; ctx.fill(); }
+    if (hot === `stage:${i}`) { ctx.fillStyle = dark ? 'rgba(255,255,255,.09)' : 'rgba(0, 0, 0, .06)'; ctx.fill(); }
     ctx.font = font(PILL_FS, 500);
-    ctx.fillStyle = '#1C1F26';
+    ctx.fillStyle = dark ? look.ink : '#1C1F26';
     ctx.textAlign = 'left';
     ctx.fillText(name, c.x + PILL_PAD, py);
     ctx.font = font(PILL_FS, 500);
     ctx.fillStyle = look.muted;
-    ctx.fillText(String(counts[i]), c.x + pw + 12, py);
+    ctx.fillText(String(counts[i]), countX, py + 1);
+    const onPlus = hot === `task:${i}`;
+    if (!isLocked(f) && (onPlus || hot === `stage:${i}` || hot === `head:${i}`)) {
+      ctx.save();
+      ctx.strokeStyle = look.ink;
+      ctx.globalAlpha = onPlus ? 0.85 : 0.36;
+      ctx.lineWidth = 1.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(plus.x - 5, py); ctx.lineTo(plus.x + 5, py);
+      ctx.moveTo(plus.x, py - 5); ctx.lineTo(plus.x, py + 5);
+      ctx.stroke();
+      ctx.restore();
+    }
   });
   // «Создать задачу».
   const nb = newCardBox(f, get);

@@ -22,3 +22,20 @@ describe('automatic text contrast', () => {
     expect(autoInk(rectangle('#77D5CC'))).toBeNull();
   });
 });
+
+it('uses the card rectangle for text contrast and falls back to canvas ink without a fill', () => {
+  const shape = rectangle('#212121');
+  const text: Item = { ...shape, id: 'label', type: 'text', host: 'card' };
+  const frame: Item = { ...shape, id: 'layout', type: 'frame', cardTemplate: true };
+  const card: Item = { ...frame, id: 'card', members: [shape.id, text.id], objectLayout: { frame, parts: [], links: [] } };
+  const get = (id: string) => [shape, text, card].find(i => i.id === id);
+  expect(autoInk(text, get)).toBe('#FFFFFF');
+  shape.color = 'blue';
+  expect(autoInk(text, get)).toBe('#333333');
+  expect(autoInk({ ...text, tc: 'red' }, get)).toBeNull();
+  shape.fo = 0;
+  expect(autoInk(text, get)).toBeNull();
+  shape.fo = 1;
+  shape.color = 'none';
+  expect(autoInk(text, get)).toBeNull();
+});

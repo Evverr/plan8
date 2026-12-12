@@ -5,6 +5,7 @@
 .pop p:has(+ .row) { margin-bottom: 0; }
 .pop .row { display: flex; gap: var(--s10); justify-content: flex-end; margin-top: var(--s18); }
 .pop p + .row { margin-top: var(--s28); }
+.pop.confirm > .row { flex-wrap: wrap; }
 
 /* Shared message dialogs: text uses the full inner width. Each popup keeps its bottom inset. */
 .pop.message-pop { padding-top: 20px; padding-inline: 22px; }
@@ -74,6 +75,11 @@
 .icon-grid button:hover { background: var(--fmt-hover); }
 .icon-grid svg { width: var(--e26); height: var(--e26); }
 .emoji-grid { grid-template-columns: repeat(auto-fill, minmax(var(--s34), 1fr)); gap: var(--s6); }
+.emoji-recent {
+  grid-column: 1 / -1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s6);
+  padding-bottom: var(--s8); margin-bottom: var(--s2);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
 .emoji-grid .pick-emoji { width: 27px; height: 27px; }
 /* An emoji's square; its picture is placed in it as in the Figma set, and may stick out of it. */
 .pick-emoji { position: relative; display: block; pointer-events: none; }
@@ -139,6 +145,8 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 }
 /* Game stickers: bigger tiles, the drawing whole in each. */
 .doodle-grid { grid-template-columns: repeat(auto-fill, minmax(var(--e64, 64px), 1fr)); gap: var(--s6); }
+.doodle-grid[data-set="volume"] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.doodle-grid[data-set="volume"] .pick-doodle { max-width: 100%; max-height: 100%; }
 .pick-doodle { width: 52px; height: 52px; object-fit: contain; pointer-events: none; }
 
 /* A task's popup for who set it, who does it, by when (ui/TaskPop.tsx), where it was pressed. */
@@ -157,10 +165,35 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 .preset-menu-item .task-check > .pi { flex: none; }
 .preset-delete { position: absolute; z-index: 1; right: 0; top: 50%; translate: 0 -50%; }
 .task-check[aria-checked="true"] + .preset-delete { right: calc(var(--e24) + 4px); }
-.preset-delete:is(:hover, :focus-visible) { opacity: .55; }
+.menu-delete:is(:hover, :focus-visible) { opacity: .55; }
 .task-avatar { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: #fff; font: var(--weight-medium) var(--type-small) var(--ui); font-style: normal; }
 .task-pop :is(.task-name, .task-due) { display: block; width: 100%; box-sizing: border-box; margin: var(--s6) 0; padding: var(--s7) var(--s10); border: 1px solid var(--line); border-radius: var(--s8); background: transparent; color: var(--ink); font: var(--weight-medium) var(--panel-type-body) var(--ui); outline: none; }
 .task-pop :is(.task-name, .task-due):focus { border-color: var(--fmt-on-ink); }
 /* «Не сворачивать» on a task asked about by its box (ui/TaskPop.tsx): 1.6 times as wide, its text across all of it. */
 .confirm.task-keep { width: calc(var(--e286) * 1.6); }
 .confirm.task-keep p { max-width: none; }
+
+.icon-scroll .doodle-grid + .doodle-grid {
+  margin-top: var(--s12);
+  padding-top: var(--s12);
+  border-top: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+}
+
+.picker-content {
+  display: flex;
+  flex-direction: column;
+  height: min(var(--e340), 55vh);
+}
+.picker-content > input { flex: none; }
+.picker-content > .icon-scroll { order: 1; }
+.picker-content > :is(.icon-scroll, .emoji-grid) {
+  flex: 1;
+  min-height: 0;
+  align-content: start;
+}
+.pop.swap-pop.emoji { padding-inline: var(--s12); }
+.picker-content > :is(.icon-scroll, .emoji-grid),
+.swap-pop > .emoji-grid {
+  margin-right: calc(5px - var(--s12));
+  padding-right: calc(var(--s12) - 5px);
+}

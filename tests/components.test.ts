@@ -18,6 +18,31 @@ describe('components and their instances', () => {
   const a = item('a', 20, 20, { text: 'Привет', color: 'yellow' }), b = item('b', 150, 20, { type: 'rect' });
   const inst = item('i', 500, 100, { type: 'frame', w: 10, h: 10, inst: 'c', members: [] });
 
+  it('sizes each free label from its own text and keeps boxed text constrained', () => {
+    const label = { ...a, type: 'text' as const, autoWidth: true, ta: 'right' as const };
+    const box = { ...b, type: 'text' as const, tb: true };
+    const { by } = apply([comp, label, box, inst]);
+    for (const id of ['i~a', 'i~b']) by.set(id, { ...by.get(id)!, text: 'Longer label', ovr: ['text'] });
+    const measure = (i: Item) => ({ w: i.text!.length * 20, h: 24 });
+    const ops = syncOps([...by.values()], [], undefined, false, measure);
+    expect(ops.change.get('i~a')).toMatchObject({ x: 380, w: 240, h: 24 });
+    expect(ops.change.get('i~b')?.w).toBeUndefined();
+    Object.assign(by.get('i~a')!, ops.change.get('i~a'));
+    expect(syncOps([...by.values()], [], undefined, false, measure).change.size).toBe(0);
+    by.get('i~a')!.text = 'Hi';
+    expect(syncOps([...by.values()], [], undefined, false, measure).change.get('i~a')).toMatchObject({ x: 580, w: 40 });
+  });
+
+  it('keeps an object independent when its template changes or disappears', () => {
+    const { by } = apply([{ ...comp, obj: true }, a, b, inst]);
+    const obj = by.get('i')!;
+    expect(obj.inst).toBe('@object');
+    const children = [by.get('i~a')!, by.get('i~b')!];
+    const moved = apply([{ ...obj, x: 600 }, ...children, { ...a, text: 'Changed' }]);
+    expect(moved.by.get('i~a')).toMatchObject({ text: a.text, x: 620 });
+    expect(moved.by.get('i')?.inst).toBe('@object');
+  });
+
   it('an instance gets a copy of all in its component, as far from it as the instance is', () => {
     const { by } = apply([comp, a, b, inst]);
     expect(by.get('i')).toMatchObject({ w: 300, h: 200, text: 'Кнопка', members: ['i~a', 'i~b'] });

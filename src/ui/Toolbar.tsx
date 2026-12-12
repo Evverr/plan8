@@ -51,7 +51,7 @@ const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: '
 const MORE_COL = { pad: 15, size: 30, gap: 18 };
 export const moreCol = (k: number) => ({ pad: Math.round(MORE_COL.pad * k) * 2, size: Math.round((MORE_COL.size * k) / 2) * 2, gap: Math.round(MORE_COL.gap * k) });
 
-/** Rail buttons with variants, opened by holding the button still. */
+/** Rail buttons with variants, opened by click or hold. */
 const VARIANTS = new Set(['oval', 'draw', 'objects', 'lines']);
 
 const SHAPE_KEY = 'planx-last-shape';
@@ -62,7 +62,7 @@ function savedShape(): Tool {
 }
 
 const DRAW_KEY = 'planx-last-draw';
-const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'magic-wand' };
+const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'design' };
 function savedDraw(): Tool {
   const t = readText(DRAW_KEY) as Tool | null;
   return t && isDrawTool(t) && (t !== 'nib' || labOn('nib')) ? t : 'pen';
@@ -77,7 +77,9 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   // The drawing button brings back whichever of pen, highlighter, eraser and "Перо" was used last, and
   // shows it, the next time too.
   const lastDraw = useRef<Tool>(savedDraw());
-  const drawing = isDrawTool(tool);
+  const [lineFromShapes, setLineFromShapes] = useState(false);
+  const shapeLine = lineFromShapes && tool === 'nib';
+  const drawing = isDrawTool(tool) && !shapeLine;
   if (drawing && lastDraw.current !== tool) {
     lastDraw.current = tool;
     writeText(DRAW_KEY, tool);
@@ -96,15 +98,31 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);
   if (objecting) lastObject.current = tool;
-  // The variants beside the rail (the shapes, or the pens and their colours): opened by holding their
-  // button, closed by a press anywhere else (and the shapes by picking one).
+  // Keep the choices available until this user places an item or link.
   const [variants, setVariants] = useState<string | null>(null);
   useEffect(() => {
     if (!variants) return;
-    const close = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.(`.draw-panel, .objects-menu, [data-key="${variants}"]`)) setVariants(null); };
+    const off = editor.board.onLocalInsert(() => setVariants(null));
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setVariants(null); };
+    window.addEventListener('keydown', escape);
+    const close = (e: PointerEvent) => {
+      if (e.target === editor.canvas && variants !== 'objects') return;
+      if (!(e.target as Element | null)?.closest?.(`.draw-panel, .objects-menu, [data-key="${variants}"], [data-more-key="${variants}"]`)) setVariants(null);
+    };
     window.addEventListener('pointerdown', close, true);
-    return () => window.removeEventListener('pointerdown', close, true);
-  }, [variants]);
+    return () => {
+      off();
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('pointerdown', close, true);
+    };
+  }, [variants, editor]);
+  const toggleVariants = (key: string, next: Tool) => {
+    setLineFromShapes(false);
+    const closing = variants === key;
+    const target = closing ? 'select' : next;
+    if (tool !== target) editor.setTool(target);
+    setVariants(closing ? null : key);
+  };
   // The emoji popup goes as another of the rail's buttons is pressed: what's open is the last pressed.
   useEffect(() => {
     if (!iconsOpen) return;
@@ -131,8 +149,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
       const t = toolOf(key), icon = TOOLS[key]?.[1] ?? ICONS[key];
       return (t && <ToolPreview tool={t} zoom={zoom} />) || (icon ? <span className="tp-icon"><PanelIcon name={icon} /></span> : null);
     },
-    // Held still, the shapes and drawing buttons open their variants beside the rail (a click just
-    // takes the last one).
+    // Holding still also opens the choices without starting a drag.
     // («Стопка стикеров», src/labs: the sticker's too, a sticker or a pad of them.)
     hold: (key: string) => { if (!VARIANTS.has(key) && !(key === 'sticky' && labOn('stickyPad'))) return false; setVariants(key); return true; },
     // Over the board, a line picked: its middles show and take what this would make ("Узел на линии", src/labs).
@@ -175,12 +192,12 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   };
   const ownItem = (key: string): RailItem | null => {
     const t = TOOLS[key], later = LATER[key];
-    if (key === 'sticky' && labs.stickyPad) return makeItem(key, tool === 'sticky' || tool === 'pad', tool === 'pad' ? 'Стопка стикеров (зажмите — стикер)' : 'Заметки (N; зажмите — стопка стикеров)', tool === 'pad' ? 'layers' : 'sticker', () => editor.setTool(tool === 'sticky' || tool === 'pad' ? 'select' : 'sticky'));
+    if (key === 'sticky' && labs.stickyPad) return makeItem(key, tool === 'sticky' || tool === 'pad', tool === 'pad' ? 'Стопка стикеров' : 'Заметки (N)', tool === 'pad' ? 'layers' : 'sticker', () => toggleVariants(key, tool === 'pad' ? 'pad' : 'sticky'), false, variants === key);
     if (t) return makeItem(key, tool === t[0], t[2], t[1], () => editor.setTool(t[0]), key === 'page' && !labs.docPage);
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
-    if (key === 'oval') return makeItem(key, shaping, 'Фигуры', shapeIcon, () => editor.setTool(shaping ? 'select' : lastShape.current), false, variants === 'oval');
-    if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => editor.setTool(drawing ? 'select' : lastDraw.current), false, variants === 'draw');
-    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (L; зажмите — вид линии)', 'path', () => editor.setTool(tool === 'link' ? 'select' : 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
+    if (key === 'oval') return makeItem(key, shaping || shapeLine, 'Фигуры', shapeLine ? 'shape-line' : shapeIcon, () => toggleVariants(key, lastShape.current), false, variants === 'oval');
+    if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => toggleVariants(key, lastDraw.current), false, variants === 'draw');
+    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (L)', 'path', () => toggleVariants(key, 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });
     if (key === 'audio') return makeItem(key, recorderOpen, 'Аудиозаметка', 'microphone', onToggleRecorder, false, recorderOpen);
@@ -250,10 +267,11 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     const drawingPanel = variants === 'draw';
     const h = el.offsetHeight + (drawingPanel ? el.querySelector<HTMLElement>('.draw-missing')?.offsetHeight ?? 0 : 0);
     const y = h >= hi - lo ? lo + h / 2 : Math.max(lo + h / 2, Math.min(hi - h / 2, btn.top + btn.height / 2));
+    const top = Math.max(8, Math.min(y - h / 2, innerHeight - 8 - h));
     const first = placed.current !== variants;
     if (first) el.style.transition = 'none';
     el.style.transform = drawingPanel ? 'none' : '';
-    el.style.top = `${drawingPanel ? Math.max(8, Math.min(y - h / 2, innerHeight - 8 - h)) : y}px`;
+    el.style.top = `${drawingPanel ? top : variants === 'oval' ? top + h / 2 : y}px`;
     if (first) { void el.offsetHeight; el.style.transition = ''; }
     placed.current = variants;
   });
@@ -293,15 +311,17 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
       </div>
     )}
     {variants === 'draw' && <DrawPanel editor={editor} tool={tool} pens={pens} />}
-    {variants === 'lines' && <LinePanel editor={editor} tool={tool} onPick={() => setVariants(null)} />}
+    {variants === 'lines' && <LinePanel editor={editor} tool={tool} />}
     {variants === 'objects' && <ObjectsMenu editor={editor} tool={tool} onPick={(t) => { editor.setTool(t); setVariants(null); }} onClose={() => setVariants(null)} />}
-    {variants === 'oval' && <ShapePanel editor={editor} tool={tool} zoom={zoom} onPick={() => setVariants(null)} />}
+    {variants === 'oval' && (shapeLine
+      ? <DrawPanel editor={editor} tool={tool} pens={pens} backToShapes={() => { setLineFromShapes(false); editor.setTool(lastShape.current); }} />
+      : <ShapePanel editor={editor} tool={tool} zoom={zoom} onLine={() => { setLineFromShapes(true); editor.setTool('nib'); }} />)}
     {/* «Стопка стикеров» (src/labs): a sticker or a pad of them. */}
     {variants === 'sticky' && (
       <div className="draw-panel shape-panel" role="toolbar" aria-label="Стикеры">
         {([['sticky', 'sticker', 'Стикер'], ['pad', 'layers', 'Стопка стикеров']] as const).map(([t, icon, label]) => (
           <button key={t} className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
-            onClick={() => { editor.setTool(t); setVariants(null); }}><PanelIcon name={icon} /></button>
+            onClick={() => editor.setTool(t)}><PanelIcon name={icon} /></button>
         ))}
       </div>
     )}

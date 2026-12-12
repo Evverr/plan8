@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import * as codex from './codex';
+import * as cowork from './cowork';
 import * as custom from './custom';
 
 export function provider(env:NodeJS.ProcessEnv) {
@@ -7,6 +8,8 @@ export function provider(env:NodeJS.ProcessEnv) {
     case '1':
     case 'codex':
       return {info:{id:'codex',label:'OpenAI (лимит Codex)'},propose:codex.propose};
+    case 'cowork':
+      return {info:{id:'cowork',label:'Битрикс24 Коворк'},propose:cowork.propose};
     case 'custom': {
       const model=env.PLAN_AI_MODEL?.trim();
       let url:URL;

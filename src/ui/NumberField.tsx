@@ -16,6 +16,8 @@ export function NumberField({ smart, label, value, min, max, unit, onChange }: P
   const { stylusOnly } = useLabs();
   const guardPen = smart || stylusOnly;
   const [editing, setEditing] = useState(false);
+  // Allow an unfinished number below the minimum, e.g. the first digit of 12 corners.
+  const [partial, setPartial] = useState<string | null>(null);
   const penTap = useRef<{ x: number; y: number } | null>(null);
 
   // An idle editable input can attract tablet handwriting even when the pen
@@ -97,10 +99,14 @@ export function NumberField({ smart, label, value, min, max, unit, onChange }: P
         <input className="input-compact" type="number" inputMode="numeric"
           readOnly={guardPen && !editing}
           onFocus={e => { e.currentTarget.readOnly = false; setEditing(true); }}
-          onBlur={() => setEditing(false)}
+          onBlur={() => { setEditing(false); setPartial(null); }}
           onPointerDown={beginInput} onPointerMove={trackPen} onPointerUp={endInput}
           onLostPointerCapture={() => { penTap.current = null; }}
-          min={min} max={max} step={1} aria-label={label} value={value} onChange={e => change(Number(e.target.value) || 0)} />
+          min={min} max={max} step={1} aria-label={label} value={partial ?? value} onChange={e => {
+            const raw = e.target.value;
+            setPartial(min > 0 && Number(raw) < min ? raw : null);
+            change(Number(raw) || 0);
+          }} />
         <span className="number-steps">
           <button type="button" aria-label={`Увеличить: ${label}`} disabled={value >= max} {...step(1)} />
           <button type="button" aria-label={`Уменьшить: ${label}`} disabled={value <= min} {...step(-1)} />

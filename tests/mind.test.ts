@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { addChild, balance, branchCurve, spreadCousins, branchBase, buttonKey, canMoveTo, childPlace, descendants, foldBadge, foldedAway, folding, insertBeside, makeRoom, nearestFamily, tidyBranches, mindButtons, mindDepth, moveBranch, siblingOf } from '../src/model/mind';
+import { addChild, alignMindLeft, balance, branchCurve, spreadCousins, branchBase, buttonKey, canMoveTo, childPlace, descendants, foldBadge, foldedAway, folding, insertBeside, makeRoom, nearestFamily, tidyBranches, mindButtons, mindDepth, moveBranch, siblingOf } from '../src/model/mind';
 import type { Item } from '../src/model/types';
+import { Board } from '../src/model/board';
+import { mindLinkId } from '../src/model/mindLinks';
+import { linkShape } from '../src/canvas/geometry';
 
 const node = (id: string, x: number, y: number, extra: Partial<Item> = {}): Item =>
   ({ id, type: 'mind', x, y, w: 100, h: 40, z: 0, ...extra });
@@ -12,6 +15,90 @@ describe('mind map', () => {
   const b = node('b', -260, 0, { parent: 'r' });
   const items = [root, a, a1, b];
   const get = (id: string) => items.find((i) => i.id === id);
+
+  it('keeps old branches virtual and only stores a link when its appearance changes', () => {
+    const board = new Board();
+    board.replaceAll(items, []);
+    const id = mindLinkId(a.id);
+    expect(board.getLink(id)).toMatchObject({ from: root.id, to: a.id, mindVirtual: true, heads: 'none' });
+    expect(board.linkList()).toEqual([]);
+    board.setLinkStyle(id, 'elbow');
+    board.updateLink(id, { color: 'red', dash: true });
+    expect(board.getLink(id)).toMatchObject({ style: 'elbow', color: 'red', dash: true });
+    board.update(a.id, { parent: b.id });
+    expect(board.getLink(id)?.from).toBe(b.id);
+    board.resetMindLink(a.id);
+    expect(board.getLink(id)).toMatchObject({ from: b.id, mindVirtual: true });
+    expect(board.get(a.id)?.parent).toBe(b.id);
+    board.undo();
+    expect(board.getLink(id)).toMatchObject({ from: b.id, style: 'elbow', color: 'red' });
+  });
+
+  it('changes every segment of a branch as one undo step, including a mixed legacy branch', () => {
+    const board = new Board();
+    const label: Item = { ...node('label', 125, 10), type: 'text', joint: true, text: 'После проверки' };
+    const object: Item = { ...node('object', 140, 10), type: 'rect', joint: true };
+    board.replaceAll([...items, label, object], [
+      { id: 'first', from: root.id, to: label.id, mind: a.id, mindStart: true, style: 'straight' },
+      { id: 'middle', from: label.id, to: object.id, mind: a.id, style: 'arc' },
+      { id: 'last', from: object.id, to: a.id, mind: a.id, style: 'elbow', via: [{ x: 160, y: 30 }] },
+      { id: 'regular', from: root.id, to: b.id, style: 'arc' },
+    ]);
+
+    board.setLinkStyle('first', 'straight');
+    const styles = () => ['first', 'middle', 'last'].map((id) => board.getLink(id)?.style);
+    expect(styles()).toEqual(['straight', 'straight', 'straight']);
+    expect(board.getLink('last')).toMatchObject({ from: object.id, to: a.id, mind: a.id });
+    expect(board.getLink('last')?.via).toBeUndefined();
+    expect(board.getLink('regular')?.style).toBe('arc');
+    expect(board.get(a.id)?.parent).toBe(root.id);
+
+    board.undo();
+    expect(styles()).toEqual(['straight', 'arc', 'elbow']);
+    expect(board.getLink('last')?.via).toEqual([{ x: 160, y: 30 }]);
+  });
+
+  it('starts inside the root balloon by 24 horizontally or 12 vertically, including edited branches with a joint', () => {
+    const up = node('up', 0, -100, { parent: root.id, up: true });
+    const down = node('down', 0, 100, { parent: root.id, down: true });
+    const joint: Item = { ...node('joint', 70, 55, { w: 30, h: 20 }), type: 'rect', joint: true };
+    const all = [...items, up, down, joint], get = (id: string) => all.find((i) => i.id === id);
+    const expected = [[a, { x: 76, y: 20 }], [b, { x: 24, y: 20 }], [up, { x: 50, y: 12 }], [down, { x: 50, y: 28 }]] as const;
+    for (const [child, start] of expected) {
+      expect(branchCurve(root, child)[0]).toEqual(start);
+      for (const style of [undefined, 'straight', 'elbow', 'arc'] as const) {
+        const trunk = { id: 'trunk', from: root.id, mind: child.id, mindStart: true, style };
+        expect(linkShape({ ...trunk, to: child.id }, get)?.pts[0]).toEqual(start);
+        expect(linkShape({ ...trunk, to: joint.id }, get)?.pts[0]).toEqual(start);
+        expect(linkShape({ ...trunk, to: joint.id, via: [{ x: 125, y: 63 }] }, get)?.pts[0]).toEqual(start);
+      }
+    }
+    expect(branchCurve({ ...root, mnb: true }, a)[0]).toEqual({ x: 100, y: 20 });
+  });
+
+  it('can align every left column either way without moving the root or changing heights', () => {
+    const r = { ...root, mindLeftAlign: 'right' as const };
+    const wide = node('wide', -260, -80, { parent: r.id, w: 150 });
+    const narrow = node('narrow', -224, 80, { parent: r.id, w: 70 });
+    const a1 = node('under-wide', -421, -80, { parent: wide.id, w: 80 });
+    const b1 = node('under-narrow', -450, 80, { parent: narrow.id, w: 130 });
+    const other = node('right', 200, 0, { parent: r.id });
+    const items = [r, wide, narrow, a1, b1, other];
+    const apply = (moves: ReturnType<typeof alignMindLeft>) => items.map((it) => ({ ...it, ...moves.get(it.id) }));
+    const columns = (nodes: Item[], edge: 'left' | 'right') => {
+      const at = (id: string) => nodes.find((it) => it.id === id)!;
+      const x = (it: Item) => it.x + (edge === 'right' ? it.w : 0);
+      for (const [a, b] of [[wide, narrow], [a1, b1]]) expect(x(at(a.id))).toBe(x(at(b.id)));
+    };
+    const right = alignMindLeft(r.id, items, 'right');
+    const aligned = apply(right);
+    columns(aligned, 'right');
+    columns(apply(alignMindLeft(r.id, items, 'left')), 'left');
+    columns(apply(tidyBranches(r.id, items)), 'right');
+    expect(aligned.map((it) => it.y)).toEqual(items.map((it) => it.y));
+    expect(right.has(r.id) || right.has(other.id)).toBe(false);
+    expect(alignMindLeft(r.id, aligned, 'right').size).toBe(0);
+  });
 
   it('knows how deep a node is', () => {
     expect(mindDepth(a1, get)).toBe(2);
@@ -36,7 +123,7 @@ describe('mind map', () => {
   });
 
   it('on the left of its parent, lines branches up by their left edges, the widest the gap off it', () => {
-    const r = node('r', 0, 0), b = node('b', -160, 0, { parent: 'r' }), b1 = node('b1', -320, 0, { parent: 'b' });
+    const r = node('r', 0, 0, { mindLeftAlign: 'left' }), b = node('b', -160, 0, { parent: 'r' }), b1 = node('b1', -320, 0, { parent: 'b' });
     const get = (id: string) => [r, b, b1].find((i) => i.id === id);
     // A wider one (160) goes the gap off the centre; b, and what grows from it, level with its left edge.
     const at = childPlace(r, [r, b, b1], get, 160, 40, -1);
@@ -51,7 +138,7 @@ describe('mind map', () => {
     expect(grown.get('b1')?.x).toBe(-420);
     // Laid out afresh, the same.
     const tidy = tidyBranches('r', [r, { ...b, x: -500, w: 200 }, { ...b1, x: -1000 }, { ...c, x: -900 }]);
-    expect([tidy.get('b')?.x, tidy.get('c')?.x, tidy.get('b1')?.x]).toEqual([-260, -260, -420]);
+    expect([tidy.get('b')?.x, tidy.get('c')?.x, tidy.get('b1')?.x]).toEqual([-248, -248, -396]);
   });
 
   it('puts a node above or below another without moving it, the others making room', () => {
@@ -170,9 +257,9 @@ describe('mind map: branches led down from the central topic', () => {
     expect(moves.get('d11')).toEqual({ x: -52, y: 186 });
   });
 
-  it('the line to a branch under the central topic runs down from its middle (under it) to the branch\'s top', () => {
+  it('the downward branch starts 12 units above the central topic’s lower edge', () => {
     const [a, , , b] = branchCurve(r, d1);
-    expect(a).toEqual({ x: 50, y: 20 });
+    expect(a).toEqual({ x: 50, y: 28 });
     expect(b).toEqual({ x: -12, y: 88 });
   });
 
@@ -288,9 +375,9 @@ describe('mind map: branches led up from the central topic', () => {
     expect(moves.get('u11')).toEqual({ x: -62, y: -186 });
   });
 
-  it('the line to a branch over the central topic runs up from its middle (under it) to the branch\'s bottom', () => {
+  it('the upward branch starts 12 units below the central topic’s upper edge', () => {
     const [a, , , b] = branchCurve(r, u1);
-    expect(a).toEqual({ x: 50, y: 20 });
+    expect(a).toEqual({ x: 50, y: 12 });
     expect(b).toEqual({ x: -12, y: -48 });
   });
 
@@ -372,26 +459,59 @@ describe('mind map: "Авторасположение" on a node', () => {
     ];
     const moves = tidyBranches('r', items), at = (id: string) => moves.get(id) ?? items.find((i) => i.id === id)!;
     expect(moves.has('r')).toBe(false);
-    // On the right: b above a, 60 off the root, 16 apart whatever grows from them, centred on it; a's
-    // own (a2 above a1, as they stood), a's alone on their level, 60 off a, 16 apart, centred on it.
-    expect([at('b').x, at('a').x, at('l').x]).toEqual([160, 160, -160]);
-    expect([at('b').y, at('a').y]).toEqual([-28, 28]);
-    expect([at('a2').x, at('a1').x]).toEqual([320, 320]);
-    expect(at('a1').y - at('a2').y).toBe(56);
-    expect((at('a2').y + at('a1').y + 40) / 2).toBe(at('a').y + 20);
+    // The second branch reserves the height of both leaves and stays centred on them.
+    expect([at('b').x, at('a').x, at('l').x]).toEqual([148, 148, -148]);
+    expect([at('b').y, at('a').y]).toEqual([-64, 40]);
+    expect([at('a2').x, at('a1').x]).toEqual([296, 296]);
+    expect(at('a1').y - at('a2').y).toBe(49);
+    expect(Math.abs((at('a2').y + at('a1').y) / 2 - at('a').y)).toBeLessThanOrEqual(0.5);
     expect(at('l').y).toBe(0);
   });
 });
 
 describe('mind map: "Авторасположение", branches with their own', () => {
-  it('stand the gap apart, whatever grows from them; their branches, cousins, three node heights apart, centred as one on them', () => {
+  it('keeps the vertical gap between complete groups and centres each topic on its own children', () => {
     const items = [node('r', 0, 0), node('a', 200, 0, { parent: 'r' }), node('b', 200, 60, { parent: 'r' }),
       ...[0, 1, 2].flatMap((i) => [node(`a${i}`, 400, i * 50, { parent: 'a' }), node(`b${i}`, 400, 200 + i * 50, { parent: 'b' })])];
     const moves = tidyBranches('r', items), y = (id: string) => (moves.get(id) ?? items.find((i) => i.id === id)!).y;
-    expect(y('b') - y('a')).toBe(56);
-    expect(y('a1') - y('a0')).toBe(56);
-    expect(y('b0') - y('a2')).toBe(160);
-    expect(y('a0') + y('b2')).toBe(y('a') + y('b'));
+    expect(y('b') - y('a')).toBe(178);
+    expect(y('a1') - y('a0')).toBe(49);
+    expect(y('b0') - y('a2')).toBe(80);
+    expect(y('a1')).toBe(y('a'));
+    expect(y('b1')).toBe(y('b'));
+  });
+});
+
+describe('mind map: two-sided branch groups', () => {
+  it('pairs the rows of a 4×4 map even when its subtrees differ in height', () => {
+    const root = node('root', 0, 0);
+    const items = [root];
+    for (const side of ['l', 'r']) for (let i = 0; i < 4; i++) {
+      const id = side + i, x = side === 'l' ? -200 : 200;
+      items.push(node(id, x, i * 54 - 81, { parent: root.id, w: 100 + i * 10 }));
+      const count = side === 'l' && i === 2 ? 2 : 5;
+      for (let j = 0; j < count; j++) {
+        items.push(node(id + '-' + j, 2 * x, i * 330 + j * 65, { parent: id, h: 30 + (j % 2) * 8, w: 95 + j * 13 }));
+      }
+    }
+    const moves = tidyBranches(root.id, items), placed = items.map((it) => ({ ...it, ...moves.get(it.id) }));
+    const get = (id: string) => placed.find((it) => it.id === id)!;
+    const mid = (it: Item) => it.y + it.h / 2;
+    expect(moves.has(root.id)).toBe(false);
+    for (let i = 0; i < 4; i++) {
+      expect(mid(get('l' + i))).toBe(mid(get('r' + i)));
+      for (const side of ['l', 'r']) {
+        const id = side + i, leaves = placed.filter((it) => it.parent === id);
+        const top = leaves[0].y, last = leaves[leaves.length - 1];
+        expect(Math.abs(mid(get(id)) - (top + last.y + last.h) / 2)).toBeLessThanOrEqual(1);
+        if (i) {
+          const prev = placed.filter((it) => it.parent === side + (i - 1)).at(-1)!;
+          expect(top - prev.y - prev.h).toBeGreaterThanOrEqual(39);
+        }
+      }
+    }
+    expect(new Set(placed.filter((it) => it.id.startsWith('l') && it.id.includes('-')).map((it) => it.x + it.w)).size).toBe(1);
+    expect(tidyBranches(root.id, placed).size).toBe(0);
   });
 });
 

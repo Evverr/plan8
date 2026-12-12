@@ -26,8 +26,15 @@ export const mindFillKey = (it: Item, get: Get) => {
   return mixColor(edge, '#ffffff', 0.65);
 };
 export const mindColorsVisible = (root: Item) => !root.mnb && root.hideMindColors === false;
+// Keep manual fills independent of the branch palette and its line colours.
+export const displayedMindFill = (it: Item, get: Get, root = mindRoot(it, get)): string =>
+  root.mnb ? 'none' : mindColorsVisible(root) ? mindFillKey(it, get) : it.plainMindFill ?? '#ffffff';
+export const paintMindFill = (it: Item, color: string, get: Get): Partial<Item> =>
+  mindRoot(it, get).hideMindColors === false ? mindFillPatch(it, color) : { plainMindFill: color };
+
+export const mindOutlinesEnabled = (root: Item) => !root.mnb && root.hideMindOutline === false;
 export const mindOutlineVisible = (root: Item, it: Item, get: Get) =>
-  !root.mnb && root.hideMindOutline === false && it.sc !== 'none' &&
+  mindOutlinesEnabled(root) && it.sc !== 'none' &&
   (it.sc !== undefined || !it.parent || !get(it.parent)?.parent);
 
 function pairedEdge(it: Item, get: Get): string {
@@ -37,6 +44,16 @@ function pairedEdge(it: Item, get: Get): string {
   return levelKey(mindDepth(it, get));
 }
 export const mindStrokeKey = (it: Item, get: Get) => it.sc && it.sc !== 'graphite' ? it.sc : pairedEdge(it, get);
+export const displayedMindStroke = (it: Item, get: Get) =>
+  mindOutlineVisible(mindRoot(it, get), it, get) ? mindStrokeKey(it, get) : 'none';
+
+export function mindStrokeOpacityPatch(it: Item, get: Get, opacity: number): Partial<Item> {
+  const patch: Partial<Item> = { so: opacity === 1 ? undefined : opacity };
+  if (opacity > 0 && displayedMindStroke(it, get) === 'none')
+    patch.sc = mindStrokeKey({ ...it, sc: undefined }, get);
+  return patch;
+}
+
 export function mindEdgeColor(it: Item, get: Get): string {
   // Removing an outline must leave the connecting branch visible.
   const key = it.sc === 'none' ? pairedEdge(it, get) : mindStrokeKey(it, get);
@@ -44,6 +61,7 @@ export function mindEdgeColor(it: Item, get: Get): string {
 }
 
 export function branchColor(it: Item, get: Get): string {
+  if (it.mindBranchInk) return it.mindBranchInk;
   const color = mindEdgeColor(it, get);
   return excludedBranches.has(color.toLowerCase()) ? levelColor(mindDepth(it, get)) : color;
 }
@@ -101,10 +119,9 @@ export type Toward = 1 | -1 | 'down' | 'up';
 
 /** Gaps: from a parent to its branches beside it, and between those (one under another); from a
  *  parent to its branches under (or over) it, and between those (side by side). */
-/** How opaque a node's fill is: its own, or by default the central topic 90%, the rest 70%; other
- *  items, including a frame, 100%. */
+/** Explicit fill opacity takes precedence over the shared 95% default for mind nodes. */
 export const fillOpacity = (it: Item): number =>
-  it.fo ?? (it.type === 'mind' ? (it.parent ? 0.7 : 0.9) : it.type === 'frame' && !it.color && !it.comp && !it.inst ? FRAME_OPACITY : 1);
+  it.fo ?? (it.type === 'mind' ? 0.95 : it.type === 'frame' && !it.color && !it.comp && !it.inst ? FRAME_OPACITY : 1);
 /** Old frames without an explicit colour are made fully opaque too. */
 export const FRAME_OPACITY = 1;
 
@@ -185,6 +202,50 @@ function alignLeft(p: Item, all: Item[], block: (k: Item) => Item[], was?: numbe
   for (const k of row) block(k).forEach((n) => { n.x = n === k ? x : n.x + d; });
 }
 const widest = (row: Item[]) => Math.max(...row.map((k) => k.w));
+
+export const mindLeftEdge = (root: Item): NonNullable<Item['mindLeftAlign']> => root.mindLeftAlign ?? 'right';
+
+/** Align the left half by depth, keeping each column's current band and the vertical arrangement. */
+function alignLeftLevels(root: Item, all: Item[], edge: NonNullable<Item['mindLeftAlign']>): void {
+  const get = new Map(all.map((it) => [it.id, it])), leftChildren = new Map<string, Item[]>();
+  for (const it of all) {
+    const parent = it.type === 'mind' && it.parent ? get.get(it.parent) : undefined;
+    if (parent?.type !== 'mind' || mindWay(it, parent) !== 'left') continue;
+    const children = leftChildren.get(parent.id) ?? [];
+    children.push(it);
+    leftChildren.set(parent.id, children);
+  }
+
+  let outside = root.x, level = leftChildren.get(root.id) ?? [];
+  for (let depth = 0; level.length && depth < 50; depth++) {
+    const right = Math.max(...level.map((it) => it.x + it.w));
+    const high = right < outside ? right : outside - MIND_GAP_X;
+    outside = high - widest(level);
+    for (const it of level) it.x = edge === 'right' ? high - it.w : outside;
+    level = level.flatMap((it) => leftChildren.get(it.id) ?? []);
+  }
+}
+
+export function alignMindLeft(id: string, items: Item[], edge: NonNullable<Item['mindLeftAlign']>): Map<string, Point> {
+  const { all, byId } = working(items), root = byId.get(id);
+  if (root?.type !== 'mind' || root.parent) return new Map();
+  alignLeftLevels(root, all, edge);
+  return moved(items, byId);
+}
+
+function keepMindLeftAligned(node: Item, all: Item[], byId: Map<string, Item>): void {
+  const get = (id: string) => byId.get(id), root = mindRoot(node, get);
+  // An edit on another side of the map has no effect on the left columns.
+  let top = node;
+  for (let guard = 0; top.parent && top.parent !== root.id && guard < 50; guard++) {
+    const parent = get(top.parent);
+    if (!parent) return;
+    top = parent;
+  }
+  if (top.id === root.id || (top.parent === root.id && mindWay(top, root) === 'left')) {
+    alignLeftLevels(root, all, mindLeftEdge(root));
+  }
+}
 /** The leftmost of a row but `node` (where the row stood before it came), if there's any other. */
 const leftBut = (row: Item[], node: Item) => { const rest = row.filter((k) => k !== node); return rest.length ? Math.min(...rest.map((k) => k.x)) : undefined; };
 /** Every row of branches beside `n`, and beside them in turn, set across afresh by the rule above (on
@@ -268,6 +329,7 @@ export function addChild(id: string, items: Item[], out = false): Map<string, Po
   spreadGroups(p, all, block, ways);
   clearCousins(p, way, all, byId);
   if (out) pushOut(cousinFamilies(p, way, all, byId), way, all, block);
+  keepMindLeftAligned(node, all, byId);
   return moved(items, byId);
 }
 
@@ -311,6 +373,7 @@ export function spreadCousins(id: string, items: Item[], out = false): Map<strin
   // The families of that level elsewhere on that side of the map (of other grandparents) out of their way, as
   // far off them as cousins are from one another (pushed along, each with what grows from it).
   clearKin(node, families.flatMap((f) => f.kids), all, byId, block, a, apart);
+  keepMindLeftAligned(node, all, byId);
   return moved(items, byId);
 }
 
@@ -387,6 +450,7 @@ export function insertBeside(id: string, from: string, where: 'above' | 'below',
   const ways = new Map(all.filter((k) => k.type === 'mind' && k.parent && byId.has(k.parent)).map((k) => [k.id, mindWay(k, byId.get(k.parent!)!)]));
   spreadGroups(p, all, block, ways);
   clearCousins(p, way, all, byId);
+  keepMindLeftAligned(node, all, byId);
   return moved(items, byId);
 }
 
@@ -416,6 +480,7 @@ export function makeRoom(id: string, dw: number, dh: number, items: Item[]): Map
     pushPast(node, null, upright(way) ? dw : dh, 1, all, byId, block, 1);
     clearCousins(p, way, all, byId);
   }
+  keepMindLeftAligned(node, all, byId);
   return moved(items, byId);
 }
 
@@ -485,9 +550,97 @@ function layOut(n: Item, way: Way, all: Item[], block: (k: Item) => Item[]): voi
   lineUp(kids.map(block), a, middle(n, a));
 }
 
+const TIDY_COLUMN_GAP = 48, TIDY_CHILD_GAP = 9, TIDY_BRANCH_GAP = 40;
+type MindBlock = { item: Item; height: number; depth: number; kids: MindBlock[]; folded: Item[] };
+
+function blocksHeight(blocks: MindBlock[], gap: number): number {
+  return blocks.reduce((height, block) => height + block.height, 0) + gap * Math.max(0, blocks.length - 1);
+}
+
+/** Horizontal trees can be packed as complete branches, keeping every topic centred on its own children. */
+function tidyHorizontal(n: Item, all: Item[], byId: Map<string, Item>): boolean {
+  const children = new Map<string, Item[]>();
+  for (const it of all) {
+    if (it.type !== 'mind' || !it.parent) continue;
+    const row = children.get(it.parent) ?? [];
+    row.push(it);
+    children.set(it.parent, row);
+  }
+  const row = (it: Item) => (children.get(it.id) ?? []).sort((a, b) =>
+    a.y + a.h / 2 - b.y - b.h / 2 || a.id.localeCompare(b.id));
+  const get = (id: string) => byId.get(id);
+  const folded = foldedWays(n, n.parent ? get(n.parent) : undefined);
+  const widths: number[] = [];
+  const seen = new Set([n.id]);
+  let outside = false;
+  const measure = (item: Item, side: 'left' | 'right', depth: number): MindBlock => {
+    widths[depth] = Math.max(widths[depth] ?? 0, item.w);
+    const kids: MindBlock[] = [], folded: Item[] = [];
+    if (depth >= 50) {
+      outside = true;
+    } else if (item.collapsed) {
+      for (const id of descendants([item.id], all)) {
+        const descendant = byId.get(id);
+        if (descendant && descendant !== n) folded.push(descendant);
+      }
+    } else {
+      for (const child of row(item)) {
+        if (mindWay(child, item) !== side || seen.has(child.id)) { outside = true; continue; }
+        seen.add(child.id);
+        kids.push(measure(child, side, depth + 1));
+      }
+    }
+    return { item, height: Math.max(item.h, blocksHeight(kids, TIDY_CHILD_GAP)), depth, kids, folded };
+  };
+
+  const sides = { left: [] as MindBlock[], right: [] as MindBlock[] };
+  for (const item of row(n)) {
+    const way = mindWay(item, n);
+    if (folded.includes(way)) continue;
+    if (way === 'up' || way === 'down' || seen.has(item.id)) return false;
+    seen.add(item.id);
+    sides[way].push(measure(item, way, 0));
+  }
+  // Mixed directions and a single tier use the existing layout.
+  if (outside || widths.length < 2) return false;
+
+  let offset = TIDY_COLUMN_GAP;
+  const offsets = widths.map((width) => {
+    const x = offset;
+    offset += width + TIDY_COLUMN_GAP;
+    return x;
+  });
+  const leftEdge = mindLeftEdge(mindRoot(n, get));
+  const place = (block: MindBlock, side: 'left' | 'right', center: number) => {
+    const { item, depth, kids, folded } = block;
+    const x = side === 'right' ? n.x + n.w + offsets[depth] : n.x - offsets[depth] - (leftEdge === 'left' ? widths[depth] : item.w);
+    const y = center - item.h / 2;
+    for (const child of folded) { child.x += x - item.x; child.y += y - item.y; }
+    Object.assign(item, { x, y });
+    let top = center - blocksHeight(kids, TIDY_CHILD_GAP) / 2;
+    for (const child of kids) {
+      place(child, side, top + child.height / 2);
+      top += child.height + TIDY_CHILD_GAP;
+    }
+  };
+
+  const paired = sides.left.length === sides.right.length;
+  const shared = paired ? sides.left.map((block, i) => Math.max(block.height, sides.right[i].height)) : undefined;
+  for (const side of ['left', 'right'] as const) {
+    const blocks = sides[side], heights = shared ?? blocks.map((block) => block.height);
+    const height = heights.reduce((sum, h) => sum + h, 0) + TIDY_BRANCH_GAP * Math.max(0, heights.length - 1);
+    let top = n.y + n.h / 2 - height / 2;
+    blocks.forEach((block, i) => {
+      place(block, side, top + heights[i] / 2);
+      top += heights[i] + TIDY_BRANCH_GAP;
+    });
+  }
+  return true;
+}
+
 /**
- * New places (by id) for "Авторасположение" on node `id`: everything growing from it laid out afresh
- * as a mind map lays it out, however it's been dragged about, level by level. Each way they grow, the
+ * New places (by id) for "Авторасположение". Horizontal trees use branch blocks. Other maps are
+ * laid out level by level. Each way they grow, the
  * nodes of a level go out from their parents the usual gap (off the furthest of their parents' level,
  * as a floor does), each parent's one after another the gap apart in the order they stand, those of
  * different parents (cousins) three times cousinGap apart; all of them centred as one on their
@@ -497,7 +650,8 @@ function layOut(n: Item, way: Way, all: Item[], block: (k: Item) => Item[]): voi
 export function tidyBranches(id: string, items: Item[]): Map<string, Point> {
   const { all, byId } = working(items);
   const n = byId.get(id);
-  if (!n) return new Map();
+  if (n?.type !== 'mind') return new Map();
+  if (tidyHorizontal(n, all, byId)) return moved(items, byId);
   // Each node keeps the way it grows from its parent (its side of it, under, over), as it was before.
   const ways = new Map(all.filter((k) => k.type === 'mind' && k.parent && byId.has(k.parent)).map((k) => [k.id, mindWay(k, byId.get(k.parent!)!)]));
   for (let level = [n], guard = 0; level.length && guard < 50; guard++) {
@@ -523,6 +677,7 @@ export function tidyBranches(id: string, items: Item[]): Map<string, Point> {
     }
     level = next;
   }
+  keepMindLeftAligned(n, all, byId);
   return moved(items, byId);
 }
 
@@ -631,6 +786,8 @@ export function moveBranch(id: string, to: string, items: Item[], toward: Toward
   const ways = new Map(all.filter((k) => k.type === 'mind' && k.parent && byId.has(k.parent)).map((k) => [k.id, mindWay(k, byId.get(k.parent!)!)]));
   spreadGroups(target, all, block, ways);
   clearCousins(target, way, all, byId);
+  keepMindLeftAligned(node, all, byId);
+  if (oldWay === 'left') keepMindLeftAligned(old, all, byId);
   const out = new Map<string, Point & { down?: boolean; up?: boolean }>();
   for (const i of items) {
     const n = byId.get(i.id)!, x = Math.round(n.x), y = Math.round(n.y);
@@ -696,12 +853,15 @@ export const BRANCH_STUB = 16;
 /** Its branches' lines' width (the ring's too). */
 export const BRANCH_W = 1.125 * 1.7;
 
-/** Where a node's branches growing `way` leave it: the middle of that side (a central topic's, its middle,
- *  under its card; with no card, that side's, its text not crossed). */
+/** Branches begin at the middle of their side, inset under the central topic when it has a card. */
 export function branchFrom(it: Item, way: Way): Point {
-  if (!it.parent && !it.mnb) return { x: it.x + it.w / 2, y: it.y + it.h / 2 };
-  if (upright(way)) return { x: it.x + it.w / 2, y: way === 'down' ? it.y + it.h : it.y };
-  return { x: way === 'right' ? it.x + it.w : it.x, y: it.y + it.h / 2 };
+  const balloon = !it.parent && !it.mnb;
+  if (upright(way)) {
+    const inset = balloon ? Math.min(12, it.h / 2) : 0;
+    return { x: it.x + it.w / 2, y: way === 'down' ? it.y + it.h - inset : it.y + inset };
+  }
+  const inset = balloon ? Math.min(24, it.w / 2) : 0;
+  return { x: way === 'right' ? it.x + it.w - inset : it.x + inset, y: it.y + it.h / 2 };
 }
 
 /** The ring folding a node's branches growing `way`: halfway along their straight start (a central
@@ -753,20 +913,17 @@ export function foldBadge(it: Item, way: Way, zoom: number, count: number, out =
 /** The connecting branch from a parent to a child: from the parent's facing side to the child's,
  *  leaving and arriving level (or, under or over it, upright). */
 export function branchCurve(parent: Item, child: Item, edges?: Map<string, number>): [Point, Point, Point, Point] {
-  // (A central topic's out of its middle, under it, its side with no card; another's on straight out of it
-  // a little first.)
-  const root = !parent.parent && !parent.mnb, stub = parent.parent ? BRANCH_STUB : 0;
-  if (child.down || child.up) {
-    const a = { x: parent.x + parent.w / 2, y: root ? parent.y + parent.h / 2 : child.up ? parent.y - stub : parent.y + parent.h + stub };
-    const b = { x: child.x + child.w / 2, y: child.up ? child.y + child.h : child.y };
+  // A descendant keeps a short straight stretch for the folding control.
+  const way = mindWay(child, parent), from = branchFrom(parent, way), stub = parent.parent ? BRANCH_STUB : 0;
+  if (way === 'up' || way === 'down') {
+    const a = { ...from, y: from.y + (way === 'up' ? -stub : stub) };
+    const b = { x: child.x + child.w / 2, y: way === 'up' ? child.y + child.h : child.y };
     const dy = (b.y - a.y) / 2;
     return [a, { x: a.x, y: a.y + dy }, { x: b.x, y: b.y - dy }, b];
   }
-  const side = mindSide(child, parent);
-  // (On the right out of its own edge, the sheaf at once; on the left into its row's edge, if given: see
-  // branchEdges.)
-  const a = { x: root ? parent.x + parent.w / 2 : side > 0 ? parent.x + parent.w + stub : parent.x - stub, y: parent.y + parent.h / 2 };
-  const b = { x: side > 0 ? child.x : edges?.get(child.id) ?? child.x + child.w, y: child.y + child.h / 2 };
+  // To the left, the curve arrives at the shared edge of the row (see branchEdges).
+  const a = { ...from, x: from.x + (way === 'right' ? stub : -stub) };
+  const b = { x: way === 'right' ? child.x : edges?.get(child.id) ?? child.x + child.w, y: child.y + child.h / 2 };
   const dx = (b.x - a.x) / 2;
   return [a, { x: a.x + dx, y: a.y }, { x: b.x - dx, y: b.y }, b];
 }
@@ -809,16 +966,4 @@ export function nearestFamily(id: string, items: Item[], way: Way = 'right'): st
     if (d < near) { near = d; best = p.id; }
   }
   return best;
-}
-
-/** Whether the branch from `parent` to `child` runs through the rectangle anywhere (tried at 24 points along it). */
-export function branchCrosses(parent: Item, child: Item, r: { x: number; y: number; w: number; h: number }): boolean {
-  const [a, b, c, d] = branchCurve(parent, child);
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24, u = 1 - t;
-    const x = u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x;
-    const y = u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y;
-    if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return true;
-  }
-  return false;
 }

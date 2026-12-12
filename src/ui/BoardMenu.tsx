@@ -1,3 +1,4 @@
+import { Switch } from './Switch';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useSubmenu } from './useSubmenu';
 import { Glyph } from './glyphs';
@@ -7,7 +8,7 @@ import { setLab, useLabs } from '../labs/labs';
 import { setCommentsHidden, useCommentsHidden } from '../labs/commentVisibility';
 import { setCustomize, useCustomize } from '../labs/customize';
 import { setRightPanel, useRightPanel } from '../labs/rightPanel';
-import { boardUrl, readShelf } from '../shelf/boards';
+import { boardUrl, nameOf, readShelf } from '../shelf/boards';
 import { navigate } from '../route';
 import { HintButton } from './HintButton';
 import { PanelIcon } from './PanelIcon';
@@ -16,78 +17,59 @@ import { presetMenuRows } from './panels/presetMenu';
 
 type DeletePreset = (id: string, anchor: DOMRect) => void;
 
-/**
- * The board's menu, opened from the button after its name (Figma "Mol / Menu right"): first the board
- * saved in a file and such a file loaded as a new board, then keeping the panels as they've been put (or putting them back as by default), then the profile and the
- * settings (not there yet), then for now the mockup's items as they are: a row can end in a switch (two states, flipped by a click) or an
- * arrow for a further level, and a line splits the groups. Icons come from the set (picked at
- * random for now). The first rows' text is a shade lighter, as in the mockup.
- */
-export function BoardMenu({ level = 0, onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onClearBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onSettings, dark = false, onDark }: {
-  level?: number; onShare?: () => void; onSave?: () => void; onFullReset?: (anchor: DOMRect) => void; onClearBoard?: () => void; onSaveBoardAs?: () => void; onLoadBoard?: () => void;
-  onApplyPreset?: (id: string) => void; onDeletePreset?: DeletePreset;
-  onImport?: () => void;
+type FileActions = {
+  onSaveBoardAs?: () => void; onLoadBoard?: () => void; onImport?: () => void;
   onExportPng?: () => void; onExportPdf?: () => void;
+};
+
+/** Each level keeps its own open row so moving into a submenu keeps its parents open. */
+function useBoardMenuRow() {
+  const { sub, hover, enter, page } = useSubmenu();
+  return (icon: ReactNode, label: string, { onClick, more, accent }: { onClick?: () => void; more?: ReactNode; accent?: boolean }) => {
+    const open = !!more && sub === label;
+    return (
+      <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
+        <button className={accent ? 'menu-row accent' : 'menu-row'} role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
+          onClick={more ? (e) => enter(label, e) : onClick}>
+          {typeof icon === 'string' ? <Glyph id={icon} className="menu-icon" /> : icon}
+          <span>{label}</span>
+          {more && <i className="menu-more" aria-hidden="true" />}
+        </button>
+        {open && page(more)}
+      </div>
+    );
+  };
+}
+
+export function BoardMenu({ onShare, onSave, onApplyPreset, onDeletePreset, onFullReset, onClearBoard, onSettings, dark = false, onDark, ...files }: FileActions & {
+  onShare?: () => void; onSave?: () => void; onFullReset?: (anchor: DOMRect) => void; onClearBoard?: () => void;
+  onApplyPreset?: (id: string) => void; onDeletePreset?: DeletePreset;
   onSettings?: () => void;
   dark?: boolean; onDark?: () => void;
 }) {
-  const [on, setOn] = useState(false), [on2, setOn2] = useState(false);
-  const labs = useLabs();
-  // A row with an arrow opens a further level beside it (the same menu again, or the one it brings)
-  // while the pointer is on it (or its menu); `sub` is that row's label.
-  const { sub, hover, enter, page } = useSubmenu();
-  // Icons: every row on the first level, none on the second, just the first row on the third (to
-  // try out a menu where rows without one line their text up with the row that has one).
-  let n = 0;
-  const iconed = (i: number) => level === 0 || (level === 2 && i === 0);
-  const anyIcon = level === 0 || level === 2;
-  // A further level opens to the right of its row, or to the left where the screen ends.
-  const ref = useRef<HTMLDivElement>(null);
-  const [leftward, setLeftward] = useState(false);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !level || leftward) return;
-    if (el.getBoundingClientRect().right > innerWidth - 8) setLeftward(true);
-  }, [level, leftward]);
-  const row = (icon: ReactNode, label: string, { end, onClick, light, more }: { end?: ReactNode; onClick?: () => void; light?: boolean; more?: boolean | ReactNode } = {}) => {
-    const withIcon = iconed(n++), open = !!more && sub === label;
-    return (
-    <div className="menu-item" onPointerEnter={() => hover(more ? label : null)}>
-      <button className={`menu-row ${light ? 'light' : ''} ${anyIcon && !withIcon ? 'indent' : ''}`} role="menuitem" aria-haspopup={!!more || undefined} aria-expanded={more ? open : undefined}
-        onClick={more ? (e) => enter(label, e) : onClick}>
-        {withIcon && (typeof icon === 'string' ? <Glyph id={icon} className="menu-icon" /> : icon)}
-        <span>{label}</span>
-        {end}
-      </button>
-      {open && page(more === true ? level < MAX_LEVEL && <BoardMenu level={level + 1} /> : more)}
-    </div>
-    );
-  };
-  const arrow = <i className="menu-more" aria-hidden="true" />;
+  const row = useBoardMenuRow();
   return (
-    <div ref={ref} className={`board-menu drill-menu ${level ? 'sub' : ''} ${leftward ? 'leftward' : ''} ${anyIcon ? '' : 'plain'}`} role="menu" data-nosort>
-      {level === 0 && <>
-        {row('share', 'Поделиться', { onClick: onShare })}
-        <div className="menu-line" />
-        {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
-        {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
-        {/* The boards opened here last. */}
-        {row('clock-l', 'Недавнее', { more: <Recent />, end: arrow })}
-        {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
-        <div className="menu-line" />
-        {row('upload', 'Импорт', { onClick: onImport })}
-        {row('cloud-download', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} />, end: arrow })}
-        <div className="menu-line" />
-        {row('apps', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} />, end: arrow })}
-        {row('settings-l', 'Настройки', { onClick: onSettings })}
-      </>}
-      {level === 0
-        ? null
-        : level > 0 && row('link-settings', 'Оглавление', { light: true, onClick: () => setOn(!on), end: <Switch on={on} /> })}
-      {level === 0
-        ? null
-        : level > 0 && row('change-order', 'Оглавление', { light: true, onClick: () => setOn2(!on2), end: <Switch on={on2} /> })}
+    <div className="board-menu drill-menu" role="menu" data-nosort>
+      {row('forward', 'Поделиться', { onClick: onShare, accent: true })}
+      <div className="menu-line" />
+      {row(<PanelIcon name="file-with-check-2" className="menu-icon" />, 'Файл', { more: <FileMenu {...files} /> })}
+      {row('template-task', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} /> })}
+      {row('service', 'Настройки', { onClick: onSettings })}
+      {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
+    </div>
+  );
+}
 
+function FileMenu({ onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf }: FileActions) {
+  const row = useBoardMenuRow();
+  const labs = useLabs();
+  return (
+    <div className="board-menu sub" role="menu" aria-label="Файл">
+      {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
+      {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
+      {row('clock-l', 'Недавнее', { more: <Recent /> })}
+      {row('import', 'Импорт', { onClick: onImport })}
+      {row('export', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} /> })}
     </div>
   );
 }
@@ -112,7 +94,7 @@ function InterfaceMenu({ onSave, onApplyPreset, onDeletePreset, onFullReset, dar
         <div className="menu-row has-hint" role="menuitem" tabIndex={0} onClick={() => setCustomize(!customize)}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCustomize(!customize); } }}>
           <span>Режим настройки меню</span>
-          <HintButton className="menu-setting-hint" text="Режим настройки меню позволяет перетаскивать иконки внутри панели и между левой и дополнительной панелями. Рекомендуем отключать этот режим после настройки, чтобы он не мешал комфортно работать." />
+          <HintButton className="menu-setting-hint" text={"Режим настройки меню позволяет перетаскивать иконки внутри панели и между левой и дополнительной панелями. Также вы можете изменять размеры и положение панелей.\n\nРекомендуем отключать этот режим после настройки, чтобы он не мешал комфортно работать."} />
           <Switch on={customize} />
         </div>
       </div>}
@@ -189,9 +171,9 @@ function PresetsMenu({ onSave, onApply, onDelete, onFullReset }: { onSave?: () =
       {presetMenuRows(presets, (id) => onApply?.(id), (id, anchor) => onDelete?.(id, anchor)).map((row) => (
         <div key={row.id} className={`menu-item preset-menu-item ${row.deletable ? 'deletable' : ''}`}>
           <button className={`menu-row task-check ${row.active ? 'on' : ''}`} role="menuitemradio" aria-checked={row.active} onClick={row.apply}>
-            <span>{row.label}</span><PanelIcon name="check-m" style={row.active ? undefined : { visibility: 'hidden' }} />
+            <span translate={row.deletable ? "no" : undefined}>{row.label}</span><PanelIcon name="check-m" style={row.active ? undefined : { visibility: 'hidden' }} />
           </button>
-          {row.remove && <button className="preset-delete" title="Удалить пресет" aria-label={`Удалить пресет «${row.label}»`}
+          {row.remove && <button className="preset-delete menu-delete" title="Удалить пресет" aria-label={`Удалить пресет «${row.label}»`}
             onClick={(event) => { event.stopPropagation(); row.remove?.(event.currentTarget.getBoundingClientRect()); }}><PanelIcon name="cross" /></button>}
         </div>
       ))}
@@ -205,11 +187,6 @@ function PresetsMenu({ onSave, onApply, onDelete, onFullReset }: { onSave?: () =
   );
 }
 
-/** How many levels deep menus open from rows with an arrow. */
-const MAX_LEVEL = 3;
-
-/** The switch at the end of a row (Figma "Check" and "Check 2"): a blue track with the knob right when on,
- *  grey with it left when off. */
 /** The boards last opened in this browser, the latest first, ten of them (not the one open). */
 const RECENT = 10;
 function Recent() {
@@ -222,7 +199,7 @@ function Recent() {
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Недавнее">
       {list.length ? list.map((b) => (
-        <div key={b.id} className="menu-item"><button className="menu-row" role="menuitem" onClick={() => open(b.id)}><span>{b.title || 'Без названия'}</span></button></div>
+        <div key={b.id} className="menu-item"><button className="menu-row" role="menuitem" onClick={() => open(b.id)}><span translate={b.title ? "no" : undefined}>{nameOf(b)}</span></button></div>
       )) : <div className="menu-item"><span className="menu-row light">Пока пусто</span></div>}
     </div>
   );
@@ -235,8 +212,4 @@ function ExportMenu({ png, pdf }: { png?: () => void; pdf?: () => void }) {
       {pdf && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={pdf}><span>Экспорт в PDF</span></button></div>}
     </div>
   );
-}
-
-export function Switch({ on }: { on: boolean }) {
-  return <span className={`menu-switch ${on ? 'on' : ''}`} role="switch" aria-checked={on}><i /></span>;
 }

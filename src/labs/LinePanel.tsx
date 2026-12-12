@@ -10,12 +10,12 @@ const STYLES: Array<[LinkStyle | undefined, PanelIconName, string]> = [
  * "Линии" (src/labs): the line tool's ways a line runs, beside the rail, opened by holding its button.
  * Picking one takes the tool with it: a line from any item to any other, dragged from one to the other.
  */
-export function LinePanel({ editor, tool, onPick }: { editor: Editor; tool: Tool; onPick: () => void }) {
+export function LinePanel({ editor, tool }: { editor: Editor; tool: Tool }) {
   return (
     <div className="draw-panel line-panel" role="toolbar" aria-label="Линии">
       {STYLES.map(([style, icon, label]) => (
         <button key={icon} className={`fb ${tool === 'link' && editor.linkStyle === style ? 'on' : ''}`} title={label} aria-label={label}
-          onClick={() => { editor.setLinkStyle(style); editor.setTool('link'); onPick(); }}>
+          onClick={() => { editor.setLinkStyle(style); editor.setTool('link'); }}>
           <PanelIcon name={icon} />
         </button>
       ))}

@@ -2,6 +2,26 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'home language menu marks the selected language separately from the hamburger'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(async () => !!await p.rect('.home-language-button'));
+    const open = async () => {
+      await p.click(await p.at('.home-language-button'));
+      await until(async () => !!await p.rect('.home-menu:not(.gone) [role=menuitemradio]'));
+    };
+    const checked = () => p.ev("document.querySelector('.home-menu:not(.gone) [aria-checked=true] span')?.lang");
+    await p.click(await p.at('.home-menu-button'));
+    expect(await p.ev("document.querySelector('.home-menu:not(.gone)').innerText.includes('Язык')"), 'language removed from main menu').toBe(false);
+    await open();
+    expect(await checked(), 'Russian selected').toBe('ru');
+    await p.click(await p.at('.home-menu:not(.gone) [lang=en]'));
+    await until(async () => await p.ev("document.documentElement.lang === 'en'"));
+    await open();
+    expect(await checked(), 'English selected').toBe('en');
+    await p.click(await p.at('.home-menu:not(.gone) [lang=ru]'));
+    await until(async () => await p.ev("document.documentElement.lang === 'ru'"));
+  },
+
   async 'touch opens home help even when focus leaves a menu button before click'(p) {
     await p.click(await p.at('.topbar .logo'));
     await sleep(500);

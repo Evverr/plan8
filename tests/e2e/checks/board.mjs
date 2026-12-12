@@ -582,7 +582,7 @@ export const checks = {
   async '"Сохранить как…" in the menu saves it in a file, which "Загрузить доску" opens as a new board just like it'(p) {
     await put(p, `const a = e.newItem('sticky', X, Y, { text: 'Купить молоко' }), c = e.newItem('sticky', X + 260, Y, { text: 'Позвонить Ёжику' }); b.add(a); b.add(c);`);
     await p.ev(`planx.board.setTitle('Доска для файла'); window.saved = null; window.showSaveFilePicker = undefined; URL.createObjectURL = (b) => { window.saved = b; return 'blob:x'; }`);
-    await p.menu('Сохранить как…');
+    await p.menu('Файл', 'Сохранить как…');
     await sleep(200);
     expect(await p.ev(`(async () => new TextDecoder().decode(new Uint8Array(await window.saved.arrayBuffer()).subarray(0, 8)))()`), 'a board file').toBe('PLANPLNT');
     const was = await p.ev('location.search');
@@ -605,7 +605,7 @@ export const checks = {
           close: async () => { window.closedFile = true; },
         }) };
       }; void 0`);
-    await p.menu('Сохранить как…');
+    await p.menu('Файл', 'Сохранить как…');
     expect(await p.ev('window.named'), 'suggested file').toBe('План.plnt');
     expect(await p.ev('window.bytes > 0 && window.closedFile'), 'written and closed').toBe(true);
     expect(await p.ev('planx.board.title'), 'original title').toBe('План');
@@ -618,7 +618,8 @@ export const checks = {
     await p.ev(`planx.editor.setSelection(${JSON.stringify(ids)})`);
     const a = await p.at('.tools [data-key="oval"]');
     await p.mouse('mouseMoved', ...a); await p.mouse('mousePressed', ...a); await sleep(400); await p.mouse('mouseReleased', ...a); await sleep(200);
-    expect(await p.ev(`document.querySelectorAll('.shape-panel > [data-key]').length`), 'eleven shapes').toBe(11);
+    const tools = await p.ev(`[...document.querySelectorAll('.shape-panel .shape-choices [data-key]')].map(el => el.dataset.key)`);
+    expect(tools.join(','), 'twelve shapes followed by the line tool').toBe('rect,ellipse,cloud,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,arrow,cross,nib');
     await p.click(await p.at('.shape-panel button[aria-label="Настройки фигур"]'));
     await p.ev(`(() => { const i = document.querySelector('.shape-menu input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '12'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     expect(await p.ev(`planx.board.list().map((i) => i.rad).join()`), 'the selected rounder').toBe('12,12');
@@ -930,20 +931,20 @@ export const checks = {
       const r = await p.ev(`(() => { const r = planx.board.get('r'); return [r.x, r.y, r.x + r.w, r.y + r.h].join(); })()`);
       expect(r, `${type}: left and top out, right and bottom where they were`).toBe('260,270,500,420');
     }
-    // The top left corner: both back, the bottom right where it was; with Alt, from the middle.
+    // The top right corner: up and right, the bottom left where it was; with Alt, from the middle.
     await p.ev(`(() => { const e = planx.editor, b = planx.board; b.replaceAll([], []); b.add(e.newItem('rect', 300, 300, { id: 'r', w: 200, h: 120 })); e.setSelection(['r']); })()`);
     await sleep(150);
     const sc = (x, y) => p.ev(`(() => { const s = planx.editor.toScreen({ x: ${'X'}, y: ${'Y'} }); return [s.x, s.y]; })()`.replace('X', x).replace('Y', y));
-    await p.drag(await sc(298, 298), await sc(278, 268));
-    expect(await p.ev(`(() => { const r = planx.board.get('r'); return [r.x, r.y, r.x + r.w, r.y + r.h].join(); })()`), 'by the top left corner').toBe('280,270,500,420');
+    await p.drag(await sc(502, 298), await sc(522, 268));
+    expect(await p.ev(`(() => { const r = planx.board.get('r'); return [r.x, r.y, r.x + r.w, r.y + r.h].join(); })()`), 'by the top right corner').toBe('300,270,520,420');
     await p.cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Alt', code: 'AltLeft', modifiers: 1 });
-    const [hx, hy] = await sc(503, 423);
+    const [hx, hy] = await sc(523, 423);
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx, y: hy, modifiers: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: hx, y: hy, button: 'left', buttons: 1, clickCount: 1, modifiers: 1 });
     for (let i = 1; i <= 5; i++) await p.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hx + 2 * i, y: hy + 2 * i, button: 'left', buttons: 1, modifiers: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hx + 10, y: hy + 10, button: 'left', buttons: 0, clickCount: 1, modifiers: 1 });
     await p.cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft' });
-    expect(await p.ev(`(() => { const r = planx.board.get('r'); return [r.x, r.y, r.x + r.w, r.y + r.h].join(); })()`), 'with Alt, from the middle').toBe('270,260,510,430');
+    expect(await p.ev(`(() => { const r = planx.board.get('r'); return [r.x, r.y, r.x + r.w, r.y + r.h].join(); })()`), 'with Alt, from the middle').toBe('290,260,530,430');
   },
 
   async 'Ctrl+↑ and Ctrl+↓ take what is picked a layer up or down'(p) {
@@ -1177,7 +1178,7 @@ export const checks = {
     expect(await p.ev(`planx.board.list().filter((i) => i.pt).length + ' ' + planx.board.linkList().length`), 'gone with its line').toBe('0 0');
   },
 
-  async '"Текст рамкой": the text tool dragged makes a text the box\'s size, its lines wrapping in it, what doesn\'t fit past it; stretched both ways; a click as before'(p) {
+  async '"Текст рамкой": the text tool dragged makes a text the box\'s size, its lines wrapping in it, what doesn\'t fit past it; stretched both ways; a click makes auto-width text'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); e.setTool('text'); })()`);
     const a = await p.ev(`(() => { const r = planx.editor.canvas.getBoundingClientRect(), s = planx.editor.toScreen({ x: 400, y: 300 }); return [r.left + s.x, r.top + s.y]; })()`);
     await p.drag(a, [a[0] + 380, a[1] + 120]);
@@ -1205,15 +1206,26 @@ export const checks = {
     await p.ev(`planx.editor.setTool('text')`);
     await p.click([a[0], a[1] + 400]);
     await sleep(200);
-    expect(await p.ev(`planx.board.list().filter((i) => i.type === 'text').pop().w`), 'a click: as wide as ever').toBe(260);
+    const free = () => p.ev(`planx.board.list().find(i => i.type === 'text' && i.id !== '${id}')`);
+    const empty = await free();
+    expect(empty.autoWidth, 'a click makes free text').toBe(true);
+    expect(empty.w, 'minimum width before typing').toBe(24);
+    await p.cdp('Input.insertText', { text: 'Строка' });
+    await sleep(100);
+    const short = await free();
+    await p.cdp('Input.insertText', { text: ' без рамки растёт по мере набора текста' });
+    await p.escape();
+    const typed = await free();
+    expect(typed.w > 260, 'the line grows past the old fixed width').toBe(true);
+    expect(typed.h, 'still one line').toBe(short.h);
   },
 
   async 'the board menu\'s «Недавнее»: the ten boards opened here last, not this one; a press opens one'(p) {
     await p.ev(`(async () => { const s = await import('/src/shelf/boards.ts'); const now = Date.now(); s.writeShelf([...Array(12).keys()].map((i) => s.newEntry('b' + i, { title: 'Доска ' + i, opened: now - i * 1000 }, now))); })()`);
-    await p.click(await p.at('.topbar button[aria-label="Меню"]'));
-    await sleep(300);
-    const row = await p.ev(`(() => { const r = [...document.querySelectorAll('.board-menu .menu-row')].find((b) => b.textContent.includes('Недавнее')).getBoundingClientRect(); return [r.x + 40, r.y + r.height / 2]; })()`);
-    await p.mouse('mouseMoved', ...row);
+    await p.submenu('Файл');
+    expect(await p.ev(`[...document.querySelectorAll('.board-menu[aria-label="Файл"] > .menu-item > .menu-row')].map(b => b.textContent).join(',')`), 'file actions')
+      .toBe('Сохранить как…,Загрузить доску,Недавнее,Импорт,Экспорт');
+    await p.mouse('mouseMoved', ...await p.row('Недавнее'));
     await sleep(300);
     expect(await p.ev(`[...document.querySelectorAll('.board-menu[aria-label="Недавнее"] .menu-row')].map((b) => b.textContent).join(',')`), 'ten, the latest first')
       .toBe([...Array(10).keys()].map((i) => `Доска ${i}`).join(','));
@@ -1532,8 +1544,11 @@ export const checks = {
     await sleep(300);
     await p.ev(`[...document.querySelectorAll('.pick-tabs button')].find((b) => b.textContent === 'Стикеры').click()`);
     await sleep(200);
-    expect(await p.ev(`[...document.querySelectorAll('.doodle-grid')].map((g) => g.children.length).join()`), 'fifteen of them, fourteen badges under them, four characters').toBe('15,14,4');
-    await p.click(await p.at('.doodle-grid button'));
+    expect(await p.ev(`[...document.querySelectorAll('.doodle-grid')].map(g => g.dataset.set + ':' + g.children.length).join()`), 'seven sticker sets in display order')
+      .toBe('cat:10,capybara:10,bright:27,doodle:15,objects:10,volume:14,people:4');
+    const love = '.doodle-grid[data-set="doodle"] button[aria-label="Любовь"]';
+    await p.ev(`document.querySelector('${love}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(love));
     await sleep(300);
     const it = await p.ev(`(() => { const i = planx.board.list().find((x) => x.doodle); return i && i.type + ' ' + i.doodle; })()`);
     expect(it, 'a picture of that sticker').toBe('image 01-love');

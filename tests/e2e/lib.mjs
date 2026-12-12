@@ -191,11 +191,28 @@ async function openPage() {
       if (!r) throw new Error(`no ${q} on screen`);
       return { top: [r.l + r.w / 2, r.t + 3], bottom: [r.l + r.w / 2, r.b - 3], left: [r.l + 3, r.t + r.h / 2], right: [r.r - 3, r.t + r.h / 2] }[side];
     },
-    /** Drags a panel's edge by (dx, dy), after resting on it till it can be taken hold of. */
+    /** Measure panel edges only once the board's entrance animations have settled. */
+    async waitForPanels() {
+      await p.ev(`Promise.all([...document.querySelectorAll('.topbar, .zoom.bar, .tools')]
+        .flatMap(panel => panel.getAnimations())
+        .filter(a => a.effect.getComputedTiming().iterations !== Infinity)
+        .map(a => a.finished)).then(() => true)`);
+    },
+    async customize(on) {
+      return p.ev(`(async () => {
+        const mode = await import('/src/labs/customize.ts');
+        const was = mode.customizeOn();
+        if (${on}) (await import('/src/labs/labs.ts')).setLab('customize', true);
+        mode.setCustomize(${on});
+        return was;
+      })()`);
+    },
     async dragEdge(q, side, dx, dy) {
-      const a = await p.edge(q, side);
-      await p.mouse('mouseMoved', a[0] + (side === 'left' ? 30 : side === 'right' ? -30 : 0), a[1] + (side === 'top' ? 30 : side === 'bottom' ? -30 : 0));
-      await p.drag(a, [a[0] + dx, a[1] + dy], { rest: 650 });
+      const was = await p.customize(true);
+      try {
+        const a = await p.edge(q, side);
+        await p.drag(a, [a[0] + dx, a[1] + dy]);
+      } finally { await p.customize(was); }
     },
     /** How many buttons the rail shows, and whether it has its "more" button. */
     rail: () => p.ev(`({ n: document.querySelectorAll('.tools:not(.labs-rail) > [data-key]').length, more: !!document.querySelector('.tools:not(.labs-rail) > button[aria-label="Ещё"]') })`),

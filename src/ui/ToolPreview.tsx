@@ -2,7 +2,7 @@ import type { Tool } from '../editor/editor';
 import { CODE_BAND, CODE_NEW, CODE_RAD } from '../labs/codeBlock';
 import { isPoly } from '../editor/tools';
 import { polyPoints } from '../canvas/geometry';
-import { DEFAULTS, FILLS, type Item, type PolyShape } from '../model/types';
+import { specialShapeSize, DEFAULTS, FILLS, type Item, type PolyShape } from '../model/types';
 import { colsOf, newTable, rowsOf } from '../model/table';
 
 /** Longest side of a preview on screen: what it makes at the current zoom, but never bigger than this. */
@@ -16,7 +16,7 @@ export function ToolPreview({ tool, zoom }: { tool: Tool; zoom: number }) {
     return <span className="tp-code" style={{ width: CODE_NEW.w * k, height: CODE_NEW.h * k, borderRadius: CODE_RAD * k, borderTopWidth: CODE_BAND * k }} />;
   }
   const type = isPoly(tool) ? 'polygon' : tool;
-  const d = DEFAULTS[type as Item['type']] as Partial<Item> | undefined;
+  const d: Partial<Item> | undefined = type === 'polygon' ? { ...DEFAULTS.polygon, ...specialShapeSize(tool) } : DEFAULTS[type as Item['type']];
   if (!d || !['sticky', 'text', 'task', 'table', 'frame', 'rect', 'ellipse', 'polygon', 'mind'].includes(type)) return null;
   const k = Math.min(zoom, MAX_PX / Math.max(d.w!, d.h!)), w = d.w! * k, h = d.h! * k;
   switch (type) {

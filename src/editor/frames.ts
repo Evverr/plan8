@@ -1,4 +1,5 @@
 import type { Board } from '../model/board';
+import { mindJoints } from '../model/mindLinks';
 import type { Item, Link } from '../model/types';
 import type { Point, Rect } from '../canvas/geometry';
 import { FRAME_LABEL, center, fromLocal, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
@@ -103,10 +104,33 @@ export function pileParents(board: Board, items: Item[]): Map<string, string> {
   return out;
 }
 
+export const floatsAbove = (it: Item) => it.floatAbove ?? !!it.doodle;
+export const stackLayer = (it: Item) => it.ly ?? 'base';
+
+// Keep the slots assigned to each layer and to expanded tasks. Within a layer,
+// float doodles above ordinary siblings, preserving their relative z order.
+function floatDoodles(items: Item[]): Item[] {
+  if (!items.some(floatsAbove)) return items;
+  const groups = new Map<string, number[]>(), out = [...items];
+  items.forEach((it, i) => {
+    if (it.type === 'task' && it.tv) return;
+    const key = stackLayer(it);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(i);
+  });
+  for (const slots of groups.values()) {
+    let next = 0;
+    for (const floating of [false, true]) {
+      for (const i of slots) if (floatsAbove(items[i]) === floating) out[slots[next++]] = items[i];
+    }
+  }
+  return out;
+}
+
 /** The items as piles are drawn (and picked, from the top): each frame, kanban or timeline with all its pile
  *  right over it, together where the lowest of it is among the rest (see pileParents). */
 export function pileOrder(board: Board, items: Item[], parents = pileParents(board, items)): Item[] {
-  if (!parents.size) return items;
+  if (!parents.size) return floatDoodles(items);
   const kids = new Map<string | null, Item[]>(), rank = new Map(items.map((it, i) => [it.id, i])), memo = new Map<string, number>();
   for (const it of items) { const p = parents.get(it.id) ?? null; kids.set(p, [...(kids.get(p) ?? []), it]); }
   const place = (it: Item): number => {
@@ -114,7 +138,7 @@ export function pileOrder(board: Board, items: Item[], parents = pileParents(boa
     return memo.get(it.id)!;
   };
   const out: Item[] = [];
-  const put = (list: Item[]) => [...list].sort((a, b) => place(a) - place(b) || rank.get(a.id)! - rank.get(b.id)!).forEach((it) => { out.push(it); put(kids.get(it.id) ?? []); });
+  const put = (list: Item[]) => floatDoodles([...list].sort((a, b) => place(a) - place(b) || rank.get(a.id)! - rank.get(b.id)!)).forEach((it) => { out.push(it); put(kids.get(it.id) ?? []); });
   put(kids.get(null) ?? []);
   return out;
 }
@@ -158,6 +182,10 @@ export function carried(board: Board, sel: Item[], items: Item[]): Map<string, P
     const i = board.get(id);
     if (i) orig.set(id, { x: i.x, y: i.y });
   }
+  for (const id of mindJoints(board.linkList(), new Set(orig.keys()))) {
+    const i = board.get(id);
+    if (i) orig.set(id, { x: i.x, y: i.y });
+  }
   return orig;
 }
 
@@ -184,7 +212,12 @@ export function unseen(it: Item): boolean {
  *  away with what they hold. */
 export function hiddenIn(board: Board, items: Item[]): Set<string> {
   const out = new Set<string>();
-  for (const f of items) for (const id of hiddenBy(board, f, items)) out.add(id);
+  for (const f of items) {
+    // The component layout keeps a 10px minimum text box. Hide that last sliver beside the emoji.
+    if (f.type === 'text' && f.w <= 10 && f.host && board.get(f.host)?.objectLayout?.frame.cardTemplate) out.add(f.id);
+    if (f.type === 'emoji' && f.host && board.get(f.host)?.hideCardEmoji) out.add(f.id);
+    for (const id of hiddenBy(board, f, items)) out.add(id);
+  }
   return out;
 }
 
@@ -194,7 +227,8 @@ export function hiddenIn(board: Board, items: Item[]): Set<string> {
  * to the folded node, and one with both ends hidden in the same place isn't seen at all.
  */
 export function linksIn(board: Board, items: Item[], hidden: Set<string>): Link[] {
-  const links = board.linkList();
+  const links = board.linkList().filter((l) => !l.mind ||
+    (!hidden.has(l.from) && !hidden.has(l.to) && !hidden.has(l.mind) && !hidden.has(board.get(l.mind)?.parent ?? '')));
   if (!hidden.size) return links;
   const stand = new Map<string, string>();
   for (const f of items) {

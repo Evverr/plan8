@@ -34,11 +34,15 @@ export function swapPatch(it: Item, kind: SwapKind, id: string): Partial<Item> {
   if (kind === 'doodle') return { doodle: id };
   const t = id as Tool;
   const p: Partial<Item> = isPoly(t) ? { type: 'polygon', shape: t } : { type: t as Item['type'], shape: undefined };
+  if (t !== it.shape) p.corners = undefined;
   // Out of an ellipse, corners come rounded as new shapes do.
   if (t !== 'ellipse' && it.rad === undefined) p.rad = shapeStyle().rad;
   return p;
 }
 
-export function openSwap(id: string): void {
+// Single-item events retain their string payload for double-click and header listeners.
+export interface SwapBatch { ids: string[]; anchor: DOMRect }
+
+export function openSwap(id: string | SwapBatch): void {
   window.dispatchEvent(new CustomEvent(SWAP_EVENT, { detail: id }));
 }

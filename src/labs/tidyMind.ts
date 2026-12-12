@@ -2,7 +2,8 @@ import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { drawGapHandle, gapReach } from './gapPill';
-import { descendants, mindWay, upright, type Way } from '../model/mind';
+import { moveMindInserts } from './linkJoint';
+import { descendants, mindLeftEdge, mindRoot, mindWay, upright, type Way } from '../model/mind';
 
 /**
  * "Авторасположение" on a mind map node (src/labs): pressed, the node's branches are laid out and handles
@@ -125,7 +126,10 @@ function apply(ed: Editor): void {
   if (!n) return;
   const next = new Map<string, Point>();
   for (const w of ways(ed)) applyWay(ed, n, w, next);
-  ed.board.transact(() => next.forEach((pt, id) => ed.board.update(id, pt)));
+  ed.board.transact(() => {
+    moveMindInserts(ed, next);
+    next.forEach((pt, id) => ed.board.update(id, pt));
+  });
   mt.at = relative(ed, mt.id);
 }
 
@@ -136,6 +140,7 @@ function applyWay(ed: Editor, n: Item, w: Way, next: Map<string, Point>): void {
   const forth = way === 'right' || way === 'down';
   const base = (i: Item) => { const b = mt!.base.get(i.id); return b ? { ...i, x: n.x + b.x, y: n.y + b.y } : i; };
   const placed = (i: Item) => ({ ...base(i), ...next.get(i.id) });
+  const leftEdge = way === 'left' ? mindLeftEdge(mindRoot(n, (id) => ed.board.get(id))) : undefined;
   rows.forEach((row, level) => {
     const ky = stretch(st.ky, level), kx = stretch(st.kx, level);
     const b = row.map(base).sort((p, q) => p[along] - q[along]);
@@ -146,7 +151,17 @@ function applyWay(ed: Editor, n: Item, w: Way, next: Map<string, Point>): void {
     const gapTo = (g: number) => (ky < 1 ? Math.max(Math.min(MIN_GAP, g), g * ky) : g * ky);
     for (let i = 1; i < b.length; i++) pos.push(pos[i - 1] + b[i - 1][size] + gapTo(b[i][along] - b[i - 1][along] - b[i - 1][size]));
     const shift = (lo + hi) / 2 - (pos[0] + pos[b.length - 1] + b[b.length - 1][size]) / 2;
+    const before = level ? rows[level - 1] : [n];
+    const columnRight = leftEdge
+      ? Math.min(...before.map((k) => placed(k).x))
+        - (Math.min(...before.map((k) => base(k).x)) - Math.max(...b.map((k) => k.x + k.w))) * kx
+      : undefined;
+    const columnWidth = leftEdge === 'left' ? Math.max(...b.map((k) => k.w)) : undefined;
     b.forEach((k, i) => {
+      if (columnRight !== undefined) {
+        next.set(k.id, { x: Math.round(columnRight - (columnWidth ?? k.w)), y: Math.round(pos[i] + shift) });
+        return;
+      }
       // Out: its gap from its parent times kx, from where its parent is now.
       const p = placed(ed.board.get(k.parent!)!), bp = base(ed.board.get(k.parent!)!);
       // (On the left, by their left edges: measured by the widest of its parent's, see model/mind.ts.)
@@ -177,7 +192,9 @@ function linesOf(ed: Editor, w: Way): Line[] {
   if (!n || !lv) return [];
   const { way, rows } = lv, up = upright(way), along = up ? 'x' : 'y', size = up ? 'w' : 'h', out = up ? 'y' : 'x', deep = up ? 'h' : 'w';
   const forth = way === 'right' || way === 'down', res: Line[] = [];
-  const LINE = Math.max(24, ...rows.map((row) => (row.reduce((t, k) => t + k[size], 0) + (row.length - 1) * 16) / 4));
+  const baseAlong = (k: Item) => mt!.base.get(k.id)?.[along] ?? k[along];
+  const LINE = Math.max(24, ...rows.map((row) =>
+    (Math.max(...row.map((k) => baseAlong(k) + k[size])) - Math.min(...row.map(baseAlong))) / 4));
   // Where the line across the gap out to a level stands.
   const gapLine = (level: number) => {
     const before = level ? rows[level - 1] : [n], row = rows[level];

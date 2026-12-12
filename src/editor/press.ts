@@ -17,7 +17,7 @@ import { marginSide } from '../labs/pageSwipe';
 import { offPad } from '../labs/stickyPad';
 import { paraAt, setPara } from '../model/textLinks';
 import { toggleAudio } from '../canvas/audio';
-import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, frameButtonUnder, offComponent, sideAt, linkEndAt, onHandle, onInstanceGlyph, onRotate, onTopLeft, onBottomLeft, plusAt, rootPlusAt, ringAt, tickAt, pickedUnder } from './hover';
+import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, frameButtonUnder, offComponent, sideAt, linkEndAt, onHandle, onInstanceGlyph, onRotate, onTopRight, onTopLeft, onBottomLeft, plusAt, rootPlusAt, ringAt, tickAt, pickedUnder } from './hover';
 import { grabbableLine } from './tables';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
@@ -29,29 +29,10 @@ import { nodeEditing, penGripAt, pressPenGrip, pressNode } from '../labs/paths';
 import { swapKind } from '../labs/swap';
 import { linkPartAt, openLink } from '../labs/textLink';
 import { pickLineObject } from '../labs/linkJoint';
-import { startComment } from '../labs/comments';
+import { commentTarget, startComment } from '../labs/comments';
 
 function startTransform(ed: Editor, e: PointerEvent, w: { x: number; y: number }, single: Item | null | undefined, items: Item[]) {
   const board = ed.board;
-  // A side stretches it one way only (see sideAt).
-  const side = single && !isLocked(single) ? sideAt(ed, single, w) : null;
-  const topLeft = single && !isLocked(single) && !side && onTopLeft(ed, single, w);
-  const bottomLeft = single && !isLocked(single) && !side && !topLeft && onBottomLeft(ed, single, w);
-  const resizeHandle = single && !isLocked(single) && onHandle(ed, single, w);
-  if (single && !isLocked(single) && !ed.linesOnly(single) && (side || topLeft || bottomLeft || resizeHandle)) {
-    board.beginGesture();
-    // A component stretched by hand gets room of its own, its frame first as it's seen: round what it holds.
-    if (single.comp && !single.air) ed.reframeComponent(single.id, instanceBounds(single, items), true);
-    const orig = board.get(single.id) ?? single;
-    // A timeline by its right side or corner with Cmd: its step («Масштаб таймлайна», src/labs), what's on it as it is now.
-    const scale = single.tl && labOn('tlScale') && (e.metaKey || e.ctrlKey) && (side === 'w' || (!side && !topLeft && !bottomLeft))
-      ? (single.members ?? []).map((m) => board.get(m)).filter((i): i is Item => !!i).map((i) => ({ ...i })) : undefined;
-    // A folded frame is a fixed-height bar: its corner changes only its width, like a closed task.
-    const only = side ?? (topLeft ? 'tl' : bottomLeft ? 'bl' : single.type === 'frame' && single.fold ? 'w' : undefined);
-    ed.gesture = { type: 'resize', id: single.id, start: w, orig: { ...orig }, box: single.inst ? instanceBounds(single, items) : undefined, only, scale };
-    ed.setMoving(true);
-    return true;
-  }
   if (single && !isLocked(single) && onRotate(ed, single, w)) {
     board.beginGesture();
     const c = center(single);
@@ -62,6 +43,25 @@ function startTransform(ed: Editor, e: PointerEvent, w: { x: number; y: number }
       type: 'rotate', id: single.id, c, a0: Math.atan2(w.y - c.y, w.x - c.x), rot0: single.rot ?? 0,
       held: held.map((id) => board.get(id)!).map((i) => ({ id: i.id, c: center(i), rot0: i.rot ?? 0 })),
     };
+    ed.setMoving(true);
+    return true;
+  }
+  // A side stretches it one way only (see sideAt).
+  const side = single && !isLocked(single) ? sideAt(ed, single, w) : null;
+  const topLeft = single && !isLocked(single) && !side && onTopLeft(ed, single, w);
+  const bottomLeft = single && !isLocked(single) && !side && !topLeft && onBottomLeft(ed, single, w);
+  const topRight = single && !isLocked(single) && onTopRight(ed, single, w);
+  if (single && !isLocked(single) && !ed.linesOnly(single) && (side || topLeft || bottomLeft || topRight || onHandle(ed, single, w))) {
+    board.beginGesture();
+    // A component stretched by hand gets room of its own, its frame first as it's seen: round what it holds.
+    if (single.comp && !single.air) ed.reframeComponent(single.id, instanceBounds(single, items), true);
+    const orig = board.get(single.id) ?? single;
+    // A timeline by its right side or corner with Cmd: its step («Масштаб таймлайна», src/labs), what's on it as it is now.
+    const scale = single.tl && labOn('tlScale') && (e.metaKey || e.ctrlKey) && (side === 'w' || (!side && !topLeft && !bottomLeft))
+      ? (single.members ?? []).map((m) => board.get(m)).filter((i): i is Item => !!i).map((i) => ({ ...i })) : undefined;
+    // A folded frame is a fixed-height bar: its corner changes only its width, like a closed task.
+    const only = side ?? (topLeft ? 'tl' : bottomLeft ? 'bl' : single.type === 'frame' && single.fold ? 'w' : topRight ? 'tr' : undefined);
+    ed.gesture = { type: 'resize', id: single.id, start: w, orig: { ...orig }, box: single.inst ? instanceBounds(single, items) : undefined, only, scale };
     ed.setMoving(true);
     return true;
   }
@@ -188,7 +188,9 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   const title = ctx && frameTitleAt(ctx, ed.shown(), w, ed.cam.z);
   // Inside the frame the plaque can overlap content and resize handles. Keep
   // dragging available, and rename only on release after a double press.
-  if (title && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
+  const titleCorner = title && ed.selection.size === 1 && ed.selection.has(title.id) && !isLocked(title)
+    && (onRotate(ed, title, w) || onTopRight(ed, title, w));
+  if (title && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const now = performance.now();
     const dbl = ed.lastTap.id === title.id && (now - ed.lastTap.t < 380 || e.detail >= 2);
     ed.lastTap = { id: title.id, t: now };
@@ -238,6 +240,11 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   // First pick the instance; the next press enters it, without depending on double-click timing.
   // With a child picked, its siblings can be picked directly too. Shift keeps group selection, and
   // Alt the whole instance, to drag a copy of it.
+  // A card stays selected as a whole. Double-click targets are resolved on release.
+  if (hit?.host) {
+    const card = board.get(hit.host);
+    if (card && ed.cardParts(card)) hit = card;
+  }
   const inside = !!hit?.host && !e.shiftKey && !e.altKey && ed.selection.size === 1
     && (ed.selection.has(hit.host) || board.get([...ed.selection][0])?.host === hit.host);
   const entering = inside && !!hit && !ed.selection.has(hit.id);
@@ -281,7 +288,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   // Check before empty-space panning: the base of a branch lies outside the node.
   const touchRing = ed.byFinger && ed.tool === 'select' && !ed.editingId
     && (hit?.type !== 'mind' || previousRing) ? ringAt(ed, w) : null;
-  const onControl = !!touchRing || (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
+  const onControl = !!touchRing || (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
     // A permanently visible root plus also takes a tap before empty-space panning.
     || (!hit && ed.byFinger && !!rootPlusAt(ed, w))
     || !!foldBadgeAt(ed, w) || !!tickAt(ed, w);
@@ -333,6 +340,9 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   }
 
   switch (ed.tool) {
+    case 'lasso':
+      ed.gesture = { type: 'lasso', points: [w] };
+      return;
     case 'sticky':
     case 'pad':
     case 'text':
@@ -352,6 +362,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     case 'ellipse':
     case 'triangle':
     case 'rhombus':
+    case 'cloud':
     case 'pentagon':
     case 'star':
     case 'hexagon':
@@ -370,8 +381,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     }
     // "Комментарии" (src/labs): a new comment where pressed, on what's there.
     case 'comment':
-      startComment(w, hit ?? undefined);
-      ed.setTool('select');
+      startComment(w, commentTarget(ed, w));
       return;
     case 'link': {
       // From the dot pressed of the item showing them (see lineToolHover), or from the item pressed.
@@ -524,6 +534,10 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   const head = e.button === 0 && !e.shiftKey && labOn('kanban') ? headerAt(ed.board.list(), w) : null;
   if (head) {
     if (head.part === 'add') { addStage(ed.board, head.f); return; }
+    if (typeof head.part === 'object' && 'addTask' in head.part) {
+      if (!hit || hit.id === head.f.id) ed.gesture = { type: 'newCard', id: head.f.id, column: head.part.addTask };
+      return;
+    }
     // A stage's pill: dragged along the header, its column goes with it; let go where pressed, its menu.
     if (head.part !== 'head') { ed.gesture = { type: 'stageDrag', id: head.f.id, i: head.part.stage, start: w, moved: false }; return; }
     // Elsewhere on the header, the whole kanban's dragged (picked by this press, as anything dragged off:
@@ -602,10 +616,10 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
       ed.setSelection([link.id]);
       // Dragged by its line ("Линии", src/labs), it's led to another item as by its head.
       // The end it's led by: that of the half it's taken by.
-      if (labOn('lineTool')) ed.gesture = { type: 'relink', id: link.id, from: w, to: w, target: null, body: true, start: inFirstHalf(ed, link, w) };
+      if (!link.mind && labOn('lineTool')) ed.gesture = { type: 'relink', id: link.id, from: w, to: w, target: null, body: true, start: inFirstHalf(ed, link, w) };
     }
     return;
   }
   if (!e.shiftKey) ed.setSelection([]);
-  ed.gesture = { type: 'marquee', start: w, base: new Set(ed.selection), rect: null };
+  ed.gesture = { type: 'marquee', start: w, base: new Set(ed.selection), basePins: ed.selectedComments, rect: null };
 }

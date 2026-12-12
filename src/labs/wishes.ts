@@ -14,12 +14,12 @@ import { REACTIONS } from './overlays';
  * reacting at once both count. The first, the like, is in `likes` (as the likes of before); the others in
  * `rx`, by emoji. Hidden (`hid`), it's shown faintly.
  */
-export interface Wish { id: string; text: string; at: number; by: string; likes: number; rx: Array<{ emoji: string; n: number; mine: boolean }>; hidden: boolean }
+export interface Wish { category?: string; id: string; text: string; at: number; by: string; likes: number; rx: Array<{ emoji: string; n: number; mine: boolean }>; hidden: boolean }
 export type WishSort = 'likes' | 'new';
 export interface WishFeed {
   subscribe(fn: () => void): () => void;
   list(sort: WishSort): Wish[];
-  add(text: string): void;
+  add(text: string, category?: string): void;
   react(id: string, emoji: string): void;
   remove(id: string): void;
   hide(id: string): void;
@@ -63,18 +63,24 @@ export class Wishes implements WishFeed {
     const me = myId();
     const wishes = [...this.all.entries()].map(([id, m]) => {
       const rx = REACTIONS.map((emoji) => { const w = this.who(m, emoji); return { emoji, n: w?.size ?? 0, mine: !!w?.has(me) }; }).filter((r) => r.n > 0);
-      return { id, text: String(m.get('text') ?? ''), at: Number(m.get('at') ?? 0), by: String(m.get('by') ?? ''), likes: rx.find((r) => r.emoji === REACTIONS[0])?.n ?? 0, rx, hidden: !!m.get('hid') };
+      // Earlier feedback, including the original two categories, belongs to General.
+      // Read it in place so late offline sync keeps the same IDs, dates and reactions.
+      const category = this.ownsDoc
+        ? (m.has('categoryV2') ? String(m.get('categoryV2')) : 'general')
+        : m.get('category');
+      return { id, ...(category ? { category: String(category) } : {}), text: String(m.get('text') ?? ''), at: Number(m.get('at') ?? 0), by: String(m.get('by') ?? ''), likes: rx.find((r) => r.emoji === REACTIONS[0])?.n ?? 0, rx, hidden: !!m.get('hid') };
     });
     return wishes.sort((a, b) => (sort === 'likes' ? b.likes - a.likes || b.at - a.at : b.at - a.at));
   }
 
-  add(text: string): void {
+  add(text: string, category?: string): void {
     const t = text.trim().slice(0, 1000);
     if (!t) return;
     const m = new Y.Map<unknown>();
     this.doc.transact(() => {
       this.all.set(Math.random().toString(36).slice(2, 12), m);
       m.set('text', t);
+      if (category) m.set(this.ownsDoc ? 'categoryV2' : 'category', category);
       m.set('at', Date.now());
       m.set('by', readJSON<{ name: string }>('planx-me')?.name ?? '');
       m.set('likes', new Y.Map<boolean>());

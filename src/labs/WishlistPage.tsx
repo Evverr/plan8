@@ -45,6 +45,27 @@ function WishLike({ wishes, w }: { wishes: WishFeed; w: Wish }) {
   );
 }
 
+const categories = [
+  { id: 'general', label: 'Общие вопросы' },
+  { id: 'stickers', label: 'Стикеры' },
+  { id: 'text', label: 'Работа с текстом' },
+  { id: 'tasks', label: 'Задачи' },
+  { id: 'shapes', label: 'Фигуры' },
+  { id: 'documents', label: 'Документы' },
+  { id: 'mind', label: 'Майнд-карты' },
+  { id: 'tables', label: 'Таблицы' },
+  { id: 'objects', label: 'Объекты' },
+  { id: 'components', label: 'Компоненты' },
+  { id: 'drawing', label: 'Рисование' },
+  { id: 'emoji', label: 'Эмоджи' },
+  { id: 'history', label: 'История' },
+  { id: 'calls', label: 'Звонки' },
+  { id: 'navigation', label: 'Ориентирование на доске' },
+  { id: 'interface', label: 'Интерфейс' },
+  { id: 'ai', label: 'AI-инструменты' },
+  { id: 'files', label: 'Работа с файлами' },
+  { id: 'other', label: 'Другое' },
+];
 const SORT_KEY = 'planx-wish-sort';
 /** Wishes on a page; with more, page numbers under them. */
 const PAGE = 40;
@@ -56,41 +77,69 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   useEffect(() => () => { if (!feed) wishes.destroy(); }, [feed, wishes]);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => wishes.subscribe(redraw), [wishes]);
-  const [text, setText] = useState('');
+  const [category, setCategory] = useState(categories[0].id);
+  const [drafts, setDrafts] = useState<Record<string,string>>({});
+  const text = drafts[category] ?? '';
+  const setText = (value:string) => setDrafts(old => ({...old, [category]:value}));
   const sortKey = mode === 'discussion' ? 'planx-discussion-sort' : SORT_KEY;
   const [sort, setSort] = useState<WishSort>(() => (readText(sortKey) === 'new' ? 'new' : 'likes'));
   useEffect(() => writeText(sortKey, sort), [sort, sortKey]);
   const [page, setPage] = useState(0);
   const heading = useRef<HTMLDivElement>(null);
   const discussion = mode === 'discussion';
+  const title = discussion ? 'Сообщения' : SORT_OPTIONS.find(option => option.id === sort)!.label;
+  const readAll = !discussion && category === '';
+  const selectCategory = (id: string) => { setCategory(id); setPage(0); };
 
   // A new wish is on the first page (by date, at its top).
-  const add = () => { wishes.add(text); setText(''); setPage(0); };
-  const list = wishes.list(sort), pages = Math.ceil(list.length / PAGE), at = Math.min(page, Math.max(0, pages - 1));
+  const add = () => {
+    if (readAll) return;
+    wishes.add(text, discussion ? undefined : category);
+    setText('');
+    setPage(0);
+  };
+  const all = wishes.list(sort);
+  const list = discussion || readAll ? all : all.filter(w => w.category === category);
+  const pages = Math.ceil(list.length / PAGE), at = Math.min(page, Math.max(0, pages - 1));
+  const renderWish = (w: Wish) => (
+    <li key={w.id} className={`wish ${w.hidden ? 'hidden' : ''}`}>
+      <p className="wish-body">{w.text}</p>
+      <WishMenu wishes={wishes} w={w} />
+      <span className={readAll ? 'wish-meta with-category' : 'wish-meta'}>
+        {w.by && <span translate="no">{w.by} · </span>}{ago(w.at)}
+        {readAll && <> · <span>{categories.find(c => c.id === w.category)?.label ?? categories[0].label}</span></>}
+      </span>
+      <WishLike wishes={wishes} w={w} />
+    </li>
+  );
   const turn = (n: number) => { setPage(n); heading.current?.scrollIntoView({ block: 'start' }); };
   return (
     <div className="wishlist">
       <form className="wish-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <textarea value={text} placeholder={discussion ? 'Что обсудим?' : 'Чего не хватает в Plan?'} aria-label={discussion ? 'Сообщение' : 'Пожелание'} rows={3} maxLength={1000}
+        {!discussion && <div className="wish-filters">
+          <label className="wish-category select-field">
+            <select className="shelf-input" aria-label="Категория обратной связи" value={category} onChange={e => selectCategory(e.target.value)}>
+              <option value="" hidden disabled />
+              {categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </label>
+          <button type="button" className="wish-read-all" aria-pressed={readAll} onClick={() => selectCategory('')}>Читать все</button>
+        </div>}
+        <textarea value={text} readOnly={readAll}
+          placeholder={discussion ? 'Что обсудим?' : readAll ? 'Выберите категорию, чтобы оставить отзыв' : 'Чего не хватает в Plan?'}
+          aria-label={discussion ? 'Сообщение' : 'Пожелание'} rows={3} maxLength={1000}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } }} />
-        <button className="btn primary" type="submit" disabled={!text.trim()}>Отправить</button>
+        <button className="btn primary" type="submit" disabled={readAll || !text.trim()}>Отправить</button>
       </form>
       <div className="wish-head" ref={heading}>
-        <SortHeading title={(discussion ? 'Сообщения' : 'Пожелания') + (list.length ? ` · ${list.length}` : '')}
+        <SortHeading title={title + (list.length ? ` · ${list.length}` : '')}
           label="Сортировка сообщений" options={SORT_OPTIONS} sort={sort}
           onSort={(value) => { setSort(value); setPage(0); }} />
       </div>
       {!list.length && <p className="wish-empty">{discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
       <ul className="wish-list">
-        {list.slice(at * PAGE, (at + 1) * PAGE).map((w) => (
-          <li key={w.id} className={`wish ${w.hidden ? 'hidden' : ''}`}>
-            <p className="wish-body">{w.text}</p>
-            <WishMenu wishes={wishes} w={w} />
-            <span className="wish-meta">{w.by ? `${w.by} · ` : ''}{ago(w.at)}</span>
-            <WishLike wishes={wishes} w={w} />
-          </li>
-        ))}
+        {list.slice(at * PAGE, (at + 1) * PAGE).map(renderWish)}
       </ul>
       {pages > 1 && (
         <nav className="wish-pages" aria-label="Страницы">

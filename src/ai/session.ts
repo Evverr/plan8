@@ -1,5 +1,5 @@
 export const historyKey=(profile:string,board:string)=>'planx-ai:'+JSON.stringify([profile,board]);
-export type Message={role:'user'|'assistant';text:string};
+export type Message={role:'user'|'assistant';text:string;failed?:boolean};
 
 export class Requests {
   private active?:AbortController;
@@ -32,4 +32,9 @@ export async function getProvider(signal:AbortSignal):Promise<ProviderInfo|null>
   if(!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
   const info=await response.json();
   return typeof info?.id==='string' && typeof info.label==='string' ? info : null;
+}
+
+export type AiPreferences = { active: string | null; providers: (ProviderInfo & { removable: boolean })[] };
+export function aiPreferences(body: Record<string, unknown>, signal = new AbortController().signal): Promise<AiPreferences> {
+  return post('settings', 'start', body, signal);
 }

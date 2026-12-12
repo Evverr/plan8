@@ -19,10 +19,11 @@ export const checks = {
     await p.click(await p.row('Фидбек'));
     expect(await p.ev('location.search'), 'its own address').toBe('?wishlist');
     expect(await p.ev(`!!document.querySelector('.wish-form textarea')`), 'the form').toBe(true);
+    expect(await p.ev("document.querySelector('.wish-form textarea').offsetHeight"), 'double feedback field height').toBe(168);
     const say = async (text) => {
       await p.click(await at(p, '.wish-form textarea'));
       await p.cdp('Input.insertText', { text });
-      await p.click(await at(p, '.wish-form button'));
+      await p.click(await at(p, '.wish-form button[type="submit"]'));
       await sleep(150);
     };
     await say('Тёмная тема для меню');
@@ -49,9 +50,12 @@ export const checks = {
     expect(await p.ev(`document.querySelectorAll('.wish.hidden').length`), 'hidden, faint').toBe(1);
     await menu(0, 'Показать');
     expect(await p.ev(`document.querySelectorAll('.wish.hidden').length`), 'shown again').toBe(0);
+    const heading = () => p.ev("document.querySelector('.wish-head .shelf-sort-trigger').textContent");
+    expect(await heading(), 'current sort and count').toBe('По лайкам · 2');
     await p.click(await at(p, '.wish-head .shelf-sort-trigger'));
     await p.click(await p.row('По дате'));
     await sleep(100);
+    expect(await heading(), 'updated sort and count').toBe('По дате · 2');
     await say('Удалить меня');
     await sleep(100);
     await menu(0, 'Удалить');
@@ -66,7 +70,7 @@ export const checks = {
     for (let i = 0; i < 40; i++) {
       await p.ev(`(() => { const t = document.querySelector('.wish-form textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'Пожелание ${'${i}'}'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(10);
-      await p.ev(`document.querySelector('.wish-form button').click()`);
+      await p.ev(`document.querySelector('.wish-form button[type="submit"]').click()`);
       await sleep(5);
     }
     await sleep(200);
@@ -75,6 +79,24 @@ export const checks = {
     await p.ev(`document.querySelector('.wish-pages [aria-label="Дальше"]').click()`);
     await sleep(100);
     expect(await p.ev(`document.querySelectorAll('.wish').length`), 'the rest on the second').toBe(2);
+    const selectCategory = (id) => p.ev(`(() => {
+      const select = document.querySelector('.wish-category select');
+      select.value = '${id}';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await selectCategory('tasks');
+    await p.ev("document.querySelector('.wish-form').scrollIntoView({block:'center'})");
+    await say('Сроки задач');
+    expect((await texts()).join(''), 'filtered by category').toBe('Сроки задач');
+    await p.click(await at(p, '.wish-read-all'));
+    expect(await p.ev("document.querySelector('.wish-category select').value"), 'empty category').toBe('');
+    expect(await p.ev("document.querySelector('.wish-read-all').ariaPressed"), 'read all active').toBe('true');
+    expect((await texts()).length, 'first page across all categories').toBe(40);
+    const meta = () => p.ev("[...document.querySelectorAll('.wish-meta')].map(e => e.textContent)");
+    expect((await meta())[0].endsWith('Задачи'), 'task category shown').toBe(true);
+    expect((await meta())[1].endsWith('Общие вопросы'), 'general category shown').toBe(true);
+    await selectCategory('tasks');
+    expect((await meta())[0].includes('Задачи'), 'no category in filtered view').toBe(false);
     await p.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   },
 };

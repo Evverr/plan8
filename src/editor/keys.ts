@@ -22,6 +22,13 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   if (e.code === 'Space') { e.preventDefault(); ed.setSpace(true); return; }
   // A point in the history being looked at ("История", src/labs): nothing to do on it.
   if (ed.looking) return;
+  // Physical Slash also works with a Russian keyboard layout. Leave Shift+? for help.
+  if (!mod && !e.altKey && !e.isComposing && !e.defaultPrevented && !ed.editingId && !ed.gesture
+    && (e.key === '/' || (e.code === 'Slash' && !e.shiftKey))) {
+    e.preventDefault();
+    if (!e.repeat) window.dispatchEvent(new Event('planx:cursor-reply'));
+    return;
+  }
   // A figure being drawn with "Перо" (src/labs): Enter or Esc finishes a line, Backspace removes its last corner.
   if (nibPoints() && !mod) {
     if (e.key === 'Enter') { e.preventDefault(); finishNib(ed); return; }
@@ -87,7 +94,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   // Z held: a box drawn zooms to it ("Зум рамкой", src/labs).
   if (e.code === 'KeyZ' && !e.altKey) { holdZoomBox(true); return; }
   // Held down, it deletes once: what's left picked (a mind map node's parent) waits for the next press.
-  if (e.key === 'Delete' || e.key === 'Backspace') { if (ed.selection.size) { e.preventDefault(); if (!e.repeat) ed.deleteSelection(); } return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (ed.selection.size || ed.selectedComments.size) { e.preventDefault(); if (!e.repeat) ed.deleteSelection(); } return; }
   if (e.key === 'Escape' && ed.pickForLink) {
     e.preventDefault();
     ed.pickForLink = null;
@@ -101,7 +108,12 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     const t = ed.selectedItems()[0];
     if (t?.type === 'table') { ed.startEditing(t.id, ed.cells[0], 'end'); return; }
   }
-  if (e.key === 'Escape') { ed.pickedLines = []; ed.setSelection([]); ed.setTool('select'); window.dispatchEvent(new CustomEvent('planx:close-popovers')); return; }
+  if (e.key === 'Escape') {
+    if (ed.tool !== 'lasso') { ed.pickedLines = []; ed.setSelection([]); }
+    ed.setTool('select');
+    window.dispatchEvent(new CustomEvent('planx:close-popovers'));
+    return;
+  }
   // On a mind map node, Tab adds a branch to it (Shift+Tab types in its parent) and Enter one beside it (to
   // the centre: a branch).
   const one = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;

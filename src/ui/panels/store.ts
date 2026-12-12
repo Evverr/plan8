@@ -48,6 +48,18 @@ export function usePanelNumber(key: string): [number | null, (v: number | null) 
   return [v, set];
 }
 
+// Remember only a deliberate drag, never a temporary adjustment to a smaller viewport.
+export function rememberSelectionPosition(center: number, bottom: number | null): void {
+  const save = (key: string, value: number) => {
+    const rounded = Math.round(value);
+    put(key, rounded);
+    writeText(key, String(rounded));
+  };
+  save('planx-selection-center', center);
+  if (bottom !== null) save('planx-selection-bottom', bottom);
+  notePanelChange();
+}
+
 /** Keeps the panels as they are now for next time. */
 export function savePanels(): void {
   for (const [key, v] of live) writeText(key, v === null ? null : String(Math.round(v)));

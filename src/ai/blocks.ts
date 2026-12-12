@@ -1,7 +1,9 @@
+import {tidyBranches} from '../model/mind';
+import {mindSize} from '../canvas/text';
 import {Board} from '../model/board';
 import {DEFAULTS,FILLS,kanbanLane,uid,type Item} from '../model/types';
 import {tableLook} from '../model/table';
-import {columns,kanbanLayout,kanbanSize,STAGE_COLORS} from '../labs/kanban';
+import {columns,kanbanLayout,kanbanSize,stageOrder,STAGE_COLORS} from '../labs/kanban';
 import {HEADER_W,headerHeight,tiedAt} from '../labs/header';
 import {DAY,TL_PAD,dayKey} from '../canvas/timeline';
 import {taskSize} from '../canvas/task';
@@ -37,7 +39,7 @@ function date(s:unknown) {
   return s;
 }
 const sum=(ns:number[])=>ns.reduce((a,b)=>a+b,0);
-const accents=['blue','green','purple','orange','yellow','pink'];
+
 
 export function appendCards(b:Board,f:Item,column:unknown,tasks:unknown[]) {
   valid(f.kb?.length && f.members,'Выбери канбан.');
@@ -86,6 +88,16 @@ function section(raw:unknown):Item[] {
         }
         const result=answer({id:1,method:'tools/call',params:{name:'add_mind_nodes',arguments:{board:'local',nodes}}},(_,fn)=>fn(b));
         valid(result && b.list().length===nodes.length);
+        // Measure with the canvas font before using the same layout as the toolbar.
+        // Preserve centres so measuring a long label cannot flip its branch.
+        const measured=b.list().map(i=>{
+          if(typeof document==='undefined') return i;
+          const {w,h}=mindSize(i);
+          return {...i,w,h,x:Math.round(i.x+(i.w-w)/2),y:Math.round(i.y+(i.h-h)/2)};
+        });
+        const root=measured.find(i=>!i.parent)!;
+        const positions=tidyBranches(root.id,measured);
+        for(const {id,x,y,w,h} of measured) b.update(id,{x,y,w,h,...positions.get(id)});
         break;
       }
       case 'table': {
@@ -112,7 +124,9 @@ function section(raw:unknown):Item[] {
         const a=record(raw,'kind title columns');
         const stages=array(a.columns,1,8).map(v=>record(v,'title color tasks'));
         const kb=stages.map((s,i)=>{
-          const c=color(s.color,accents[i%accents.length]);
+          const fallback=stageOrder[i%stageOrder.length];
+          const requested=color(s.color,fallback);
+          const c=requested==='gray'||requested==='graphite' ? fallback : requested;
           valid(STAGE_COLORS.includes(c),'Выбери цвет колонки из палитры канбана.');
           return {n:label(s.title,42),c};
         });
@@ -125,12 +139,12 @@ function section(raw:unknown):Item[] {
       }
       case 'timeline': {
         const a=record(raw,'kind title start tasks');
-        const tasks=array(a.tasks,1,38).map(v=>{
+        const tasks=array(a.tasks??[],0,38).map(v=>{
           const t=record(v,'text day days color');
           return {text:label(t.text),day:integer(t.day,0,730),days:integer(t.days,1,365),color:color(t.color,'blue')};
         });
-        const end=Math.max(...tasks.map(t=>t.day+t.days));
-        const ts=Math.min(...tasks.map(t=>t.days>=10?1:t.days>=5?2:t.days>=3?4:6));
+        const end=Math.max(0,...tasks.map(t=>t.day+t.days));
+        const ts=Math.min(6,...tasks.map(t=>t.days>=10?1:t.days>=5?2:t.days>=3?4:6));
         const step=DAY*ts;
         const f=add('frame',{color:undefined,sc:undefined,so:undefined,tl:date(a.start),ts,text:heading,w:2*TL_PAD+step*Math.max(7,end+1),members:[]});
         let y=66;
@@ -173,6 +187,9 @@ export function addBlocks(b:Board,raw:unknown,center:Point,layer:string|undefine
       top=Math.ceil(r.y+r.h+gap);
   }
   let z=b.maxZ();
-  for(const it of items) b.add({...it,x:it.x+left-size.x,y:it.y+top-size.y,ly:layer,z:++z});
+  for(const it of items) {
+    const settings=it.type==='mind'&&!it.parent ? b.mindDefaults() : {};
+    b.add({...it,...settings,x:it.x+left-size.x,y:it.y+top-size.y,ly:layer,z:++z});
+  }
   return {count,ids:items.map(i=>i.id)};
 }

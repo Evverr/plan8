@@ -88,6 +88,35 @@ export const LANGS: Record<string, Lang> = {
   },
   plain: { label: 'Текст', rules: [] },
 };
+/** File extensions and MIME names used by browsers for the languages in the picker. */
+const sourceFormats: Record<string, [string, string]> = {
+  js: ['js jsx mjs cjs', 'text/javascript application/javascript application/ecmascript text/ecmascript'],
+  ts: ['ts tsx mts cts', 'text/typescript application/typescript'],
+  py: ['py pyw pyi', 'text/x-python application/x-python-code'],
+  java: ['java', 'text/x-java-source'],
+  cs: ['cs csx', 'text/x-csharp'],
+  cpp: ['cpp cxx cc c++ h hpp hxx hh inl', 'text/x-c++src text/x-c++hdr'],
+  go: ['go', 'text/x-go'],
+  swift: ['swift', 'text/x-swift'],
+  kotlin: ['kt kts', 'text/x-kotlin'],
+  php: ['php phtml', 'application/x-httpd-php text/x-php'],
+  sql: ['sql', 'application/sql text/x-sql'],
+  html: ['html htm xhtml', 'text/html application/xhtml+xml'],
+  css: ['css', 'text/css'],
+  json: ['json jsonl ndjson geojson webmanifest', 'application/json application/ld+json application/manifest+json'],
+  yaml: ['yaml yml', 'application/yaml text/yaml application/x-yaml text/x-yaml'],
+  bash: ['sh bash bashrc bash_profile bash_login bash_logout', 'application/x-sh application/x-shellscript text/x-shellscript'],
+};
+
+export function codeFileLanguage(file: Pick<File, 'name' | 'type'>): string | undefined {
+  const extension = file.name.split('.').at(-1)?.toLowerCase();
+  const mime = file.type.split(';')[0].toLowerCase();
+  for (const [lang, [extensions, types]] of Object.entries(sourceFormats)) {
+    if (file.name.includes('.') ? extensions.split(' ').includes(extension ?? '') : types.split(' ').includes(mime)) return lang;
+  }
+  return undefined;
+}
+
 export const CODE_LANG = 'js';
 export const langOf = (it: Item): Lang => LANGS[it.code ?? ''] ?? LANGS.plain;
 
@@ -157,7 +186,7 @@ export function codeFit(it: Item, text: string, room?: { w: number; h: number })
   const fs = sizeOf(it), lines = linesOf(text);
   const least = Math.ceil(CODE_TOP + 3 * fs * CODE_LINE + CODE_BOTTOM);
   const maxW = room ? Math.max(it.w, room.w) : Infinity, maxH = room ? Math.max(it.h, room.h, least) : Infinity;
-  const w = Math.max(it.w, Math.min(maxW, Math.ceil(Math.max(...lines.map((l) => l.length)) * charWidth(fs) + CODE_LEFT + CODE_PAD + 2)));
+  const w = Math.max(it.w, Math.min(maxW, Math.ceil(lines.reduce((max, line) => Math.max(max, line.length), 0) * charWidth(fs) + CODE_LEFT + CODE_PAD + 2)));
   const h = Math.min(maxH, Math.ceil(CODE_TOP + lines.length * fs * CODE_LINE + CODE_BOTTOM));
   return w === it.w && h === it.h ? null : { w, h };
 }
@@ -167,7 +196,7 @@ const scrolls = new Map<string, Point>();
 /** How big its code is, and how much of it the block shows. */
 function overflow(it: Item, text = it.text ?? '') {
   const fs = sizeOf(it), lines = linesOf(text), cw = charWidth(fs);
-  const content = { w: Math.max(...lines.map((l) => l.length)) * cw, h: lines.length * fs * CODE_LINE };
+  const content = { w: lines.reduce((max, line) => Math.max(max, line.length), 0) * cw, h: lines.length * fs * CODE_LINE };
   const view = { w: Math.max(1, it.w - CODE_LEFT - CODE_PAD), h: Math.max(1, it.h - CODE_TOP - CODE_BOTTOM) };
   return { content, view, x: Math.max(0, content.w - view.w), y: Math.max(0, content.h - view.h) };
 }
@@ -307,10 +336,23 @@ export const CODE_NEW = { w: 480, h: Math.ceil(CODE_TOP + CODE_FS * CODE_LINE + 
 
 /** A new block of code centred on board point `c` (the «Код» tool clicked there), typed in. */
 export function addCodeAt(ed: Editor, c: { x: number; y: number }): void {
-  const { w, h } = CODE_NEW;
-  const it = ed.newItem('rect', Math.round(c.x - w / 2), Math.round(c.y - h / 2), { w, h, code: CODE_LANG, text: '', fs: CODE_FS, ff: 'mono', ta: 'left', va: 'top', rad: CODE_RAD });
+  const it = newCodeBlock(ed, c, CODE_LANG, '');
   ed.addItem(it);
   ed.setTool('select');
   ed.setSelection([it.id]);
   ed.startEditing(it.id, null, 'end');
+}
+
+/** Construct the same native item for the tool and a dropped source file. */
+export function newCodeBlock(ed: Editor, center: Point, language: string, text: string): Item {
+  const it = ed.newItem('rect', center.x, center.y, {
+    ...CODE_NEW, code: language, text, fs: CODE_FS, ff: 'mono', ta: 'left', va: 'top', rad: CODE_RAD,
+  });
+  if (text) {
+    const room = { w: (ed.canvas?.clientWidth ?? 960) * 0.8 / ed.cam.z, h: (ed.canvas?.clientHeight ?? 720) * 0.8 / ed.cam.z };
+    Object.assign(it, codeFit(it, text, room));
+  }
+  it.x = Math.round(center.x - it.w / 2);
+  it.y = Math.round(center.y - it.h / 2);
+  return it;
 }

@@ -82,9 +82,26 @@ export function useCallButton(conn: Connection) {
     return () => clearInterval(t);
   }, [visible, on, count, askers.length, call.notice]);
 
+  // A primary press hangs up. Keep microphone controls accessible after dismissing the popup.
+  useEffect(() => {
+    if (!on) return;
+    const controls = (event: MouseEvent) => {
+      const button = (event.target as Element).closest?.<HTMLElement>('.call-btn.solid-on');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      anchor.current = railAnchorFromButton(button);
+      setOpen(true);
+    };
+    window.addEventListener('contextmenu', controls, true);
+    return () => window.removeEventListener('contextmenu', controls, true);
+  }, [on]);
+
+  const finish = () => { call.leave(); call.readNotice(); setOpen(false); };
+  const micLabel = call.state.muted ? 'Включить микрофон' : 'Выключить микрофон';
   const press = (where: RailAnchor) => {
     anchor.current = where;
-    if (on) { setOpen(!open); return; }
+    if (on) { finish(); return; }
     setOpen(true);
     if (!call.full()) void call.join();
   };
@@ -92,18 +109,21 @@ export function useCallButton(conn: Connection) {
 
   return {
     on, shown, count, press,
-    title: on ? 'Звонок' : count ? `Присоединиться к звонку (в нём ${count})` : 'Начать звонок',
+    title: on ? 'Завершить звонок (правая кнопка — управление микрофоном)' : count ? `Присоединиться к звонку (в нём ${count})` : 'Начать звонок',
     popup: visible && createPortal(
         <div ref={pop} className="pop call-pop" role="dialog" aria-label="Звонок"
           data-rail-side={at?.side ?? 'right'} style={at ? { left: at.left, top: at.top } : { visibility: 'hidden' }}>
           {call.notice && <p className="call-notice">{popupText(call.notice)}</p>}
           {on && (
             <ul className="call-people">
-              <li className={speaking('me') ? 'speaking' : ''}><i style={{ background: conn.me.color }} />{conn.me.name} <span className="call-you">(вы)</span>
-                {call.state.muted && <PanelIcon name="microphone-off" className="call-muted" />}</li>
+              <li className={speaking('me') ? 'speaking' : ''}><i style={{ background: conn.me.color }} /><span className="call-name" title={conn.me.name}>{conn.me.name}</span>
+                <button className="btn call-mute" title={micLabel} aria-label={micLabel} onClick={() => call.toggleMute()}>
+                  <PanelIcon name={call.state.muted ? 'microphone-off' : 'microphone'} className={call.state.muted ? 'muted' : undefined} />
+                </button>
+              </li>
               {members.map((m) => (
                 <li key={m.id} className={`${speaking(m.id) ? 'speaking' : ''} ${call.connected(m.id) ? '' : 'joining'}`}>
-                  <i style={{ background: m.color }} />{m.name}
+                  <i style={{ background: m.color }} /><span className="call-name" title={m.name}>{m.name}</span>
                   {m.muted && <PanelIcon name="microphone-off" className="call-muted" />}
                 </li>
               ))}
@@ -111,7 +131,7 @@ export function useCallButton(conn: Connection) {
           )}
           {askers.map((m) => (
             <div key={m.id} className="call-ask">
-              <p><b>{m.name}</b> хочет присоединиться</p>
+              <p><b className="call-name" title={m.name}>{m.name}</b> хочет присоединиться</p>
               <div className="row">
                 <button className="btn" onClick={() => call.refuse(m.id)}>Не сейчас</button>
                 <button className="btn primary" onClick={() => call.admit(m.id)}>Пустить</button>
@@ -120,11 +140,7 @@ export function useCallButton(conn: Connection) {
           ))}
           {on ? (
             <div className="row">
-              <button className="btn call-mute" onClick={() => call.toggleMute()}>
-                <span aria-hidden={call.state.muted}>Выключить микрофон</span>
-                <span aria-hidden={!call.state.muted}>Включить микрофон</span>
-              </button>
-              <button className="btn primary call-leave" onClick={() => { call.leave(); setOpen(false); }}>Выйти</button>
+              <button className="btn primary call-leave" onClick={finish}>Завершить</button>
             </div>
           ) : call.full() && (
             <>

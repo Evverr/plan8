@@ -15,7 +15,7 @@ const PENS: Array<[Tool, PanelIconName, string]> = [
   ['eraser', 'eraser', 'Ластик (E)'],
   // "Перо" (src/labs), while it's switched on.
   ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter, двойной клик или повторное касание последней точки — линия'],
-  ['smart', 'magic-wand', 'Смарт-рисование'],
+  ['smart', 'design', 'Смарт-рисование'],
 ];
 
 /** How opaque a pen's lines come out unless set otherwise. */
@@ -39,7 +39,7 @@ function Slider({ label, value, min, max, unit, onChange }: { label: string; val
 
 /** Drawing tools next to the tool rail, as in Miro: pen, highlighter, eraser, then the pen's three presets.
  *  Clicking the preset in use opens its colours and widths. */
-export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; pens: Pens }) {
+export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor; tool: Tool; pens: Pens; backToShapes?: () => void }) {
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -104,9 +104,13 @@ export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; 
   const count = Math.max(pens.pen.presets.length, pens.marker.presets.length);
   const missing = count - (set?.presets.length ?? (erasing ? 1 : 0));
   return (
-    <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Рисование"
+    <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label={backToShapes ? 'Линия' : 'Рисование'}
       {...sort.container}>
-      {sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
+      {backToShapes ? (
+        <button className="fb on" title="Вернуться к фигурам" aria-label="Вернуться к фигурам" onClick={backToShapes}>
+          <PanelIcon name="shape-line" />
+        </button>
+      ) : sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
           onClick={() => { setEditing(false); editor.setTool(t); }}>
           <PanelIcon name={icon} />
@@ -170,11 +174,11 @@ export function DrawPanel({ editor, tool, pens }: { editor: Editor; tool: Tool; 
           )}
         </>
       )}
-      <button className={`fb ${settings ? 'on' : ''}`} title="Настройки рисования" aria-label="Настройки рисования"
+      {!backToShapes && <button className={`fb ${settings ? 'on' : ''}`} title="Настройки рисования" aria-label="Настройки рисования"
         aria-expanded={settings} data-nosort data-draw-settings
         onClick={() => { setEditing(false); setPicking(false); setSettings(!settings); }}>
         <PanelIcon name="more" />
-      </button>
+      </button>}
       {settings && (
         <div className="board-menu shape-menu drawing-settings" role="dialog" aria-label="Настройки рисования" data-nosort data-draw-settings>
           {(['pen', 'marker'] as const).map(tool => (

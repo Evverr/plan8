@@ -1,29 +1,33 @@
 import { selectionPreview } from '../device';
 import { LOCAL, type Board } from '../model/board';
 import type { Item, ItemType, Link, LinkStyle, Side } from '../model/types';
-import { DEFAULTS, EDITABLE, fillable, HAS_FONT, kanbanOf, strokable, uid } from '../model/types';
+import { cardLayout } from '../model/card';
+import { CARD_EMOJIS, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, kanbanOf, strokable, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
 import { boundsOf, boxOf, center, instanceBounds, linkBox, normRect, pointInRect, resizedAt, setInstanceBox } from '../canvas/geometry';
 import { clearTextCache, dotsMoving, drawScene, readTheme, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
-import { lineLabelBox, fitHeight, foldedSize, font, itemTextHeight, mindHeight, mindSize } from '../canvas/text';
+import { FREE_TEXT, naturalTextSize, lineLabelBox, fitHeight, foldedSize, font, itemTextHeight, mindHeight, mindSize } from '../canvas/text';
 import { frameColorPatch } from '../model/frame';
 import { onEmojiLoad } from '../emoji/emoji';
 import { onPictureLoad, type Picture } from '../canvas/pictures';
 import { freshTable, withCellFormat, withCount, withTableFormat, type TableLine } from '../model/table';
 import type { AudioNote } from '../canvas/audio';
 import { growTimelines } from '../labs/tlGrow';
-import { addChild, branchColor, descendants, foldedAway, folding, makeRoom, mindFillPatch, spreadCousins, tidyBranches, type Way } from '../model/mind';
+import { addChild, branchEdges, mindOutlinesEnabled, mindRoot, descendants, foldedAway, folding, makeRoom, paintMindFill, spreadCousins, tidyBranches, type Way } from '../model/mind';
+import { mindJoints, mindLink } from '../model/mindLinks';
 import { readJSON, writeJSON } from '../storage';
 import { cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, wheelMove, zoomedAt } from './camera';
 import { copiesOf } from './copies';
-import { canWrap, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, settled, stacked, unseen } from './frames';
+import { canWrap, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
+import { draggedLink } from './cardLinks';
 import { around, contents, firstInstance, hasComponents, stretched, syncOps } from '../model/components';
 import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerFit, headerHeight, headerLayout, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
 import { remapLinks } from '../model/textLinks';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
-import { DOODLE_SIZE } from '../canvas/doodles';
+import { doodleSize } from '../canvas/doodles';
 import { shapePatch, shapeStyle } from './shapeStyle';
-import { finishSmartLine, endGesture, moveGesture, type Gesture, type PendingLine } from './gestures';
+import { lassoSelection } from '../labs/lasso';
+import { cancelGesture, finishSmartLine, endGesture, moveGesture, updateMindTarget, type Gesture, type PendingLine } from './gestures';
 import { updateCursor } from './hover';
 import { CLIP_MARK, onKeyDown, onPaste } from './keys';
 import { addMindNode, mindFit, refitMind, removeMindNode, undoMindNode, type MindAdd } from './mindOps';
@@ -34,13 +38,13 @@ import { penColor, DEFAULT_PENS, isPoly, MIND_TOPIC, PENS_KEY, readPens, type In
 import { pushedBelow } from '../labs/textPush';
 import { arrowCopyAt, foldedIn } from '../labs/arrowCopy';
 import { holdZoomBox } from '../labs/zoomBox';
-import { rejoined } from '../labs/linkJoint';
+import { moveMindInserts, rejoined } from '../labs/linkJoint';
 import { croppingId } from '../labs/imageCrop';
 import { dotsOn, pickedRelated } from '../labs/linkTool';
 import { showGrips } from '../labs/tableMove';
 import { carryCellFormat, noteCellFormat } from '../labs/tableLook';
 import { holds as mindTidyOn, mindTidyKept, restartMindTidy, resumeMindTidy } from '../labs/tidyMind';
-import { clearComments } from '../labs/comments';
+import { clearComments, selectableComments, removeSelectedComments } from '../labs/comments';
 import { heldInPlace, isLocked, labOn, myId, subscribeLabs } from '../labs/labs';
 import { grouped, ungrouped, withGroups } from '../labs/groups';
 import { keepMyObject, myObjects } from '../labs/myObjects';
@@ -120,7 +124,7 @@ const LINE_FADE = 200;
 /** How long a table line picked no more takes going back from blue. */
 const LINE_UNFADE = 150;
 /** How long a pad's holder under the pointer takes to darken, and to go back, in ms. */
-const PAD_GLOW = 200, PAD_UNGLOW = 150;
+const PAD_GLOW = 118, PAD_UNGLOW = 150;
 /** How far a copy made by Ctrl+D stands off what it's a copy of. */
 const DUPLICATE_GAP = 24;
 
@@ -153,6 +157,7 @@ export class Editor {
   cam: Camera = { x: 0, y: 0, z: 1 };
   tool: Tool = 'select';
   selection = new Set<string>();
+  selectedComments = new Set<string>();
   pickForLink: string | null = null;
   lineDraft: { id: string; link: Link } | null = null;
   editingId: string | null = null;
@@ -309,7 +314,7 @@ export class Editor {
   private plusTimer = 0;
   /** What's in sight, worked out once for each change of the board (it's asked for on every move
    *  of the pointer and every frame drawn). */
-  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldColors: Map<string, string>; shown: Item[]; links: Link[] } | null = null;
+  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; links: Link[] } | null = null;
   /** Steps undone along with the board's though they aren't on it (the panels put back as by
    *  default), each at the place in the board's history it was taken. */
   private outside: Array<{ undo: () => void; depth: number; along?: boolean }> = [];
@@ -625,8 +630,15 @@ export class Editor {
     }
     // Drop selection of things someone else deleted.
     let changed = false;
+    let visibleLinks: Set<string> | undefined;
     for (const id of this.selection) {
-      if (!this.board.get(id) && !this.board.getLink(id)) { this.selection.delete(id); changed = true; }
+      if (this.board.get(id)) continue;
+      const link = this.board.getLink(id);
+      if (link?.mind) visibleLinks ??= new Set(this.shownLinks().map(l => l.id));
+      if (!link || (link.mind && (isLocked(this.board.get(link.mind)) || !visibleLinks?.has(id)))) {
+        this.selection.delete(id);
+        changed = true;
+      }
     }
     if (this.editingId && !this.board.get(this.editingId)) { this.editingId = null; changed = true; }
     if (changed) { this.presence?.setSelection([...this.selection]); this.emit(); }
@@ -648,7 +660,7 @@ export class Editor {
 
   /** Brings the instances in step with their components now (otherwise it's done just after a change). */
   syncNow(): void {
-    const ops = syncOps(this.board.list(), this.board.linkList(), (it) => fitHeight(it), labOn('textPush'));
+    const ops = syncOps(this.board.list(), this.board.linkList(), (it) => fitHeight(it), labOn('textPush'), naturalTextSize);
     if (ops.add.length || ops.change.size || ops.remove.length || ops.addLinks.length || ops.removeLinks.length) this.board.sync(ops);
   }
 
@@ -743,7 +755,7 @@ export class Editor {
 
   /** The board's own objects ("Объекты документа"): its components made so, here or by others. */
   objects(): Item[] {
-    return this.board.list().filter((i) => i.comp && i.obj);
+    return this.board.list().filter((i) => i.comp && i.obj && !i.cardTemplate);
   }
 
   /** A component kept in this browser's "Мои объекты" (a snapshot of it, with all it holds); said so
@@ -892,8 +904,8 @@ export class Editor {
 
   /** «Канбан» (src/labs): a new task where its «Создать задачу» is, under the first stage's cards, typed in;
    *  on a timeline too («Создать задачу на таймлайне»). */
-  addKanbanTask(f: Item): void {
-    const b = newCardBox(f, (id) => this.board.get(id));
+  addKanbanTask(f: Item, column?: number): void {
+    const b = newCardBox(f, (id) => this.board.get(id), column);
     if (!b) return;
     // (In a kanban, with no ring: «Чекбокс у задачи», src/labs.)
     const it = this.newItem('task', b.x, b.y, { w: b.w, h: b.h, ...(f.kb && { nck: true }) });
@@ -908,6 +920,12 @@ export class Editor {
         this.board.addLink({ id: uid(), from: it.id, to: next.id, fromSide: 'bottom', fromAt: 0.25, toSide: 'left', style: 'elbow' });
       });
       this.settle([it.id, next.id]);
+    } else if (column !== undefined) {
+      this.board.transact(() => {
+        this.board.add(it);
+        this.board.update(f.id, { members: [...(f.members ?? []), it.id] });
+      });
+      tidyKanbans(this.board);
     } else this.addItem(it);
     this.setTool('select');
     this.setSelection([it.id]);
@@ -921,29 +939,27 @@ export class Editor {
 
   /** «Титул в объектах» (src/labs/header.ts), centred on `c`, picked; or, `over` given, over its
    *  left, its title and icon theirs (as Женя's over a timeline or kanban), what's picked left as it is. */
-  addHeader(c: Point, over?: { item: Item; title: string; icon: string; color: string }): void {
+  addHeader(c: Point, over?: { item: Item; title: string; icon: string; color: string }): Item {
     // (Over one, tied to it, with no description.)
     const look = { hd: true, text: over?.title ?? HEADER_NAME, ...(over ? { tie: over.item.id } : { desc: HEADER_DESC }), icon: over?.icon ?? 'kanban', color: over?.color ?? 'blue', sc: 'none' };
     const h = headerHeight({ id: '', type: 'rect', x: 0, y: 0, w: HEADER_W, h: 0, z: 0, ...look });
-    const at = over ? tiedAt({ h } as Item, over.item) : null, x = at ? at.x : Math.round(c.x - HEADER_W / 2), y = at ? at.y : Math.round(c.y - h / 2);
+    const at = over ? tiedAt({ ...look, h } as Item, over.item) : null, x = at ? at.x : Math.round(c.x - HEADER_W / 2), y = at ? at.y : Math.round(c.y - h / 2);
     const it = this.newItem('rect', x, y, { ...look, w: HEADER_W, h });
     this.addItem(it);
-    if (over) return;
-    this.setTool('select');
-    this.setSelection([it.id]);
+    if (!over) {
+      this.setTool('select');
+      this.setSelection([it.id]);
+    }
+    return it;
   }
 
-  /** «Документ» (src/labs): its name over it typed in, a title tied to it as a kanban's is (no icon, grey;
-   *  «Название документа»), made first if it has none. */
-  nameDocument(id: string): void {
-    const doc = this.board.get(id);
-    if (!doc) return;
-    let name = this.board.list().find((h) => h.hd && h.tie === id);
-    if (!name) {
-      this.addHeader({ x: doc.x, y: doc.y }, { item: doc, title: 'Документ', icon: DOC_NAME_ICON, color: 'ink' });
-      name = this.board.list().find((h) => h.hd && h.tie === id);
-    }
-    if (name) this.startEditing(name.id, null, 'all');
+  /** Edit the title above the item, creating a linked, iconless header on first use. */
+  editItemTitle(id: string, initialTitle: string): void {
+    const item = this.board.get(id);
+    if (!item) return;
+    const existing = this.board.list().find((h) => h.hd && h.tie === id);
+    const title = existing ?? this.addHeader(item, { item, title: initialTitle, icon: DOC_NAME_ICON, color: 'ink' });
+    this.startEditing(title.id, null, 'all');
   }
 
   requestRender(): void {
@@ -965,10 +981,10 @@ export class Editor {
       else g.transitionStart = undefined;
     }
     // «Канбан»: where a card being dragged over one would go in.
-    // («Таблица в документе», src/labs: a table dragged half over a sheet or more, see-through, a blue line where it'd go in.)
+    // («Таблица в документе», src/labs: a table or text dragged half over a sheet or more, see-through, a blue line where it'd go in.)
     // (Not a table taken with its whole document, see press.ts: it goes nowhere in it.)
     const dragged = g?.type === 'drag' && g.moved && !g.whole && labOn('docTable') ? this.board.get(g.id) : undefined;
-    const docSpot = dragged?.type === 'table' && !dragged.host ? docDropAt(this.board, dragged) : null;
+    const docSpot = dragged && (dragged.type !== 'text' || this.selection.has(dragged.id)) ? docDropAt(this.board, dragged) : null;
     const drop = g?.type === 'drag' && g.moved && labOn('kanban') ? dropTarget(this.board.list(), this.board.get(g.id), new Set(g.orig.keys())) : null;
     let linkPreview = null;
     if (g?.type === 'link') {
@@ -976,19 +992,17 @@ export class Editor {
       if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(from, g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
     }
     // An arrow being led to another item is drawn from its start to the pointer (or the item under it).
-    const relinked = g?.type === 'relink' ? this.board.getLink(g.id) : undefined;
+    const relinked = g?.type === 'relink' ? draggedLink(this.board, g.id) : undefined;
     if (g?.type === 'relink' && relinked && g.going) {
-      // (Its start taken, from its other end.)
-      // (Over its other end's item, turning round: from the item it was taken from.)
-      const back = g.target === (g.start ? relinked.to : relinked.from);
-      const fromEnd = back !== !!g.start;
+      // Keep the stationary end anchored even when dropping here would delete the line.
+      const fromEnd = !!g.start;
       const from = this.board.get(fromEnd ? relinked.to : relinked.from), side = fromEnd ? relinked.toSide : relinked.fromSide;
       const at = fromEnd ? relinked.toAt : relinked.fromAt;
       // Its arrowheads as they'll be: one goes to where it's led, two stay two, none none.
       const heads = { start: relinked.heads === 'both', end: relinked.heads !== 'none' };
       // (An instance or a component by what it holds, as its lines run: see linkBox.)
       const target = g.target ? this.board.get(g.target) : undefined;
-      if (from) linkPreview = { from: linkBox(from), fromSide: side ?? null, fromAt: at, heads, to: g.to, target: target ? linkBox(target) : null, style: relinked.style };
+      if (from) linkPreview = { from: linkBox(from), fromSide: side ?? null, fromAt: at, fixed: g.fixed, heads, to: g.to, target: target ? linkBox(target) : null, style: relinked.style };
     }
     // A mind map node's buttons stay while its text is being typed (one click opens it for typing).
     const plusOn = this.plusOn();
@@ -999,9 +1013,10 @@ export class Editor {
       if (was && this.plusShown!.fade > 0) this.plusLeaving = { id: was.id, from: this.plusShown!.fade, at: performance.now() };
       this.plusKey = plusKey;
       this.chevronless = null;
-      this.plusFrom = performance.now() + PLUS_DELAY;
+      const delay = !plusOn && this.selection.size === 1 && this.plusNode() ? 0 : PLUS_DELAY;
+      this.plusFrom = performance.now() + delay;
       clearTimeout(this.plusTimer);
-      this.plusTimer = window.setTimeout(() => this.requestRender(), PLUS_DELAY);
+      this.plusTimer = window.setTimeout(() => this.requestRender(), delay);
     }
     const plusFade = this.plusFade(), target = this.plusNode()?.id;
     if (plusFade > 0 && plusFade < 1) this.requestRender();
@@ -1035,6 +1050,7 @@ export class Editor {
       // (Only once it's going: taken hold of, it stays as it is till then.)
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),
       hotLink: g ? null : this.hotLink,
+      movingTaskId: g?.type === 'resize' || (g?.type === 'drag' && g.moved) ? g.id : undefined,
       padGlow,
       linksAsThey: this.linksAsThey,
       get: glide ? (id) => { const it = this.board.get(id); return it && glide(it); } : (id) => this.board.get(id),
@@ -1048,6 +1064,7 @@ export class Editor {
       editingId: this.editingId,
       nodesOf: nodeEditing() ?? croppingId(),
       marquee,
+      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points) } : undefined,
       linkPreview,
       // Other people's cursors, unless switched off ("Нововведения").
       peers: labOn('cursors') ? this.presence?.peers() ?? [] : (this.presence?.peers() ?? []).map((p) => ({ ...p, cursor: null })),
@@ -1072,7 +1089,7 @@ export class Editor {
       rootPlus: labOn('rootPlus') ? { fade: this.rootPlusFade(), ids: this.shown().filter((i) => this.alwaysPlus(i)).map((i) => i.id) } : null,
       plusLeaving: leaving > 0 ? { id: l!.id, fade: leaving } : null,
       folded: this.folded(),
-      foldColors: this.inSight().foldColors,
+      foldSources: this.inSight().foldSources,
       slide: this.slideOut(plusFade),
       chevronless: this.chevronless,
       mindDrop: g?.type === 'drag' && g.moved && g.mindTo ? { id: g.id, parent: g.mindTo } : null,
@@ -1141,10 +1158,12 @@ export class Editor {
   }
 
   /** Shared: how far the selected mind map node's "+" buttons have faded in, 0…1. */
-  plusFade(): number {
+  plusFade(hitSelected = false): number {
     const typing = this.editingId && this.board.get(this.editingId)?.type !== 'mind';
     // No "+" buttons while a mind map's "Авторасположение" handles are up.
-    return this.moving || typing || mindTidyOn(this) ? 0 : clamp((performance.now() - this.plusFrom) / PLUS_FADE, 0, 1);
+    if (this.moving || typing || mindTidyOn(this)) return 0;
+    // The selected node accepts a press even on the first frame of its fade.
+    return hitSelected ? 1 : clamp((performance.now() - this.plusFrom) / PLUS_FADE, 0, 1);
   }
 
   /** Shared: how far (in board units) a small thing of radius `px` on screen reaches for the pointer:
@@ -1224,6 +1243,7 @@ export class Editor {
   /* ---------- tools & selection ---------- */
 
   setTool(tool: Tool): void {
+    if (tool !== 'lasso' && this.gesture?.type === 'lasso') cancelGesture(this);
     this.hotSmartRotate = undefined;
     finishSmartLine(this);
     this.pickForLink = null;
@@ -1314,9 +1334,15 @@ export class Editor {
     this.emit();
   }
 
-  setSelection(ids: Iterable<string>, groups = true, quiet = false): void {
+  setSelection(ids: Iterable<string>, groups = true, quiet = false, pins: Iterable<string> = []): void {
+    this.selectedComments = new Set(pins);
     const was = [...this.selection];
     this.selection = new Set(ids);
+    if (this.selection.size === 1) {
+      const ring = 'ring:' + [...this.selection][0] + ':';
+      if (this.touch.ring?.startsWith(ring)) this.touch.ring = null;
+      if (this.hotPlus?.startsWith(ring)) this.hotPlus = null;
+    }
     if (this.pickForLink && (this.selection.size !== 1 || !this.selection.has(this.pickForLink))) this.pickForLink = null;
     // (A table its lines were dragged on picked no more: they're waited for again, see linesWarm.)
     if (this.linesWarm && !this.selection.has(this.linesWarm)) this.linesWarm = null;
@@ -1334,6 +1360,13 @@ export class Editor {
     }
     // A header tied to a kanban or timeline (src/labs/header.ts): never picked, that instead.
     this.selection = pickedTies(this.board.list(), this.selection);
+    // Select an independent object once, even when Select All or paste includes its parts.
+    if (this.selection.size > 1) {
+      for (const id of this.selection) {
+        const host = this.board.get(id)?.host;
+        if (host && this.selection.has(host) && this.board.get(host)?.objectLayout) this.selection.delete(id);
+      }
+    }
     // (Something else picked: moved by the arrow keys no longer, see `nudged`.)
     if (this.nudged && (was.length !== this.selection.size || was.some((id) => !this.selection.has(id)))) this.nudged = false;
     // The component being changed here is the last one worked in; someone else's stays theirs.
@@ -1384,7 +1417,8 @@ export class Editor {
       ? { color: 'gray', sc: 'gray', so: 0.25 }
       : { color: undefined, sc: undefined, so: undefined };
     const author = type === 'sticky' && extra.text?.trim() ? stickyWriter() : undefined;
-    return { ...d, ...shape, ...frameStyle, ...(author && { stickyAuthor: author }), id: uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
+    const mind = type === 'mind' && !extra.parent ? this.board.mindDefaults() : {};
+    return { ...d, ...mind, ...shape, ...frameStyle, ...(author && { stickyAuthor: author }), id: uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
   }
 
   /** Puts an icon in the middle of the screen (fanned out a little so several don't stack),
@@ -1440,8 +1474,8 @@ export class Editor {
   /** A game sticker (see canvas/doodles.ts), like addEmoji: a picture naming it, with its white outline. */
   addDoodle(id: string, at?: Point): void {
     const c = this.toWorld(at?.x ?? this.width / 2, at?.y ?? this.height / 2);
-    const n = at ? 0 : this.board.list().filter((i) => i.doodle).length % 6, half = DOODLE_SIZE / 2;
-    const it = this.newItem('image', c.x - half + n * 12, c.y - half + n * 12, { w: DOODLE_SIZE, h: DOODLE_SIZE, doodle: id });
+    const n = at ? 0 : this.board.list().filter((i) => i.doodle).length % 6, size = doodleSize(id), half = size / 2;
+    const it = this.newItem('image', c.x - half + n * 12, c.y - half + n * 12, { w: size, h: size, doodle: id });
     this.addItem(it);
     this.setTool('select');
     this.setSelection([it.id]);
@@ -1462,7 +1496,14 @@ export class Editor {
     // (A header and what it's tied to, src/labs/header.ts, only together.)
     // (With all a frame, kanban or timeline holds, «Кучки», src/labs.)
     const ids = new Set([...this.selection, ...this.pileOf(this.selectedItems()).map((i) => i.id)].filter((id) => !heldInPlace(this.board.get(id), this.board.list()) && !this.board.get(id)?.host));
-    if (!ids.size) return;
+    const pins = this.selectedComments.size
+      ? selectableComments(this, this.shown()).filter(c => this.selectedComments.has(c.id))
+      : [];
+    if (!ids.size) {
+      if (pins.length) this.board.transact(() => removeSelectedComments(this.board, pins));
+      this.setSelection(this.selection);
+      return;
+    }
     // A component's last instance going takes the component with it, once that's been said yes to.
     const all = this.board.list();
     const orphaned = [...new Set(all.filter((i) => ids.has(i.id) && i.inst && !i.inst.startsWith('@')).map((i) => i.inst!))]
@@ -1488,17 +1529,65 @@ export class Editor {
     const gone = new Set(going), left = this.board.linkList().filter((l) => !gone.has(l.id) && !gone.has(l.from) && !gone.has(l.to));
     for (const i of items) if (i.pt && !left.some((l) => l.from === i.id || l.to === i.id)) going.push(i.id);
     this.board.transact(() => {
+      removeSelectedComments(this.board, pins);
+      const reset = new Set([...ids].map((id) => this.board.getLink(id)?.mind).filter((id): id is string => !!id));
+      for (const child of reset) this.board.resetMindLink(child);
       this.board.remove(going);
-      lines.forEach((l) => this.board.addLink(l));
+      lines.filter((l) => !l.mind || !reset.has(l.mind)).forEach((l) => this.board.addLink(l));
     });
     this.setSelection([...this.selection].filter((id) => !ids.has(id)));
   }
 
+  cardParts(item?: Item) {
+    if (!item?.inst || !(item.objectLayout?.frame ?? this.board.get(item.inst))?.cardTemplate) return;
+    const children = (item.members ?? []).map(id => this.board.get(id));
+    const shape = children.find(i => i?.type === 'rect');
+    const text = children.find(i => i?.type === 'text');
+    const emoji = children.find(i => i?.type === 'emoji');
+    if (shape && text) return { shape, text, emoji };
+  }
+
+  styleItems(part: 'shape' | 'text'): Item[] {
+    return this.selectedItems().map(item => this.cardParts(item)?.[part] ?? item);
+  }
+
+  /** Built-in object. Its layout belongs to the card and never enters the document library. */
+  addCard(at?: Point): void {
+    const point = at ?? { x: this.width / 2, y: this.height / 2 };
+    const center = this.toWorld(point.x, point.y);
+    const objectLayout = cardLayout(), {frame} = objectLayout, {w,h} = frame;
+    const card = this.newItem('frame', Math.round(center.x - w / 2), Math.round(center.y - h / 2), {
+      w, h, inst: '@object', text: frame.text, members: [], born: Date.now(),
+      objectLayout, manualCardEmoji: false,
+    });
+    this.board.add(card);
+    this.setTool('select');
+    this.setSelection([card.id]);
+  }
+
+  /** Keep a manually chosen emoji independent of the fill, including on duplicated cards. */
+  setItemFill(it: Item, color: string, frameContrast = false): void {
+    const host = it.host ? this.board.get(it.host) : undefined;
+    const card = this.cardParts(host);
+    this.board.transact(() => {
+      this.board.update(it.id, it.type === 'frame' ? frameColorPatch(color, frameContrast)
+        : it.type === 'mind' ? paintMindFill(it, color, id => this.board.get(id)) : { color });
+      if (!host || card?.shape.id !== it.id) return;
+      if (it.color !== color && card.text.tc) this.board.update(card.text.id, { tc: undefined });
+      if (!card.emoji) return;
+      // Older cards did not record a manual choice. Preserve an emoji that differs from the old preset.
+      const previous = CARD_EMOJIS.get(it.color?.toLowerCase() ?? '');
+      const manual = host.manualCardEmoji ?? (!!previous && card.emoji.emoji !== previous);
+      if (host.manualCardEmoji === undefined) this.board.update(host.id, { manualCardEmoji: manual });
+      const emoji = CARD_EMOJIS.get(color.toLowerCase());
+      if (!manual && emoji) this.board.update(card.emoji.id, { emoji });
+    });
+  }
+
   setColor(color: string, frameContrast = false): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) {
-        if (it.type === 'mind') { this.board.update(it.id, mindFillPatch(it, color)); continue; }
-        if (fillable(it) && !(color === 'none' && it.type === 'sticky')) this.board.update(it.id, it.type === 'frame' ? frameColorPatch(color, frameContrast) : { color });
+      for (const it of this.styleItems('shape')) {
+        if ((it.type === 'mind' || fillable(it)) && !(color === 'none' && it.type === 'sticky')) this.setItemFill(it, color, frameContrast);
       }
     });
   }
@@ -1507,7 +1596,7 @@ export class Editor {
   setStroke(color: string, mindColor = color): void {
     this.board.transact(() => {
       // Given a colour after none, it's fully there.
-      for (const it of this.selectedItems()) if (strokable(it) || it.type === 'mind') this.board.update(it.id, {
+      for (const it of this.styleItems('shape')) if (it.type === 'mind' ? mindOutlinesEnabled(mindRoot(it, id => this.board.get(id))) : strokable(it)) this.board.update(it.id, {
         sc: it.type === 'mind' ? mindColor : color === 'gray' && it.type !== 'frame' && !it.smartShape ? undefined : color, ...(it.sc === 'none' && color !== 'none' && { so: undefined }),
       });
     });
@@ -1517,9 +1606,9 @@ export class Editor {
    *  calls between beginChange and endChange (a slider being dragged) is one undo step. */
   setOpacity(of: 'fill' | 'stroke' | 'text' | 'mark' | 'icon', value: number): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) {
+      for (const it of this.styleItems(of === 'text' || of === 'mark' ? 'text' : 'shape')) {
         if (of === 'icon' && it.type !== 'icon' && it.type !== 'ink') continue;
-        const patch = opacityPatch(it, of, value);
+        const patch = opacityPatch(it, of, value, id => this.board.get(id));
         if (patch) this.board.update(it.id, patch);
       }
     });
@@ -1532,7 +1621,7 @@ export class Editor {
     const v = value === 1 ? undefined : value;
     this.board.transact(() => {
       for (const link of this.selectedLinks()) this.board.updateLink(link.id, { lo: v });
-      for (const it of this.selectedItems()) {
+      for (const it of this.styleItems('shape')) {
         if (isLocked(it)) continue;
         if (it.type === 'table') {
           const targets = this.opacityTargets ?? ['fill'];
@@ -1547,7 +1636,7 @@ export class Editor {
           : ['icon'];
         for (const target of targets) {
           if (target === 'down') continue;
-          const patch = opacityPatch(it, target, value);
+          const patch = opacityPatch(it, target, value, id => this.board.get(id));
           if (patch) this.board.update(it.id, patch);
         }
       }
@@ -1574,7 +1663,7 @@ export class Editor {
    *  Text items are re-measured to fit, and again once a newly picked font has loaded. */
   setTextStyle(patch: Partial<Item>): void {
     // (A task's for its description.)
-    const items = this.selectedItems().filter((i) => HAS_FONT.includes(i.type) || i.type === 'task');
+    const items = this.styleItems('text').filter((i) => HAS_FONT.includes(i.type) || i.type === 'task');
     const refit = () => this.board.transact(() => {
       for (const it of items) {
         // One being typed in is measured with what's typed, not yet in the board.
@@ -1582,6 +1671,11 @@ export class Editor {
         // (A mind map node, its whole size, its neighbours moved along: see fitMind. Measured as now set:
         // within the change, the board still has it as it was.)
         if (now?.type === 'mind') { this.fitMind({ ...now, ...patch }, typed ?? now.text ?? ''); continue; }
+        if (now?.type === 'text' && now.autoWidth) { this.fitFreeText({ ...now, ...patch }, typed); continue; }
+        if (now?.type === 'text' && now.joint && now.lineLabel) {
+          this.board.update(now.id, lineLabelBox({ ...now, ...patch }, typed ?? now.text ?? ''));
+          continue;
+        }
         const h = now?.type === 'task' ? fitTask(now, typed !== undefined ? taskTextPatch(now, this.editingCell, typed) ?? {} : {}) : now && fitHeight(now, typed);
         if (now && h && h !== now.h) this.fitTo(now, h);
       }
@@ -1626,7 +1720,8 @@ export class Editor {
     if (tool === 'pad') { addPad(this, this.toWorld(at.x, at.y)); return; }
     const type = (isPoly(tool) ? 'polygon' : tool) as ItemType;
     if (!DEFAULTS[type]) return;
-    const extra: Partial<Item> = isPoly(tool) ? { shape: tool, ...(tool === 'triangle' && { va: 'bottom' as const }) } : tool === 'table' ? freshTable() : tool === 'mind' ? { text: MIND_TOPIC } : {};
+    const extra: Partial<Item> = isPoly(tool) ? { shape: tool, ...specialShapeSize(tool), ...(tool === 'triangle' && { va: 'bottom' as const }) } : tool === 'table' ? freshTable() : tool === 'mind' ? { text: MIND_TOPIC } : {};
+    if (type === 'text') Object.assign(extra, FREE_TEXT);
     if (type === 'mind') Object.assign(extra, mindSize({ ...DEFAULTS.mind, ...extra } as Item));
     const c = this.toWorld(at.x, at.y), d = { ...DEFAULTS[type], ...extra };
     const it = this.newItem(type, c.x - d.w / 2, c.y - d.h / 2, extra);
@@ -1738,6 +1833,7 @@ export class Editor {
   setCmd(on: boolean): void {
     if (on === this.cmdHeld) return;
     this.cmdHeld = on;
+    if (this.gesture?.type === 'drag') updateMindTarget(this, this.gesture, on);
     if (this.selection.size === 1 && labOn('tlScale')) this.requestRender();
   }
 
@@ -1929,10 +2025,13 @@ export class Editor {
 
   /** How the selected links run: straight, in right angles, or (undefined) in a smooth curve. */
   setLinkStyle(style: LinkStyle | undefined): void {
-    this.linkStyle = style;
-    writeJSON(LINK_STYLE_KEY, style ?? null);
+    const links = this.selectedLinks();
+    if (!links.length || links.some((l) => !l.mind)) {
+      this.linkStyle = style;
+      writeJSON(LINK_STYLE_KEY, style ?? null);
+    }
     this.board.beginGesture();
-    for (const l of this.selectedLinks()) this.board.setLinkStyle(l.id, style);
+    for (const l of links) this.board.setLinkStyle(l.id, style);
     this.board.endGesture();
     this.emit();
     this.requestRender();
@@ -1994,6 +2093,7 @@ export class Editor {
     for (const it of pileOrder(this.board, list, parents)) { const p = parents.get(it.id) ?? null; kids.set(p, [...(kids.get(p) ?? []), it]); }
     const kept = (i: Item) => i.type === 'task' && !!i.tv;
     const meet = (a: Item, b: Item) => { const p = boxOf(a), q = boxOf(b); return p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h; };
+    const overrides = new Map<string, boolean | undefined>();
     for (const at of kids.values()) {
       for (const it of dir > 0 ? [...at].reverse() : [...at]) {
         if (!picked.has(it.id)) continue;
@@ -2004,26 +2104,37 @@ export class Editor {
         if (j < 0 || j >= at.length || kept(at[j]) !== kept(it)) continue;
         at.splice(i, 1);
         at.splice(j, 0, it);
+        // Crossing the boundary by hand puts the moved item in its neighbour’s band.
+        for (let k = j - dir; k >= 0 && k < at.length; k -= dir) {
+          const other = at[k];
+          if (stackLayer(other) !== stackLayer(it) || kept(other) !== kept(it)) continue;
+          const above = overrides.has(other.id) ? overrides.get(other.id) ?? !!other.doodle : floatsAbove(other);
+          overrides.set(it.id, above === !!it.doodle ? undefined : above);
+          break;
+        }
       }
     }
     // Their places as they're now drawn, each pile together, given the same heights as before.
     const out: Item[] = [], put = (p: string | null) => (kids.get(p) ?? []).forEach((it) => { out.push(it); put(it.id); });
     put(null);
     const z = rising(list.map((i) => i.z).sort((a, b) => a - b));
-    this.board.transact(() => out.forEach((it, k) => { if (it.z !== z[k]) this.board.update(it.id, { z: z[k] }); }));
+    this.board.transact(() => out.forEach((it, k) => {
+      const floatAbove = overrides.has(it.id) ? overrides.get(it.id) : it.floatAbove;
+      if (it.z !== z[k] || it.floatAbove !== floatAbove) this.board.update(it.id, { z: z[k], floatAbove });
+    }));
   }
 
-  bringToFront(): void {
+  bringToFront(manual = true): void {
     let z = this.board.maxZ();
     // (Each with all its pile, «Кучки», src/labs, as they're drawn.)
     const items = this.ranked(this.pileOf(this.selectedItems()));
-    this.board.transact(() => items.forEach((it) => this.board.update(it.id, { z: ++z })));
+    this.board.transact(() => items.forEach((it) => this.board.update(it.id, { z: ++z, ...(manual && this.selection.has(it.id) ? { floatAbove: true } : {}) })));
   }
 
   sendToBack(): void {
     let z = this.board.minZ();
     const items = this.ranked(this.pileOf(this.selectedItems())).reverse();
-    this.board.transact(() => items.forEach((it) => this.board.update(it.id, { z: --z })));
+    this.board.transact(() => items.forEach((it) => this.board.update(it.id, { z: --z, ...(this.selection.has(it.id) ? { floatAbove: false } : {}) })));
   }
 
   /** Copies what's picked, with the links among them: kept here, in this browser (for another board,
@@ -2107,7 +2218,7 @@ export class Editor {
     // (Nor the tables in a document's text copied with it, «Таблица в документе»: they go with it anyway, and
     // those on its other pages, out of sight, would show their frames over the page it shows.)
     const docs = new Set(items.filter((i) => i.type === 'page').map((i) => i.id));
-    this.setSelection(items.filter((i) => !away.has(i.id) && !(i.inDoc && docs.has(i.inDoc))).map((i) => i.id));
+    this.setSelection(items.filter(i => !away.has(i.id) && !(i.inDoc && docs.has(i.inDoc))).map(i => i.id));
   }
 
   /** Puts copies of items, and of the links among them, on the board (see copiesOf). */
@@ -2207,6 +2318,7 @@ export class Editor {
     const moves = tidyBranches(id, this.board.list()), root = this.board.get(id);
     this.board.beginGesture();
     this.board.transact(() => {
+      moveMindInserts(this, moves);
       moves.forEach((pt, k) => this.board.update(k, pt));
       // (Laid out afresh from its central topic: folding lays out round what's folded again.)
       if (root?.type === 'mind' && !root.parent && root.mhand) this.board.update(id, { mhand: undefined });
@@ -2267,7 +2379,10 @@ export class Editor {
     // An empty cell goes on as the last one was set ("Таблица помнит формат", src/labs).
     if (it.type === 'table' && labOn('tableLook')) carryCellFormat(this, it, this.editingCell!);
     // (A header tied to a kanban or timeline, src/labs/header.ts, never picked: typed in, nothing is.)
-    this.selection = new Set(it.tie ? [] : [id]);
+    // Edit the text in place while the selection outline stays on the entire card.
+    const host = it.host ? this.board.get(it.host) : undefined;
+    const target = host && this.cardParts(host)?.text.id === id ? host.id : id;
+    this.selection = new Set(it.tie ? [] : [target]);
     this.presence?.setSelection([...this.selection]);
     this.emit();
     this.requestRender();
@@ -2360,8 +2475,9 @@ export class Editor {
         // Links on parts of it move with what's typed (see model/textLinks.ts).
         const patch: Partial<Item> = { text: value, ...mindFit(this, it, value), ...(it.fold && { w: foldedSize(value).w }), ...(it.links && { links: remapLinks(it.text ?? '', value, it.links) }), ...(it.rs && { rs: remapLinks(it.text ?? '', value, it.rs) }) };
         if (it.type === 'sticky' && !it.stickyAuthor && !it.text?.trim() && value.trim()) patch.stickyAuthor = draft?.stickyAuthor ?? stickyWriter();
-        const h = fitHeight(it, value);
-        if (h) Object.assign(patch, { h }, it.rot && resizedAt(it, it.w, h));
+        const size = it.type === 'text' && it.autoWidth ? naturalTextSize(it, value) : null;
+        const h = size?.h ?? fitHeight(it, value);
+        if (h) Object.assign(patch, size ?? { h }, it.rot && resizedAt(it, size?.w ?? it.w, h));
         if (it.code) Object.assign(patch, codeFit(it, value, this.codeRoom(it)));
         const moves = h ? pushedBelow(it, h - it.h, this.board.list()) : new Map<string, Point>();
         this.board.transact(() => {
@@ -2433,13 +2549,18 @@ export class Editor {
   }
 
   /** Makes the item `h` tall, the text just under it moving along (see pushedBelow). */
-  private fitTo(it: Item, h: number): void {
+  private fitFreeText(it: Item, text?: string): void {
+    const { w, h } = naturalTextSize(it, text);
+    if (w !== it.w || h !== it.h) this.fitTo(it, h, w);
+  }
+
+  private fitTo(it: Item, h: number, w = it.w): void {
     const moves = pushedBelow(it, h - it.h, this.board.list());
     // A copy in an instance keeps the height it's typed to, as its component's sync would set it back
     // until its new text is in (see commitText).
     const own = it.host && !it.ovr?.includes('h') ? { ovr: [...(it.ovr ?? []), 'h'] } : {};
     this.board.transact(() => {
-      this.board.update(it.id, { h, ...(it.rot && resizedAt(it, it.w, h)), ...own });
+      this.board.update(it.id, { h, ...(w !== it.w && { w }), ...(it.rot && resizedAt(it, w, h)), ...own });
       moves.forEach((pt, k) => this.board.update(k, pt));
     });
   }
@@ -2473,6 +2594,10 @@ export class Editor {
       this.board.update(id, lineLabelBox(it, text));
       return;
     }
+    // An instance previews its draft locally. Other clients still have the committed text
+    // and would otherwise keep restoring its measured width while the author types.
+    if (it?.type === 'text' && it.autoWidth && it.host && !it.tb) return;
+    if (it?.type === 'text' && it.autoWidth) return this.fitFreeText(it, text);
     const h = it && fitHeight(it, text);
     if (it && h && h !== it.h) this.fitTo(it, h);
     // A block of code ("Код", src/labs) grows with it.
@@ -2519,8 +2644,9 @@ export class Editor {
       for (const i of items) if (i.tie && hidden.has(i.tie)) hidden.add(i.id);
       // A table put in a document's text on a page it doesn't show, out of sight («Таблица в документе», src/labs).
       for (const i of items) if (i.inDoc && (hidden.has(i.inDoc) || offPage(i, (id) => this.board.get(id)))) hidden.add(i.id);
+      for (const id of mindJoints(this.board.linkList(), hidden)) hidden.add(id);
       // How many nodes each folded mind map node hides, each way.
-      const get = (id: string) => this.board.get(id), folded = new Map<string, Map<Way, number>>(), foldColors = new Map<string, string>();
+      const get = (id: string) => this.board.get(id), folded = new Map<string, Map<Way, number>>(), foldSources = new Map<string, string>();
       for (const i of items) {
         if (i.type !== 'mind' || (!i.collapsed && !i.foldedWays)) continue;
         const counts = new Map<Way, number>();
@@ -2528,16 +2654,25 @@ export class Editor {
           counts.set(way, ids.length);
           // The first direct child supplies the colour when several branches share a badge.
           const child = ids.length ? get(ids[0]) : undefined;
-          foldColors.set(i.id + ':' + way, branchColor(child ?? i, get));
+          foldSources.set(i.id + ':' + way, (child ?? i).id);
         }
         folded.set(i.id, counts);
       }
       // (What can't be seen isn't in sight either: not picked, by a click or a box, nor shown all of.)
       // (Nor what a hidden pile holds, «Кучки», src/labs, its links neither.)
       const piled = pileHidden(items, (id) => this.board.get(id));
-      const shown = stacked(this.board, items.filter((i) => !hidden.has(i.id) && !piled.has(i.id) && !unseen(i)));
-      const links = linksIn(this.board, items, hidden).filter((l) => !piled.has(l.from) && !piled.has(l.to));
-      this.sight = { version, lv, pt, hidden, folded, foldColors, shown, links: layered.size ? links.filter((l) => !layered.has(l.from) && !layered.has(l.to)) : links };
+      // The card rectangle defines its bounds and hit area even with no visible paint.
+      const shown = stacked(this.board, items.filter(i => !hidden.has(i.id) && !piled.has(i.id)
+        && (!unseen(i) || (i.type === 'rect' && i.host && this.cardParts(this.board.get(i.host))?.shape.id === i.id))));
+      const edges = branchEdges(shown, get), visible = new Set(shown.map((it) => it.id));
+      const links = linksIn(this.board, items, hidden).filter((l) => !piled.has(l.from) && !piled.has(l.to)
+        && !layered.has(l.from) && !layered.has(l.to)).map((l) => l.mind ? { ...l, mindEdge: edges.get(l.mind) } : l);
+      const edited = new Set(links.map((l) => l.mind));
+      const automatic = labOn('mindLines') ? shown.flatMap((child) => {
+        const parent = child.type === 'mind' && child.parent && visible.has(child.parent) ? get(child.parent) : undefined;
+        return parent?.type === 'mind' && !edited.has(child.id) ? [mindLink(child, parent, get, edges.get(child.id))] : [];
+      }) : [];
+      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, links: [...automatic, ...links] };
     }
     return this.sight;
   }
@@ -2714,6 +2849,8 @@ export class Editor {
       this.canvas?.classList.remove('panning');
       this.setMoving(false);
       endGesture(this, g, e);
+      // Clear the date badge even when releasing the pointer makes no further board change.
+      if ((g.type === 'drag' || g.type === 'resize') && this.board.get(g.id)?.type === 'task') this.requestRender();
       if (g.type === 'rotate' && g.smart) {
         const p = this.local(e);
         updateCursor(this, this.toWorld(p.x, p.y), e.altKey);
