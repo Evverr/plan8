@@ -13,9 +13,9 @@ const blocks=[
 it('uses board mind switches for a new AI map',()=>{
   const b=new Board();
   b.add({id:'old',type:'mind',x:0,y:0,w:100,h:40,z:1});
-  b.configureMind('old',{mw:['down'],mrd:false,hideMindOutline:false});
+  b.configureMind('old',{mw:['down'],mrd:false});
   prepare(b,[],[{op:'add_blocks',blocks:[blocks[0]]}]).commit();
-  expect(b.list().find(i=>i.text==='Кофейня')).toMatchObject({mw:['down'],mrd:false,hideMindOutline:false});
+  expect(b.list().find(i=>i.text==='Кофейня')).toMatchObject({mw:['down'],mrd:false});
 });
 
 it('creates an editable business plan and undoes it together',()=>{
@@ -28,7 +28,9 @@ it('creates an editable business plan and undoes it together',()=>{
   expect(find('Гости').parent).toBe(find('Кофейня').id);
   expect(all.find(i=>i.kb)?.members).toContain(find('Проверить спрос').id);
   expect(all.find(i=>i.tl)?.members).toContain(find('Интервью').id);
-  expect(all.find(i=>i.type==='table')?.cells?.[3]).toBe('Уточнить');
+  const table=all.find(i=>i.type==='table')!;
+  expect(table.cells?.[3]).toBe('Уточнить');
+  expect(find('Финансы')).toMatchObject({hd:true,tie:table.id,icon:'none'});
   expect(find('Проверить трафик.').type).toBe('page');
   b.undo();
   expect(b.list()).toHaveLength(0);
@@ -72,6 +74,31 @@ it('loads the native timeline example for scheduling requests', async () => {
   for (const prompt of ['Сделай таймлайн', 'Построй диаграмму Ганта', 'Create a timeline']) {
     expect(await guide({prompt})).toContain('"kind":"timeline"');
   }
+});
+
+it('auto-arranges just the edited map after several changes, including deletion and extension',async()=>{
+  const {tidyBranches}=await import('../src/model/mind');
+  const b=new Board();
+  const node={type:'mind' as const,x:0,y:200,w:110,h:40,z:1};
+  b.add({...node,id:'root',mhand:true});
+  b.add({...node,id:'a',parent:'root',x:540,y:730});
+  b.add({...node,id:'b',parent:'root',x:370,y:535});
+  b.add({...node,id:'other',y:1400});
+  b.add({...node,id:'untouched',parent:'other',x:280,y:1739});
+  const op=prepare(b,['a'],[
+    {op:'extend_mind',parent:'a',texts:['Первая','Вторая']},
+    {op:'update_items',changes:[{id:'a',text:'Новый заголовок'}]}
+  ]);
+  expect(b.get('a')?.y).toBe(730);
+  op.commit();
+  expect(tidyBranches('root',b.list()).size).toBe(0);
+  expect(b.get('root')?.mhand).toBeUndefined();
+  expect(b.get('untouched')?.y).toBe(1739);
+  b.undo();
+  expect(b.get('a')?.y).toBe(730);
+  expect(b.get('root')?.mhand).toBe(true);
+  prepare(b,['b'],[{op:'delete_items',ids:['b']}]).commit(true);
+  expect(tidyBranches('root',b.list()).size).toBe(0);
 });
 
 it('places a finished mind map exactly as the native auto-layout would',async()=>{

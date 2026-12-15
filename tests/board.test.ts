@@ -18,8 +18,8 @@ it('remembers only the last mind configuration on this board, including disabled
   const b = new Board();
   b.add({ ...sticky('a'), type: 'mind', mrd: true, mns: true, hideMindColors: false });
   b.add({ ...sticky('b'), type: 'mind', mrd: true, mns: true });
-  b.configureMind('a', { mw: [], mrd: undefined, mns: undefined, mnb: true, hideMindOutline: false });
-  const saved = { mw: [], mrd: false, mns: false, mnb: true, hideMindOutline: false, hideMindColors: false };
+  b.configureMind('a', { mw: [], mrd: undefined, mns: undefined, mnb: true });
+  const saved = { mw: [], mrd: false, mns: false, mnb: true, hideMindColors: false };
   expect(b.mindDefaults()).toEqual(saved);
   expect(b.get('b')?.mrd).toBe(true);
   const reopened = new Board();
@@ -92,8 +92,23 @@ describe('Board', () => {
     a.add(sticky('y'));
     a.addLink({ id: 'c', from: 'x', to: 'y', fromSide: 'right', toSide: 'left' });
     a.addLink({ id: 's', from: 'y', to: 'x' });
-    expect(b.getLink('c')).toEqual({ id: 'c', from: 'x', to: 'y', fromSide: 'right', toSide: 'left' });
-    expect(b.getLink('s')).toEqual({ id: 's', from: 'y', to: 'x' });
+    const born = a.getLink('c')!.born!;
+    expect(b.getLink('c')).toEqual({ id: 'c', from: 'x', to: 'y', fromSide: 'right', toSide: 'left', born });
+    expect(b.getLink('s')).toEqual({ id: 's', from: 'y', to: 'x', born: a.getLink('s')!.born });
+    expect(b.getLink('s')!.born).toBeGreaterThan(born);
+    b.updateLink('c', { noGaps: true });
+    expect(a.getLink('c')).toMatchObject({ born, noGaps: true });
+    a.updateLink('c', { noGaps: undefined });
+    expect(b.getLink('c')!.noGaps).toBeUndefined();
+  });
+
+  it('reads older links without assigning a new creation time on edit', () => {
+    const b = new Board();
+    b.add(sticky('x'));
+    b.add(sticky('y'));
+    b.links.set('old', new Y.Map([['from', 'x'], ['to', 'y']]));
+    b.updateLink('old', { color: 'red' });
+    expect(b.getLink('old')).toEqual({ id: 'old', from: 'x', to: 'y', color: 'red' });
   });
 
   it('merges different fields changed by two people at once', () => {

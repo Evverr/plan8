@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { panelRuntime, type PanelRuntime } from './panelState';
 import {
+  matchesPreset,
   normalizePanelSnapshot,
   ADVANCED_PRESET,
   BASIC_PRESET,
@@ -23,6 +24,8 @@ export interface PresetStorage {
 export type PanelPresetView = (BuiltinPanelPreset | UserPanelPreset) & { builtin: boolean };
 export interface PanelPresetViewState {
   activeId: string | null;
+  lastId: string | null;
+  modifiedId?: string;
   presets: PanelPresetView[];
 }
 
@@ -36,6 +39,7 @@ export interface PanelPresetController {
   subscribe(listener: () => void): () => void;
   requestSave(name: string): SaveControllerResult;
   overwrite(id: string): void;
+  updateCurrent(): boolean;
   apply(id: string): void;
   delete(id: string): void;
   markDirty(): void;
@@ -56,29 +60,49 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   }
   let file: PanelPresetFile = parsePanelPresetFile(parsed);
   // Existing users keep their current customized layout as an unsaved state after this feature appears.
-  if (raw === null && JSON.stringify(normalizePanelSnapshot(runtime.capture())) !== JSON.stringify(ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
+  if (raw === null && JSON.stringify(normalizePanelSnapshot({ ...runtime.capture(), drawing: undefined })) !== JSON.stringify(ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
   if (raw !== null && file.activeId) {
     const active = file.activeId === ADVANCED_PRESET.id ? ADVANCED_PRESET : file.activeId === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((preset) => preset.id === file.activeId);
     if (active) runtime.apply(active.snapshot);
   }
 
   const listeners = new Set<() => void>();
-  let view: PanelPresetViewState;
-  const makeView = (): PanelPresetViewState => ({
-    activeId: file.activeId,
-    presets: [
-      { ...BASIC_PRESET, builtin: true },
-      { ...ADVANCED_PRESET, builtin: true },
-      ...file.custom.map((preset) => ({ ...preset, builtin: false })),
-    ],
-  });
-  view = makeView();
+  // A rail can move on every pointer event. Only capture and compare when
+  // something (normally the open preset menu) reads the invalidated view.
+  let view: PanelPresetViewState | undefined;
+  const state = (): PanelPresetViewState => {
+    if (view) return view;
+    const edited = file.lastId && file.custom.find(p => p.id === file.lastId);
+    const dirty = edited && !matchesPreset(edited.snapshot, runtime.capture());
+    view = {
+      activeId: file.activeId ?? (edited && !dirty ? edited.id : null),
+      lastId: file.activeId ?? file.lastId ?? null,
+      ...(dirty && { modifiedId: file.lastId }),
+      presets: [
+        { ...BASIC_PRESET, builtin: true },
+        { ...ADVANCED_PRESET, builtin: true },
+        ...file.custom.map((preset) => ({ ...preset, builtin: false })),
+      ],
+    };
+    return view;
+  };
 
   const persist = () => {
-    try { storage.setItem(PANEL_PRESETS_KEY, JSON.stringify(file)); } catch { /* kept for this session */ }
+    const lastId = file.activeId ?? file.lastId ?? null;
+    try { storage.setItem(PANEL_PRESETS_KEY, JSON.stringify({ ...file, lastId })); } catch { /* kept for this session */ }
   };
+  // Older versions dropped the selected id on any edit. Recover only a
+  // unique match, once, without replacing the live settings or guessing by date.
+  if (parsed && typeof parsed === 'object' && !('lastId' in parsed) && file.custom.length) {
+    if (!file.activeId && !file.lastId) {
+      const live = runtime.capture();
+      const matches = file.custom.filter(p => matchesPreset(p.snapshot, live));
+      if (matches.length === 1) file.lastId = matches[0].id;
+    }
+    persist();
+  }
   const changed = () => {
-    view = makeView();
+    view = undefined;
     listeners.forEach((listener) => listener());
   };
   const replace = (next: PanelPresetFile) => {
@@ -88,7 +112,7 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   };
 
   const controller: PanelPresetController = {
-    state: () => view,
+    state,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     requestSave(name) {
       const result = requestPresetSave(file, name, runtime.capture(), createId());
@@ -105,16 +129,22 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
       if (next !== file) runtime.apply(snapshot);
       replace(next);
     },
+    updateCurrent() {
+      const id = state().modifiedId;
+      if (!id) return false;
+      controller.overwrite(id);
+      return true;
+    },
     apply(id) {
       const preset = id === ADVANCED_PRESET.id ? ADVANCED_PRESET : id === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((item) => item.id === id);
       if (!preset) return;
       runtime.apply(preset.snapshot);
-      replace({ ...file, activeId: id });
+      replace({ version: file.version, custom: file.custom, activeId: id });
     },
     delete(id) { replace(removePreset(file, id)); },
     markDirty() {
-      if (file.activeId === null) return;
-      replace({ ...file, activeId: null });
+      if (file.lastId) { if (view) changed(); return; }
+      if (file.activeId) replace({ ...file, activeId: null, lastId: file.activeId });
     },
   };
 

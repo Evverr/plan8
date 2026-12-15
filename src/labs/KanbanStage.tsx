@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ColorChoices } from '../ui/ColorChoices';
@@ -9,6 +10,7 @@ const choices = STAGE_COLORS.map(key => ({ color: STAGE_TINTS[key], name: names[
 
 export function KanbanStage({ editor }: { editor: Editor; zoom: number }) {
   const [at, setAt] = useState<{ id: string; i: number; name: string; color: string } | null>(null);
+  useEscape(!!at, () => setAt(null));
   useEffect(() => {
     const open = (e: Event) => {
       const {id,i} = (e as CustomEvent<{id:string;i:number}>).detail;

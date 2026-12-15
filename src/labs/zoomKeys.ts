@@ -9,6 +9,7 @@ import { fittedTo, flyTo, freeArea, MAX_Z } from '../editor/camera';
  */
 export function zoomKey(ed: Editor, e: KeyboardEvent): boolean {
   if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || (e.code !== 'Digit1' && e.code !== 'Digit2')) return false;
+  if (ed.zoomLocked) return true;
   if (e.code === 'Digit2' && !ed.selection.size) {
     const w = ed.canvas?.clientWidth ?? innerWidth, h = ed.canvas?.clientHeight ?? innerHeight;
     // (About where the pointer is, that brought to the middle; off the board, the middle's own.)
@@ -21,6 +22,7 @@ export function zoomKey(ed: Editor, e: KeyboardEvent): boolean {
 }
 
 export function zoomToItems(ed: Editor, target: 'all' | 'selection'): void {
+  if (ed.zoomLocked) return;
   // (What's picked with all its piles, «Кучки», src/labs.)
   const b = boundsOf(target === 'all' ? ed.shown() : ed.pileOf(ed.selectedItems()));
   if (!b) return;

@@ -116,7 +116,7 @@ export const checks = {
     expect(await p.ev('planx.editor.editingId'), 'typing into the shape').toBe('sh');
   },
 
-  async 'in an instance, a double-click on its emoji swaps it there only, and the instance holds'(p) {
+  async 'in an instance, double-click selects its emoji before a further double-click swaps it there only'(p) {
     const at = await p.ev(`(() => {
       const e = planx.editor, b = planx.board, { x: X, y: Y } = e.toWorld(300, 250);
       b.transact(() => {
@@ -132,6 +132,8 @@ export const checks = {
     await sleep(200);
     await dbl(p, [480, 310]);
     expect(await p.ev(`[...planx.editor.selection].join(',')`), 'the emoji in it picked').toBe('instance~m');
+    expect(await tiles(p), 'first double click only selects').toBe(0);
+    await dbl(p, [480, 310]);
     expect(await tiles(p) > 40, 'its neighbours').toBe(true);
     await pickTile(p, 0);
     const state = await p.ev(`(() => { const b = planx.board; return { copy: b.get('instance~m').emoji, src: b.get('m').emoji, host: b.get('instance~m').host, ovr: b.get('instance~m').ovr }; })()`);

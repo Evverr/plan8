@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { DEFAULT_RIGHT_RAIL } from '../ui/panels/catalog';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { moreCol } from '../ui/Toolbar';
@@ -7,7 +8,7 @@ import { panelScale, usePanelSize } from '../ui/panels/size';
 import { useSortable } from '../ui/sortable';
 import { useRailItems } from '../ui/panels/RailItemsContext';
 import { useRailLayout } from '../ui/panels/railLayout';
-import { sharedRailDropOut, VerticalRailButton } from '../ui/panels/VerticalRails';
+import { hiddenToolClass, sharedRailDropOut, VerticalRailButton } from '../ui/panels/VerticalRails';
 import type { RailAnchor } from '../ui/panels/railPopup';
 
 /** `drop`: dragged off the rail, what it makes is put on the board at that point (on the screen). */
@@ -31,6 +32,7 @@ export function LabsRail({ docked }: { docked: boolean }) {
   const rail = useRail(sort, all, { name: 'labs', home: 'right', keys: { cap: 'planx-labs-cap', top: 'planx-labs-top', far: 'planx-labs-left' }, present });
   const [panelSize] = usePanelSize();
   const [moreOpen, setMoreOpen] = useState(false);
+  useEscape(moreOpen, () => setMoreOpen(false));
   const moreRef = useRef<HTMLButtonElement>(null), menuRef = useRef<HTMLDivElement | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -68,11 +70,11 @@ export function LabsRail({ docked }: { docked: boolean }) {
         {...sort.container}
         style={rail.style}
         onPointerDown={(e) => { if (!rail.grip.onPointerDown(e)) sort.container.onPointerDown(e); }}
-        onPointerMove={(e) => { if (!sort.sorting) rail.grip.onPointerMove(e); sort.container.onPointerMove(e); }}
+        onPointerMove={(e) => { if (!sort.sorting) rail.grip.onPointerMove(e); }}
         onPointerLeave={rail.grip.onPointerLeave}>
         {main.map((k) => button(k))}
         {hidden.length > 0 && (
-          <button ref={moreRef} className={`fb ${moreOpen ? 'on' : ''}`} title="Ещё" aria-label="Ещё" aria-expanded={moreOpen} data-nosort
+          <button ref={moreRef} className={`fb ${moreOpen ? 'on' : ''} ${hiddenToolClass(hidden, items)}`} title="Ещё" aria-label="Ещё" aria-expanded={moreOpen} data-nosort
             onClick={() => setMoreOpen(!moreOpen)}>
             <PanelIcon name="more" />
           </button>

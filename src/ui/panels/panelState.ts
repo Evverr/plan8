@@ -1,3 +1,4 @@
+import { applyDrawing, captureDrawing, type DrawingSettings } from '../../editor/drawingSettings';
 import { darkThemeOn, setDarkTheme } from '../../labs/theme';
 import { darkPanelsOn, setDarkPanels } from '../../labs/darkPanels';
 import { zoomsWithKey, setZoomsWithKey } from '../../labs/wheelZoom';
@@ -22,6 +23,8 @@ export interface PanelStateAdapters {
   setDocked(value: boolean, options?: ChangeOptions): void;
   rightPanel(): boolean;
   setRightPanel(value: boolean, options?: ChangeOptions): void;
+  drawing(): DrawingSettings | undefined;
+  setDrawing(value: DrawingSettings, options: ChangeOptions): void;
   settings(): PanelSnapshot['settings'];
   setSettings(values: Record<string, boolean>, options: ChangeOptions): void;
   numbers(): Record<string, number | null>;
@@ -53,6 +56,7 @@ export function createPanelRuntime(adapters: PanelStateAdapters): PanelRuntime {
       docked: adapters.docked(),
       rightPanel: adapters.rightPanel(),
       settings: adapters.settings(),
+      drawing: adapters.drawing(),
       numbers: { ...adapters.numbers() },
       orders: cloneOrders(adapters.orders()),
       rails: cloneRails(adapters.rails()),
@@ -60,6 +64,7 @@ export function createPanelRuntime(adapters: PanelStateAdapters): PanelRuntime {
     apply(snapshot) {
       const options = { source: 'preset' } as const;
       if (snapshot.settings) adapters.setSettings(snapshot.settings, options);
+      if (snapshot.drawing) adapters.setDrawing(snapshot.drawing, options);
       // A hidden target rail must exist before its assigned items are restored.
       adapters.setRightPanel(snapshot.rightPanel, options);
       adapters.setSize(snapshot.size, options);
@@ -83,6 +88,8 @@ const productionAdapters: PanelStateAdapters = {
   setDocked: setPanelsDocked,
   rightPanel: rightPanelOn,
   setRightPanel,
+  drawing: captureDrawing,
+  setDrawing: applyDrawing,
   settings: () => ({
     dark: darkThemeOn(),
     darkPanels: darkPanelsOn(),

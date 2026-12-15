@@ -1,17 +1,22 @@
+import { constraintButton } from './Constraints';
+import { useEscape } from './useEscape';
 import { opacityKey, type Paint } from '../editor/opacity';
 import { darkThemeOn } from '../labs/theme';
-import { resolveInk } from '../model/types';
+import { isOrdinaryFrame, resolveInk } from '../model/types';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS, TEXT_COLORS } from '../model/types';
-import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke, mindOutlinesEnabled } from '../model/mind';
+import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke } from '../model/mind';
 import { colsOf, rowsOf } from '../model/table';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { openSwap, swapKind } from '../labs/swap';
 import { useSortable } from './sortable';
+import { PANEL_ORDER_DEFAULTS } from './panels/catalog';
+import { swatchStyle } from './ColorChoices';
+import { todoSwatches } from '../model/types';
 import { ColorPicker } from './ColorPicker';
 import { crowds, EDGE, fitPopovers, shownRects } from '../layout';
 import { isLocked, labOn, useLabs } from '../labs/labs';
@@ -19,7 +24,7 @@ import { hasTidyButton } from '../labs/tidy';
 import { AlignButton, LockButton, ReactButton, TidyButton } from '../labs/SelectionLabs';
 import { CodeLang } from '../labs/CodeLang';
 import { DocSave } from '../labs/DocSave';
-import { ItemMenuButton, LinkParams } from '../labs/ContextMenu';
+import { componentActionFor, ItemMenuButton, LinkParams } from '../labs/ContextMenu';
 import { boxOf, instanceBounds } from '../canvas/geometry';
 import { placeOver } from './FormatPanel';
 import { cellAnchor } from './cellAnchor';
@@ -37,15 +42,19 @@ const same = (vals: Array<string | undefined>): string | null => (vals.length &&
 /** Rearrangeable buttons. */
 /** "2 объекта", "5 объектов", "21 объект". */
 const objects = (n: number) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'объект' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'объекта' : 'объектов'}`;
-const ORDER = ['hdIcon', 'sepHd', 'fold', 'grouped', 'lang', 'sepLang', 'docSave', 'margins', 'sepDoc', 'colors', 'text', 'notext', 'align', 'tidy', 'crop', 'lines', 'hug', 'detach', 'front', 'back', 'duplicate', 'lock', 'react'];
+const ORDER = [...PANEL_ORDER_DEFAULTS['planx-order-selection']];
 
 /**
  * A palette button and the popover of colour controls it opens above it, centred on the button and
  * moved in just enough to stay 8px clear of the screen's edges and of the tool rail when level with
  * it. Every colour control of the panel sits in it.
  */
-function Palette({ label, children, icon = 'palette', className = '' }: { label: string; children: ReactNode; icon?: PanelIconName; className?: string }) {
-  const [open, setOpen] = useState(false);
+function Palette({ label, children, onOpen, icon = 'palette', className = '', more }: {
+  label: string; children: ReactNode; onOpen?: () => void; icon?: PanelIconName; className?: string;
+  more?: { label: string; content: ReactNode };
+}) {
+  const [open, setOpen] = useState<false | 'main' | 'more'>(false);
+  useEscape(!!open, () => setOpen(open === 'more' ? 'main' : false));
   const ref = useRef<HTMLDivElement>(null), popRef = useRef<HTMLDivElement>(null);
   const drag = useTransientPanelDrag(popRef, `${label}:${open}`);
   useLayoutEffect(() => {
@@ -64,11 +73,18 @@ function Palette({ label, children, icon = 'palette', className = '' }: { label:
   }, [open]);
   return (
     <div ref={ref} className="op-wrap">
-      <button className={`ib ${open ? 'on' : ''}`} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={`ib ${open ? 'on' : ''}`} title={label} aria-label={label} aria-expanded={!!open} onClick={() => { if (!open) onOpen?.(); setOpen(open ? false : 'main'); }}>
         <PanelIcon name={icon} />
       </button>
-      {open && <div ref={popRef} className={`op-pop palette-pop ${className}`} data-nosort data-transient-panel
-        onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture}>{children}</div>}
+      {open && <div key={open} ref={popRef} className={`op-pop palette-pop ${className}`} data-nosort data-transient-panel
+        onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture}>
+        {open === 'more' && more ? more.content : <>
+          {children}
+          {more && <button className="ib" title={more.label} aria-label={more.label} onClick={() => setOpen('more')}>
+            <PanelIcon name="more-vertical" />
+          </button>}
+        </>}
+      </div>}
     </div>
   );
 }
@@ -93,7 +109,7 @@ const textLook = (tc: string | null) => (!tc || tc === 'ink' ? 'var(--ink)' : tc
 /** The fill/outline/text switch, each showing its colour now (outline and text where there are), and a
  *  line after it. */
 function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, downLabel, text }: {
-  paint: Paint[]; pick: (which: Paint, shift: boolean) => void; fill: string | null; stroke?: string | null; fillLabel: string; strokeLabel?: string;
+  paint: Paint[]; pick: (which: Paint, shift: boolean) => void; fill?: string | null; stroke?: string | null; fillLabel: string; strokeLabel?: string;
   /** A table's: the lines down between its columns, a second outline circle. */
   down?: string | null; downLabel?: string; text?: string | null;
 }) {
@@ -104,10 +120,10 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
   return (
     <>
       <div className="sw-group paint-target">
-        <button className={`ib ${paint.includes('fill') ? 'on' : ''}`} title={`${fillLabel} (с Shift — вместе)`} aria-label={fillLabel}
+        {fill !== undefined && <button className={`ib ${paint.includes('fill') ? 'on' : ''}`} title={`${fillLabel} (с Shift — вместе)`} aria-label={fillLabel}
           aria-pressed={paint.includes('fill')} onClick={(e) => pick('fill', e.shiftKey)}>
-          <span className={`paint-fill ${fill === 'none' ? 'none' : ''}`} style={{ background: fillLook }} />
-        </button>
+          <span className={`paint-fill ${fill === 'none' ? 'none' : ''}`} style={swatchStyle(fillLook)} />
+        </button>}
         {stroke !== undefined && (
           <button className={`ib ${paint.includes('stroke') ? 'on' : ''}`} title={`${strokeLabel} (с Shift — вместе)`} aria-label={strokeLabel}
             aria-pressed={paint.includes('stroke')} onClick={(e) => pick('stroke', e.shiftKey)}>
@@ -124,7 +140,7 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
           <button className={`ib ${paint.includes('text') ? 'on' : ''}`} title="Цвет текста" aria-label="Цвет текста"
             aria-pressed={paint.includes('text')} onClick={(e) => pick('text', e.shiftKey)}>
             {/* (As the text panel's: its icon over a bar in the colour.) */}
-            <PanelIcon name="color" /><i className="swatch" style={{ background: textLook(text) }} />
+            <PanelIcon name="color" /><i className="swatch" style={swatchStyle(textLook(text))} />
           </button>
         )}
       </div>
@@ -141,6 +157,7 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
   const selectedHex = pickerHex ?? swatches.find(([key]) => key === current)?.[1] ?? INK_COLORS[current ?? ''];
   // Any colour: the picker opens over its circle; a press anywhere else closes it.
   const [picking, setPicking] = useState(false);
+  useEscape(picking, () => setPicking(false));
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!picking) return;
@@ -151,11 +168,11 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
   return (
     <>
       {swatches.map(([k, v]) => (
-        <button key={k} className={`sw ${k === 'none' ? 'none' : ''} ${current === k ? 'on' : ''}`} style={{ background: v }}
+        <button key={k} className={`sw ${k === 'none' ? 'none' : ''} ${current === k ? 'on' : ''}`} style={swatchStyle(v)}
           title={k === 'none' ? noneLabel : label} aria-label={k === 'none' ? noneLabel : `${label} ${k}`} onClick={() => onPick(k)} />
       ))}
       {showCustom && <div ref={wrap} className="cp-wrap">
-        <button className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? { background: custom } : undefined} title="Свой цвет" aria-label="Свой цвет"
+        <button className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} title="Свой цвет" aria-label="Свой цвет"
           aria-expanded={picking} onClick={() => setPicking(!picking)} />
         {picking && <ColorPicker value={custom ?? (selectedHex?.startsWith('#') ? selectedHex : STRONG_SWATCHES[0][1])} onChange={onPick} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} />}
       </div>}
@@ -220,16 +237,18 @@ function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; v
 
 function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   const [paint, pick] = usePaint(items.every(i => i.smartShape) ? 'stroke' : 'fill');
-  const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon');
+  const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon' || i.type === 'formula');
   // (A kanban, «Канбан», src/labs: its fill and how opaque only; a «Титул», its icon's colour and how opaque.)
-  const strokable = items.filter((i) => (i.type === 'mind' ? mindOutlinesEnabled(mindRoot(i, id => editor.board.get(id))) : canStroke(i)) && !i.kb && !i.hd), texted = !colorable.every((i) => i.kb || i.hd || (i.host && editor.cardParts(editor.board.get(i.host))));
+  const strokable = items.filter((i) => (i.type === 'mind' || canStroke(i)) && !i.kb && !i.hd), texted = !colorable.every((i) => i.kb || i.hd || i.todo || (i.host && editor.cardParts(editor.board.get(i.host))));
   const get = (id: string) => editor.board.get(id);
+  const canFill = colorable.some(i => i.type !== 'mind' || !mindRoot(i, get).mnb);
   const fill = same(colorable.map(i => i.type === 'mind' ? displayedMindFill(i, get) : i.hd ? strongKey(i.color ?? 'blue') : i.color));
   const smart = strokable.filter(i => i.smartShape);
   const stroke = same(strokable.map(i => i.type === 'mind' ? displayedMindStroke(i, get)
     : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
   const text = same(colorable.map((i) => i.tc ?? 'ink'));
-  const shown = paint.filter((p) => (p !== 'stroke' || strokable.length) && (p !== 'text' || texted)), targets: Paint[] = shown.length ? shown : ['fill'];
+  const shown = paint.filter((p) => (p !== 'fill' || canFill) && (p !== 'stroke' || strokable.length) && (p !== 'text' || texted));
+  const targets: Paint[] = shown.length ? shown : [canFill ? 'fill' : 'stroke'];
   const target = targets.includes('fill') ? 'fill' : targets.includes('stroke') ? 'stroke' : 'text', both = targets.length > 1;
   const mind = colorable.some(i => i.type === 'mind');
   const setColor = (c: string) => {
@@ -252,6 +271,7 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   const titles = colorable.length > 0 && colorable.every(i => i.hd);
   const allowNone = colorable.every((i) => i.type !== 'sticky' && !i.hd);
   // Tasks use the light grey swatch instead of graphite.
+  const lists = colorable.length > 0 && colorable.every(i => i.todo);
   const cards = colorable.length > 0 && colorable.every(i => i.host && editor.cardParts(get(i.host))?.shape.id === i.id);
   const stickers = colorable.length > 0 && colorable.every((i) => i.type === 'sticky');
   const tasks = colorable.some((i) => i.type === 'task');
@@ -286,14 +306,14 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
-    <Palette label="Цвет" className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
+    <Palette label="Цвет" onOpen={lists ? () => pick('stroke', false) : undefined} className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
       {colorable.length > 0 && <>
         {/* (Nothing but a fill to colour, a kanban's or a «Титул»'s icon: no switch, the colour picked shows it.) */}
-        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={fill} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
+        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
         {mind
           ? <MindSwatches editor={editor} target={target} allowNone={allowNone} onPick={setColor}
               current={target === 'fill' ? fill : strongKey(target === 'stroke' ? stroke : text)} />
-          : <Swatches editor={editor} swatches={swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
+          : <Swatches editor={editor} swatches={lists ? todoSwatches(swatches) : swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
               label={target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />}
         {target === 'stroke' && smart.length > 0 && <PenWidth editor={editor} lines={smart} />}
         <OpacitySlider editor={editor} targets={targets} value={opacity} onChange={(v) => targets.forEach((t) => t !== 'down' && editor.setOpacity(t, v))} />
@@ -302,7 +322,7 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
       {colorable.length > 0 && icons.length > 0 && <div className="sep" />}
       {icons.length > 0 && <>
         <Swatches editor={editor} swatches={Object.entries(ICON_COLORS).map(([k, v]) => [k, v || 'var(--ink)'])} current={iconColor}
-          onPick={(c) => editor.setIconColor(c)} label="Цвет иконки" noneLabel="" />
+          onPick={(c) => editor.setIconColor(c)} label={icons[0].type === 'formula' ? 'Цвет формулы' : 'Цвет иконки'} noneLabel="" />
         <OpacitySlider editor={editor} value={seeThrough(icons)} onChange={(v) => editor.setOpacity('icon', v)} />
       </>}
       {(colorable.length > 0 || icons.length > 0) && inks.length > 0 && <div className="sep" />}
@@ -552,6 +572,9 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   // A changed/remounted panel keeps the screen anchor of this selection session.
   useLayoutEffect(() => { if (over) panelDrag.restoreSession(); });
   if (!items.length && (over || !linkCount)) return null;
+  const pinsOnly = items.length === 1 && items[0].comp && !items[0].stowed;
+  const constraints = constraintButton(editor);
+  if (pinsOnly && !constraints) return null;
   const tables = items.filter((i) => i.type === 'table');
   // (Shapes, not blocks of code: «Без текста».)
   // A single picker can replace any number of compatible parts, including hidden card emoji.
@@ -578,22 +601,17 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
     const kind = swapKind(found[0]);
     return kind && found.every(it => swapKind(it) === kind) ? found.map(it => it.id) : null;
   })();
-  const hugBack = (() => {
-    const c = items.length === 1 && items[0].comp && items[0].air && !items[0].fold ? items[0] : null;
-    if (!c) return null;
-    const b = instanceBounds({ ...c, air: undefined }, editor.board.list());
-    return Math.abs(b.x - c.x) > 0.5 || Math.abs(b.y - c.y) > 0.5 || Math.abs(b.w - c.w) > 0.5 || Math.abs(b.h - c.h) > 0.5 ? c : null;
-  })();
-  const group = items.length === 1 && items[0].type === 'frame' && !items[0].tl && !items[0].kb && !items[0].inst ? items[0] : null;
+  const instance = items.length === 1 && !linkCount && items[0].inst && !items[0].inst.startsWith('@') ? items[0] : undefined;
+  const source = instance?.inst ? editor.board.get(instance.inst) : undefined;
+  const frame = items.length === 1 && isOrdinaryFrame(items[0]) ? items[0] : null;
   // (Nor a «Титул», src/labs/header.ts.)
-  const shapes = items.filter((i) => (i.type === 'rect' || i.type === 'ellipse' || i.type === 'polygon') && !i.code && !i.hd), noText = shapes.length > 0 && shapes.every((s) => s.nt);
+  const shapes = items.filter((i) => (i.type === 'rect' || i.type === 'ellipse' || i.type === 'polygon') && !i.code && !i.hd && !i.todo), noText = shapes.length > 0 && shapes.every((s) => s.nt);
   // «Группы» (src/labs): one group picked, all of it (how many in it, and undoing it); or several picked
   // that aren't one, to be made one.
   const oneGroup = labs.groups ? pickedGroup(editor.board.list(), editor.selection) : null;
   // (Not a folded frame: drawn as a bar of its own, it has no colour to set.)
-  const paintItems = items.map(item => editor.cardParts(item)?.shape ?? item)
-    .filter(item => item.type !== 'mind' || !mindRoot(item, id => editor.board.get(id)).mnb);
-  const colored = paintItems.some((i) => (fillable(i) && !i.code && !i.fold) || i.type === 'icon' || i.type === 'ink');
+  const paintItems = items.map(item => editor.cardParts(item)?.shape ?? item);
+  const colored = paintItems.some((i) => (fillable(i) && !i.code && !i.fold) || i.type === 'formula' || i.type === 'icon' || i.type === 'ink');
   const tidyButton = labs.tidy && hasTidyButton(editor, items, labs.align)
     ? <TidyButton editor={editor} mind={items.length === 1 ? items[0].id : undefined} /> : undefined;
   const btn = (icon: PanelIconName, title: string, fn: () => void) => (
@@ -605,9 +623,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       role="toolbar" aria-label="Выделенное" {...sort.container} data-transient-panel
       onPointerDownCapture={panelDrag.onPointerDownCapture}
       onPointerDown={(e) => { if (!panelDrag.ownsPointer(e.pointerId) && !grip.onPointerDown(e)) sort.container.onPointerDown(e); }}
-      onPointerMove={(e) => { if (!sort.sorting) grip.onPointerMove(e); if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerMove(e); }}
-      onPointerUp={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerUp(); }}
-      onPointerCancel={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerCancel(); }}
+      onPointerMove={(e) => { if (!sort.sorting) grip.onPointerMove(e); }}
       onClickCapture={(e) => { panelDrag.onClickCapture(e); if (!e.defaultPrevented) sort.container.onClickCapture(e); }}
       // (Half seen, picked by the «…» by its title: the pointer once on it, all of it, till something else is picked.)
       onPointerEnter={() => { if (editor.quietPanel) { editor.quietPanel = null; redraw(); } }}
@@ -624,7 +640,8 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         setTimeout(() => { el.style.transition = ''; }, 220);
         redraw();
       }}>
-      {sort.renderFit({
+      {sort.renderFit(pinsOnly ? { constraints } : {
+        constraints,
         // A block of code's language ("Код", src/labs).
         hdIcon: swappable ? (
           <button className="ib" title="Заменить" aria-label="Заменить" onClick={e => openSwap(swappable.length === 1
@@ -639,7 +656,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         // Its margins out to be dragged («Поля документа», src/labs/docMargins.ts), or away.
         margins: labs.docPage && labs.docMargins && items.length === 1 && items[0].type === 'page' ? (
           <button className={`ib ${marginsOn(items[0].id) ? 'on' : ''}`} title="Поля" aria-label="Поля" aria-pressed={marginsOn(items[0].id)}
-            onClick={() => toggleMargins(editor, items[0].id)}><PanelIcon name="expand-m" /></button>
+            onClick={() => toggleMargins(editor, items[0].id)}><PanelIcon name="margins" /></button>
         ) : undefined,
         sepDoc: labs.docPage && items.length === 1 && items[0].type === 'page' ? <div className="sep" /> : undefined,
         // All the colours are under the palette: a table's own when it's selected alone.
@@ -661,12 +678,17 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
             <button key={icon} className={`ib ${links.some((l) => l.style === style) ? 'on' : ''}`} title={title} aria-label={title}
               aria-pressed={links.some((l) => l.style === style)} onClick={() => editor.setLinkStyle(style)}><PanelIcon name={icon} /></button>
           ));
-          return items.length > 0 ? <Palette label="Вид линий" icon="line-curve"><div className="sw-group">{kinds}</div></Palette> : <div className="sw-group">{kinds}</div>;
+          const row = <div className="sw-group">{kinds}</div>;
+          if (!items.length) return row;
+          const ids = links.map(l => l.id);
+          return <Palette key={ids.join()} label="Вид линий" icon="line-curve"
+            more={{ label: 'Параметры линий', content: <LinkParams editor={editor} ids={ids} /> }}>{row}</Palette>;
         })() : undefined,
-        // A component given room of its own (its frame stretched): hugging what it holds again, coming in softly.
-        hug: hugBack ? (
-          <button className="ib comes-in" title="Ограничить по содержимому" aria-label="Ограничить по содержимому" onClick={() => editor.fitComponent(hugBack.id)}><PanelIcon name="collapse-m" /></button>
-        ) : undefined,
+        // An already open source stays where it is, even if it has moved since editing began.
+        editComponent: instance && source?.comp && !source.obj ? btn('component', componentActionFor(source, instance.id, editor.board.list()).label, () => {
+          if (source.stowed) editor.editComponentAt(instance.id);
+          else editor.goToComponent(instance.id);
+        }) : undefined,
         // An instance can be cut loose from its component.
         detach: items.some((i) => i.inst) ? btn('component-off', 'Отвязать от компонента (Ctrl+Alt+B)', () => editor.detachInstances())
           // («Титул в объектах», src/labs: its parts, each its own.)
@@ -675,19 +697,16 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         front: items.length > 0 ? btn('to-front', 'На слой выше', () => editor.shiftZ(1)) : undefined,
         back: items.length > 0 ? btn('to-back', 'На слой ниже', () => editor.shiftZ(-1)) : undefined,
         duplicate: editor.tool !== 'smart' && items.length > 0 ? btn('duplicate', 'Дублировать (Ctrl+D)', () => editor.duplicate()) : undefined,
-        // Features on trial (src/labs), while they're switched on.
-        // A group (a frame, not a timeline, a kanban, nor a component's copy): an arrow folding it into a bar, or
-        // unfolding it.
-        fold: group ? <button className="ib" title={group.fold ? 'Развернуть фрейм' : 'Свернуть фрейм'} aria-label={group.fold ? 'Развернуть фрейм' : 'Свернуть фрейм'}
-          onClick={() => editor.setFolded(group.id, !group.fold)}><PanelIcon name={group.fold ? 'arrow-right' : 'arrow-left'} /></button> : undefined,
+        fold: frame ? btn(frame.fold ? 'arrow-right' : 'arrow-left', frame.fold ? 'Развернуть фрейм' : 'Свернуть фрейм',
+          () => editor.setFolded(frame.id, !frame.fold)) : undefined,
         grouped: !labs.groups ? undefined : oneGroup ? (
           <div className="sw-group group-count">
             <span>{objects(oneGroup.count)}</span>
-            {btn('expand-m', 'Разгруппировать (Ctrl+Shift+G)', () => editor.ungroup())}
+            {btn('ungroup', 'Разгруппировать (Ctrl+Shift+G)', () => editor.ungroup())}
           </div>
-        ) : items.filter((i) => !i.host).length > 1 ? btn('collapse-m', 'Сгруппировать (Ctrl+G)', () => editor.group()) : undefined,
+        ) : items.filter((i) => !i.host).length > 1 ? btn('group', 'Сгруппировать (Ctrl+G)', () => editor.group()) : undefined,
         // (Shapes with no typing in them, «Без текста»: no text to set.)
-        text: onText ? <button className="ib" title="Текст и шрифт" aria-label="Текст и шрифт" disabled={noText} onClick={onText}><PanelIcon name="text" /></button> : undefined,
+        text: onText ? <button className="ib" title="Текст и шрифт" aria-label="Текст и шрифт" disabled={items.length === 1 && noText} onClick={onText}><PanelIcon name="text" /></button> : undefined,
         // Shapes with no typing in them: what's written stays, a double click doesn't open them for typing.
         notext: shapes.length && shapes.length === items.length ? (
           <button className={`ib ${noText ? 'on' : ''}`} title={noText ? 'Разрешить текст' : 'Без текста'} aria-label="Без текста" aria-pressed={noText}
@@ -696,11 +715,11 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         // (Several picked: «Авторасположение» in the alignment's menu, below, while that's on.)
         tidy: tidyButton,
         align: labs.align && items.length > 1 ? <AlignButton editor={editor} tidy={labs.tidy} /> : undefined,
-        lock: labs.lock && items.length > 0 ? <LockButton editor={editor} items={items} /> : undefined,
+        lock: labs.lock && items.length > 0 && (labs.lockIcon || !items.every(isLocked)) ? <LockButton editor={editor} items={items} /> : undefined,
         react: labs.reactions && items.length > 0 ? <ReactButton editor={editor} items={items} /> : undefined,
       }, selectionRoom() - (labs.contextMenu ? MENU_BUTTON : 0), over && down ? 'below' : 'above')}
       {/* The right click's menu, always at the right end ("Меню по правому клику", src/labs). */}
-      {labs.contextMenu && <ItemMenuButton className="ib" />}
+      {!pinsOnly && labs.contextMenu && <ItemMenuButton className="ib" />}
     </div>
   );
 }

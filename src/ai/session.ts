@@ -26,7 +26,16 @@ export async function ask(input:unknown,signal:AbortSignal,providerId:string):Pr
   return post('ask',secret,input,signal);
 }
 
-export type ProviderInfo={id:string;label:string};
+export type ProviderInfo={id:string;label:string;model?:string};
+
+export function assistantTitle(provider: ProviderInfo): string {
+  if (provider.id === 'cowork') return 'AI · Коворк';
+  if (provider.id === 'codex') return 'AI · Codex';
+  // Earlier servers only return the combined "model (host)" label.
+  const name = provider.model?.trim() || provider.label.replace(/ \([^()]+\)$/, '').trim();
+  return name ? `AI · ${name}` : 'AI';
+}
+
 export async function getProvider(signal:AbortSignal):Promise<ProviderInfo|null> {
   const response=await fetch('/__plan_ai/config',{signal,redirect:'error',cache:'no-store'});
   if(!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;

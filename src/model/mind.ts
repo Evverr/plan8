@@ -29,13 +29,15 @@ export const mindColorsVisible = (root: Item) => !root.mnb && root.hideMindColor
 // Keep manual fills independent of the branch palette and its line colours.
 export const displayedMindFill = (it: Item, get: Get, root = mindRoot(it, get)): string =>
   root.mnb ? 'none' : mindColorsVisible(root) ? mindFillKey(it, get) : it.plainMindFill ?? '#ffffff';
-export const paintMindFill = (it: Item, color: string, get: Get): Partial<Item> =>
-  mindRoot(it, get).hideMindColors === false ? mindFillPatch(it, color) : { plainMindFill: color };
+export function paintMindFill(it: Item, color: string, get: Get): Partial<Item> {
+  if (mindRoot(it, get).hideMindColors !== false) return { plainMindFill: color };
+  const patch = mindFillPatch(it, color);
+  return it.parent ? { ...patch, mindBranchInk: branchColor(it, get) } : patch;
+}
 
-export const mindOutlinesEnabled = (root: Item) => !root.mnb && root.hideMindOutline === false;
 export const mindOutlineVisible = (root: Item, it: Item, get: Get) =>
-  mindOutlinesEnabled(root) && it.sc !== 'none' &&
-  (it.sc !== undefined || !it.parent || !get(it.parent)?.parent);
+  it.sc !== 'none' && (it.manualMindStroke === true ||
+    (!root.mnb && root.hideMindOutline === false && (it.sc !== undefined || !it.parent || !get(it.parent)?.parent)));
 
 function pairedEdge(it: Item, get: Get): string {
   if (it.parent && it.color?.startsWith('#')) return it.color;
@@ -47,11 +49,22 @@ export const mindStrokeKey = (it: Item, get: Get) => it.sc && it.sc !== 'graphit
 export const displayedMindStroke = (it: Item, get: Get) =>
   mindOutlineVisible(mindRoot(it, get), it, get) ? mindStrokeKey(it, get) : 'none';
 
+// Older maps derive the line colour from the node. Preserve that colour across manual node edits.
+export function retainedBranchInk(it: Item, patch: Partial<Item>, get: Get): string | undefined {
+  const before = branchColor(it, get);
+  const after = branchColor({ ...it, ...patch, mindBranchInk: undefined }, get);
+  return before === after ? undefined : before;
+}
+
+export function paintMindStroke(it: Item, color: string, get: Get): Partial<Item> {
+  return { sc: color, manualMindStroke: true, mindBranchInk: retainedBranchInk(it, { sc: color }, get),
+    ...(color !== 'none' && (it.so === 0 || displayedMindStroke(it, get) === 'none') && { so: undefined }) };
+}
+
 export function mindStrokeOpacityPatch(it: Item, get: Get, opacity: number): Partial<Item> {
-  const patch: Partial<Item> = { so: opacity === 1 ? undefined : opacity };
-  if (opacity > 0 && displayedMindStroke(it, get) === 'none')
-    patch.sc = mindStrokeKey({ ...it, sc: undefined }, get);
-  return patch;
+  const color = opacity > 0 && displayedMindStroke(it, get) === 'none'
+    ? paintMindStroke(it, mindStrokeKey({ ...it, sc: undefined }, get), get) : {};
+  return { ...color, so: opacity === 1 ? undefined : opacity };
 }
 
 export function mindEdgeColor(it: Item, get: Get): string {
@@ -850,6 +863,8 @@ export const mindWays = (it: Item): Way[] => it.mw ?? ['right'];
 
 /** How far a node's branches go on straight out of it before they curve: room for the ring folding them. */
 export const BRANCH_STUB = 16;
+// Leave a near-vertical (or horizontal) curve beyond the straight folding stub.
+export const mindLevelGap = (parent: Item) => (parent.parent ? BRANCH_STUB : 0) + 8;
 /** Its branches' lines' width (the ring's too). */
 export const BRANCH_W = 1.125 * 1.7;
 
@@ -916,14 +931,18 @@ export function branchCurve(parent: Item, child: Item, edges?: Map<string, numbe
   // A descendant keeps a short straight stretch for the folding control.
   const way = mindWay(child, parent), from = branchFrom(parent, way), stub = parent.parent ? BRANCH_STUB : 0;
   if (way === 'up' || way === 'down') {
-    const a = { ...from, y: from.y + (way === 'up' ? -stub : stub) };
     const b = { x: child.x + child.w / 2, y: way === 'up' ? child.y + child.h : child.y };
+    const dir = way === 'up' ? -1 : 1;
+    const a = { ...from, y: from.y + dir * Math.min(stub, Math.max(0, dir * (b.y - from.y) - 1)) };
     const dy = (b.y - a.y) / 2;
     return [a, { x: a.x, y: a.y + dy }, { x: b.x, y: b.y - dy }, b];
   }
   // To the left, the curve arrives at the shared edge of the row (see branchEdges).
-  const a = { ...from, x: from.x + (way === 'right' ? stub : -stub) };
-  const b = { x: way === 'right' ? child.x : edges?.get(child.id) ?? child.x + child.w, y: child.y + child.h / 2 };
+  // Old compressed maps can have a shared left-column edge beyond the parent.
+  const edge = Math.min(edges?.get(child.id) ?? child.x + child.w, parent.x - mindLevelGap(parent));
+  const b = { x: way === 'right' ? child.x : Math.max(child.x + child.w, edge), y: child.y + child.h / 2 };
+  const dir = way === 'right' ? 1 : -1;
+  const a = { ...from, x: from.x + dir * Math.min(stub, Math.max(0, dir * (b.x - from.x) - 1)) };
   const dx = (b.x - a.x) / 2;
   return [a, { x: a.x + dx, y: a.y }, { x: b.x - dx, y: b.y }, b];
 }

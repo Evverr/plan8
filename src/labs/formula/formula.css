@@ -1,0 +1,86 @@
+.formula-pop.pop {
+  position: relative; display: flex; flex-direction: column; width: min(440px, 100%); min-width: 0;
+  box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 48px 20px 16px; overflow: auto;
+  gap: 12px; color: var(--menu-ink); font: 500 13px/1.4 var(--ui);
+}
+.formula-pop > * { flex-shrink: 0; }
+.formula-pop .panel-heading { flex-shrink: 0; }
+.formula-pop :is(.formula-tabs, .formula-keys, .formula-nav, .formula-source-actions) button {
+  background: none; border: 0; border-radius: 7px; min-width: 0; padding: 0;
+  font: inherit; color: inherit; cursor: pointer; touch-action: manipulation;
+}
+.formula-pop .formula-tabs { display: flex; padding: 3px; border-radius: 24px; background: var(--fmt-hover); }
+.formula-pop .formula-tabs button { flex: 1; border-radius: 20px; height: 30px; }
+.formula-pop .formula-tabs button[aria-pressed=true] { background: var(--surface); box-shadow: 0 1px 4px #0002; color: var(--fmt-on-ink); }
+.formula-field { display: flex; min-height: 84px; border: 1px solid var(--fmt-line); border-radius: 10px; align-items: center; }
+.formula-field:focus-within, .formula-pop textarea:focus { border-color: var(--fmt-on-ink); }
+.formula-pop math-field {
+  display: block; width: 100%; min-width: 0; max-height: 24dvh; overflow: auto; background: transparent;
+  color: inherit; font-size: 26px; outline: none; border: 0; padding: 8px; --caret-color: var(--fmt-on-ink);
+  --selection-background-color: var(--fmt-on); --selection-color: var(--menu-ink);
+  --contains-highlight-background-color: var(--fmt-hover); --contains-highlight-color: var(--menu-ink);
+  --smart-fence-color: var(--fmt-on-ink); --placeholder-color: var(--fmt-on-ink);
+}
+.formula-pop math-field::part(virtual-keyboard-toggle), .formula-pop math-field::part(menu-toggle) { display: none; }
+.formula-pop .formula-body { height: 223px; min-height: 88px; flex-shrink: 1; overflow: auto; overscroll-behavior: contain; }
+.formula-pop .formula-keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.formula-pop .formula-keys button { height: 36px; font: 20px/1.1 Georgia, serif; }
+.formula-pop .formula-templates { grid-template-columns: repeat(6, 1fr); gap: 5px; }
+.formula-pop .formula-templates button { display: grid; place-items: center; height: 40px; background: var(--fmt-hover); font-size: 17px; }
+.formula-pop .formula-templates button > * { pointer-events: none; }
+.formula-pop .formula-templates button:nth-last-child(-n+2) { font-size: 14px; }
+.formula-input { margin-top: 12px; border-top: 1px solid var(--fmt-line); padding-top: 9px; }
+.formula-pop .formula-group + .formula-group { margin-top: 10px; }
+.formula-group > div:first-child { color: var(--muted); font-size: 12px; padding: 2px 4px; }
+.formula-pop :is(.formula-nav, .formula-source-actions) { display: flex; box-sizing: border-box; height: 34px; gap: 6px; }
+.formula-pop .formula-nav button { flex: 1; height: 34px; background: var(--fmt-hover); font-size: 16px; }
+.formula-pop .formula-keys button:is(:hover,:active), .formula-pop .formula-nav button:is(:hover,:active) { color: var(--fmt-on-ink); background: var(--fmt-on); }
+.formula-pop textarea { display: block; box-sizing: border-box; width: 100%; height: 100%; padding: 12px; resize: none; outline: none;
+  border: 1px solid var(--fmt-line); border-radius: 10px; background: var(--fmt-hover); color: inherit; font: 15px/1.5 monospace; }
+.formula-pop .formula-source-actions { justify-content: space-between; color: var(--fmt-on-ink); padding: 6px; }
+.formula-pop .modal-foot { margin-top: 2px; }
+.formula-pop [role=alert] { color: var(--danger); }
+
+.formula-pop[hidden] { display: none; }
+.formula-pop .formula-help-button {
+  display: grid; place-items: center; margin-right: auto; padding: 0; width: 34px; height: 34px;
+  color: var(--menu-ink); background: none; border: 0; border-radius: 7px; cursor: pointer;
+  opacity: .5; transition: opacity .15s ease-out;
+}
+.formula-help-button .pi { width: 19.6px; height: 19.6px; }
+.formula-help-button:is(:hover, :focus-visible) { opacity: 1; background: var(--fmt-hover); }
+.formula-help.pop {
+  position: relative; display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(620px, 100%); min-width: 0; max-height: min(730px, 100dvh - 32px);
+  padding: 48px 0 16px; color: var(--menu-ink); font: 400 14px/1.5 var(--ui);
+}
+.formula-help-body {
+  overflow: auto; overscroll-behavior: contain; outline: none; margin-right: 4px;
+  padding: 4px 17px 6px 21px; user-select: text; -webkit-user-select: text;
+}
+.formula-help-body p { margin: 0; }
+.formula-help-body p + p { margin-top: 8px; }
+.formula-help-body .formula-welcome { background: var(--fmt-on); padding: 12px 14px; border-radius: 10px; }
+.formula-help-body h3 { margin: 20px 0 6px; font-size: 15px; font-weight: 700; }
+.formula-help-body dl {
+  display: grid; grid-template-columns: 140px 1fr; gap: 10px 16px;
+  border-top: 1px solid var(--fmt-line); padding-top: 10px; margin: 10px 0 0;
+}
+.formula-help-body dt { font-weight: 500; }
+.formula-help-body dd { margin: 0; }
+.formula-help-body code { font-size: 13px; user-select: all; }
+.formula-help .modal-foot { margin: 0 20px; padding-top: 14px; border-top: 1px solid var(--fmt-line); }
+@media (max-width: 520px) {
+  .formula-help-body dl { grid-template-columns: 1fr; gap: 3px; }
+  .formula-help-body dd + dt { margin-top: 8px; }
+}
+
+@media (max-width: 415px) {
+  .formula-pop.pop { padding-inline: 12px; }
+  .formula-pop .formula-keys:not(.formula-templates) { grid-template-columns: repeat(7, 1fr); }
+  .formula-pop .formula-keys:not(.formula-templates) button { font-size: 18px; }
+}
+@media (max-height: 490px) {
+  .formula-pop.pop { gap: 6px; }
+  .formula-field { min-height: 52px; }
+}

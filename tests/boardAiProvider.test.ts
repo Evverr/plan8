@@ -2,9 +2,17 @@ import {expect,it,vi} from 'vitest';
 import {readCoworkReply} from '../server/ai/cowork';
 import {provider} from '../server/ai/provider';
 import {parseReply} from '../server/ai/protocol';
-import {ask} from '../src/ai/session';
+import {ask, assistantTitle} from '../src/ai/session';
 
 const env={PLAN_AI:'custom',PLAN_AI_URL:'https://example.org/v1/chat/completions',PLAN_AI_MODEL:'demo',PLAN_AI_KEY:'private-fixture'};
+
+it('names the connected assistant without the account limit or server address', () => {
+  expect(assistantTitle(provider({ PLAN_AI: 'codex' })!.info)).toBe('AI · Codex');
+  expect(assistantTitle(provider({ PLAN_AI: 'cowork' })!.info)).toBe('AI · Коворк');
+  const { info } = provider({ ...env, PLAN_AI_MODEL: 'Demo (local)' })!;
+  expect(assistantTitle(info)).toBe('AI · Demo (local)');
+  expect(assistantTitle({ id: info.id, label: info.label })).toBe('AI · Demo (local)');
+});
 
 it('defaults to off, preserves the old launch flag and rejects unsafe endpoints',()=>{
   for(const mode of [undefined,'off','unknown','custom']) expect(provider({PLAN_AI:mode})).toBeNull();

@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '../editor/editor';
@@ -19,6 +20,7 @@ const MAX_W = 0.86, MAX_H = 0.8, HEAD = 56;
  */
 export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
   const [id, setId] = useState<string | null>(null);
+  useEscape(!!id, () => setId(null));
   const [, redraw] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const zoom = useRef<HTMLSpanElement>(null);
@@ -30,7 +32,7 @@ export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
   // While it's open, keys are its own: Esc closes it, and nothing reaches the board.
   useEffect(() => {
     if (!id) return;
-    const key = (e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Escape') setId(null); };
+    const key = (e: KeyboardEvent) => e.stopPropagation();
     const again = () => redraw((n) => n + 1);
     window.addEventListener('keydown', key, true);
     window.addEventListener('resize', again);

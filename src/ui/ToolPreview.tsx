@@ -1,62 +1,44 @@
-import type { Tool } from '../editor/editor';
-import { CODE_BAND, CODE_NEW, CODE_RAD } from '../labs/codeBlock';
-import { isPoly } from '../editor/tools';
-import { polyPoints } from '../canvas/geometry';
-import { specialShapeSize, DEFAULTS, FILLS, type Item, type PolyShape } from '../model/types';
-import { colsOf, newTable, rowsOf } from '../model/table';
+import { useLayoutEffect, useRef } from 'react';
+import type { Editor, Tool } from '../editor/editor';
+import { drawScene, readTheme } from '../canvas/renderer';
+import { calendarStickers } from '../model/calendar';
+import type { Item, Link } from '../model/types';
 
-/** Longest side of a preview on screen: what it makes at the current zoom, but never bigger than this. */
-const MAX_PX = 180;
-/** What a rail tool would put on the board, drawn small: shown under the pointer while the tool is
- *  dragged off the rail. Null for tools that make nothing to preview. */
-export function ToolPreview({ tool, zoom }: { tool: Tool; zoom: number }) {
-  // A block of code («Код», src/labs/codeBlock.ts): its dark card, its band over it.
-  if (tool === 'code') {
-    const k = Math.min(zoom, MAX_PX / CODE_NEW.w);
-    return <span className="tp-code" style={{ width: CODE_NEW.w * k, height: CODE_NEW.h * k, borderRadius: CODE_RAD * k, borderTopWidth: CODE_BAND * k }} />;
-  }
-  const type = isPoly(tool) ? 'polygon' : tool;
-  const d: Partial<Item> | undefined = type === 'polygon' ? { ...DEFAULTS.polygon, ...specialShapeSize(tool) } : DEFAULTS[type as Item['type']];
-  if (!d || !['sticky', 'text', 'task', 'table', 'frame', 'rect', 'ellipse', 'polygon', 'mind'].includes(type)) return null;
-  const k = Math.min(zoom, MAX_PX / Math.max(d.w!, d.h!)), w = d.w! * k, h = d.h! * k;
-  switch (type) {
-    case 'sticky':
-      return <i className="tp-sticky" style={{ width: w, height: h, background: DEFAULTS.sticky.color }} />;
-    case 'text':
-      return <span className="tp-text" style={{ fontSize: Math.max(11, 20 * k) }}>Текст</span>;
-    case 'task':
-      return (
-        <span className="tp-task" style={{ width: w, height: h, fontSize: Math.max(10, 16 * k), borderRadius: 12 * k, paddingLeft: 15 * k, gap: 10 * k }}>
-          <i style={{ width: 22 * k, height: 22 * k }} />Задача
-        </span>
-      );
-    case 'mind':
-      // The central topic as it's drawn: the blue, a third taller than its text with 15 above and below,
-      // 32 to each side; its ends round («Круглые края», as a new mind map has them), a pill.
-      return <span className="tp-mind" style={{ '--tp-mind-color': FILLS.blue, fontSize: Math.max(11, 18 * k), lineHeight: 1.4, padding: `${((18 * 1.4 + 30) * 4 / 3 - 18 * 1.4) * k / 2}px ${32 * k}px`, borderRadius: 999 } as React.CSSProperties}>Центральная тема</span>;
-    case 'frame':
-      return <span className="tp-frame" style={{ width: w, height: h }}><b style={{ fontSize: Math.max(10, 15 * k) }}>Фрейм</b></span>;
-    case 'table': {
-      const t = { ...newTable(), x: 0, y: 0 } as Item;
-      let x = 0, y = 0;
-      return (
-        <svg className="tp-svg" width={w} height={h} viewBox={`0 0 ${t.w} ${t.h}`}>
-          <rect x="0.5" y="0.5" width={t.w - 1} height={t.h - 1} />
-          {colsOf(t).slice(0, -1).map((c, i) => { x += c; return <line key={`c${i}`} x1={x} y1="0" x2={x} y2={t.h} />; })}
-          {rowsOf(t).slice(0, -1).map((r, i) => { y += r; return <line key={`r${i}`} x1="0" y1={y} x2={t.w} y2={y} />; })}
-        </svg>
-      );
-    }
-    default: {
-      // Figures: their outline in their usual colour.
-      const fill = FILLS[d.color ?? 'blue'];
-      return (
-        <svg className="tp-svg shape" width={w} height={h} viewBox={`-2 -2 ${d.w! + 4} ${d.h! + 4}`} style={{ fill }}>
-          {type === 'rect' && <rect width={d.w} height={d.h} rx="8" />}
-          {type === 'ellipse' && <ellipse cx={d.w! / 2} cy={d.h! / 2} rx={d.w! / 2} ry={d.h! / 2} />}
-          {type === 'polygon' && <polygon points={polyPoints({ x: 0, y: 0, w: d.w!, h: d.h!, shape: tool as PolyShape } as Item).map((p) => `${p.x},${p.y}`).join(' ')} />}
-        </svg>
-      );
-    }
-  }
+/** Use the same board renderer for a dragged button and a tool selected by clicking.
+ * Limit the backing bitmap for high zoom without shrinking the displayed footprint. */
+export function paintToolPreview(canvas: HTMLCanvasElement, editor: Editor, tool: Tool, z: number) {
+  const item = editor.placementItem(tool, { x: 0, y: 0 });
+  paintPreview(canvas, z, item, item.calendar ? [item, ...calendarStickers(item)] : [item], [], 0, 0);
+}
+
+export function paintObjectPreview(canvas: HTMLCanvasElement, z: number, { frame, parts, links }: NonNullable<Item['objectLayout']>) {
+  const box = frame.fold ?? frame;
+  paintPreview(canvas, z, box, parts, links, frame.x + box.w / 2, frame.y + box.h / 2);
+}
+
+function paintPreview(canvas: HTMLCanvasElement, z: number, box: Pick<Item, 'w' | 'h'>, items: Item[], links: Link[], cx: number, cy: number) {
+  const width = box.w * z + 80, height = box.h * z + 80;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2048 / Math.max(width, height));
+  canvas.style.width = width + 'px';
+  canvas.style.height = height + 'px';
+  canvas.width = Math.ceil(width * dpr);
+  canvas.height = Math.ceil(height * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const byId = new Map(items.map(it => [it.id, it]));
+  drawScene(ctx, {
+    items, get: id => byId.get(id), links, noBackground: true,
+    cam: { x: width / 2 - cx * z, y: height / 2 - cy * z, z }, width, height, dpr, theme: readTheme(),
+    selection: new Set(), editingId: null, editingCell: null, pickedCells: null, tableLines: [],
+    marquee: null, linkPreview: null, peers: [], showHandle: false, byFinger: false, hotDot: null,
+    hotPlus: null, plusFade: 0, mindMove: null, stroke: null, guides: [],
+  });
+}
+
+export function ToolPreview({ tool, zoom, editor }: { tool: Tool; zoom: number; editor: Editor }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) paintToolPreview(ref.current, editor, tool, zoom);
+  }, [editor, tool, zoom]);
+  return <canvas ref={ref} className={'tp-' + tool} aria-hidden="true" />;
 }

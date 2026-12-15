@@ -1,3 +1,4 @@
+import { normalizeDrawing, type DrawingSettings } from '../../editor/drawingSettings';
 import { SETTINGS_LABS, defaultLabOn } from '../../labs/labs';
 import { defaultDarkTheme } from '../../labs/theme';
 import type { PanelSize } from './size';
@@ -28,6 +29,8 @@ export interface PanelSnapshot {
   rightPanel: boolean;
   /** Absent on built-in and legacy layouts. Only recorded switches are restored. */
   settings?: Record<string, boolean>;
+  /** Older and built-in layouts leave drawing preferences alone. */
+  drawing?: DrawingSettings;
   numbers: Record<string, number | null>;
   orders: Record<string, string[]>;
   rails: RailLayout;
@@ -48,6 +51,8 @@ export interface BuiltinPanelPreset {
 export interface PanelPresetFile {
   version: 1;
   activeId: string | null;
+  /** A checkmark without reapplying the saved settings over manual edits. */
+  lastId?: string;
   custom: UserPanelPreset[];
 }
 
@@ -100,6 +105,7 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
     orders[key] = uniqueKnown(order, defaults);
   });
 
+  const drawing = normalizeDrawing(input?.drawing);
   const rawSettings = record(input?.settings);
   const settings = rawSettings && Object.fromEntries(
     Object.entries(rawSettings).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
@@ -113,6 +119,7 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
     docked: typeof input?.docked === 'boolean' ? input.docked : true,
     rightPanel: typeof input?.rightPanel === 'boolean' ? input.rightPanel : true,
     ...(settings && { settings }),
+    ...(drawing && { drawing }),
     numbers,
     orders,
     rails,
@@ -177,9 +184,30 @@ export function parsePanelPresetFile(value: unknown): PanelPresetFile {
     custom.push({ id, name, snapshot: normalizePanelSnapshot(item.snapshot) });
   });
 
-  const active = typeof input.activeId === 'string' ? input.activeId : null;
-  const activeId = active && (BUILTIN_PANEL_PRESET_IDS.includes(active as typeof BUILTIN_PANEL_PRESET_IDS[number]) || ids.has(active)) ? active : null;
-  return { version: PANEL_PRESET_VERSION, activeId, custom };
+  const known = (id: unknown): id is string => typeof id === 'string' &&
+    (BUILTIN_PANEL_PRESET_IDS.some(builtin => builtin === id) || ids.has(id));
+  const activeId = known(input.activeId) ? input.activeId : null;
+  // 0.4.2.14 called the last edited personal preset "modifiedId".
+  const lastId = 'lastId' in input ? input.lastId : input.modifiedId;
+  return { version: PANEL_PRESET_VERSION, activeId, ...(!activeId && known(lastId) && { lastId }), custom };
+}
+
+// Compare the stored fields of older presets too. Missing switches and drawing
+// preferences are left alone when those presets are applied.
+export function matchesPreset(saved: PanelSnapshot, live: PanelSnapshot): boolean {
+  const current = normalizePanelSnapshot(live);
+  const comparable = ({ drawing, settings, ...layout }: PanelSnapshot) => {
+    const { pens, eraser } = drawing ?? {};
+    const slots = (tool: 'pen' | 'marker') => pens && [
+      pens[tool].active, ...pens[tool].presets.map(p => [p.color, !!p.explicitColor, p.size, p.op ?? 1, p.smoothing ?? 50]),
+    ];
+    return JSON.stringify([
+      layout,
+      Object.keys(saved.settings ?? {}).filter(key => key in (current.settings ?? {})).map(key => settings?.[key]),
+      saved.drawing && [slots('pen'), slots('marker'), !!pens?.scaleWithZoom, eraser?.size, !!eraser?.whole],
+    ]);
+  };
+  return comparable(saved) === comparable(current);
 }
 
 export function requestPresetSave(file: PanelPresetFile, rawName: string, snapshot: PanelSnapshot, id: string): SaveRequest {
@@ -193,14 +221,14 @@ export function requestPresetSave(file: PanelPresetFile, rawName: string, snapsh
   return {
     kind: 'created',
     preset,
-    file: { ...file, activeId: id, custom: [...file.custom, preset] },
+    file: { version: file.version, activeId: id, custom: [...file.custom, preset] },
   };
 }
 
 export function overwritePreset(file: PanelPresetFile, id: string, snapshot: PanelSnapshot): PanelPresetFile {
   if (!file.custom.some((preset) => preset.id === id)) return file;
   return {
-    ...file,
+    version: file.version,
     activeId: id,
     custom: file.custom.map((preset) => preset.id === id ? { ...preset, snapshot: normalizePanelSnapshot(snapshot) } : preset),
   };
@@ -209,5 +237,7 @@ export function overwritePreset(file: PanelPresetFile, id: string, snapshot: Pan
 export function removePreset(file: PanelPresetFile, id: string): PanelPresetFile {
   const custom = file.custom.filter((preset) => preset.id !== id);
   if (custom.length === file.custom.length) return file;
-  return { ...file, activeId: file.activeId === id ? null : file.activeId, custom };
+  const next = { ...file, activeId: file.activeId === id ? null : file.activeId, custom };
+  if (next.lastId === id) delete next.lastId;
+  return next;
 }

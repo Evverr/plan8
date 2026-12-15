@@ -14,8 +14,6 @@ export const ZOOM_GONE = {
   reactions: 0.3,
   /** Comment pins on the board. */
   comments: 0.2,
-  /** The padlock on locked items. */
-  lock: 0.3,
   /** A folded mind map node's count. */
   fold: 0.25,
 };

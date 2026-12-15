@@ -2,8 +2,9 @@ import { starRound } from '../canvas/geometry';
 import { isLocked, labOn } from '../labs/labs';
 import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
 import { frameStrokeOpacity } from '../model/frame';
-import { branchColor, fillOpacity, displayedMindFill, paintMindFill, mindStrokeKey, mindOutlinesEnabled, mindRoot, displayedMindStroke } from '../model/mind';
-import { alignOf, DEFAULTS, fillable, HAS_FONT, MARKER_OPACITY, STROKABLE, strokable, type Item, type Link } from '../model/types';
+import { retainedBranchInk, fillOpacity, displayedMindFill, paintMindFill, displayedMindStroke } from '../model/mind';
+import { alignOf, DEFAULTS, fillable, HAS_FONT, isShape, MARKER_OPACITY, strokable, type Item, type Link } from '../model/types';
+import { shadowSettings } from '../labs/shapeShadow';
 import { readJSON, writeJSON } from '../storage';
 import type { Editor } from './editor';
 
@@ -23,17 +24,19 @@ interface Style {
   radius?: number;
   width?: number;
   shapeDash?: boolean;
-  line?: Pick<Link, 'dash' | 'heads'>;
+  shadow?: ReturnType<typeof shadowSettings> | false;
+  line?: Pick<Link, 'dash' | 'heads' | 'noGaps' | 'startTip' | 'endTip' | 'tipScale'>;
+  // Only connectors have a route and an automatic, zoom-dependent stroke width.
+  connector?: Pick<Link, 'style' | 'lw'>;
 }
 
 // A missing group leaves the destination alone. An unset field inside a group restores its default.
-const isShape = (i: Item) => STROKABLE.includes(i.type) && !i.hd && !i.code && !i.form && !i.poll;
 const isLine = (i: Item) => i.type === 'ink' && !!i.sharp;
 const rounded = (i: Item) => i.type === 'image' || i.type === 'polygon' || (i.type === 'rect' && !i.hd);
-const tinted = (i: Item) => i.type === 'icon' || i.type === 'ink' || i.hd;
+const tinted = (i: Item) => i.type === 'formula' || i.type === 'icon' || i.type === 'ink' || i.hd;
 const textColors = (i: Item) => !i.hd && (HAS_FONT.includes(i.type) || i.type === 'task');
 const outline = (i: Item) => !i.hd && !i.kb && (strokable(i) || i.type === 'mind' || i.type === 'table');
-const supported = (i: Item) => !i.code && !i.form && !i.poll &&
+const supported = (i: Item) => !i.code && !i.form && !i.poll && !i.todo &&
   (fillable(i) || HAS_FONT.includes(i.type) || tinted(i) || i.type === 'image' || i.type === 'emoji');
 
 function fromItem(editor: Editor, i: Item, text = i): Style {
@@ -45,12 +48,13 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
     s.fill = { color, opacity: fillOpacity(i) };
   }
   if (outline(i)) {
-    const color = i.type === 'mind' ? (mindOutlinesEnabled(mindRoot(i, get)) ? displayedMindStroke(i, get) : mindStrokeKey(i, get)) : i.type === 'frame' ? i.sc ?? i.color ?? 'gray' : i.sc;
+    const color = i.type === 'mind' ? displayedMindStroke(i, get) : i.type === 'frame' ? i.sc ?? i.color ?? 'gray' : i.sc;
     s.stroke = { color, opacity: i.type === 'frame' ? frameStrokeOpacity(i) : i.so };
   }
   if (i.type === 'table') s.vertical = { color: i.vc, opacity: i.vo };
   if (textColors(text)) s.text = { tc: text.tc, to: text.to, mk: text.mk, mo: text.mo };
   if (isShape(i)) {
+    if (labOn('shapeShadow')) s.shadow = i.shadow ? shadowSettings(i) : false;
     s.fromCard = text !== i;
     s.font = Object.fromEntries(fontKeys.map(k => [k, text[k]]));
     s.font.ta = alignOf(text);
@@ -62,13 +66,17 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
   if (isShape(i)) { s.width = i.sw ?? 2; s.shapeDash = !!i.inkDash; }
   if (isLine(i)) {
     const heads = i.smartArrow ? 'end' : i.inkHeads;
-    s.line = { dash: i.inkDash, heads: heads === 'end' ? undefined : heads ?? 'none' };
+    s.line = { dash: i.inkDash, heads: heads === 'end' ? undefined : heads ?? 'none', noGaps: i.noGaps, startTip: i.startTip, endTip: i.endTip, tipScale: i.tipScale };
   }
   return s;
 }
 
 function fromLink(l: Link): Style {
-  return { stroke: { color: l.color, opacity: l.lo }, width: l.lw ?? 1.7, line: { dash: l.dash, heads: l.heads } };
+  return {
+    stroke: { color: l.color, opacity: l.lo }, width: l.lw ?? 1.7,
+    line: { dash: l.dash, heads: l.heads, noGaps: l.noGaps, startTip: l.startTip, endTip: l.endTip, tipScale: l.tipScale },
+    connector: { style: l.style, lw: l.lw },
+  };
 }
 
 function visiblePaint(s: Style) {
@@ -86,12 +94,17 @@ function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
     Object.assign(p, i.type === 'mind' ? paintMindFill(i, s.fill.color, id => editor.board.get(id)) : { color: s.fill.color });
     if (i.type !== 'task') p.fo = s.fill.opacity;
   }
+  if (isShape(i) && s.shadow !== undefined && labOn('shapeShadow')) {
+    p.shadow = s.shadow ? true : undefined;
+    if (s.shadow) Object.assign(p, s.shadow);
+  }
   if (isShape(i) && s.width !== undefined) {
     p.sw = s.width;
     if (s.line || s.shapeDash !== undefined) p.inkDash = (s.line?.dash ?? s.shapeDash) || undefined;
   }
   if (outline(i) && s.stroke) {
     p.sc = s.stroke.color ?? (i.type === 'frame' ? 'gray' : undefined);
+    if (i.type === 'mind') p.manualMindStroke = !!p.sc;
     p.so = s.stroke.opacity;
     if (i.type === 'table') { p.vc = s.vertical?.color; p.vo = s.vertical?.opacity; }
   }
@@ -101,9 +114,7 @@ function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   }
   if (i.type === 'mind' && (s.fill || s.stroke)) {
     const get = (id: string) => editor.board.get(id);
-    const before = branchColor(i, get);
-    const after = branchColor({ ...i, ...p, mindBranchInk: undefined }, get);
-    p.mindBranchInk = before === after ? undefined : before;
+    p.mindBranchInk = retainedBranchInk(i, p, get);
   }
   if (s.opacity !== undefined && (tinted(i) || (fillable(i) && i.type !== 'task'))) p.fo = s.opacity;
   if (rounded(i) && s.radius !== undefined) p.rad = s.radius;
@@ -148,6 +159,10 @@ export function styleActions(editor: Editor) {
     if (s.shapeDash !== undefined) patch.inkDash = s.shapeDash || undefined;
     if (s.line) {
       patch.inkDash = s.line.dash;
+      patch.noGaps = s.line.noGaps;
+      patch.startTip = s.line.startTip;
+      patch.endTip = s.line.endTip;
+      patch.tipScale = s.line.tipScale;
       patch.inkHeads = s.line.heads === 'none' ? undefined : s.line.heads ?? 'end';
     }
     return [{ i, patch }];
@@ -157,6 +172,7 @@ export function styleActions(editor: Editor) {
   if (!targets.length && !(links.length && paint)) return { copy, paste: undefined };
 
   const paste = () => editor.board.transact(() => {
+    if (paint && links.length) editor.previewLinkStyle();
     for (const { i, patch } of targets) {
       if (isLine(i) && s.line) Object.assign(patch, restyleLine(i, s.width ?? 1.7));
       else if (isLine(i) && s.width !== undefined) Object.assign(patch, withPenWidth(i, s.width));
@@ -168,12 +184,13 @@ export function styleActions(editor: Editor) {
       editor.board.update(i.id, patch);
     }
     if (paint) for (const l of links) {
+      if (s.connector && l.style !== s.connector.style) editor.board.setLinkStyle(l.id, s.connector.style);
       editor.board.updateLink(l.id, {
         color: paint.color,
         lo: paint.opacity,
-        ...(s.width !== undefined && { lw: s.width }),
+        ...(s.connector ? { lw: s.connector.lw } : s.width !== undefined && { lw: s.width }),
         ...(s.shapeDash !== undefined && { dash: s.shapeDash || undefined }),
-        ...(s.line && { dash: s.line.dash, heads: s.line.heads }),
+        ...(s.line && { dash: s.line.dash, heads: s.line.heads, noGaps: s.line.noGaps, startTip: s.line.startTip, endTip: s.line.endTip, tipScale: s.line.tipScale }),
       });
     }
   });

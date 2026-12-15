@@ -1,7 +1,7 @@
 import { EDGE } from '../../layout';
 
 export interface ScreenRect { left: number; right: number; top: number; bottom: number; width: number; height: number }
-export interface RailAnchor { button: ScreenRect; rail: ScreenRect }
+export interface RailAnchor { button: ScreenRect; rail: ScreenRect; viewportWidth?: number }
 export interface RailPopupPlacement { side: 'left' | 'right'; left: number | 'auto'; right: number | 'auto' }
 
 const rect = (value: DOMRect): ScreenRect => ({
@@ -17,13 +17,15 @@ export function railAnchorFromButton(button: HTMLElement): RailAnchor {
       ? document.querySelector<HTMLElement>('.tools.labs-rail')
       : document.querySelector<HTMLElement>('.tools:not(.labs-rail)');
   const buttonRect = button.getBoundingClientRect();
-  return { button: rect(buttonRect), rail: rect(rail?.getBoundingClientRect() ?? buttonRect) };
+  return { viewportWidth: window.innerWidth, button: rect(buttonRect), rail: rect(rail?.getBoundingClientRect() ?? buttonRect) };
 }
 
 /** Places a popup 12px from the rail, toward the board, whichever edge the rail currently uses. */
 export function railPopupPlacement(anchor: RailAnchor, viewportWidth: number, gap = EDGE): RailPopupPlacement {
-  const side = anchor.rail.left + anchor.rail.width / 2 < viewportWidth / 2 ? 'left' : 'right';
+  // A saved client rect and its viewport must come from the same layout.
+  const width = anchor.viewportWidth ?? viewportWidth;
+  const side = anchor.rail.left + anchor.rail.width / 2 < width / 2 ? 'left' : 'right';
   return side === 'left'
     ? { side, left: Math.round(anchor.rail.right + gap), right: 'auto' }
-    : { side, left: 'auto', right: Math.round(viewportWidth - anchor.rail.left + gap) };
+    : { side, left: 'auto', right: Math.round(width - anchor.rail.left + gap) };
 }

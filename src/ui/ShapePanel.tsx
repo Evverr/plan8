@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { NumberField } from './NumberField';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor, Tool } from '../editor/editor';
@@ -30,7 +31,7 @@ const tools: typeof SHAPES = [...SHAPES, ['nib', 'shape-line', 'Линия']];
  *  ShapeMenu). */
 export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; tool: Tool; zoom: number; onLine: () => void }) {
   const sort = useSortable('planx-order-shapes', tools.map(([t]) => t), 'y', {}, {
-    preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="shape-line" /></span> : <ToolPreview tool={key as Tool} zoom={zoom} />,
+    preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="shape-line" /></span> : <ToolPreview editor={editor} tool={key as Tool} zoom={zoom} />,
     drop: (key, at) => {
       if (key !== 'nib') { editor.dropItem(key as Tool, at); return; }
       editor.addLine([-1, 1].map(sign => {
@@ -40,18 +41,20 @@ export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; too
     },
   });
   const [menu, setMenu] = useState(false);
+  useEscape(menu, () => setMenu(false));
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel shape-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Фигуры"
       {...sort.container}>
-      <div className="shape-choices">{sort.render(Object.fromEntries(tools.map(([t, icon, label]) => [t, (
+      <div className="shape-choices" data-scroll-y>{sort.render(Object.fromEntries(tools.map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label.replace(/ \(.*\)$/, '')} aria-pressed={tool === t}
           onClick={() => { if (t === 'nib') onLine(); else editor.setTool(t); }}>
           <PanelIcon name={icon} />
         </button>
       )])))}</div>
+      <div className="tsep" aria-hidden="true" data-nosort />
       <button className={`fb ${menu ? 'on' : ''}`} data-shape-settings title="Настройки фигур" aria-label="Настройки фигур" aria-expanded={menu} data-nosort
         onClick={() => setMenu(!menu)}>
-        <PanelIcon name="more" />
+        <PanelIcon name="settings" />
       </button>
       {menu && <ShapeMenu editor={editor} onClose={() => setMenu(false)} />}
       {sort.ghost}
@@ -88,7 +91,7 @@ function ShapeMenu({ editor, onClose }: { editor: Editor; onClose: () => void })
       {row('Текст по центру', <Switch on={s.center} />, () => change({ center: !s.center }))}
       {row('Пропорционально', <Switch on={s.square} />, () => change({ square: !s.square }))}
       {row('Скругление', (
-        <NumberField smart={editor.tool === 'smart'} label="Скругление углов" min={0} max={200} unit="px" value={s.rad}
+        <NumberField editor={editor} label="Скругление углов" min={0} max={200} unit="px" value={s.rad}
           onChange={rad => change({ rad })} />
       ))}
     </div>

@@ -1,5 +1,8 @@
 /** Text formatting panel over the selected text or sticker, built from the controls of the
  *  Figma mockup (Mol / Bar). Each setting applies to the item's whole text. */
+import { constraintButton } from './Constraints';
+import { useEscape } from './useEscape';
+import { swatchStyle } from './ColorChoices';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 import type { Editor } from '../editor/editor';
@@ -9,9 +12,11 @@ import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
 import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
+import { autoInk } from '../model/color';
+import { canAlignVertically, type TextPanelItem } from '../labs/multi';
 import { PanelIcon as Icon, type PanelIconName as IconName } from './PanelIcon';
 import { useSortable } from './sortable';
-import { EDGE, fitPopovers } from '../layout';
+import { crowds, EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
@@ -26,7 +31,7 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
   return (
     <button className={`fb ${on ? 'on' : ''} ${swatch ? 'sw-btn' : ''}`} title={label} aria-label={label} aria-pressed={on} disabled={off} onClick={onClick}>
       <Icon name={icon} />
-      {swatch && <i className="swatch" style={{ background: swatch }} />}
+      {swatch && <i className="swatch" style={swatchStyle(swatch)} />}
       {menu && <Icon name="drop" className="caret" />}
     </button>
   );
@@ -94,8 +99,6 @@ function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet:
 const HEADINGS: Array<[string, number]> = [['Заголовок 1', 40], ['Заголовок 2', 30], ['Заголовок 3', 22]];
 const ALIGN_ICONS: Record<TextAlign, IconName> = { left: 'align-left', center: 'align-center', right: 'align-right' };
 const ALIGN_LABELS: Record<TextAlign, string> = { left: 'По левому краю', center: 'По центру', right: 'По правому краю' };
-/** An alignment that differs among what the panel's for (a table's cells picked): none lit. */
-export const MIXED = 'mixed';
 /** In a sticker or a shape, the text at its top, in its middle (unset) or at its bottom. */
 const VALIGNS: Array<[Item['va'], IconName, string]> = [['top', 'align-items-top', 'Прижать кверху'], [undefined, 'align-items-middle', 'Посередине'], ['bottom', 'align-items-bottom', 'Прижать книзу']];
 const LISTS: Array<[ListKind, IconName, string]> = [['bullet', 'bulleted-list', 'Маркированный список'], ['number', 'numbered-list', 'Нумерованный список']];
@@ -106,7 +109,7 @@ const DOC_LISTS = [...LISTS, ['todo', 'circle-check', 'Чек-лист']] as Arr
 
 const hex = (c: string | undefined, table: Record<string, string>) => (c ? (c.startsWith('#') ? c : table[c]) : undefined);
 
-const ORDER = ['font', 'gap', 'style', 'gap2', 'size', 'gap3', 'bold', 'italic', 'underline', 'strike', 'code', 'sep', 'color', 'mark', 'sep2', 'align', 'sep3', 'list', 'link'];
+const ORDER = ['font', 'gap', 'style', 'gap2', 'size', 'gap3', 'bold', 'italic', 'underline', 'strike', 'code', 'sep', 'color', 'mark', 'sep2', 'align', 'sep3', 'list', 'link', 'constraints'];
 
 type Menu = 'font' | 'style' | 'size' | 'color' | 'mark' | 'align' | 'list' | 'link';
 
@@ -131,8 +134,6 @@ export function placeOver(editor: Editor, box: HTMLElement, b: Rect, dots = DOT_
   const top = editor.toScreen({ x: b.x + b.w / 2, y: b.y });
   const bottom = editor.toScreen({ x: 0, y: b.y + b.h }).y;
   const reach = dots + DOT_R + GAP;
-  const bar = document.querySelector('.topbar')?.getBoundingClientRect();
-  const underBar = bar && top.x - w / 2 < bar.right && top.x + w / 2 > bar.left;
   let above = top.y - reach - h;
   // Keep the stage controls reachable after creating or selecting the first card.
   const picked = editor.selection.size === 1 ? editor.board.get([...editor.selection][0]) : undefined;
@@ -146,18 +147,26 @@ export function placeOver(editor: Editor, box: HTMLElement, b: Rect, dots = DOT_
     const header = editor.toScreen(kanban).y, end = header + KB.HEAD * editor.cam.z;
     if (above < end && above + h > header) above = header - h - EDGE;
   }
-  const fits = above >= (underBar ? bar.bottom : 0) + EDGE, over = under === undefined ? fits : !under;
-  const y = over ? above : bottom + reach;
-  // Stay clear of the tool rail when level with it.
   const rail = document.querySelector('.tools')?.getBoundingClientRect();
-  const minX = rail && rail.top < y + h && rail.bottom > y ? rail.right + EDGE : EDGE;
-  box.style.left = `${Math.max(minX, Math.min(top.x - w / 2, innerWidth - w - EDGE))}px`;
+  const leftAt = (y: number) => {
+    const alongside = rail && rail.top < y + h && rail.bottom > y;
+    const minX = alongside && rail.left < innerWidth / 2 ? rail.right + EDGE : EDGE;
+    const maxX = (alongside && rail.left >= innerWidth / 2 ? rail.left : innerWidth) - w - EDGE;
+    return Math.max(minX, Math.min(top.x - w / 2, maxX));
+  };
+  // The logo bar can be docked at the bottom. Only its actual footprint blocks the panel.
+  const bar = document.querySelector('.topbar')?.getBoundingClientRect();
+  const candidate = { left: leftAt(above), top: above, width: w, height: h };
+  const fits = above >= EDGE && !(bar?.width && bar.height && crowds(candidate, bar));
+  const over = under === undefined ? fits : !under;
+  const y = over ? above : bottom + reach;
+  box.style.left = `${over ? candidate.left : leftAt(y)}px`;
   // Under something taller than the screen: at the screen's bottom.
   box.style.top = `${Math.min(y, innerHeight - h - EDGE)}px`;
   return !fits;
 }
 
-export function TextPanel({ editor, item, leaving, after, dock, session, onBack }: { editor: Editor; item: Item; leaving?: boolean;
+export function TextPanel({ editor, item, leaving, after, dock, session, onBack }: { editor: Editor; item: TextPanelItem; leaving?: boolean;
   /** Coming in where the panel over what's picked is going ("Панель над элементом", src/labs): once it's gone. */
   after?: boolean;
   /** Standing where the selection panel at the bottom stood ("Кнопка T", src/labs): its middle and bottom. */
@@ -171,6 +180,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const el = sort.ref;
   const panelDrag = useTransientPanelDrag(el, `${item.id}|${session.key}`, () => !customizeOn(), session);
   const [menu, setMenu] = useState<Menu | null>(null);
+  useEscape(!!menu, () => setMenu(null));
   useLayoutEffect(() => {
     const box = el.current!;
     if (dock) {
@@ -187,7 +197,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   // Typing and the T button change the panel's contents, not its temporary screen place.
   useLayoutEffect(() => panelDrag.restoreSession());
   // Its menus turn to its other side when there's no room for them under it (see fitPopover).
-  useEffect(() => (el.current ? fitPopovers(el.current, '.tf-menu') : undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (el.current ? fitPopovers(el.current, '.tf-menu, .constraint-pop') : undefined), []); // eslint-disable-line react-hooks/exhaustive-deps
   // Its bottom stays that far over the item whatever size it turns (the panels' size, fonts coming in).
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -211,11 +221,11 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
 
   // (A task's for its description, as the card has it by default: Inter 14, on the left; see descLook.)
   const task = item.type === 'task', baseFont = DEFAULT_FONT;
-  const fs = task ? item.dfs ?? 14 : item.fs ?? DEFAULTS[item.type].fs ?? 16;
+  const fs = task && !item.mixedText ? item.dfs ?? 14 : item.fs ?? DEFAULTS[item.type].fs ?? 16;
   const bold = itemWeight(item) >= 600;
   const heading = HEADINGS.find(([, size]) => size === fs && bold);
   const align = task ? item.ta ?? 'left' : alignOf(item);
-  const textColor = hex(item.tc, TEXT_COLORS);
+  const mixed = item.mixedText;
   // «Документ» (src/labs): with part of its text picked as it's typed in, bold, italic, underline, strike
   // and colour go on that part alone (see TextRun in model/textLinks.ts), the text as typed kept with them.
   // (Shown again as what's picked in it changes, for its buttons to show what's on it.)
@@ -229,6 +239,13 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const rich = item.type === 'page' && editor.editingId === item.id && richActive() ? richState() : null;
   // («Markdown в документе»: its quotes, dividers, checklists, code and headings to six, while typed in.)
   const md = rich && labs.docMd ? rich : null;
+  const mixedFont = rich?.mixedFont || mixed?.has('ff');
+  const family = rich?.ff ?? item.ff ?? baseFont;
+  const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
+  const mixedColor = rich?.mixedColor || mixed?.has('tc');
+  const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
+  const textColor = mixedColor ? 'transparent' : hex(ink, TEXT_COLORS) || 'var(--fmt-ink)';
+  const colorKey = mixedColor ? undefined : ink === 'ink' || ink === 'black' ? 'graphite' : ink === 'white' ? '#FFFFFF' : ink;
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
   const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
   type TextToggle = 'b' | 'i' | 'u' | 'x';
@@ -253,7 +270,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   /** Sets (or takes off) a style on the part picked (as it's picked now); false with none picked (the
    *  whole text's then). */
   const stylePart = (key: TextToggle | 'c', value?: string): boolean => {
-    if (rich && richStyle(key, value)) { setMenu(null); return true; }
+    if (rich && richStyle(key, value)) { setMenu(null); reselect(); return true; }
     const now = item.type === 'page' ? pickedPart(editor, item) : null;
     if (!now) return false;
     const runs = runsOf(now), on = key === 'c' ? value !== undefined : !runsHave(runs, now.s, now.e, key);
@@ -264,7 +281,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   /** Gives the paragraphs the caret's in (or what's picked) their own size of text; false with no document
    *  being typed in (the whole text's then). */
   const sizePart = (n: number): boolean => {
-    if (rich && richSize(n)) { setMenu(null); return true; }
+    if (rich && richSize(n)) { setMenu(null); reselect(); return true; }
     const now = caretIn();
     if (!now) return false;
     editor.board.update(item.id, { text: now.text, rs: now.e > now.s ? setRun(runsOf(now), now.s, now.e, 'fs', true, n) : setPara(now.text, runsOf(now), now.s, now.e, 'z', n) });
@@ -291,25 +308,23 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`tfmt sortable ${onBack ? 'has-back' : ''} ${sort.sorting ? 'sorting' : ''} ${leaving ? 'leaving' : ''} ${wait ? 'after-gone' : ''}`} role="toolbar" aria-label="Форматирование текста"
       {...sort.container} data-transient-panel onPointerDownCapture={panelDrag.onPointerDownCapture}
       onPointerDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault(); if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerDown(e); }}
-      onPointerMove={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerMove(e); }}
-      onPointerUp={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerUp(); }}
-      onPointerCancel={(e) => { if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerCancel(); }}
       onClickCapture={(e) => { panelDrag.onClickCapture(e); if (!e.defaultPrevented) sort.container.onClickCapture(e); }}>
       {/* (As the actions' button at the other end: as far in, its hover as big.) */}
       {onBack && <button className="fb back" title="Назад" aria-label="Назад" data-nosort onClick={onBack}><Icon name="chevron-left" /></button>}
       {sort.renderFit({
+        constraints: constraintButton(editor),
         font: <span className="sort-wrap"><Drop open={menu === 'font'} menu={Object.entries(FONTS).map(([k, f]) => (
-          <button key={k} className={`tf-item ${(item.ff ?? baseFont) === k ? 'on' : ''}`} style={{ fontFamily: f.css }}
+          <button key={k} className={`tf-item ${!mixedFont && family === k ? 'on' : ''}`} style={{ fontFamily: f.css }}
             onClick={() => set({ ff: k === baseFont ? undefined : k })}>{f.label}</button>
         ))}>
-          <Pick value={FONTS[item.ff ?? baseFont]?.label ?? FONTS[DEFAULT_FONT].label} label="Шрифт" onClick={() => toggle('font')} />
+          <Pick value={mixedFont ? '—' : FONTS[family]?.label ?? FONTS[DEFAULT_FONT].label} label="Шрифт" onClick={() => toggle('font')} />
         </Drop></span>,
         gap: <div className="fsep" />,
         style: <span className="sort-wrap"><Drop open={menu === 'style'} menu={<>
           {/* (In a document being typed in, the caret's paragraph's: see headPart.) */}
-          <button className={`tf-item ${(level ?? (heading ? 1 : 0)) || md?.k === 'quote' || md?.k === 'code' ? '' : 'on'}`} onClick={() => { if (md?.k === 'quote' || md?.k === 'code') richKind(md.k); if (!headPart(0)) set({ fs: task ? undefined : DEFAULTS[item.type].fs, fw: undefined }); }}>Обычный</button>
+          <button className={`tf-item ${mixedStyle || (level ?? (heading ? 1 : 0)) || md?.k === 'quote' || md?.k === 'code' ? '' : 'on'}`} onClick={() => { if (md?.k === 'quote' || md?.k === 'code') richKind(md.k); if (!headPart(0)) set({ fs: task ? undefined : DEFAULTS[item.type].fs, fw: undefined }); }}>Обычный</button>
           {(md ? DOC_HEADINGS : HEADINGS).map(([label, size], i) => (
-            <button key={label} className={`tf-item ${(level !== null ? level === i + 1 : heading?.[0] === label) ? 'on' : ''}`} style={{ fontSize: Math.round(size * 0.55), fontWeight: 700 }}
+            <button key={label} className={`tf-item ${!mixedStyle && (level !== null ? level === i + 1 : heading?.[0] === label) ? 'on' : ''}`} style={{ fontSize: Math.round(size * 0.55), fontWeight: 700 }}
               onClick={() => headPart(i + 1) || set({ fs: size, fw: 700 })}>{label}</button>
           ))}
           {/* «Markdown в документе»: a quote, a block of code, a divider where the caret is. */}
@@ -322,7 +337,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
             {labs.docTable && <button className="tf-item" onClick={() => { richTable(); setMenu(null); }}>Таблица</button>}
           </>}
         </>}>
-          <Pick value={level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" onClick={() => toggle('style')} />
+          <Pick value={mixedStyle ? '—' : level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" onClick={() => toggle('style')} />
         </Drop></span>,
         gap2: <div className="fsep" />,
         // (In a document being typed in, the selected text: see sizePart.)
@@ -343,12 +358,12 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         // The text's colour and its highlight: the same row of colours and opacity as in «Параметры».
         color: <span className="sort-wrap"><Drop open={menu === 'color'} params menu={
           <ColorRow editor={editor} label="Цвет текста" colors={Object.fromEntries(STRONG_SWATCHES)}
-            current={!item.tc || item.tc === 'ink' || item.tc === 'black' ? 'graphite' : item.tc} opacity={item.to ?? 1}
+            current={colorKey} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
             onColor={(c) => stylePart('c', c) || set({ tc: c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
-          <Btn icon="color" label="Цвет текста" swatch={textColor ?? 'var(--fmt-ink)'} on={menu === 'color'} onClick={() => toggle('color')} />
+          <Btn icon="color" label="Цвет текста" swatch={textColor} on={menu === 'color'} onClick={() => toggle('color')} />
         </Drop></span>,
         mark: <span className="sort-wrap"><Drop open={menu === 'mark'} params menu={
-          <ColorRow editor={editor} label="Выделение цветом" colors={MARK_COLORS} none current={item.mk ?? 'none'} opacity={item.mo ?? 0.45}
+          <ColorRow editor={editor} label="Выделение цветом" colors={MARK_COLORS} none current={mixed?.has('mk') ? undefined : item.mk ?? 'none'} opacity={item.mo ?? 0.45} mixedOpacity={mixed?.has('mo')}
             onColor={(c) => set({ mk: c === 'none' ? undefined : c }, true)} onOpacity={(v) => editor.setOpacity('mark', v ?? 1)} />}>
           <Btn icon="marker" label="Выделение цветом" swatch={mark ?? 'transparent'} on={menu === 'mark'} onClick={() => toggle('mark')} />
         </Drop></span>,
@@ -357,13 +372,13 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
           {(['left', 'center', 'right'] as TextAlign[]).map((a) => (
             // (The menu stays: across and up or down, both without opening it again.)
             // (In a document being typed in, the paragraphs picked alone: see alignPart.)
-            <Btn key={a} icon={ALIGN_ICONS[a]} label={ALIGN_LABELS[a]} on={partAlign === a} onClick={() => alignPart(a) || set({ ta: a }, true)} />
+            <Btn key={a} icon={ALIGN_ICONS[a]} label={ALIGN_LABELS[a]} on={!mixed?.has('ta') && partAlign === a} onClick={() => alignPart(a) || set({ ta: a }, true)} />
           ))}
           {/* (Up and down, in what has room round its text: a sticker, a shape, a table's cell.) */}
-          {['sticky', 'rect', 'ellipse', 'polygon', 'table'].includes(item.type) && !item.code && <>
+          {canAlignVertically(item) && <>
             <div className="fsep line" />
             {VALIGNS.map(([v, icon, label]) => (
-              <Btn key={label} icon={icon} label={label} on={item.va === v} onClick={() => set({ va: v }, true)} />
+              <Btn key={label} icon={icon} label={label} on={!mixed?.has('va') && item.va === v} onClick={() => set({ va: v }, true)} />
             ))}
           </>}
         </div>}>

@@ -1,0 +1,137 @@
+import type {Board} from '../model/board';
+import {isOrdinaryFrame,type Item} from '../model/types';
+import {frameMemberIds} from '../canvas/geometry';
+import {pickedGroup,ungrouped} from '../labs/groups';
+import {family} from './family';
+import {editableFields,editItem,editLink,object,requireValue as check} from './properties';
+
+type Data=Record<string,unknown>;
+type Targets={
+  b:Board; ids:string[]; implicit:Set<string>; source:(ref:unknown)=>string;
+  wrappers:Set<string>; locked:Set<string>;
+};
+type Command={help:string; args:string[]; run:(ctx:Targets,a:Data)=>string[]};
+
+export function itemKind(i:Item){
+  return i.objectLayout?.frame.cardTemplate?'card':i.pad?'pad':i.comp?'component':i.inst?'instance':i.doodle?'doodle':i.tl?'timeline':i.kb?'kanban':
+    i.type==='page'?'document':i.code?'code':i.hd?'title':i.form?'form':i.poll?'poll':i.pt?'endpoint':i.type;
+}
+
+function read(b:Board,id:string,key:string){
+  const i=b.get(id);
+  if(key==='kind') return i?itemKind(i):'link';
+  check((i?editableFields.items:editableFields.links).includes(key));
+  const data=(i??b.getLink(id)) as unknown as Data;
+  return data[key];
+}
+
+export function editTarget(b:Board,id:string,data:Data,implicit:Set<string>){
+  if(b.getLink(id)) return editLink(b,id,data);
+  if('x' in data||'y' in data) for(const child of family(b,[id])) implicit.add(child.id);
+  editItem(b,id,data);
+}
+
+function patch(ctx:Targets,compute:(id:string)=>Data){
+  // Read all starting values first, even when both a parent and its parts are targeted.
+  const changes=ctx.ids.map(id=>({id,data:compute(id)}));
+  for(const {id,data} of changes){
+    check(Object.keys(data).length>0);
+    editTarget(ctx.b,id,data,ctx.implicit);
+  }
+  return ctx.ids;
+}
+
+function relative(ctx:Targets,a:Data,multiply:boolean){
+  const fields=Object.entries(object(a.values));
+  return patch(ctx,id=>Object.fromEntries(fields.map(([key,delta])=>{
+    const value=read(ctx.b,id,key)??(key==='rot'?0:undefined);
+    check(typeof value==='number'&&typeof delta==='number');
+    return [key,multiply?value*delta:value+delta];
+  })));
+}
+
+function stack(ctx:Targets,front:boolean){
+  const {b,ids}=ctx;
+  const items=ids.map(id=>{const i=b.get(id);check(i&&!i.host);return i;}).sort((a,b)=>a.z-b.z);
+  const base=front?b.maxZ()+1:b.list().reduce((z,i)=>Math.min(z,i.z),0)-items.length;
+  items.forEach((i,index)=>editItem(b,i.id,{z:base+index}));
+  return ids;
+}
+
+function unpack({b,ids,implicit,locked,wrappers}:Targets){
+  const all=b.list(),picked=new Set(ids);
+  const items=ids.map(id=>{const i=b.get(id);check(i&&!i.host&&!i.stowed);return i;});
+  const group=pickedGroup(all,picked);
+  if(group){
+    const paths=ungrouped(all,picked)!;
+    for(const [id,gp] of paths) b.update(id,{gp});
+    for(const parent of all) if(parent.groupPins?.[group.g]){
+      const pins={...parent.groupPins};
+      delete pins[group.g];
+      implicit.add(parent.id);
+      b.update(parent.id,{groupPins:Object.keys(pins).length?pins:undefined});
+    }
+    return ids;
+  }
+  const released=new Map<string,string[]>();
+  for(const i of items){
+    check(i.inst||i.comp||isOrdinaryFrame(i),'Выбери целую группу, экземпляр или обычный фрейм.');
+    check(!i.comp||!all.some(c=>c.inst===i.id),'У оригинала есть экземпляры. Для отвязки выбери экземпляр.');
+    const parts=i.inst?all.filter(c=>c.host===i.id).map(c=>c.id):frameMemberIds(i,all);
+    check(parts.length>0&&parts.every(id=>b.get(id)&&!picked.has(id)&&!locked.has(id)));
+    released.set(i.id,parts);
+    wrappers.add(i.id);
+    if(i.inst) for(const id of parts){
+      // Keep local overrides, geometry, groups and internal connectors on the existing IDs.
+      b.update(id,{host:undefined,from:undefined,ovr:undefined,localGeometry:undefined});
+    }
+  }
+  // Preserve containment without accidentally absorbing unrelated overlapping objects.
+  for(const parent of all){
+    const change:Partial<Item>={};
+    if(parent.members?.some(id=>picked.has(id)))
+      change.members=[...new Set(parent.members.flatMap(id=>released.get(id)??[id]))];
+    if(parent.first&&picked.has(parent.first)) change.first=undefined;
+    if(parent.standsIn&&picked.has(parent.standsIn)) change.standsIn=undefined;
+    if(Object.keys(change).length){
+      implicit.add(parent.id);
+      b.update(parent.id,change);
+    }
+  }
+  b.remove(ids);
+  return [...new Set([...released.values()].flat())];
+}
+
+// A single registry drives both discovery in the model's live board snapshot
+// and execution. Commands only receive the staged replica, never a live Editor.
+const commands:Record<string,Command>={
+  select:{help:'выбрать объекты для следующего действия',args:[],run:ctx=>ctx.ids},
+  set:{help:'задать свойства из values',args:['values'],run:(ctx,a)=>patch(ctx,()=>object(a.values))},
+  add:{help:'прибавить values к числам каждого объекта',args:['values'],run:(ctx,a)=>relative(ctx,a,false)},
+  multiply:{help:'умножить числа каждого объекта на коэффициенты из values',args:['values'],run:(ctx,a)=>relative(ctx,a,true)},
+  copy:{help:'перенести перечисленные свойства fields с объекта source',args:['source','fields'],run:(ctx,a)=>{
+    const source=ctx.source(a.source);
+    check(Array.isArray(a.fields)&&a.fields.length<=editableFields.items.length);
+    const values=Object.fromEntries(a.fields.map(key=>{
+      check(typeof key==='string');
+      return [key,read(ctx.b,source,key)??null];
+    }));
+    return patch(ctx,()=>values);
+  }},
+  front:{help:'на передний план',args:[],run:ctx=>stack(ctx,true)},
+  back:{help:'на задний план',args:[],run:ctx=>stack(ctx,false)},
+  unpack:{help:'разгруппировать, отвязать экземпляр или снять обычный фрейм на месте, возвращает части',args:[],run:unpack},
+};
+
+export const capabilities={...editableFields,actions:Object.fromEntries(Object.entries(commands).map(([key,c])=>[key,c.args.length?c.help+' ('+c.args.join(', ')+')':c.help]))};
+
+export function apply(ctx:Targets,a:Data){
+  check(typeof a.action==='string'&&Object.hasOwn(commands,a.action));
+  const command=commands[a.action];
+  const keys=['op','action','ids','where','inside',...command.args];
+  check(Object.keys(a).every(k=>keys.includes(k))&&command.args.every(k=>Object.hasOwn(a,k)));
+  const filter=a.where===undefined?[]:Object.entries(object(a.where));
+  const ids=ctx.ids.filter(id=>filter.every(([key,value])=>read(ctx.b,id,key)===value));
+  check(ids.length,'Нет подходящих объектов в выделении.');
+  return command.run({...ctx,ids},a);
+}

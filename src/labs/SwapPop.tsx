@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import { boxOf } from '../canvas/geometry';
@@ -22,6 +23,7 @@ const GAP = 12;
 export function SwapPop({ editor }: { editor: Editor }) {
   const locale = useSyncExternalStore(subscribeLocale, currentLocale);
   const [request, setRequest] = useState<string | SwapBatch | null>(null);
+  useEscape(!!request, () => setRequest(null));
   const [q, setQ] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useSyncExternalStore(editor.subscribeUI, editor.getUI);
@@ -39,10 +41,8 @@ export function SwapPop({ editor }: { editor: Editor }) {
   useEffect(() => {
     if (!request) return;
     const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setRequest(null); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setRequest(null); };
     window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key); };
+    return () => { window.removeEventListener('pointerdown', away, true); };
   }, [request]);
 
   const batch = typeof request === 'object' ? request : null;

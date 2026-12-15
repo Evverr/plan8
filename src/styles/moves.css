@@ -4,7 +4,9 @@
 :is(.bar, .tools, .tools-more, .draw-panel) { transition: top .2s ease, bottom .2s ease, left .2s ease, right .2s ease, border-radius .2s ease; }
 :is(.tools, .panel) { transition-property: top, bottom, left, right, border-radius, transform; }
 /* Measure the initial layout without sliding between provisional positions. */
-:root[data-panel-setup] :is(.topbar, .zoom.bar, .tools) { transition: none !important; visibility: hidden; }
+:root[data-panel-setup] :is(.topbar, .zoom.bar, .tools, .tools-more, .draw-panel) { transition: none !important; visibility: hidden; }
+:root[data-panel-exit] :is(.topbar, .zoom.bar, .tools, .tools-more, .draw-panel) { pointer-events: none; }
+:root[data-panel-exit] .zoom .avatar.me { visibility: hidden; }
 /* The one being dragged follows the pointer at once; the others make way smoothly. */
 [data-gripped] { transition: none !important; }
 
@@ -35,8 +37,7 @@
 :root[data-topbar="low"] .confirm { top: auto; bottom: calc(18px + var(--bar) + env(safe-area-inset-bottom, 0px)); }
 :root[data-zoom="high"] .zoom { top: calc(12px + env(safe-area-inset-top, 0px)); }
 :root[data-zoom="high"] .zoom.docked { top: 0; border-radius: 0 0 var(--panel-radius) var(--panel-radius); }
-:root[data-zoom="high"] :is(.minimap, .help, .namepop) { bottom: auto; top: calc(20px + var(--bar) + env(safe-area-inset-top, 0px)); }
-:root[data-zoom="high"] .minimap.docked { top: calc(8px + var(--bar)); }
+:root[data-zoom="high"] :is(.help, .namepop) { bottom: auto; top: calc(20px + var(--bar) + env(safe-area-inset-top, 0px)); }
 /* From the left still (so it can slide across): as far as leaves 12px at the right. */
 :root[data-rail="right"] .tools:not(.labs-rail) { left: calc(100% - 12px - var(--rail-w) - env(safe-area-inset-right, 0px)); }
 :root[data-rail="right"] .tools.docked:not(.labs-rail) { left: calc(100% - var(--rail-w)); border-radius: var(--panel-radius) 0 0 var(--panel-radius); }

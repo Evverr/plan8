@@ -82,6 +82,7 @@ const fns = new Set<() => void>();
 export const subscribeGrips = (fn: () => void) => { fns.add(fn); return () => { fns.delete(fn); }; };
 export const gripsOn = (id: string | undefined): boolean => !!id && shownFor === id;
 function show(ed: Editor, id: string | null): void {
+  if (id && ed.board.get(id)?.calendar) return;
   if (shownFor === id) return;
   shownFor = id;
   delete held.row;
@@ -126,7 +127,7 @@ function tableOf(ed: Editor): Item | null {
   if ((!shownFor && (!one || ed.editingId !== one)) || ed.cam.z < GRIPS_FROM_Z) return null;
   const it = ed.selectedItems()[0];
   // (A line of it picked: only lines are moved then, see Editor.linesOnly.)
-  return it?.type === 'table' && !isLocked(it) && !it.rot && !ed.linesOnly(it) ? it : null;
+  return it?.type === 'table' && !it.calendar && !isLocked(it) && !it.rot && !ed.linesOnly(it) ? it : null;
 }
 
 /** Where the pointer is on the screen, over the board or the text being typed (none elsewhere): only the
@@ -173,8 +174,7 @@ function seen(ed: Editor, it: Item, g: Grip): boolean {
   return g.axis === 'col' ? at.col === g.index : at.row === g.index;
 }
 
-/** Zoomed out further than this, the pills and pluses aren't out: 25% (a table's lines are taken to
- *  LINES_FROM_Z). */
+/** Row/column grips and add buttons have their own zoom threshold, independent of line resizing. */
 const GRIPS_FROM_Z = 0.25;
 
 /** How far past the table's edge a pill stands, on the screen: clear of the selection frame by 5. */
@@ -339,6 +339,10 @@ function off(ed: Editor, it: Item): boolean {
 const puffs: Array<{ x: number; y: number; t: number }> = [];
 /** How long a puff lasts, in ms. */
 const PUFF = 420;
+export function puffAt(ed: Editor, at: Point) {
+  puffs.push({ ...ed.toScreen(at), t: performance.now() });
+  ed.requestRender();
+}
 
 /** Where the column or row being dragged would go: the one under the pointer. */
 function target(it: Item): number {
@@ -359,7 +363,7 @@ export function endGrip(ed: Editor): void {
   const patch = !it ? null : gone ? withRemoved(it, axis, index) : to >= 0 && to !== index ? withMoved(it, axis, index, to) : null;
   if (it && patch && Object.keys(patch).length) {
     ed.board.update(it.id, patch);
-    if (gone) puffs.push({ ...ed.toScreen(at), t: performance.now() });
+    if (gone) puffAt(ed, at);
     ed.cells = [];
     ed.cellAnchor = null;
     ed.pickedLines = [];
@@ -393,7 +397,6 @@ function litNow(ed: Editor, key: string, on: boolean, ms = PILL_TURN): number {
 /** The pills, at screen scale; while one's dragged, its column or row going along with the pointer
  *  and a line where it would go. */
 export function drawGrips(ctx: CanvasRenderingContext2D, ed: Editor): void {
-  drawPuffs(ctx, ed);
   const it = tableOf(ed);
   if (!it) return;
   const color = pick(), z = ed.cam.z;
@@ -515,7 +518,7 @@ export function drawGrips(ctx: CanvasRenderingContext2D, ed: Editor): void {
 }
 
 /** The puffs, as when something's dropped off the macOS Dock: a few white clouds swelling and fading. */
-function drawPuffs(ctx: CanvasRenderingContext2D, ed: Editor): void {
+export function drawPuffs(ctx: CanvasRenderingContext2D, ed: Editor): void {
   const now = performance.now();
   while (puffs.length && now - puffs[0].t > PUFF) puffs.shift();
   if (!puffs.length) return;

@@ -37,10 +37,10 @@ export function previousRightDefault(ids: readonly string[]): boolean {
 export const PANEL_ORDER_DEFAULTS = {
   'planx-order-top2': ['clear', 'logo', 'sep', 'title', 'menu', 'ai', 'sep3', 'undo', 'redo'],
   'planx-order-zoom': ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'comment', 'fit', 'dock', 'people'],
-  'planx-order-draw': ['pen', 'marker', 'eraser', 'nib', 'smart'],
-  'planx-order-selection': ['hdIcon', 'sepHd', 'fold', 'grouped', 'lang', 'sepLang', 'docSave', 'margins', 'sepDoc', 'colors', 'text', 'notext', 'align', 'tidy', 'crop', 'lines', 'hug', 'detach', 'front', 'back', 'duplicate', 'lock', 'react'],
+  'planx-order-draw': ['pen', 'marker', 'eraser', 'nib', 'smart', 'formula'],
+  'planx-order-selection': ['hdIcon', 'sepHd', 'fold', 'grouped', 'lang', 'sepLang', 'docSave', 'margins', 'sepDoc', 'colors', 'constraints', 'text', 'notext', 'align', 'tidy', 'crop', 'lines', 'editComponent', 'detach', 'front', 'back', 'duplicate', 'lock', 'react'],
   'planx-order-shapes': ['rect', 'ellipse', 'cloud', 'triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'nib'],
-  'planx-order-text': ['font', 'gap', 'style', 'gap2', 'size', 'gap3', 'bold', 'italic', 'underline', 'strike', 'code', 'sep', 'color', 'mark', 'sep2', 'align', 'sep3', 'list', 'link'],
+  'planx-order-text': ['font', 'gap', 'style', 'gap2', 'size', 'gap3', 'bold', 'italic', 'underline', 'strike', 'code', 'sep', 'color', 'mark', 'sep2', 'align', 'sep3', 'list', 'link', 'constraints'],
   'planx-tools-order': [...DEFAULT_LEFT_RAIL.slice(0, 2), 'sep', ...DEFAULT_LEFT_RAIL.slice(2)],
   'planx-labs-order': [...DEFAULT_RIGHT_RAIL],
 } as const satisfies Readonly<Record<string, readonly string[]>>;

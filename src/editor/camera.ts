@@ -15,6 +15,11 @@ export const minZoomFor = (b: Rect | null, W: number, H: number): number =>
 /** Zoom change per mouse wheel notch: three percentage points. */
 const WHEEL_STEP = 0.03;
 
+/** Both touch modes keep panning around the pinch midpoint when zoom is locked. */
+export function pinchZoom(ed: Editor, requested: number): number {
+  return ed.zoomLocked ? ed.cam.z : clamp(requested, ed.minZoom(), MAX_Z);
+}
+
 /** The camera zoomed by `factor` about a screen point, which stays where it is. */
 export function zoomedAt(cam: Camera, sx: number, sy: number, factor: number, min = MIN_Z): Camera {
   const z = clamp(cam.z * factor, min, MAX_Z);
@@ -72,7 +77,7 @@ export function wheelMove(e: WheelEvent, cam: Camera, zoomByKey = false): { pan:
  *  further than `maxZ`. */
 export function cameraFor(ed: Editor, r: Rect, fill = 0.6, maxZ = Infinity): Camera {
   const W = ed.canvas?.clientWidth ?? innerWidth, H = ed.canvas?.clientHeight ?? innerHeight;
-  const z = Math.min(maxZ, (W * fill) / Math.max(1, r.w), (H * fill) / Math.max(1, r.h));
+  const z = ed.zoomLocked ? ed.cam.z : Math.min(maxZ, (W * fill) / Math.max(1, r.w), (H * fill) / Math.max(1, r.h));
   return { z, x: W / 2 - (r.x + r.w / 2) * z, y: H / 2 - (r.y + r.h / 2) * z };
 }
 
@@ -80,6 +85,7 @@ let flight = 0;
 
 /** Moves the camera there smoothly over `ms` (zooming evenly, not in jumps). */
 export function flyTo(ed: Editor, to: Camera, ms = 380): void {
+  if (ed.zoomLocked && to.z !== ed.cam.z) return;
   cancelAnimationFrame(flight);
   const from = { ...ed.cam }, t0 = performance.now();
   // With the zoom changing, the one screen point showing the same board point before and after stays

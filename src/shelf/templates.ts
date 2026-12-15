@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { offlineApp } from '../offline';
 import { Board } from '../model/board';
 import { addChild, childPlace, type Toward } from '../model/mind';
 import { newTable } from '../model/table';
@@ -6,7 +7,7 @@ import { DEFAULTS, uid, type Item, type ItemType, type Link } from '../model/typ
 import { fitHeight, mindSize } from '../canvas/text';
 import { newBoardId } from '../collab/connection';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
-import { FOLDER_PALETTE, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, writeThumb, placeOf, type FolderEntry } from './boards';
+import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, writeThumb, placeOf, type FolderEntry } from './boards';
 import { previewOf } from './preview';
 
 /**
@@ -30,17 +31,20 @@ const DEFAULT_FOLDERS = [
   { title: 'Временное', color: FOLDER_PALETTE.green.color },
 ];
 
-/** Seed once, preserving existing folders, their contents and the five-folder limit. */
+/** Seed once, preserving existing folders, their contents and the home folder limit. */
 function addDefaultFolders(now: number): void {
   if (readText(DEFAULT_FOLDERS_KEY)) return;
   const folders = readFolders();
   const roots = folders.filter((f) => placeOf(f.parent, folders) === null);
   const defaults: FolderEntry[] = [];
   let rootCount = roots.length;
-  for (const item of DEFAULT_FOLDERS) {
+  const initial = offlineApp
+    ? [DEFAULT_FOLDERS[0], DEFAULT_FOLDERS[1], { title: 'Новое', color: FOLDER_PALETTE.gray.color }]
+    : DEFAULT_FOLDERS;
+  for (const item of initial) {
     const existing = roots.find((f) => f.title === item.title);
     if (existing) defaults.push({ ...existing, color: item.color });
-    else if (rootCount < 5) {
+    else if (rootCount < MAX_ROOT_FOLDERS) {
       defaults.push({ id: newBoardId(), ...item, defaultTitle: item.title, parent: null, created: now, opened: now });
       rootCount++;
     }
@@ -236,9 +240,11 @@ export function addTemplates(now = Date.now()): void {
   }
   writeText(DONE_KEY, '2');
   const made = TEMPLATES.map((make, index) => {
-    const t = make(), id = newBoardId();
+    // Android keeps the same localised names and shelf order, with empty editable boards.
+    const t = offlineApp ? { title: TEMPLATE_TITLES[index], items: [], links: [] } : make();
+    const id = newBoardId();
     writeJSON(`${COPY_KEY}${id}`, { items: t.items, links: t.links, title: t.title });
-    if (typeof document !== 'undefined') writeThumb(id, pictureOf(t));
+    if (!offlineApp && typeof document !== 'undefined') writeThumb(id, pictureOf(t));
     // The default shelf sorts by most recently opened. Give earlier demo cards a later timestamp so
     // their left-to-right order follows their creation order.
     const order = TEMPLATES.length - index;

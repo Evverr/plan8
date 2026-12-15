@@ -1,15 +1,17 @@
-import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
-import { SETTINGS_LABS, setLab, useLabs } from '../labs/labs';
+import { useEscape } from './useEscape';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { SETTINGS_LABS, setLab, useLabs, type LabId } from '../labs/labs';
 import { setZoomsWithKey, useZoomsWithKey, zoomKeyName } from '../labs/wheelZoom';
 import { setGlass, useGlass } from '../labs/glass';
 import { setDarkPanels, useDarkPanels } from '../labs/darkPanels';
 import { readJSON, writeJSON, readText, writeText } from '../storage';
 import { Switch } from './Switch';
-import avatar from '../../assets/doodles/people/03-red-hair.png';
+import { PanelIcon } from './PanelIcon';
+import { interfaceText } from '../i18n/english';
 
 /** A big popup over a dimmed board: its title, a cross, and what it holds; Esc or a click on the dim
  *  closes it. */
-export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey }: { positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
+export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey, iconClose }: { iconClose?: boolean; positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = dialogRef.current;
@@ -110,12 +112,7 @@ export function Modal({ title, onClose, children, className = '', page, movable,
       box.style.removeProperty('translate');
     };
   }, [movable,page,positionKey]);
-  useEffect(() => {
-    if (page || minimized) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('dialog:modal'))) { e.stopPropagation(); (onMinimize ?? onClose)(); } };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [onClose, page, minimized, onMinimize]);
+  useEscape(!page && !minimized, onMinimize ?? onClose);
   if (page) return (
     <section className={`page-view ${className}`} aria-label={title}>
       <h1>{title}</h1>
@@ -128,7 +125,9 @@ export function Modal({ title, onClose, children, className = '', page, movable,
         <div className="modal-head">
           <h2>{title}</h2>
           {onMinimize && <button className="ai-minimize" aria-label="Свернуть" title="Свернуть" onClick={onMinimize} />}
-          <button className="modal-close" aria-label="Закрыть" onClick={onClose}>×</button>
+          {iconClose
+            ? <button className="ib" title="Закрыть" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
+            : <button className="modal-close" aria-label="Закрыть" onClick={onClose}>×</button>}
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -139,13 +138,39 @@ export function Modal({ title, onClose, children, className = '', page, movable,
 /** What the profile keeps besides the name (the name is the one others see, see Connection). */
 interface Profile { role: string; team: string; email: string; phone: string; zone: string; about: string }
 const PROFILE_KEY = 'planx-profile';
-const ZONES = ['Москва (UTC+3)', 'Калининград (UTC+2)', 'Екатеринбург (UTC+5)', 'Новосибирск (UTC+7)', 'Владивосток (UTC+10)', 'Лондон (UTC+0)', 'Берлин (UTC+1)'];
+// Fixed hourly offsets. Keep the original labels as persisted values in both languages.
+const ZONES = [
+  'Паго-Паго (UTC-11)',
+  'Гонолулу (UTC-10)',
+  'Рикитеа (UTC-9)',
+  'Адамстаун (UTC-8)',
+  'Финикс (UTC-7)',
+  'Мехико (UTC-6)',
+  'Лима (UTC-5)',
+  'Каракас (UTC-4)',
+  'Буэнос-Айрес (UTC-3)',
+  'Вила-дус-Ремедиус (UTC-2)',
+  'Прая (UTC-1)',
+  'Лондон (UTC+0)',
+  'Берлин (UTC+1)',
+  'Калининград (UTC+2)',
+  'Москва (UTC+3)',
+  'Дубай (UTC+4)',
+  'Екатеринбург (UTC+5)',
+  'Дакка (UTC+6)',
+  'Новосибирск (UTC+7)',
+  'Шанхай (UTC+8)',
+  'Токио (UTC+9)',
+  'Владивосток (UTC+10)',
+  'Магадан (UTC+11)',
+  'Анадырь (UTC+12)',
+];
 
 const AVATAR_KEY = 'planx-profile-avatar';
 
 function ProfileAvatar() {
   const input = useRef<HTMLInputElement>(null);
-  const [photo, setPhoto] = useState(() => readText(AVATAR_KEY) || avatar);
+  const [photo, setPhoto] = useState(() => readText(AVATAR_KEY));
   const [error, setError] = useState('');
   const choose = async (file: File) => {
     setError('');
@@ -178,7 +203,7 @@ function ProfileAvatar() {
   };
   return <div>
     <button type="button" className="profile-avatar-button" aria-label="Изменить фото профиля" onClick={() => input.current?.click()}>
-      <img className="profile-avatar" src={photo} alt="" />
+      {photo && <img className="profile-avatar" src={photo} alt="" />}
       <span aria-hidden="true" />
     </button>
     <input ref={input} hidden type="file" accept="image/jpeg,image/png" onChange={e => {
@@ -190,20 +215,21 @@ function ProfileAvatar() {
   </div>;
 }
 
-/** "Профиль" (the board menu): a character for a picture, the name others see and a few things about you,
+/** "Профиль" (the board menu): an optional picture, the name others see and a few things about you,
  *  kept in this browser. */
 export function ProfileDialog({ name, onRename, onClose, page }: { name: string; onRename: (n: string) => void; onClose: () => void; page?: boolean }) {
-  const [me, setMe] = useState(name);
-  const [p, setP] = useState<Profile>(() => ({ role: '', team: '', email: '', phone: '', zone: ZONES[0], about: '', ...readJSON<Partial<Profile>>(PROFILE_KEY) }));
+  const [draftName, setMe] = useState<string>();
+  const me = draftName ?? (name || interfaceText('Пользователь'));
+  const [p, setP] = useState<Profile>(() => ({ role: '', team: '', email: '', phone: '', zone: '', about: '', ...readJSON<Partial<Profile>>(PROFILE_KEY) }));
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(p);
   const field = (k: keyof Profile) => ({ value: p[k], onChange: (e: { target: { value: string } }) => setP({ ...p, [k]: e.target.value }) });
-  const cancel = () => { setMe(name); setP(saved); setEditing(false); };
+  const cancel = () => { setMe(undefined); setP(saved); setEditing(false); };
   const save = () => {
-    const nextName = me.trim() || name;
+    const nextName = draftName?.trim() || name;
     writeJSON(PROFILE_KEY, p);
     if (nextName !== name) onRename(nextName);
-    setMe(nextName);
+    setMe(nextName || undefined);
     setSaved(p);
     setEditing(false);
   };
@@ -213,7 +239,7 @@ export function ProfileDialog({ name, onRename, onClose, page }: { name: string;
       <div className="profile-top">
         <ProfileAvatar />
         <div>
-          <div className="profile-name" translate={me.trim() ? "no" : undefined}>{me.trim() || 'Без имени'}</div>
+          <div className="profile-name" translate="no">{me.trim() || interfaceText('Пользователь')}</div>
           <div className="profile-role" translate={p.role ? "no" : undefined}>{p.role || 'Должность не указана'}</div>
         </div>
       </div>
@@ -221,7 +247,12 @@ export function ProfileDialog({ name, onRename, onClose, page }: { name: string;
         <label>Имя<input {...display()} value={me} maxLength={24} onChange={(e) => setMe(e.target.value)} /></label>
         <label>Должность<input {...display('Например, продакт-менеджер')} {...field('role')} /></label>
         <label>Команда<input {...display('Например, Мобильная разработка')} {...field('team')} /></label>
-        <label>Часовой пояс<span className="select-field"><select disabled={!editing} {...field('zone')}>{ZONES.map((z) => <option key={z}>{z}</option>)}</select></span></label>
+        <label>Часовой пояс<span className="select-field">
+          <select disabled={!editing} {...field('zone')} className={p.zone ? undefined : 'empty'}>
+            <option value="">{editing ? 'Выберите часовой пояс' : 'Нет данных'}</option>
+            {ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
+          </select>
+        </span></label>
         <label>Почта<input type="email" {...display('name@company.ru')} {...field('email')} /></label>
         <label>Телефон<input type="tel" {...display('+7 900 000-00-00')} {...field('phone')} /></label>
         <label className="wide">О себе<textarea rows={3} {...display('Пара слов о себе')} {...field('about')} /></label>
@@ -236,20 +267,36 @@ export function ProfileDialog({ name, onRename, onClose, page }: { name: string;
   );
 }
 
-/** "Настройки" (the board menu): the theme and such, then the features still on trial with switches. */
+const settingsById = new Map(SETTINGS_LABS.map(lab => [lab.id, lab]));
+
 export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () => void; dark: boolean; onDark: () => void; page?: boolean }) {
   const labs = useLabs(), byKey = useZoomsWithKey(), glass = useGlass(), darkPanels = useDarkPanels();
+  const Heading = page ? 'h2' : 'h3';
+  const rows = (...ids: LabId[]) => ids.map(id => {
+    const lab = settingsById.get(id);
+    if (!lab) return null;
+    return (
+      <button key={id} className="settings-row" role="menuitemcheckbox" data-setting={id}
+        aria-checked={labs[id]} onClick={() => setLab(id, !labs[id])}>
+        <span><b>{lab.label}</b><i>{lab.hint}</i></span>
+        <Switch on={labs[id]} />
+      </button>
+    );
+  });
+
   return (
-    <Modal title="Настройки" onClose={onClose} className="settings" page={page}>
-      <div className="settings-list">
+    <Modal title="Настройки" onClose={onClose} className="settings" page={page} iconClose>
+      <Heading className="settings-title">Общие</Heading>
+      <div className="settings-list labs-list">
         <button className="settings-row" role="menuitemcheckbox" aria-checked={dark} onClick={onDark}>
-          <span><b>Тёмная тема</b><i>Применяет тёмную тему к доске и панелям.</i></span>
+          <span><b>Тёмная тема</b><i>Применяет тёмную тему к доске и панелям.<br />Панели можно затемнить отдельно.</i></span>
           <Switch on={dark} />
         </button>
         <button className="settings-row" role="menuitemcheckbox" data-setting="wheel-zoom" aria-checked={byKey} onClick={() => setZoomsWithKey(!byKey)}>
           <span><b>{`Масштабирование с ${zoomKeyName()}`}</b><i>{`Удерживайте ${zoomKeyName()} и прокручивайте колесо, чтобы изменить масштаб. Без ${zoomKeyName()} колесо прокручивает доску по вертикали. Если настройка выключена, колесо меняет масштаб без клавиши.`}</i></span>
           <Switch on={byKey} />
         </button>
+        {rows('panelGlide')}
         <button className="settings-row" role="menuitemcheckbox" aria-checked={glass} onClick={() => setGlass(!glass)}>
           <span><b>Полупрозрачные панели и окна</b><i>Панели и всплывающие окна становятся полупрозрачными, а доска за ними размывается.</i></span>
           <Switch on={glass} />
@@ -258,14 +305,30 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
+        {rows('boardGrid',
+          'zoomKeys', 'zoomLock', 'instantTips', 'customize',
+          'stillPops', 'contextMenu', 'lockIcon')}
       </div>
+      <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {SETTINGS_LABS.map((l) => (
-          <button key={l.id} className="settings-row" role="menuitemcheckbox" aria-checked={labs[l.id]} onClick={() => setLab(l.id, !labs[l.id])}>
-            <span><b>{l.label}</b><i>{l.hint}</i></span>
-            <Switch on={labs[l.id]} />
-          </button>
-        ))}
+        {rows('lineEnd', 'lineTips', 'nearGuides', 'stylusOnly',
+          'quickCreate', 'softEraser', 'frameAround',
+          'lasso', 'penScale', 'shapeShadow',
+          'formula', 'tidy')}
+      </div>
+      <Heading className="settings-title">Работа с объектами</Heading>
+      <div className="settings-list labs-list">
+        {rows('todoList', 'calendar',
+          'extendedStylePaste', 'hideItem', 'textPush',
+          'tlLinks', 'taskLines', 'taskFull',
+          'mindLines', 'mindLeftAlignment', 'multi',
+          'headerMore', 'finishWithSubtasks', 'tableLook',
+          'tlNewTask', 'mindOut', 'mindSpread',
+          'compWarn', 'suggestCopy', 'edgeControls', 'docMd')}
+      </div>
+      <Heading className="settings-title">Совместная работа</Heading>
+      <div className="settings-list labs-list">
+        {rows('cursors', 'laser', 'reactions', 'discussion', 'follow')}
       </div>
     </Modal>
   );

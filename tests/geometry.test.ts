@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { around, boxOf, polyPoints, distToSegment, edgePoint, elbowRoute, linkShape, spreadElbows, hitItem, hitLink, inkPoints, linkCurve, nearestSide, nearInk, rectContains, resizedAt, sidePoint } from '../src/canvas/geometry';
+import { around, boxOf, changeCornerCount, polyPoints, distToSegment, edgePoint, elbowRoute, linkShape, spreadElbows, hitItem, hitLink, inkPoints, linkCurve, nearestSide, nearInk, rectContains, resizedAt, sidePoint } from '../src/canvas/geometry';
 import { withList, wrapText } from '../src/canvas/text';
 import type { Item } from '../src/model/types';
 
@@ -7,7 +7,29 @@ const box = (type: Item['type'], extra: Partial<Item> = {}): Item =>
   ({ id: type, type, x: 0, y: 0, w: 100, h: 50, z: 0, ...extra });
 
 describe('geometry', () => {
-  it('changes polygon corners and star rays within the same box', () => {
+  it('fits the box to each regular figure without drifting as corners change', () => {
+    for (const shape of ['triangle', 'pentagon', 'hexagon', 'star'] as const) {
+      let figure = box('polygon', { shape, x: 20, y: 30, rot: 0.3, rad: 0 });
+      for (const count of [7, 6, 5, 4, 3, 32, 5]) {
+        figure = { ...figure, ...changeCornerCount(figure, count) };
+        expect(figure.x + figure.w / 2).toBeCloseTo(70);
+        expect(figure.y + figure.h / 2).toBeCloseTo(55);
+        expect(Math.max(figure.w, figure.h)).toBeCloseTo(100);
+        const pts = polyPoints(figure);
+        expect(Math.min(...pts.map(p => p.x))).toBeCloseTo(figure.x);
+        expect(Math.max(...pts.map(p => p.x))).toBeCloseTo(figure.x + figure.w);
+        expect(Math.min(...pts.map(p => p.y))).toBeCloseTo(figure.y);
+        expect(Math.max(...pts.map(p => p.y))).toBeCloseTo(figure.y + figure.h);
+        const lengths = pts.map((p, i) => {
+          const next = pts[(i + 1) % pts.length];
+          return Math.hypot(p.x - next.x, p.y - next.y);
+        });
+        expect(Math.min(...lengths)).toBeCloseTo(Math.max(...lengths));
+      }
+    }
+  });
+
+  it('renders stored polygon and star counts within their saved box', () => {
     for (const shape of ['triangle', 'pentagon', 'hexagon', 'star'] as const) {
       for (const corners of [3, 4, 7, 32]) {
         const pts = polyPoints(box('polygon', { shape, corners, rad: 0 }));

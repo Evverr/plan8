@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Link } from '../src/model/types';
-import { syncOps } from '../src/model/components';
+import { planInstanceSync, syncOps } from '../src/model/components';
 import { copiesOf } from '../src/editor/copies';
+import { hitItem, instanceBounds } from '../src/canvas/geometry';
 
 const item = (id: string, x: number, y: number, extra: Partial<Item> = {}): Item => ({ id, type: 'sticky', x, y, w: 100, h: 100, z: 1, ...extra });
 /** The board after the ops, as items by id. */
@@ -17,6 +18,89 @@ describe('components and their instances', () => {
   const comp = item('c', 0, 0, { type: 'frame', w: 300, h: 200, comp: true, members: ['a', 'b'], text: 'Кнопка' });
   const a = item('a', 20, 20, { text: 'Привет', color: 'yellow' }), b = item('b', 150, 20, { type: 'rect' });
   const inst = item('i', 500, 100, { type: 'frame', w: 10, h: 10, inst: 'c', members: [] });
+
+  it('keeps groups local to each instance and pins the group ahead of its members', () => {
+    const inner = { point: 0, size: 'fixed' as const };
+    const pinned = (size: 'fixed' | 'scale') => {
+      const groupPins = { pair: { point: 8, size } };
+      const src = [{ ...comp, groupPins }, ...[a,b].map(i => ({ ...i, gp:['pair','nested'], constraints: inner }))];
+      const first = apply([...src, { ...inst, grow:{w:230,h:100} }, { ...inst, id:'j' }]);
+      expect(first.by.get('i~a')?.gp).toEqual(['i~pair','i~nested']);
+      expect(first.by.get('i~b')?.gp).toEqual(first.by.get('i~a')?.gp);
+      expect(first.by.get('j~a')?.gp).toEqual(['j~pair','j~nested']);
+      expect(apply([...first.by.values()]).ops.change.size).toBe(0);
+      return first.by;
+    };
+    const fixed = pinned('fixed');
+    expect(fixed.get('i~a')).toMatchObject({ x:750, y:220, w:100, h:100 });
+    expect(fixed.get('i~b')).toMatchObject({ x:880, y:220, w:100, h:100 });
+    const scaled = pinned('scale');
+    expect(scaled.get('i~a')).toMatchObject({ x:520, y:120, w:200, h:200 });
+    expect(scaled.get('i~b')).toMatchObject({ x:780, y:120, w:200, h:200 });
+    expect(scaled.get('a')?.constraints).toEqual(inner);
+  });
+
+  it('hugs nested artwork in the original and copy without the inner padding or title', () => {
+    const parent = item('parent', 460, 80, { type: 'frame', comp: true, w: 380, h: 260, members: ['i'] });
+    const copy = item('copy', 960, 80, { type: 'frame', inst: 'parent', members: [] });
+    const first = apply([comp, a, b, inst]);
+    const { by } = apply([...first.by.values(), parent, copy]);
+    const all = [...by.values()], visible = all.filter(i => i.host === 'copy' || i.id === 'copy');
+    expect(instanceBounds(parent, all)).toEqual({ x: 520, y: 120, w: 230, h: 100 });
+    expect(instanceBounds(by.get('copy')!, visible)).toEqual({ x: 1020, y: 120, w: 230, h: 100 });
+    expect(hitItem(visible, { x: 1005, y: 150 }, 1)).toBeNull();
+    expect(instanceBounds({ ...parent, air: true }, all)).toMatchObject({ x: 460, y: 80, w: 380, h: 260 });
+  });
+
+  it('moves a whole nested component as one fixed child by default, or scales it on request', () => {
+    const parent = item('parent', 460, 80, { type: 'frame', comp: true, w: 380, h: 260, members: ['i'] });
+    const copy = item('copy', 960, 80, { type: 'frame', inst: 'parent', members: [], grow: { w: 230, h: 100 } });
+    const nested = (constraints?: Item['constraints']) => {
+      const first = apply([comp, a, b, { ...inst, constraints }]);
+      return apply([...first.by.values(), parent, copy]).by;
+    };
+    const fixed = nested();
+    expect(fixed.get('copy~i~a')).toMatchObject({ x: 1135, y: 170, w: 100, h: 100 });
+    expect(fixed.get('copy~i~b')).toMatchObject({ x: 1265, y: 170, w: 100, h: 100 });
+    const corner = nested({ point: 8, size: 'fixed' });
+    expect(corner.get('copy~i~b')).toMatchObject({ x: 1380, y: 220, w: 100, h: 100 });
+    const scaled = nested({ point: 0, size: 'scale' });
+    expect(scaled.get('copy~i')).toMatchObject({ x: 1020, y: 120, w: 460, h: 200 });
+    expect(scaled.get('copy~i~b')).toMatchObject({ x: 1280, y: 120, w: 200, h: 200 });
+  });
+
+  it('uses visible nested bounds for pinned children when stretching the parent', () => {
+    const parent = item('parent', 460, 80, { type: 'frame', comp: true, w: 380, h: 260, members: ['i'] });
+    const copy = item('copy', 960, 80, { type: 'frame', inst: 'parent', members: [], grow: { w: 60, h: 20 } });
+    const first = apply([comp, { ...a, constraints: { point: 0, size: 'fixed' } }, b, inst]);
+    const { by } = apply([...first.by.values(), parent, copy]);
+    expect(instanceBounds(by.get('copy')!, [...by.values()])).toEqual({ x: 1020, y: 120, w: 290, h: 120 });
+  });
+
+  it('pins each corner, edge and centre and scales only the children set to scale', () => {
+    for (let point = 0; point < 9; point++) {
+      const fixed = { ...a, constraints: { point, size: 'fixed' as const } };
+      const scaled = { ...b, constraints: { point, size: 'scale' as const } };
+      const result = apply([comp, fixed, scaled, { ...inst, grow: { w: 230, h: 50 } }]);
+      const x = (point % 3) / 2, y = Math.floor(point / 3) / 2;
+      expect(result.by.get('i~a')).toMatchObject({ x: 520 + 230 * x, y: 120 + 50 * y, w: 100, h: 100 });
+      expect(result.by.get('i~b')).toMatchObject({ x: 650 + 130 * x, y: 120, w: 200, h: 150 });
+      expect(result.by.get('i')?.constraintBox).toEqual({ x: 20, y: 20, w: 460, h: 150 });
+      expect(syncOps([...result.by.values()], []).change.size).toBe(0);
+    }
+  });
+
+  it('withholds an oscillating layout before sending it, while another instance still updates', () => {
+    const label = { ...a, type: 'text' as const, autoWidth: true };
+    const { by } = apply([comp, label, b, inst, { ...inst, id: 'j' }]);
+    Object.assign(by.get('i~a')!, { text: 'local', ovr: ['text'] });
+    Object.assign(by.get('j~b')!, { x: -99 });
+    let calls = 0;
+    const passes = planInstanceSync([...by.values()], [], undefined, false, () => ({ w: ++calls % 2 ? 120 : 150, h: 20 }));
+    expect(calls).toBe(4);
+    expect(passes.flatMap(p => [...p.change.keys()])).toEqual(['j~b']);
+    expect(by.get('i~a')!.w).toBe(100);
+  });
 
   it('sizes each free label from its own text and keeps boxed text constrained', () => {
     const label = { ...a, type: 'text' as const, autoWidth: true, ta: 'right' as const };

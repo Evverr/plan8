@@ -1,8 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/model/types';
-import { docLines, pageCount } from '../src/labs/docPage';
+import { docLines, pageCount, textArea } from '../src/labs/docPage';
+import { PAGE_RATIOS, PAPER_FORMATS, pdfPageSize } from '../src/labs/docFormats';
 
 const page = (text: string, rs?: Item['rs']) => ({ id: Math.random().toString(36), type: 'page', x: 0, y: 0, w: 794, h: 1123, z: 0, fs: 16, text, rs }) as Item;
+
+describe('Document formats', () => {
+  it('uses physical paper sizes for PDFs and the exact ratio for digital sheets', () => {
+    const [a4] = PAPER_FORMATS;
+    expect([a4.w, a4.h]).toEqual([794, 1123]);
+    expect(pdfPageSize(a4).w).toBeCloseTo(595.28, 2);
+    for (const f of PAGE_RATIOS) {
+      const [x, y] = f.label.split(':').map(Number);
+      expect(f.w * y).toBe(f.h * x);
+      expect(pdfPageSize(f).w / pdfPageSize(f).h).toBeCloseTo(x/y);
+    }
+  });
+
+  it('keeps room for text with large custom margins and restores them on a larger sheet', () => {
+    const p = { ...page('Текст'), pm: [230, 240, 320, 290] };
+    const small = textArea({ ...p, w: 397, h: 559 });
+    expect(Math.min(small.w, small.h)).toBeGreaterThan(226);
+    expect(textArea(p)).toEqual({ x: 290, y: 230, w: 264, h: 573 });
+  });
+
+  it('fits an embedded table and undoes both size changes together', async () => {
+    const { Board } = await import('../src/model/board');
+    const { setPageFormat } = await import('../src/labs/docObjects');
+    const b = new Board(), d = page('\uFFFC', [{ s: 0, e: 1, o: 'table' }]);
+    b.add(d);
+    b.add({ type: 'table', id: 'table', inDoc: d.id, cols: [300,300], rows: [420,420], x: 0, y: 0, z: 1, w: 600, h: 840 });
+    setPageFormat(b, d, { w: 397, h: 559 });
+    const area = textArea(b.get(d.id)!);
+    expect(b.get('table')!.w).toBeLessThanOrEqual(area.w);
+    expect(b.get('table')!.h).toBeLessThan(area.h);
+    b.undo();
+    expect(b.get(d.id)!.w).toBe(794);
+    expect(b.get('table')!.cols).toEqual([300,300]);
+    expect(b.get('table')!.rows).toEqual([420,420]);
+  });
+});
 
 describe('«Документ» laid out', () => {
   it('makes a heading\'s lines bigger, and wraps them sooner', () => {

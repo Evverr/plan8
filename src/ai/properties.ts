@@ -1,5 +1,7 @@
-import {INK_COLORS,FILLS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
-import {paintMindFill} from '../model/mind';
+import {changeCornerCount,cornerCount,MAX_CORNERS} from '../canvas/geometry';
+import {SHADOW_LIMIT,supportsShadow} from '../labs/shapeShadow';
+import {INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
+import {paintMindFill,paintMindStroke} from '../model/mind';
 import {OVERRIDES} from '../model/components';
 import {EMOJI} from '../emoji/emoji';
 import {DOODLES} from '../canvas/doodles';
@@ -50,6 +52,10 @@ const asset=(k:keyof typeof assets,v:unknown)=>{
   return id;
 };
 const shape='cloud triangle rhombus pentagon star hexagon parallelogram trapezoid arrow cross';
+const tips={
+  startTip:(v:unknown)=>one(v,'dot ring bar triangle'),endTip:(v:unknown)=>one(v,'dot ring bar triangle'),
+  tipScale:(v:unknown)=>number(v,50,200),noGaps:bool,
+};
 const itemFields:Record<string,(v:unknown)=>unknown>={
   x:coord,y:coord,z:coord,w:size,h:size,rot:coord,text:v=>string(v),desc:v=>string(v),
   color:v=>color(v,{...INK_COLORS,...FILLS}),sc:v=>color(v,{...STROKE_COLORS,none:''}),tc:v=>color(v,TEXT_COLORS),
@@ -58,7 +64,10 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   ff:v=>one(v,'inter onest montserrat serif mono hand'),fi:bool,fu:bool,fx:bool,
   ta:v=>one(v,'left center right'),va:v=>one(v,'top bottom'),ls:v=>one(v,'bullet number'),
   sw:v=>number(v,0,200),rad:v=>number(v,0,200),sharp:bool,frameContrast:bool,
-  inkDash:bool,inkHeads:v=>one(v,'start end both'),hl:bool,
+  corners:v=>number(v,3,MAX_CORNERS,true),
+  shadow:bool,shadowBlur:v=>number(v,0,SHADOW_LIMIT),shadowColor:v=>color(v,STRONG_COLORS),shadowOpacity:opacity,
+  shadowX:v=>number(v,-SHADOW_LIMIT,SHADOW_LIMIT),shadowY:v=>number(v,-SHADOW_LIMIT,SHADOW_LIMIT),
+  ...tips,inkDash:bool,inkHeads:v=>one(v,'start end both'),hl:bool,
   emoji:v=>asset('emoji',v),icon:v=>asset('icon',v),doodle:v=>asset('doodle',v),
   shape:v=>one(v,shape),type:v=>one(v,'rect ellipse polygon'),
   st:v=>one(v,'todo doing done'),done:bool,due:v=>{
@@ -68,7 +77,7 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   },boss:person,doer:person,
   subs:v=>array(v,100).map(s=>{const p=object(s);return {t:string(p.t,500),done:bool(p.done??false)};}),
   people:bool,t1:bool,ntag:bool,nck:bool,tsb:bool,tpp:bool,tdu:bool,tbtn:bool,nt:bool,pad:bool,keep:bool,nd:bool,
-  mrd:bool,mns:bool,mnb:bool,hideMindOutline:bool,hideMindColors:bool,collapsed:bool,down:bool,up:bool,
+  mrd:bool,mns:bool,mnb:bool,hideMindColors:bool,collapsed:bool,down:bool,up:bool,
   hid:bool,tb:bool,kbH:bool,tfa:bool,tfs:v=>number(v,1,4,true),tl:v=>{
     const month=string(v,7);date(month+'-01');return month;
   },
@@ -82,11 +91,13 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   pm:v=>{const a=array(v,4);requireValue(a.length===4);return a.map(n=>number(n,0,200));},
 };
 const linkFields:Record<string,(v:unknown)=>unknown>={
-  color:v=>color(v,STROKE_COLORS),lo:opacity,lw:v=>number(v,.5,8),dash:bool,
+  ...tips,color:v=>color(v,STROKE_COLORS),lo:opacity,lw:v=>number(v,.5,8),dash:bool,
   style:v=>one(v,'straight elbow arc'),heads:v=>one(v,'start both none'),
   fromSide:v=>one(v,'top right bottom left'),toSide:v=>one(v,'top right bottom left'),fromAt:opacity,toAt:opacity,
   via:v=>array(v,100).map(pt=>({x:coord(object(pt).x),y:coord(object(pt).y)})),
 };
+// The assistant and the actual validators share the same property catalogue.
+export const editableFields={items:Object.keys(itemFields),links:Object.keys(linkFields)};
 function validated(data:Data,rules:typeof itemFields,required:string[]){
   const patch:Data={};
   for(const [k,v] of Object.entries(data)){
@@ -115,6 +126,12 @@ export function editItem(b:Board,id:string,data:Data){
     if(p.shape) p.type='polygon';
     else if(p.type!=='polygon') p.shape=undefined;
   }
+  if(Object.keys(p).some(key=>key.startsWith('shadow'))) requireValue(supportsShadow(i));
+  if(p.corners!==undefined){
+    const current={...i,...(p.shape?{shape:p.shape}:{})};
+    requireValue((p.type??i.type)==='polygon'&&cornerCount(current)!==undefined);
+    Object.assign(p,{...changeCornerCount(current,p.corners),...p});
+  }
   if('text' in p && p.text!==i.text){if(i.rs){requireValue(!i.rs.some(r=>r.o),'В документе есть вложенные объекты. Измени текст вручную.');p.rs=undefined;}if(i.links) p.links=undefined;}
   if('st' in p){requireValue(i.type==='task');p.done=undefined;}
   if('kb' in p) requireValue(i.kb && p.kb?.length===i.kb.length);
@@ -125,6 +142,11 @@ export function editItem(b:Board,id:string,data:Data){
     if(p.cells) requireValue(p.cells.length===i.cols.length*i.rows.length);
     if(p.cols) p.w=p.cols.reduce((a,n)=>a+n,0);
     if(p.rows) p.h=p.rows.reduce((a,n)=>a+n,0);
+  }
+  if(i.type==='mind'&&'sc' in p){
+    const stroke=paintMindStroke(i,p.sc??'none',key=>b.get(key));
+    if('so' in p) delete stroke.so;
+    Object.assign(p,stroke);
   }
   if(i.type==='mind'&&p.color){
     const fill=paintMindFill(i,p.color,key=>b.get(key));

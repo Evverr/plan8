@@ -2,50 +2,55 @@ import { selectionPreview } from '../device';
 import { LOCAL, type Board } from '../model/board';
 import type { Item, ItemType, Link, LinkStyle, Side } from '../model/types';
 import { cardLayout } from '../model/card';
-import { CARD_EMOJIS, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, kanbanOf, strokable, uid } from '../model/types';
+import { CARD_EMOJIS, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, isOrdinaryFrame, kanbanOf, strokable, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
-import { boundsOf, boxOf, center, instanceBounds, linkBox, normRect, pointInRect, resizedAt, setInstanceBox } from '../canvas/geometry';
-import { clearTextCache, dotsMoving, drawScene, readTheme, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
+import { boundsOf, boxOf, center, hitLink, instanceBounds, linkBox, normRect, pointInRect, resizedAt, setInstanceBox } from '../canvas/geometry';
+import { clearTextCache, dotsMoving, drawScene, readTheme, strokeInk, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
 import { FREE_TEXT, naturalTextSize, lineLabelBox, fitHeight, foldedSize, font, itemTextHeight, mindHeight, mindSize } from '../canvas/text';
 import { frameColorPatch } from '../model/frame';
 import { onEmojiLoad } from '../emoji/emoji';
 import { onPictureLoad, type Picture } from '../canvas/pictures';
-import { freshTable, withCellFormat, withCount, withTableFormat, type TableLine } from '../model/table';
+import { calendarStickers, MONTH_NAMES, newCalendar, readMonth } from '../model/calendar';
+import { freshTable, withCount, withTableFormat, type TableLine } from '../model/table';
 import type { AudioNote } from '../canvas/audio';
 import { growTimelines } from '../labs/tlGrow';
-import { addChild, branchEdges, mindOutlinesEnabled, mindRoot, descendants, foldedAway, folding, makeRoom, paintMindFill, spreadCousins, tidyBranches, type Way } from '../model/mind';
+import { addChild, branchEdges, paintMindStroke, descendants, foldedAway, folding, makeRoom, paintMindFill, spreadCousins, tidyBranches, type Way } from '../model/mind';
 import { mindJoints, mindLink } from '../model/mindLinks';
 import { readJSON, writeJSON } from '../storage';
-import { cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, wheelMove, zoomedAt } from './camera';
+import { cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, stopFlight, wheelMove, zoomedAt } from './camera';
 import { copiesOf } from './copies';
-import { canWrap, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
+import { canUnframe, canWrap, componentAbove, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
 import { draggedLink } from './cardLinks';
-import { around, contents, firstInstance, hasComponents, stretched, syncOps } from '../model/components';
+import { componentLayout, contents, firstInstance, hasComponents, planInstanceSync } from '../model/components';
 import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerFit, headerHeight, headerLayout, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
 import { remapLinks } from '../model/textLinks';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
 import { doodleSize } from '../canvas/doodles';
 import { shapePatch, shapeStyle } from './shapeStyle';
 import { lassoSelection } from '../labs/lasso';
-import { cancelGesture, finishSmartLine, endGesture, moveGesture, updateMindTarget, type Gesture, type PendingLine } from './gestures';
+import { cancelGesture, finishSmartLine, endGesture, moveGesture, previewComponentDrag, updateMindTarget, type Gesture, type PendingLine } from './gestures';
 import { updateCursor } from './hover';
 import { CLIP_MARK, onKeyDown, onPaste } from './keys';
 import { addMindNode, mindFit, refitMind, removeMindNode, undoMindNode, type MindAdd } from './mindOps';
 import { dragByFinger, press, selectByFinger } from './press';
 import { opacityPatch, type Paint } from './opacity';
+import { canAlignVertically, multiTextItems } from '../labs/multi';
 import { formatTableCells, formatCells, pickCell, restOn, sameLine, setTableLines } from './tables';
-import { penColor, DEFAULT_PENS, isPoly, MIND_TOPIC, PENS_KEY, readPens, type InkStyle, type Pens, type PenTool, type Tool } from './tools';
+import { penColor, DEFAULT_PENS, isPoly, MIND_TOPIC, readPens, type InkStyle, type Pens, type PenTool, type Tool } from './tools';
+import { bindDrawingEditor, savePens } from './drawingSettings';
 import { pushedBelow } from '../labs/textPush';
 import { arrowCopyAt, foldedIn } from '../labs/arrowCopy';
 import { holdZoomBox } from '../labs/zoomBox';
 import { moveMindInserts, rejoined } from '../labs/linkJoint';
+import { linkHeads, relinkTips } from '../labs/lineTips';
 import { croppingId } from '../labs/imageCrop';
 import { dotsOn, pickedRelated } from '../labs/linkTool';
 import { showGrips } from '../labs/tableMove';
 import { carryCellFormat, noteCellFormat } from '../labs/tableLook';
-import { holds as mindTidyOn, mindTidyKept, restartMindTidy, resumeMindTidy } from '../labs/tidyMind';
+import { holds as mindTidyOn, startMindTidy } from '../labs/tidyMind';
 import { clearComments, selectableComments, removeSelectedComments } from '../labs/comments';
 import { heldInPlace, isLocked, labOn, myId, subscribeLabs } from '../labs/labs';
+import { penSize } from '../labs/penScale';
 import { grouped, ungrouped, withGroups } from '../labs/groups';
 import { keepMyObject, myObjects } from '../labs/myObjects';
 import { finishNib, nibPoints } from '../labs/nib';
@@ -54,15 +59,17 @@ import { hiddenByLayers, layersVersion, newItemLayer } from '../labs/layers';
 import { clearDocLines, pagesTurned, setDocObjects } from '../labs/docPage';
 import { flipping } from '../labs/pageSwipe';
 import { docDropAt, inDocLimit, offPage, tidyDocObjects } from '../labs/docObjects';
-import { addPad } from '../labs/stickyPad';
+import { interfaceText } from '../i18n/english';
+import { addPad, PAD_IN, PAD_TOP } from '../labs/stickyPad';
 import { zoomsWithKey } from '../labs/wheelZoom';
-import { codeFit, scrollCode } from '../labs/codeBlock';
+import { codeFit, scrollCode, CODE_NEW, CODE_FS, CODE_LANG, CODE_RAD } from '../labs/codeBlock';
 import { FORM_H, FORM_RAD, FORM_W } from '../labs/formObject';
+import { newTodo, TODO_SIZE, todoView, pressTodo, type TodoDraft } from '../labs/todo';
 import { POLL_RAD, POLL_W, pollLayout } from '../labs/poll';
 import { FIRST_STAGES, dropTarget, kanbanSize, newCardBox, snaps, tidyKanbans } from '../labs/kanban';
 import { closeTask, fitTask, freshTask, refitTasks, renewTasks, taskTextPatch } from '../model/task';
 import { setTaskRedraw } from '../canvas/task';
-import { StylusNavigation, TouchInput } from './touch';
+import { TouchNavigation, TouchInput } from './touch';
 import { aimsOut, outSide, setTabsRedraw, tabAnchor, towardOffset, type TabAims } from '../labs/sideTabs';
 
 export { DRAW_TOOLS, INK_RANGE, INK_SIZES, SHAPE_TOOLS } from './tools';
@@ -102,6 +109,7 @@ export interface UIState {
    *  keys (see setNudged). */
   away: boolean;
   cam: Camera;
+  zoomLocked: boolean;
   pens: Pens;
   /** Cells picked in the one selected table (by index, row by row). */
   cells: number[];
@@ -123,7 +131,7 @@ const CURSOR_WAIT = 60;
 const LINE_FADE = 200;
 /** How long a table line picked no more takes going back from blue. */
 const LINE_UNFADE = 150;
-/** How long a pad's holder under the pointer takes to darken, and to go back, in ms. */
+/** How long a pad's holder under the pointer takes to fade, and to go back, in ms. */
 const PAD_GLOW = 118, PAD_UNGLOW = 150;
 /** How far a copy made by Ctrl+D stands off what it's a copy of. */
 const DUPLICATE_GAP = 24;
@@ -155,13 +163,19 @@ export class Editor {
   board: Board;
   presence?: Presence;
   cam: Camera = { x: 0, y: 0, z: 1 };
+  zoomLocked = false;
   tool: Tool = 'select';
+  private beforeEraser: Tool = 'pen';
   selection = new Set<string>();
   selectedComments = new Set<string>();
   pickForLink: string | null = null;
   lineDraft: { id: string; link: Link } | null = null;
   editingId: string | null = null;
   editingCell: number | null = null;
+  todoDraft?: TodoDraft;
+  todoPart?: 'more' | 'heading' | 'headingMore' | 'pageMore' | 'insertAfter';
+  get editingTodoHeading() { return this.todoPart === 'heading' || this.todoPart === 'headingMore'; }
+  todoText?: string;
   moving = false;
   picking = false;
   /** A line being led out of something (see UIState.away). */
@@ -172,7 +186,7 @@ export class Editor {
   /** Whether the text overlay opens with all the text picked (to type over it) or the caret at its end. */
   /** Where the caret's put as typing starts: all of it picked, at its end, or («Документ») on a plain line
    *  of its own over its text or under it (a double click there). */
-  editCaret: 'all' | 'end' | 'above' | 'below' = 'all';
+  editCaret: 'all' | 'end' | 'above' | 'below' | Point = 'all';
 
   // Shared with the editor's modules.
   canvas: HTMLCanvasElement | null = null;
@@ -182,8 +196,8 @@ export class Editor {
   spaceDown = false;
   /** The component being changed here, and where a press off it was (see press.ts). */
   compHere: string | null = null;
-  offComponent: Point | null = null;
-  lastTap = { id: '', t: 0 };
+  offComponent: (Point & { id: string }) | null = null;
+  lastTap: { id: string; t: number; entering?: boolean; at?: Point; pointer?: string } = { id: '', t: 0 };
   /** The last press on the empty board, for a double one there to show everything. */
   lastEmpty = { t: 0, x: 0, y: 0 };
   needsFit: boolean;
@@ -195,9 +209,9 @@ export class Editor {
   linkDots: string | null = null;
   /** Shared: the link under the pointer, faintly lit. */
   hotLink: string | null = null;
-  /** A pad of stickers whose holder (not its top sticker) is under the pointer, its line darker. */
+  /** A pad of stickers whose holder (not its top sticker) is under the pointer. */
   hotPad: string | null = null;
-  /** Pads' holders darkening or going back: from how dark, towards which, since when (see setHotPad). */
+  /** Fade the holder outline out on hover and back in on leave. */
   private padGlows = new Map<string, { from: number; to: 0 | 1; since: number }>();
   private padGlow(id: string, now: number): number {
     const g = this.padGlows.get(id);
@@ -205,7 +219,7 @@ export class Editor {
     const t = Math.min(1, (now - g.since) / (g.to ? PAD_GLOW : PAD_UNGLOW)), e = 1 - (1 - t) * (1 - t);
     return g.from + (g.to - g.from) * e;
   }
-  /** The pad whose holder is under the pointer: it darkens, the one before goes back, both eased. */
+  /** The pad whose holder is under the pointer: its outline fades, the one before goes back, both eased. */
   setHotPad(id: string | null): void {
     if (id === this.hotPad) return;
     const now = performance.now();
@@ -216,8 +230,16 @@ export class Editor {
   }
   /** «Связи» on ("Связи инструментом", src/labs): the links under the pointer, lit, and what they join. */
   related: { links: Set<string>; items: Set<string> } | null = null;
-  /** The picked links' colours being set (their params open): drawn as they are, not blue. */
-  linksAsThey = false;
+  /** Preview while the popup is open. Keep the result after an edit until the next selection. */
+  linkParamsOpen = false;
+  private styledLinks: Set<string> | null = null;
+  get linksAsThey(): boolean {
+    return this.linkParamsOpen || this.styledLinks === this.selection;
+  }
+  previewLinkStyle(): void {
+    this.styledLinks = this.selection;
+    this.requestRender();
+  }
   /** The mind map node button under the pointer (see buttonKey). */
   hotPlus: string | null = null;
   /** How far each folded mind map node's count (by `id:way`) has moved out from the "+" to the chevron's
@@ -287,10 +309,86 @@ export class Editor {
   private clipboard: string | null = null;
   /** Where the pointer is on the canvas (on screen), for Ctrl+V to paste there (and "Перо"); null once it's left. */
   pointerAt: Point | null = null;
+
+  private placementTool() {
+    return isPoly(this.tool) || ['rect', 'ellipse', 'frame', 'sticky', 'pad', 'table', 'task', 'mind', 'page',
+      'text', 'code', 'kanban', 'calendar', 'timeline', 'form', 'header', 'poll', 'todo'].includes(this.tool);
+  }
+
+  /** A transient drawing only. It never takes an id, a layer, an undo step or a presence update. */
+  placementPreview(): Item | undefined {
+    if (!this.pointerAt || this.gesture || this.editingId || this.looking || this.spaceDown || this.byFinger || !this.placementTool()) return;
+    return this.placementItem(this.tool, this.toWorld(this.pointerAt.x, this.pointerAt.y));
+  }
+
+  placementItem(t: Tool, at: Point): Item {
+    const make = (type: ItemType, data: Partial<Item> = {}) => {
+      const it = this.itemDraft(type, 0, 0, data, true);
+      it.x = Math.round(at.x - it.w / 2);
+      it.y = Math.round(at.y - it.h / 2);
+      return it;
+    };
+    if (t === 'text') {
+      const it = make('text', { ...FREE_TEXT, text: interfaceText('Текст') });
+      it.x = Math.round(at.x - 4);
+      it.y = Math.round(at.y - 14);
+      Object.assign(it, naturalTextSize(it));
+      return it;
+    }
+    if (t === 'timeline') {
+      const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), 1);
+      return make('frame', { ...timelineSize(start), tl: dayKey(start), text: 'Таймлайн', members: [] });
+    }
+    if (t === 'kanban') return make('frame', { ...kanbanSize(FIRST_STAGES.length), kb: FIRST_STAGES.map(s => ({ ...s })), text: 'Канбан', members: [] });
+    if (t === 'form') return make('rect', { w: FORM_W, h: FORM_H, rad: FORM_RAD, form: true, fv: ['', ''], text: '' });
+    if (t === 'todo') return make('rect', newTodo());
+    if (t === 'poll') {
+      const it = make('rect', { poll: true, pd: true, pq: '', po: ['', ''], text: '', w: POLL_W, rad: POLL_RAD });
+      it.h = Math.round(pollLayout(it).h);
+      it.y = Math.round(at.y - it.h / 2);
+      return it;
+    }
+    if (t === 'header') {
+      const it = make('rect', { hd: true, text: HEADER_NAME, desc: HEADER_DESC, icon: 'kanban', color: 'blue', sc: 'none', w: HEADER_W });
+      it.h = headerHeight(it);
+      it.y = Math.round(at.y - it.h / 2);
+      return it;
+    }
+    if (t === 'code') return make('rect', { ...CODE_NEW, code: CODE_LANG, text: '', fs: CODE_FS, ff: 'mono', ta: 'left', va: 'top', rad: CODE_RAD });
+    if (t === 'pad') return make('sticky', { pad: true, nt: true, text: '', w: DEFAULTS.sticky.w + PAD_IN * 2, h: DEFAULTS.sticky.h + PAD_TOP + PAD_IN });
+    if (t === 'task') return freshTask(this.board, make('task'), at);
+    if (t === 'calendar') return make('table', newCalendar());
+    if (t === 'table') return make('table', freshTable());
+    if (t === 'mind') {
+      const it = make('mind', { text: MIND_TOPIC });
+      Object.assign(it, mindSize(it));
+      it.x = Math.round(at.x - it.w / 2);
+      it.y = Math.round(at.y - it.h / 2);
+      return it;
+    }
+    const it = isPoly(t) ? make('polygon', { shape: t, ...specialShapeSize(t) }) : make(t as ItemType);
+    if ((isPoly(t) || t === 'rect' || t === 'ellipse') && shapeStyle().square) {
+      it.w = it.h = Math.max(it.w, it.h);
+      it.x = Math.round(at.x - it.w / 2);
+      it.y = Math.round(at.y - it.h / 2);
+    }
+    return it;
+  }
   hotLock?: string;
+  revealedLock?: string;
+
+  revealLock(id: string) {
+    this.stopEditing();
+    this.setSelection([]);
+    this.revealedLock = labOn('lockIcon') ? id : undefined;
+    this.lastTap = { id: '', t: 0 };
+    this.requestRender();
+  }
   /** The last Ctrl+V: where, and how many times there in a row (each a step further). */
   private pasted: { x: number; y: number; n: number } | null = null;
   private raf = 0;
+  private sceneDirty = false;
+  private inkCtx: CanvasRenderingContext2D | null = null;
   private ui: UIState;
   private uiListeners = new Set<() => void>();
   private camKey: string;
@@ -314,14 +412,14 @@ export class Editor {
   private plusTimer = 0;
   /** What's in sight, worked out once for each change of the board (it's asked for on every move
    *  of the pointer and every frame drawn). */
-  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; links: Link[] } | null = null;
+  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; order: Map<string, number>; links: Link[] } | null = null;
   /** Steps undone along with the board's though they aren't on it (the panels put back as by
    *  default), each at the place in the board's history it was taken. */
   private outside: Array<{ undo: () => void; depth: number; along?: boolean }> = [];
 
   constructor(board: Board, opts: { presence?: Presence; storageKey?: string } = {}) {
     // (Links meet an instance by its contents.)
-    setInstanceBox((it) => instanceBounds(it, this.board.list()));
+    setInstanceBox((it) => (this.gesture?.type === 'drag' && this.gesture.componentPreview?.get(it.id)) || instanceBounds(it, this.board.list()));
     this.board = board;
     // What's put in a document's text («Таблица в документе», src/labs) found on this board.
     setDocObjects((id) => this.board.get(id));
@@ -365,7 +463,7 @@ export class Editor {
   };
 
   private snapshot(): UIState {
-    return { tool: this.tool, selection: [...this.selection], editingId: this.editingId, editingCell: this.editingCell, moving: this.moving, picking: this.picking, away: this.linking || this.nudged || (this.moving && this.gesture?.type === 'drag'), cam: { ...this.cam }, pens: this.pens,
+    return { tool: this.tool, selection: [...this.selection], editingId: this.editingId, editingCell: this.editingCell, moving: this.moving, picking: this.picking, away: this.linking || this.nudged || (this.moving && this.gesture?.type === 'drag'), cam: { ...this.cam }, zoomLocked: this.zoomLocked, pens: this.pens,
       cells: this.cells, canUndo: this.board.undoManager.undoStack.length > 0 || this.outside.length > 0, canRedo: this.board.undoManager.redoStack.length > 0 };
   }
 
@@ -439,23 +537,23 @@ export class Editor {
 
   /* ---------- lifecycle ---------- */
 
-  mount(canvas: HTMLCanvasElement): () => void {
+  mount(canvas: HTMLCanvasElement, inkPreview?: HTMLCanvasElement): () => void {
     this.canvas = canvas;
+    this.inkCtx = inkPreview?.getContext('2d') ?? null;
     this.ctx = canvas.getContext('2d');
     // (A task's parts lit under the pointer ease there and back, drawn again meanwhile.)
     setTaskRedraw(() => this.requestRender());
     setTabsRedraw(() => this.requestRender());
     this.theme = readTheme();
-    const offs: Array<() => void> = [];
+    const offs: Array<() => void> = [bindDrawingEditor(this)];
     const on = <K extends keyof HTMLElementEventMap>(el: HTMLElement | Window, ev: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
       el.addEventListener(ev, fn as EventListener, opts);
       offs.push(() => el.removeEventListener(ev, fn as EventListener, opts));
     };
-    const navigation = new StylusNavigation();
-    const fingerOnly = (e: PointerEvent) => e.pointerType === 'touch' && labOn('stylusOnly');
-    // Wait for a single-finger gesture before creating anything. A second
-    // contact can still turn the pending touch into a pinch or a menu tap.
-    const penOnlyTool = () => ['pen', 'marker', 'smart', 'nib', 'eraser'].includes(this.tool);
+    const navigation = new TouchNavigation();
+    // Only freehand tools need palm rejection. Two-finger navigation is shared.
+    const stylusTools = new Set<Tool>(['pen', 'marker', 'smart', 'eraser']);
+    const filterTouch = (e: PointerEvent) => e.pointerType === 'touch' && stylusTools.has(this.tool) && labOn('stylusOnly');
     const fingerPress = (id: number, p: { x: number; y: number }) => {
       const rect = canvas.getBoundingClientRect();
       return new PointerEvent('pointerdown', {
@@ -463,10 +561,18 @@ export class Editor {
         pointerId: id, isPrimary: true, buttons: 1, bubbles: true, cancelable: true,
       });
     };
+    // A tablet can jump from one location to another without a pointermove.
+    const clearLinkHover = () => {
+      if (!this.hotLink && !this.related) return;
+      this.hotLink = null;
+      this.related = null;
+      this.requestRender();
+    };
     let tapPress: PointerEvent | undefined;
     // Touches on toolbar buttons and menus still follow their normal route.
     on(window, 'pointerdown', (e) => {
-      if (e === tapPress || e.target !== canvas || !fingerOnly(e)) return;
+      if (e.target === canvas && e.pointerType === 'touch') clearLinkHover();
+      if (e === tapPress || e.target !== canvas || !filterTouch(e)) return;
       e.stopImmediatePropagation();
       if (this.byFinger && this.pointers.size && this.gesture) {
         press(this, e);
@@ -476,40 +582,52 @@ export class Editor {
     }, { capture: true, passive: false });
     on(canvas, 'pointerdown', (e) => {
       if (e === tapPress) return;
+      if (e.pointerType === 'touch' && !this.pointers.size) {
+        this.touch.use(e);
+        this.touch.heldForSelection = false;
+        navigation.down(this, e, () => press(this, e));
+        return;
+      }
       navigation.clear();
       press(this, e);
     });
     on(canvas, 'contextmenu', (e) => {
-      if (labOn('stylusOnly') && (e as PointerEvent).pointerType === 'touch') {
+      if (filterTouch(e as PointerEvent) || navigation.paired) {
         e.preventDefault();
         e.stopPropagation();
       }
     });
+    // Touch actions on link balls finish on pointerup. The new copy's toolbar
+    // can then land under the finger and receive a second, synthetic click.
+    let suppressTabClick = false;
+    on(canvas, 'touchend', (e) => {
+      if (suppressTabClick && e.cancelable) e.preventDefault();
+      suppressTabClick = false;
+    }, { passive: false });
     // Chrome reports the system click count on mousedown, after pointerdown (whose detail is 0).
     // Keep the first press timestamp even when the OS allows a slower double click than our timer.
     on(canvas, 'mousedown', (e) => {
+      // A touch tap may send a compatibility mousedown after pointerup has
+      // already opened the editor. Its default focus change dismisses the IME.
+      if (e.button === 0 && this.byFinger && this.editingId) e.preventDefault();
       const g = this.gesture;
-      if (e.button === 0 && e.detail === 2 && g?.type === 'drag' && g.pageMargin && g.pageDouble !== undefined) {
-        g.dbl = true;
+      if (e.button === 0 && e.detail === 2 && g?.type === 'drag') {
+        if (g.parentPress && this.lastTap.pointer === 'mouse') g.dbl = true;
+        if (g.pageMargin && g.pageDouble !== undefined) g.dbl = true;
       }
     });
     on(canvas, 'pointermove', (e) => {
-      if (fingerOnly(e) && !this.pointers.has(e.pointerId)) {
+      if (navigation.tracks(e.pointerId)) {
         const start = navigation.move(this, e);
-        if (!start) return;
-        if (penOnlyTool()) {
-          if (!dragByFinger(this, e, start)) return;
-        } else {
-          // Navigation already captured this pointer at its original position.
-          press(this, fingerPress(e.pointerId, start), false);
-        }
-        navigation.clear();
-      }
+        if (start && dragByFinger(this, e, start)) navigation.clear();
+        if (!this.pointers.has(e.pointerId)) return;
+      } else if (filterTouch(e) && !this.pointers.has(e.pointerId)) return;
       this.onPointerMove(e);
     });
-    on(canvas, 'pointerleave', (e) => { if (fingerOnly(e)) return; this.pointerAt = null; if (this.tabAims) { this.tabAims = null; this.requestRender(); } });
+    on(canvas, 'pointerleave', (e) => { if (filterTouch(e)) return; this.pointerAt = null; if (this.placementTool()) this.requestRender(); if (this.tabAims) { this.tabAims = null; this.requestRender(); } });
     const release = (e: PointerEvent) => {
-      if (fingerOnly(e) && !this.pointers.has(e.pointerId)) {
+      if (e.type === 'pointerup') navigation.commitSingle(e);
+      if (navigation.tracks(e.pointerId)) {
         const tap = navigation.release(this, e);
         if (!tap) return;
         const { x, y } = tap.point, rect = canvas.getBoundingClientRect();
@@ -521,25 +639,22 @@ export class Editor {
         if (tap.menu) {
           finishSmartLine(this);
           canvas.dispatchEvent(new MouseEvent('contextmenu', { ...coords, button: 2 }));
-        } else if (penOnlyTool()) selectByFinger(this, this.toWorld(x, y));
-        else {
-          // The finger is already up, so replay the tap without recapturing it.
-          press(this, down, false);
-          this.onPointerUp(e);
-        }
+        } else selectByFinger(this, this.toWorld(x, y));
         return;
       }
-      navigation.up(e.pointerId);
+      if (e.pointerType === 'touch' && e.type === 'pointerup') suppressTabClick = this.gesture?.type === 'tab';
       this.onPointerUp(e);
     };
     on(canvas, 'pointerup', release);
     on(canvas, 'pointercancel', release);
     on(canvas, 'lostpointercapture', (e) => navigation.up(e.pointerId));
     on(canvas, 'pointerleave', (e) => {
-      if (fingerOnly(e)) return;
+      clearLinkHover();
+      if (filterTouch(e)) return;
       this.presence?.setCursor(null);
       if (this.hotSmartRotate) { this.hotSmartRotate = undefined; this.requestRender(); }
       if (this.hotLock) { this.hotLock = undefined; this.requestRender(); }
+      if (this.hotPlus?.startsWith('todo:')) { this.hotPlus = null; this.emit(); this.requestRender(); }
       restOn(this, null);
       if (this.hotDot || this.hotLine || this.linkDots || this.hotHandle) { this.hotDot = null; this.hotLine = null; this.linkDots = null; this.hotHandle = false; this.requestRender(); }
     });
@@ -594,7 +709,17 @@ export class Editor {
     // (What's in sight worked out anew, «Кучки» turned on or off.)
     offs.push(subscribeLabs(() => { this.sight = null; this.refitTasks(); this.requestRender(); }));
     offs.push(onPictureLoad(() => this.requestRender()));
-    if (this.presence) offs.push(this.presence.subscribe(() => this.requestRender()));
+    const presence = this.presence;
+    if (presence) {
+      let peers = presence.peers();
+      offs.push(presence.subscribe(() => {
+        const next = presence.peers();
+        // Don't redraw the board for our own pen's cursor broadcast.
+        if (next === peers && this.gesture?.type === 'draw') return;
+        peers = next;
+        this.requestRender();
+      }));
+    }
     // (A document's sheets laid out again too, «Документ», src/labs.)
     document.fonts?.ready.then(() => { clearTextCache(); clearDocLines(); this.sight = null; this.requestRender(); });
     // Fonts picked for text load when first drawn.
@@ -607,7 +732,11 @@ export class Editor {
       finishSmartLine(this);
       offs.forEach((off) => off());
       cancelAnimationFrame(this.raf);
+      this.raf = 0;
+      this.inkCtx = null;
+      this.ctx = null;
       this.touch.cancelHold();
+      navigation.clear();
       this.canvas = null;
     };
   }
@@ -649,8 +778,13 @@ export class Editor {
     if (!this.syncing && hasComponents(this.board.list())) {
       this.syncing = true;
       queueMicrotask(() => {
-        this.syncing = false;
-        this.syncNow();
+        // Keep the flag set during our own writes. Otherwise each change queues
+        // another microtask, starving paint, input and IndexedDB on a cycle.
+        try {
+          this.syncNow();
+        } finally {
+          this.syncing = false;
+        }
       });
     }
     this.requestRender();
@@ -660,8 +794,8 @@ export class Editor {
 
   /** Brings the instances in step with their components now (otherwise it's done just after a change). */
   syncNow(): void {
-    const ops = syncOps(this.board.list(), this.board.linkList(), (it) => fitHeight(it), labOn('textPush'), naturalTextSize);
-    if (ops.add.length || ops.change.size || ops.remove.length || ops.addLinks.length || ops.removeLinks.length) this.board.sync(ops);
+    const passes = planInstanceSync(this.board.list(), this.board.linkList(), fitHeight, labOn('textPush'), naturalTextSize);
+    if (passes.length) this.board.sync(passes);
   }
 
   /** The component being changed (out, not put away): the one picked or holding what's picked, else one
@@ -675,7 +809,17 @@ export class Editor {
   /** Of these components, the one picked or holding what's picked. */
   private pickedComponent(out: Item[]): Item | undefined {
     if (!this.selection.size) return undefined;
-    return out.find((c) => { const held = this.carried([c]); return [...this.selection].some((id) => held.has(id)); });
+    // When both levels are open, the inner editor owns its contents and tick.
+    const direct = out.find(c => this.selection.has(c.id));
+    if (direct) return direct;
+    const picked = [...this.selection];
+    let match: { component: Item; held: Map<string, Point> } | undefined;
+    for (const c of out) {
+      if (match && !match.held.has(c.id)) continue;
+      const held = this.carried([c]);
+      if (picked.some(id => held.has(id))) match = { component: c, held };
+    }
+    return match?.component;
   }
 
   /** «Правка главного компонента» (src/labs): a component picked (or something in it) on the board as it is,
@@ -710,9 +854,10 @@ export class Editor {
   }
 
   /** A click off the component being changed here: done with it, as by its tick; what the click picked stays picked. */
-  private finishComponentHere(): void {
-    const c = this.compHere ? this.board.get(this.compHere) : undefined;
-    this.compHere = null;
+  private finishComponentHere(id: string): void {
+    // Selecting a sibling may already have moved focus to the parent.
+    const c = this.board.get(id);
+    if (this.compHere === id) this.compHere = null;
     if (!c?.comp || c.stowed) return;
     const held = this.carried([c]), keep = [...this.selection].filter((id) => !held.has(id));
     if (this.editingId) this.stopEditing();
@@ -871,12 +1016,32 @@ export class Editor {
     this.setSelection([it.id]);
   }
 
+  addTodo(c: Point): void {
+    this.addItem(this.newItem('rect', c.x - TODO_SIZE.w / 2, c.y - TODO_SIZE.h / 2, newTodo()));
+    this.setTool('select');
+    this.setSelection([]);
+  }
+
   /** «Голосование» (src/labs/poll.ts), centred on `c`, being set up by whoever put it there, picked. */
   addPoll(c: Point): void {
     const draft = { poll: true, pd: true, pq: '', po: ['', ''], pa: myId(), text: '', rad: POLL_RAD };
     const h = Math.round(pollLayout({ ...draft, x: 0, y: 0, w: POLL_W, h: 0 } as Item).h);
     const it = this.newItem('rect', Math.round(c.x - POLL_W / 2), Math.round(c.y - h / 2), { ...draft, w: POLL_W, h });
     this.addItem(it);
+    this.setTool('select');
+    this.setSelection([it.id]);
+  }
+
+  addCalendar(c: Point): void {
+    const data = newCalendar();
+    const it = this.newItem('table', c.x - data.w / 2, c.y - data.h / 2, data);
+    this.board.beginGesture();
+    this.addItem(it);
+    this.addHeader(c, { item: it, title: MONTH_NAMES[readMonth(data.calendar).month], icon: DOC_NAME_ICON, color: 'ink' });
+    for (const { x, y, w, h, color, fs, text, va } of calendarStickers(it)) {
+      this.addItem(this.newItem('sticky', x, y, { w, h, color, fs, text, va, calendarOwner: it.id }));
+    }
+    this.board.endGesture();
     this.setTool('select');
     this.setSelection([it.id]);
   }
@@ -963,11 +1128,43 @@ export class Editor {
   }
 
   requestRender(): void {
+    this.sceneDirty = true;
+    this.requestInkRender();
+  }
+
+  // One frame for both layers: a board change always wins over an ink-only update.
+  // On pen-up the saved stroke appears in the same frame that removes the preview.
+  requestInkRender(): void {
     if (this.raf || !this.ctx) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
-      this.render();
+      if (this.sceneDirty || !this.inkCtx) {
+        this.sceneDirty = false;
+        this.render();
+      }
+      this.renderInkPreview();
     });
+  }
+
+  private renderInkPreview(): void {
+    const ctx = this.inkCtx, g = this.gesture;
+    if (!ctx || !this.canvas || !this.theme) return;
+    const layer = ctx.canvas;
+    if (g?.type !== 'draw') {
+      if (layer.width && !layer.hidden) layer.hidden = true;
+      // Reuse the buffer between strokes, but release it when leaving the drawing tools.
+      if (layer.width && this.tool !== 'pen' && this.tool !== 'marker' && this.tool !== 'smart') layer.width = 0;
+      return;
+    }
+    if (layer.width !== this.canvas.width) layer.width = this.canvas.width;
+    if (layer.height !== this.canvas.height) layer.height = this.canvas.height;
+    if (layer.hidden) layer.hidden = false;
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, layer.width, layer.height);
+    const { x, y, z } = this.cam, d = this.dpr;
+    ctx.setTransform(d * z, 0, 0, d * z, d * x, d * y);
+    // Repaint the active path as a unit so translucent marker segments never stack.
+    strokeInk(ctx, { pts: g.pts, ...this.drawStyle(g.tool, g.smart) }, this.theme);
   }
 
   private render(): void {
@@ -998,10 +1195,15 @@ export class Editor {
       const fromEnd = !!g.start;
       const from = this.board.get(fromEnd ? relinked.to : relinked.from), side = fromEnd ? relinked.toSide : relinked.fromSide;
       const at = fromEnd ? relinked.toAt : relinked.fromAt;
-      // Its arrowheads as they'll be: one goes to where it's led, two stay two, none none.
-      const heads = { start: relinked.heads === 'both', end: relinked.heads !== 'none' };
       // (An instance or a component by what it holds, as its lines run: see linkBox.)
       const target = g.target ? this.board.get(g.target) : undefined;
+      // A loose end keeps its identity. The preview is drawn from the fixed end.
+      const heads = linkHeads(target && (fromEnd || target.id !== relinked.to)
+        ? { ...relinked, ...relinkTips(relinked, fromEnd) } : relinked);
+      if (!target && fromEnd) {
+        [heads.start, heads.end] = [heads.end, heads.start];
+        [heads.startTip, heads.endTip] = [heads.endTip, heads.startTip];
+      }
       if (from) linkPreview = { from: linkBox(from), fromSide: side ?? null, fromAt: at, fixed: g.fixed, heads, to: g.to, target: target ? linkBox(target) : null, style: relinked.style };
     }
     // A mind map node's buttons stay while its text is being typed (one click opens it for typing).
@@ -1032,12 +1234,13 @@ export class Editor {
     if (this.hotLine && hotT < 1) this.requestRender();
     // (Those picked no more, going out of blue, eased; again till they're gone.)
     const now = performance.now();
+    if (g?.type === 'todoDrag' && (g.until ?? 0) > now) this.requestRender();
     this.lineFades = this.lineFades.filter((f) => now - f.since < LINE_UNFADE);
     const fadingLines = this.lineFades.filter((f) => !sameLine(f.line, this.hotLine)).map((f) => { const t = (now - f.since) / LINE_UNFADE; return { line: f.line, k: (1 - t) * (1 - t) }; });
     if (fadingLines.length) this.requestRender();
     // (A sheet's page turning, «Листать документ правой кнопкой»; again till it's done.)
     if (flipping()) this.requestRender();
-    // (Pads' holders darkening or going back; again till they're there.)
+    // (Pad outlines fading or going back; again till they're there.)
     const padGlow = new Map<string, number>();
     for (const [id, f] of this.padGlows) {
       const k = this.padGlow(id, now);
@@ -1051,6 +1254,9 @@ export class Editor {
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),
       hotLink: g ? null : this.hotLink,
       movingTaskId: g?.type === 'resize' || (g?.type === 'drag' && g.moved) ? g.id : undefined,
+      todoHeading: this.editingTodoHeading,
+      todoDrag: g?.type === 'todoDrag' && g.dy !== undefined ? g : undefined,
+      componentBoxes: g?.type === 'drag' ? g.componentPreview : undefined,
       padGlow,
       linksAsThey: this.linksAsThey,
       get: glide ? (id) => { const it = this.board.get(id); return it && glide(it); } : (id) => this.board.get(id),
@@ -1076,6 +1282,7 @@ export class Editor {
       hotDot: this.hotDot,
       tabAims: this.byFinger ? aimsOut(this.touch.expanded) : this.tabAims,
       // (Not once a link's being pulled out of it.)
+      placement: this.placementPreview(),
       ghostTab: this.tool === 'smart' || this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
@@ -1114,7 +1321,7 @@ export class Editor {
         ? [...g.orig.keys()].filter((id) => { const it = this.board.get(id); return !!it && snaps(it); }) : undefined,
       pickedCells: this.cells.length && this.selection.size === 1 ? { id: [...this.selection][0], cells: this.cells } : null,
       pendingInk: this.pendingLine?.strokes,
-      stroke: g?.type === 'draw' ? { pts: g.pts, ...this.drawStyle(g.tool, g.smart) } : null,
+      stroke: !this.inkCtx && g?.type === 'draw' ? { pts: g.pts, ...this.drawStyle(g.tool, g.smart) } : null,
     });
     let again = false;
     for (const draw of this.overlays) {
@@ -1190,7 +1397,15 @@ export class Editor {
     this.emit();
   }
 
+  setZoomLocked(locked: boolean): void {
+    if (this.zoomLocked === locked) return;
+    if (locked) stopFlight();
+    this.zoomLocked = locked;
+    this.emit();
+  }
+
   zoomAt(sx: number, sy: number, factor: number): void {
+    if (this.zoomLocked) return;
     this.cam = zoomedAt(this.cam, sx, sy, factor, this.minZoom());
     this.camChanged();
   }
@@ -1202,6 +1417,7 @@ export class Editor {
   /** Brings everything on the board into view, in the part of the screen the panels leave free,
    *  with 5% of it left empty at each side. */
   fit(): void {
+    if (this.zoomLocked) return;
     const b = boundsOf(this.shown());
     this.cam = b ? fittedTo(b, freeArea(this.width, this.height, this.canvas?.getBoundingClientRect() ?? { left: 0, top: 0 }), this.minZoom())
       : { x: this.width / 2, y: this.height / 2, z: 1 };
@@ -1242,8 +1458,13 @@ export class Editor {
 
   /* ---------- tools & selection ---------- */
 
+  togglePencilEraser(): void {
+    if (this.looking || this.gesture || this.editingId || this.spaceDown) return;
+    this.setTool(this.tool === 'eraser' ? this.beforeEraser : 'eraser');
+  }
+
   setTool(tool: Tool): void {
-    if (tool !== 'lasso' && this.gesture?.type === 'lasso') cancelGesture(this);
+    if (this.gesture?.type === 'todoDrag' || (tool !== 'lasso' && this.gesture?.type === 'lasso')) cancelGesture(this);
     this.hotSmartRotate = undefined;
     finishSmartLine(this);
     this.pickForLink = null;
@@ -1258,7 +1479,11 @@ export class Editor {
       this.frameSelection();
       return;
     }
+    if (tool === 'eraser' && this.tool !== 'eraser') this.beforeEraser = this.tool;
+    if (this.revealedLock) { this.revealedLock = undefined; this.requestRender(); }
+    const preview = this.placementTool();
     this.tool = tool;
+    if (preview || this.placementTool()) this.requestRender();
     if (this.canvas) this.canvas.dataset.tool = tool;
     this.emit();
   }
@@ -1281,16 +1506,20 @@ export class Editor {
     }
   }
 
-  // Smart strokes use board units. The pen and marker keep their screen width.
+  // Board units match screen pixels at 100%. Smart drawing always uses them.
   drawStyle(tool: PenTool, smart = false) {
-    const { color, size, op } = this.penStyle(tool);
-    return { color, width: smart ? size : size / this.cam.z, hl: tool === 'marker', op };
+    const { color, size, op, smoothing } = this.penStyle(tool);
+    const width = smart || this.pens.scaleWithZoom ? size : size / this.cam.z;
+    return { color, width, hl: tool === 'marker', op, rawInk: !smart && smoothing === 0 };
   }
 
   penStyle(tool: PenTool): InkStyle {
     const set = this.pens[tool];
     const style = set.presets[set.active] ?? DEFAULT_PENS[tool].presets[0];
-    return tool === 'pen' ? { ...style, color: penColor(style, set.active) } : style;
+    if (tool !== 'pen') return style;
+    const size = penSize(style.size, labOn('penScale'));
+    // A zero-width stroke follows the same preview and save rules as transparent ink.
+    return { ...style, size, color: penColor(style, set.active), op: size === 0 ? 0 : style.op };
   }
 
   /** Picks a cell of the selected table (see tables.ts). */
@@ -1312,17 +1541,23 @@ export class Editor {
   /** Draws with one of the pen's presets from now on. */
   pickPen(tool: PenTool, active: number): void {
     this.pens = { ...this.pens, [tool]: { ...this.pens[tool], active } };
-    writeJSON(PENS_KEY, this.pens);
+    savePens(this.pens);
     // The nib shares the pen presets. Changing the stroke must keep the open contour.
     if ((this.tool === 'nib' || this.tool === 'smart') && tool === 'pen') this.emit();
     else this.setTool(tool);
+  }
+
+  setDrawingScale(scaleWithZoom: boolean): void {
+    this.pens = { ...this.pens, scaleWithZoom };
+    savePens(this.pens);
+    this.emit();
   }
 
   setDrawingSmoothing(tool: PenTool, smoothing: number): void {
     const current = this.pens[tool];
     const presets = current.presets.map(p => ({ ...p, smoothing }));
     this.pens = { ...this.pens, [tool]: { ...current, presets } };
-    writeJSON(PENS_KEY, this.pens);
+    savePens(this.pens);
     this.emit();
   }
 
@@ -1330,14 +1565,18 @@ export class Editor {
     if (patch.color && tool === 'pen' && i === 0) patch = { ...patch, explicitColor: true };
     const presets = this.pens[tool].presets.map((p, j) => (j === i ? { ...p, ...patch } : p));
     this.pens = { ...this.pens, [tool]: { ...this.pens[tool], presets } };
-    writeJSON(PENS_KEY, this.pens);
+    savePens(this.pens);
     this.emit();
   }
 
   setSelection(ids: Iterable<string>, groups = true, quiet = false, pins: Iterable<string> = []): void {
+    this.revealedLock = undefined;
+    this.styledLinks = null;
     this.selectedComments = new Set(pins);
     const was = [...this.selection];
     this.selection = new Set(ids);
+    // Picking something between two taps on blank space cancels double-tap to fit.
+    if (this.selection.size || this.selectedComments.size) this.lastEmpty.t = 0;
     if (this.selection.size === 1) {
       const ring = 'ring:' + [...this.selection][0] + ':';
       if (this.touch.ring?.startsWith(ring)) this.touch.ring = null;
@@ -1405,20 +1644,30 @@ export class Editor {
   newItem(type: ItemType, x: number, y: number, extra: Partial<Item> = {}): Item {
     // Fitting the board once it loads is for boards opened with content, not for the first thing made on a new one.
     this.needsFit = false;
+    return this.itemDraft(type, x, y, extra, false);
+  }
+
+  private itemDraft(type: ItemType, x: number, y: number, extra: Partial<Item>, preview: boolean): Item {
     const d = DEFAULTS[type];
     // A group goes under what's there; anything else, an instance (a task) too, over it.
-    const z = type === 'frame' && !extra.inst ? this.board.minZ() - 1 : this.board.maxZ() + 1;
+    const z = preview ? 0 : type === 'frame' && !extra.inst ? this.board.minZ() - 1 : this.board.maxZ() + 1;
     // Shapes come out as set under the gear of their panel.
     const shape = type === 'rect' || type === 'ellipse' || type === 'polygon' ? shapePatch(type, shapeStyle()) : {};
     // In the layer picked ("Слои", src/labs).
-    const ly = newItemLayer(this.board);
+    const ly = preview ? undefined : newItemLayer(this.board);
     // A plain frame (not a kanban, timeline, component or instance): opaque light grey with its paired outline.
     const frameStyle = type !== 'frame' ? {} : !extra.tl && !extra.kb && !extra.comp && !extra.inst
       ? { color: 'gray', sc: 'gray', so: 0.25 }
       : { color: undefined, sc: undefined, so: undefined };
     const author = type === 'sticky' && extra.text?.trim() ? stickyWriter() : undefined;
     const mind = type === 'mind' && !extra.parent ? this.board.mindDefaults() : {};
-    return { ...d, ...mind, ...shape, ...frameStyle, ...(author && { stickyAuthor: author }), id: uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
+    return { ...d, ...mind, ...shape, ...frameStyle, ...(author && { stickyAuthor: author }), id: preview ? '~placement' : uid(), type, x: Math.round(x), y: Math.round(y), z, ...(ly ? { ly } : {}), ...extra } as Item;
+  }
+
+  openFormula(id?: string): void {
+    if (this.looking || !labOn('formula') || (id && isLocked(this.board.get(id)))) return;
+    this.setTool('select');
+    window.dispatchEvent(new CustomEvent('planx:formula', { detail: { id } }));
   }
 
   /** Puts an icon in the middle of the screen (fanned out a little so several don't stack),
@@ -1509,7 +1758,13 @@ export class Editor {
     const orphaned = [...new Set(all.filter((i) => ids.has(i.id) && i.inst && !i.inst.startsWith('@')).map((i) => i.inst!))]
       .filter((c) => !all.some((i) => i.inst === c && !ids.has(i.id) && !i.stowed) && this.board.get(c)?.stowed);
     if (orphaned.length && !sure) {
+      const copies = all.filter(i => ids.has(i.id) && i.inst && orphaned.includes(i.inst));
+      const visible = copies.find(i => {
+        const b = instanceBounds(i, all), p = this.toScreen(b);
+        return !i.stowed && p.x < this.width && p.y < this.height && p.x + b.w * this.cam.z > 0 && p.y + b.h * this.cam.z > 0;
+      });
       window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
+        nearInstance: (visible ?? copies[0]).id,
         text: 'Это последняя копия компонента, и удалив её, мы удаляем компонент.', action: 'Удалить', ok: () => this.deleteSelection(true),
       } }));
       return;
@@ -1548,7 +1803,9 @@ export class Editor {
   }
 
   styleItems(part: 'shape' | 'text'): Item[] {
-    return this.selectedItems().map(item => this.cardParts(item)?.[part] ?? item);
+    const items = this.selectedItems();
+    if (part === 'text' && items.length > 1) return multiTextItems(items, id => this.board.get(id));
+    return items.map(item => this.cardParts(item)?.[part] ?? item);
   }
 
   /** Built-in object. Its layout belongs to the card and never enters the document library. */
@@ -1596,9 +1853,12 @@ export class Editor {
   setStroke(color: string, mindColor = color): void {
     this.board.transact(() => {
       // Given a colour after none, it's fully there.
-      for (const it of this.styleItems('shape')) if (it.type === 'mind' ? mindOutlinesEnabled(mindRoot(it, id => this.board.get(id))) : strokable(it)) this.board.update(it.id, {
-        sc: it.type === 'mind' ? mindColor : color === 'gray' && it.type !== 'frame' && !it.smartShape ? undefined : color, ...(it.sc === 'none' && color !== 'none' && { so: undefined }),
-      });
+      for (const it of this.styleItems('shape')) {
+        if (it.type === 'mind') this.board.update(it.id, paintMindStroke(it, mindColor, id => this.board.get(id)));
+        else if (strokable(it)) this.board.update(it.id, {
+          sc: color === 'gray' && it.type !== 'frame' && !it.smartShape ? undefined : color, ...(it.sc === 'none' && color !== 'none' && { so: undefined }),
+        });
+      }
     });
   }
 
@@ -1607,9 +1867,10 @@ export class Editor {
   setOpacity(of: 'fill' | 'stroke' | 'text' | 'mark' | 'icon', value: number): void {
     this.board.transact(() => {
       for (const it of this.styleItems(of === 'text' || of === 'mark' ? 'text' : 'shape')) {
-        if (of === 'icon' && it.type !== 'icon' && it.type !== 'ink') continue;
+        if (of === 'icon' && it.type !== 'formula' && it.type !== 'icon' && it.type !== 'ink') continue;
         const patch = opacityPatch(it, of, value, id => this.board.get(id));
-        if (patch) this.board.update(it.id, patch);
+        if (patch && it.type === 'table' && (of === 'text' || of === 'mark')) this.setTableTextStyle(it, patch);
+        else if (patch) this.board.update(it.id, patch);
       }
     });
   }
@@ -1620,7 +1881,9 @@ export class Editor {
   setSelectionOpacity(value: number): void {
     const v = value === 1 ? undefined : value;
     this.board.transact(() => {
-      for (const link of this.selectedLinks()) this.board.updateLink(link.id, { lo: v });
+      const links = this.selectedLinks().filter(link => !link.mind || !this.opacityTargets);
+      if (links.length) this.previewLinkStyle();
+      for (const link of links) this.board.updateLink(link.id, { lo: v });
       for (const it of this.styleItems('shape')) {
         if (isLocked(it)) continue;
         if (it.type === 'table') {
@@ -1648,7 +1911,7 @@ export class Editor {
 
   setIconColor(color: string): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) if (it.type === 'icon') this.board.update(it.id, { color });
+      for (const it of this.selectedItems()) if (it.type === 'icon' || it.type === 'formula') this.board.update(it.id, { color });
     });
   }
 
@@ -1659,11 +1922,22 @@ export class Editor {
     });
   }
 
+  private setTableTextStyle(it: Item, patch: Partial<Item>): void {
+    const cells = this.editingId === it.id && this.editingCell !== null ? [this.editingCell] : this.cells;
+    if (!cells.length) {
+      this.board.update(it.id, withTableFormat(it, patch));
+      return;
+    }
+    formatTableCells(this, it, cells, patch);
+    if (labOn('tableLook')) noteCellFormat(it.id, patch);
+  }
+
   /** Changes how the selected items' text looks; an undefined field goes back to the default.
    *  Text items are re-measured to fit, and again once a newly picked font has loaded. */
   setTextStyle(patch: Partial<Item>): void {
     // (A task's for its description.)
-    const items = this.styleItems('text').filter((i) => HAS_FONT.includes(i.type) || i.type === 'task');
+    const items = this.styleItems('text').filter(i => (HAS_FONT.includes(i.type) || i.type === 'task')
+      && (!('va' in patch) || canAlignVertically(i)));
     const refit = () => this.board.transact(() => {
       for (const it of items) {
         // One being typed in is measured with what's typed, not yet in the board.
@@ -1686,21 +1960,10 @@ export class Editor {
         // (A task's size is its description's, see descLook.)
         if (it.type === 'task' && 'fs' in patch) { const { fs, ...rest } = patch; this.board.update(it.id, { ...rest, dfs: fs }); }
         else if (it.type !== 'table') this.board.update(it.id, patch);
-        else if (this.editingId === it.id && this.editingCell !== null) {
-          this.board.update(it.id, withCellFormat(it, this.editingCell, patch));
-          // ("Таблица помнит формат", src/labs: for the next cell.)
-          if (labOn('tableLook')) noteCellFormat(it.id, patch);
-        }
-        else if (this.cells.length) {
-          // The picked cells, each on its own.
-          let next: Partial<Item> = {};
-          for (const i of this.cells) next = withCellFormat({ ...it, ...next }, i, patch);
-          this.board.update(it.id, next);
-          if (labOn('tableLook')) noteCellFormat(it.id, patch);
-        }
-        else this.board.update(it.id, withTableFormat(it, patch));
+        else this.setTableTextStyle(it, patch);
       }
-      refit();
+      // Alignment and paint changes leave the size and position of each object intact.
+      if (this.selection.size === 1 || ['ff', 'fs', 'fw', 'fi', 'ls'].some(k => k in patch)) refit();
     });
     if (patch.ff && document.fonts) {
       const f = font(20, 500, patch.ff);
@@ -1713,7 +1976,9 @@ export class Editor {
   dropItem(tool: Tool, at: Point): void {
     if (tool === 'timeline') { this.addTimeline(this.toWorld(at.x, at.y)); return; }
     if (tool === 'form') { this.addForm(this.toWorld(at.x, at.y)); return; }
+    if (tool === 'todo') { this.addTodo(this.toWorld(at.x, at.y)); return; }
     if (tool === 'poll') { this.addPoll(this.toWorld(at.x, at.y)); return; }
+    if (tool === 'calendar') { this.addCalendar(this.toWorld(at.x, at.y)); return; }
     if (tool === 'kanban') { this.addKanban(this.toWorld(at.x, at.y)); return; }
     if (tool === 'header') { this.addHeader(this.toWorld(at.x, at.y)); return; }
     // «Стопка стикеров» (src/labs): a pad of them.
@@ -1724,6 +1989,10 @@ export class Editor {
     if (type === 'text') Object.assign(extra, FREE_TEXT);
     if (type === 'mind') Object.assign(extra, mindSize({ ...DEFAULTS.mind, ...extra } as Item));
     const c = this.toWorld(at.x, at.y), d = { ...DEFAULTS[type], ...extra };
+    if ((type === 'rect' || type === 'ellipse' || type === 'polygon') && shapeStyle().square) {
+      d.w = d.h = Math.max(d.w, d.h);
+      Object.assign(extra, { w: d.w, h: d.h });
+    }
     const it = this.newItem(type, c.x - d.w / 2, c.y - d.h / 2, extra);
     if (type === 'frame' && overlapsFrame(it, this.shown())) return;
     if (type === 'text') it.h = itemTextHeight(it);
@@ -1752,8 +2021,19 @@ export class Editor {
     const it = this.newItem('frame', b.x - pad, b.y - pad, { w: Math.round(b.w + pad * 2), h: Math.round(b.h + pad * 2), z, members: [], text: 'Фрейм', ...extra });
     // Only these go in: whatever else lies under the new frame stays out of it.
     this.board.beginGesture();
-    this.board.add(it);
-    this.settle([...held.map((i) => i.id), it.id], it.id);
+    // Inside an open component the new wrapper can be as large as its parent.
+    // Preserve explicit membership instead of guessing the parent from area.
+    const parent = extra.comp && this.board.list().find(f => f.comp && !f.stowed && selected.every(i => f.members?.includes(i.id)));
+    if (parent) {
+      const members = new Set(selected.map(i => i.id));
+      this.board.transact(() => {
+        this.board.add({ ...it, members: [...members] });
+        this.board.update(parent.id, { members: [...parent.members!.filter(id => !members.has(id)), it.id] });
+      });
+    } else {
+      this.board.add(it);
+      this.settle([...held.map((i) => i.id), it.id], it.id);
+    }
     this.board.endGesture();
     this.setTool('select');
     this.setSelection([it.id]);
@@ -1777,6 +2057,15 @@ export class Editor {
   makeComponent(): boolean {
     if (!this.canMakeComponent()) return false;
     const sel = this.selectedItems(), one = sel.length === 1 ? sel[0] : null;
+    // An open component is represented by its live instance inside the new one.
+    if (sel.some(i => i.comp)) {
+      this.board.beginGesture();
+      const ids = sel.map(i => i.comp ? this.addInstance(i.id) ?? i.id : i.id);
+      this.setSelection(ids);
+      const made = this.frameSelection({ comp: true, text: 'Компонент' }, 20);
+      this.board.endGesture();
+      return made;
+    }
     const frame = one?.type === 'frame' && !one.inst && !one.host ? one : null;
     const held = frame && !frame.comp && !frame.kb && !frame.tl ? membersOf(this.board, frame, this.board.list()).filter((id) => id !== frame.id) : [];
     // (A frame holding nothing, or a component already: one itself.)
@@ -1805,13 +2094,14 @@ export class Editor {
    *  corner, it doesn't flicker; but while something's being dragged, as it's set. */
   private cursorWant = '';
   private cursorTimer = 0;
-  setCursor(c: string): void {
+  setCursor(c: string, immediate = false): void {
     const el = this.canvas;
-    if (!el || c === (this.cursorTimer ? this.cursorWant : el.style.cursor)) return;
+    if (!el || (!immediate && c === (this.cursorTimer ? this.cursorWant : el.style.cursor))) return;
     clearTimeout(this.cursorTimer);
     this.cursorTimer = 0;
     this.cursorWant = c;
     if (c === el.style.cursor) return;
+    if (immediate) { el.style.cursor = c; return; }
     this.cursorTimer = window.setTimeout(() => { this.cursorTimer = 0; if (!this.gesture && this.canvas) this.canvas.style.cursor = this.cursorWant; }, CURSOR_WAIT);
   }
 
@@ -1833,7 +2123,13 @@ export class Editor {
   setCmd(on: boolean): void {
     if (on === this.cmdHeld) return;
     this.cmdHeld = on;
-    if (this.gesture?.type === 'drag') updateMindTarget(this, this.gesture, on);
+    if (this.gesture?.type === 'drag') {
+      updateMindTarget(this, this.gesture, on);
+      if (this.gesture.memberOf) {
+        previewComponentDrag(this, this.gesture, on);
+        this.requestRender();
+      }
+    }
     if (this.selection.size === 1 && labOn('tlScale')) this.requestRender();
   }
 
@@ -1860,27 +2156,40 @@ export class Editor {
     this.board.endGesture();
   }
 
+  /** Keep the same slot in the outer component as its child opens and closes. */
+  private replaceComponentMember(from: string, to: string): void {
+    for (const f of this.board.list()) {
+      if (f.type !== 'frame' || f.inst || f.host || !f.members?.includes(from)) continue;
+      this.board.update(f.id, { members: f.members.map(id => id === from ? to : id) });
+    }
+  }
+
   /** A component's tick: the component turns into an instance where it stands (the one it was brought
    *  out in place of, or a new one), picked, and is put away. */
-  addInstance(id: string): void {
+  addInstance(id: string, closeChildren = true): string | undefined {
     const comp = this.board.get(id);
-    if (!comp?.comp) return;
+    if (!comp?.comp || comp.stowed) return;
     const was = comp.standsIn ? this.board.get(comp.standsIn) : undefined;
     this.board.beginGesture();
+    if (closeChildren) for (const child of comp.members ?? []) {
+      if (child !== id && this.board.get(child)?.comp) this.addInstance(child, false);
+    }
     let inst: string;
     if (was?.inst === id) {
       this.board.update(was.id, { stowed: undefined, x: comp.x, y: comp.y });
       inst = was.id;
     } else {
-      const it = this.newItem('frame', comp.x, comp.y, { w: comp.fold?.w ?? comp.w, h: comp.fold?.h ?? comp.h, inst: id, text: comp.text, members: [], z: comp.z, born: Date.now() });
+      const it = this.newItem('frame', comp.x, comp.y, { w: comp.fold?.w ?? comp.w, h: comp.fold?.h ?? comp.h, inst: id, text: comp.text, members: [], z: comp.z, born: Date.now(), constraints: comp.constraints, nestedAuto: comp.nestedAuto });
       this.board.add(it);
       inst = it.id;
     }
     // The one it turned into is its first instance, unless it has one still.
     const first = comp.first && this.board.get(comp.first)?.inst === id ? comp.first : inst;
+    this.replaceComponentMember(id, inst);
     this.board.update(id, { stowed: true, standsIn: undefined, first });
     this.board.endGesture();
     this.setSelection([inst]);
+    return inst;
   }
 
   /** An instance's diamond: its component comes out in its place, to be changed (the instance put away
@@ -1889,7 +2198,20 @@ export class Editor {
     const clicked = this.board.get(instId), comp = clicked?.inst ? this.board.get(clicked.inst) : undefined;
     if (!clicked || !comp?.comp) return;
     // Changed always in the place of its first instance (the board shown there, if it's off the screen).
-    const inst = firstInstance(comp, this.board.list()) ?? clicked;
+    const items = this.board.list(), first = firstInstance(comp, items) ?? clicked;
+    // The first instance may itself live inside a closed component. Bring
+    // that parent back onto the board before locating its child.
+    const parents = pileParents(this.board, items);
+    const ownerId = componentAbove(this.board, parents, parents.get(first.id));
+    const owner = ownerId && this.board.get(ownerId);
+    if (owner && owner.stowed && owner.id !== comp.id) {
+      const parent = firstInstance(owner, items);
+      if (parent) this.openComponent(owner, parent, parent);
+    }
+    this.openComponent(comp, this.board.get(first.id) ?? first, clicked);
+  }
+
+  private openComponent(comp: Item, inst: Item, clicked: Item): void {
     if (inst.id !== clicked.id) {
       const b = instanceBounds(inst, this.board.list()), tl = this.toScreen({ x: b.x, y: b.y }), br = this.toScreen({ x: b.x + b.w, y: b.y + b.h });
       if (tl.x < 0 || tl.y < 0 || br.x > this.width || br.y > this.height) flyTo(this, cameraFor(this, b, 0.5, Math.max(this.cam.z, 1)));
@@ -1899,10 +2221,21 @@ export class Editor {
     // has it, the instance no longer stretched beyond it.
     const g = inst.grow;
     if (g && (g.w || g.h)) {
-      const items = this.board.list(), inside = contents(comp, new Map(items.map((i) => [i.id, i])), items), box = inside.length ? around(inside) : null;
+      const items = this.board.list(), inside = contents(comp, new Map(items.map((i) => [i.id, i])), items);
+      const layout = componentLayout(comp, inside, g);
       this.board.transact(() => {
-        if (box) for (const it of inside) {
-          const at = stretched(it, box, g), h = it.type === 'text' ? fitHeight({ ...it, ...at }) : null;
+        for (const it of inside) {
+          // Generated parts follow their own instance on the next sync.
+          if (it.host && layout.nested.has(it.host)) continue;
+          const child = layout.nested.get(it.id);
+          if (child && it.inst) {
+            const { before, after } = child;
+            const grow = { w: (it.grow?.w ?? 0) + after.w - before.w, h: (it.grow?.h ?? 0) + after.h - before.h };
+            this.board.update(it.id, { x: it.x + after.x - before.x, y: it.y + after.y - before.y, grow: grow.w || grow.h ? grow : undefined });
+            continue;
+          }
+          const at = layout.at(it);
+          const h = it.type === 'text' && !layout.ruleFor(it) ? fitHeight({ ...it, ...at }) : null;
           this.board.update(it.id, { ...at, ...(h && { h }) });
         }
         this.board.update(comp.id, { w: (comp.fold?.w ?? comp.w) + g.w, h: (comp.fold?.h ?? comp.h) + g.h, ...(comp.fold && { fold: undefined }) });
@@ -1916,6 +2249,7 @@ export class Editor {
     this.board.transact(() => {
       for (const [id, o] of this.carried([now])) this.board.update(id, { x: o.x + dx, y: o.y + dy });
       this.board.update(comp.id, { stowed: undefined, standsIn: inst.id, ...(now.fold && { fold: undefined, w: now.fold.w, h: now.fold.h }) });
+      this.replaceComponentMember(inst.id, comp.id);
       this.board.update(inst.id, { stowed: true });
     });
     this.board.endGesture();
@@ -1963,10 +2297,10 @@ export class Editor {
 
   /** «Титул в объектах» (src/labs/header.ts), «Отвязать от объекта»: each picked one its icon, title and
    *  description, each an item of its own where it was (the texts as boxes), picked. */
-  /** Cmd+Shift+F: the picked frames (plain ones: not a component, an instance, a kanban or a timeline) taken
+  /** Cmd+Shift+F or Cmd+Shift+G: the picked frames (plain ones: not a component, an instance, a kanban or a timeline) taken
    *  away, what they held left where it is, on the board or in the frame round them, picked; one step to undo. */
   unframe(): void {
-    const frames = this.selectedItems().filter((i) => i.type === 'frame' && !i.comp && !i.inst && !i.tl && !i.kb && !isLocked(i));
+    const frames = this.selectedItems().filter(canUnframe);
     if (!frames.length) return;
     const ids = new Set(frames.map((f) => f.id)), held = frames.flatMap((f) => membersOf(this.board, f, this.board.list())).filter((id) => !ids.has(id));
     this.board.beginGesture();
@@ -2012,7 +2346,7 @@ export class Editor {
     this.board.transact(() => {
       // (One in a document's text, «Таблица в документе»: within its text and a page, see inDocLimit.)
       for (const it of this.selectedItems()) {
-        const p = it.type === 'table' ? inDocLimit(it, withCount(it, axis, delta)) : null;
+        const p = it.type === 'table' && !it.calendar ? inDocLimit(it, withCount(it, axis, delta)) : null;
         if (p) this.board.update(it.id, p);
       }
     });
@@ -2031,6 +2365,7 @@ export class Editor {
       writeJSON(LINK_STYLE_KEY, style ?? null);
     }
     this.board.beginGesture();
+    if (links.length) this.previewLinkStyle();
     for (const l of links) this.board.setLinkStyle(l.id, style);
     this.board.endGesture();
     this.emit();
@@ -2048,11 +2383,22 @@ export class Editor {
     this.emit();
   }
 
-  ungroup(): void {
+  ungroup(): boolean {
     const paths = ungrouped(this.board.list(), this.selection);
-    if (!paths) return;
-    this.board.transact(() => paths.forEach((gp, id) => this.board.update(id, { gp })));
+    if (!paths) return false;
+    const first = paths.keys().next().value;
+    const removed = first && this.board.get(first)?.gp?.find(g => !paths.get(first)?.includes(g));
+    this.board.transact(() => {
+      paths.forEach((gp, id) => this.board.update(id, { gp }));
+      if (removed) for (const item of this.board.list()) {
+        if (!item.groupPins?.[removed]) continue;
+        const pins = { ...item.groupPins };
+        delete pins[removed];
+        this.board.update(item.id, { groupPins: Object.keys(pins).length ? pins : undefined });
+      }
+    });
     this.emit();
+    return true;
   }
 
   shiftZ(dir: 1 | -1): void {
@@ -2309,12 +2655,8 @@ export class Editor {
     this.clipboard = keep;
   }
 
-  /** Empties the board and goes back to 100% zoom, about the middle of the screen. */
-  /** "Авторасположение" on a mind map node: what grows from it laid out afresh, its handles' stretches of
-   *  the last time taken up again (one undo step); unless it stands as last laid out. */
+  /** Each explicit auto-layout resets both axes of spacing, in one undo step. */
   tidyMind(id: string): void {
-    // Laid out here already and nothing moved by hand since: it stays as it is (its stretch kept).
-    if (mindTidyKept(this, id)) { resumeMindTidy(); this.requestRender(); return; }
     const moves = tidyBranches(id, this.board.list()), root = this.board.get(id);
     this.board.beginGesture();
     this.board.transact(() => {
@@ -2323,7 +2665,7 @@ export class Editor {
       // (Laid out afresh from its central topic: folding lays out round what's folded again.)
       if (root?.type === 'mind' && !root.parent && root.mhand) this.board.update(id, { mhand: undefined });
     });
-    restartMindTidy(this, id);
+    startMindTidy(this, id);
     this.board.endGesture();
   }
 
@@ -2367,23 +2709,39 @@ export class Editor {
   /* ---------- text editing ---------- */
 
   /** Opens an item's text for typing; for a table, one cell's (the first unless given). */
-  startEditing(id: string, cell?: number | null, caret: 'all' | 'end' | 'above' | 'below' = 'all'): void {
+  startEditing(id: string, cell?: number | null, caret: Editor['editCaret'] = 'all', todoPart?: Editor['todoPart']): void {
     const it = this.board.get(id);
+    if (it?.type === 'formula') { this.openFormula(id); return; }
     // (Nor a shape with no typing in it, «Без текста», nor a form: it's typed into by its fields.)
-    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll) return;
+    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || (it.todo && !labOn('todoList'))) return;
     // Another part of a task typed in: what was typed in the one before kept first.
     if (it.type === 'task' && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
+    this.todoText = undefined;
+    this.todoDraft = undefined;
+    this.todoPart = todoPart;
     this.editCaret = caret;
     this.editingId = id;
-    this.editingCell = it.type === 'table' ? cell ?? 0 : it.type === 'task' || it.hd ? cell ?? null : null;
+    this.editingCell = it.type === 'table' || it.todo ? cell ?? 0 : it.type === 'task' || it.hd ? cell ?? null : null;
     // An empty cell goes on as the last one was set ("Таблица помнит формат", src/labs).
     if (it.type === 'table' && labOn('tableLook')) carryCellFormat(this, it, this.editingCell!);
     // (A header tied to a kanban or timeline, src/labs/header.ts, never picked: typed in, nothing is.)
     // Edit the text in place while the selection outline stays on the entire card.
     const host = it.host ? this.board.get(it.host) : undefined;
     const target = host && this.cardParts(host)?.text.id === id ? host.id : id;
-    this.selection = new Set(it.tie ? [] : [target]);
+    this.selection = new Set(it.tie || it.todo ? [] : [target]);
     this.presence?.setSelection([...this.selection]);
+    this.emit();
+    this.requestRender();
+  }
+
+  finishTodo(next: number | null = null, draft?: TodoDraft): void {
+    if (next === null) this.editingId = null;
+    this.editingCell = next;
+    this.editCaret = 'end';
+    this.todoPart = undefined;
+    this.todoText = undefined;
+    this.todoDraft = draft;
+    if (this.hotPlus?.startsWith('todo:')) this.hotPlus = null;
     this.emit();
     this.requestRender();
   }
@@ -2396,6 +2754,8 @@ export class Editor {
    *  typed in moves down as it grows (a subtask emptied kept till it's done with). */
   private withTyped(items: Item[]): Item[] {
     const t = this.typed, cell = this.editingCell;
+    if (this.editingId && this.board.get(this.editingId)?.todo)
+      return items.map(it => it.id === this.editingId ? todoView(this, it) : it);
     if (!t || t.id !== this.editingId || (cell && !t.text.trim())) return items;
     return items.map((it) => {
       if (it.id !== t.id) return it;
@@ -2447,8 +2807,9 @@ export class Editor {
         if (original) this.lineDraft = null;
         this.board.transact(() => {
           if (!value.trim()) {
-            const restore = original ? [original] : rejoined(this, new Set([id]));
+            const restore = original ? [] : rejoined(this, new Set([id]));
             this.board.remove([id]);
+            if (original?.mindVirtual && original.mind) this.board.resetMindLink(original.mind);
             for (const l of restore) if (this.board.get(l.from) && this.board.get(l.to)) this.board.addLink(l);
           } else {
             this.board.update(id, { text: value, ...lineLabelBox(it, value),
@@ -2640,8 +3001,8 @@ export class Editor {
       // Hidden layers ("Слои", src/labs): out of sight, their links too.
       const layered = hiddenByLayers(this.board, items);
       for (const id of layered) hidden.add(id);
-      // A header tied to what's hidden (in a folded frame, say) hidden with it («Титул в объектах», src/labs).
-      for (const i of items) if (i.tie && hidden.has(i.tie)) hidden.add(i.id);
+      // A board title follows the object's visibility. Keep it out of document text while the table is embedded.
+      for (const i of items) if (i.tie && (hidden.has(i.tie) || this.board.get(i.tie)?.inDoc)) hidden.add(i.id);
       // A table put in a document's text on a page it doesn't show, out of sight («Таблица в документе», src/labs).
       for (const i of items) if (i.inDoc && (hidden.has(i.inDoc) || offPage(i, (id) => this.board.get(id)))) hidden.add(i.id);
       for (const id of mindJoints(this.board.linkList(), hidden)) hidden.add(id);
@@ -2672,7 +3033,7 @@ export class Editor {
         const parent = child.type === 'mind' && child.parent && visible.has(child.parent) ? get(child.parent) : undefined;
         return parent?.type === 'mind' && !edited.has(child.id) ? [mindLink(child, parent, get, edges.get(child.id))] : [];
       }) : [];
-      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, links: [...automatic, ...links] };
+      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, order: new Map(shown.map((it, i) => [it.id, i])), links: [...automatic, ...links] };
     }
     return this.sight;
   }
@@ -2713,6 +3074,14 @@ export class Editor {
   /** Shared: the links as they're seen, those into folded frames led to their bars. */
   shownLinks(): Link[] { return this.inSight().links; }
 
+  /** An item below both ends doesn't intercept clicks on the visible connector. */
+  linkAt(p: Point, under: Item | null): Link | null {
+    const { links, order } = this.inSight();
+    const above = under && under.type !== 'frame' ? order.get(under.id) ?? Infinity : -1;
+    if (above >= order.size - 1 && above >= 0) return null;
+    return hitLink(links, id => this.board.get(id), p, this.cam.z, order, above);
+  }
+
   /** Shared: what a frame holds. */
   membersOf(f: Item): string[] { return membersOf(this.board, f, this.board.list()); }
 
@@ -2742,8 +3111,8 @@ export class Editor {
   }
 
   /** Shared: puts each of these items in the frame it lies in, or out of frames (see settled). */
-  settle(ids: Iterable<string>, fresh?: string): void {
-    const lists = settled(this.board, ids, fresh);
+  settle(ids: Iterable<string>, fresh?: string, componentBoxes?: ReadonlyMap<string, Rect>): void {
+    const lists = settled(this.board, ids, fresh, componentBoxes);
     this.board.transact(() => lists.forEach((members, f) => this.board.update(f, { members })));
   }
 
@@ -2766,6 +3135,8 @@ export class Editor {
   setFolded(id: string, fold: boolean): void {
     const f = this.board.get(id);
     if (f?.type !== 'frame' || !!f.fold === fold) return;
+    // Old boards may contain a collapsed component. Always let it open again.
+    if (fold && !isOrdinaryFrame(f)) return;
     if (fold) {
       // It keeps a list of what it holds from then on, so nothing new slips in under the bar.
       this.board.update(id, { fold: { w: f.w, h: f.h }, ...foldedSize(f.text ?? ''), members: this.membersOf(f) });
@@ -2798,15 +3169,22 @@ export class Editor {
   /* ---------- pointer input ---------- */
 
   /**
-   * A mind map node being typed in that's pressed at `from` (on screen) and dragged: typing stops and
-   * the node is dragged from there like any item, its text or not under the pointer.
+   * Hand a drag started in a text field to the board, keeping the original press position.
    */
   dragFromText(id: string, from: { x: number; y: number }, e: PointerEvent): void {
     if (!this.canvas || this.gesture) return;
+    const item = this.board.get(id);
+    if (!item || isLocked(item)) return;
+    const before = item.todo ? todoView(this, item) : undefined;
     this.stopEditing();
     const r = this.canvas.getBoundingClientRect(), start = this.toWorld(from.x - r.left, from.y - r.top);
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* the pointer's already gone */ }
     this.pointers.set(e.pointerId, this.local(e));
+    const current = this.board.get(id);
+    if (before && current?.todo && pressTodo(this, current, start, before, true)) {
+      this.onPointerMove(e);
+      return;
+    }
     this.setSelection([id]);
     this.gesture = { type: 'drag', start, orig: this.dragSet(this.board.list()), moved: false, id, dbl: false };
     this.onPointerMove(e);
@@ -2830,7 +3208,7 @@ export class Editor {
     this.sendCursor(w);
     updateCursor(this, w, e.altKey);
     // ("Перо" draws on to the pointer, the eraser's circle follows it.)
-    if (nibPoints() || this.tool === 'eraser') this.requestRender();
+    if (nibPoints() || this.tool === 'eraser' || this.placementTool()) this.requestRender();
     if (!this.pointers.has(e.pointerId) || !this.gesture) return;
     this.pointers.set(e.pointerId, sp);
     moveGesture(this, this.gesture, e, sp, w);
@@ -2849,6 +3227,7 @@ export class Editor {
       this.canvas?.classList.remove('panning');
       this.setMoving(false);
       endGesture(this, g, e);
+      if (g.type === 'draw') this.requestRender();
       // Clear the date badge even when releasing the pointer makes no further board change.
       if ((g.type === 'drag' || g.type === 'resize') && this.board.get(g.id)?.type === 'task') this.requestRender();
       if (g.type === 'rotate' && g.smart) {
@@ -2861,7 +3240,7 @@ export class Editor {
       if (labOn('kanban')) tidyKanbans(this.board);
     }
     // Let go where it was pressed, off the component being changed: done with it (a drag isn't, to bring something into it).
-    if (off) { const sp = this.local(e); if (Math.hypot(sp.x - off.x, sp.y - off.y) < 4) this.finishComponentHere(); }
+    if (off) { const sp = this.local(e); if (Math.hypot(sp.x - off.x, sp.y - off.y) < 4) this.finishComponentHere(off.id); }
   }
 
   private sendCursor(w: Point): void {

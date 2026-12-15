@@ -62,8 +62,8 @@ export function tidyTies(board: Board): void {
   for (const h of items) {
     const t = h.tie ? board.get(h.tie) : undefined;
     if (!t) continue;
-    // (A table's, as tables had for a day: tables have none.)
-    if (t.type === 'table') { gone.push(h.id); continue; }
+    // Retire only legacy automatic table headers. User-added titles use the document's iconless style.
+    if (t.type === 'table' && h.icon !== DOC_NAME_ICON) { gone.push(h.id); continue; }
     // (As tall as it takes, its sizes changed since, say.)
     const hh = headerHeight(h), at = tiedAt({ ...h, h: hh }, t);
     if (at.x !== h.x || at.y !== h.y || hh !== h.h) moves.set(h.id, { ...at, h: hh });
@@ -80,11 +80,17 @@ export function pickedTies(items: Item[], ids: Set<string>): Set<string> {
 
 /** These ids with what each is tied to (a header and its kanban or timeline, `tie`). */
 export function withTies(items: Item[], ids: Set<string>): Set<string> {
-  if (!items.some((i) => i.tie || i.inDoc)) return ids;
+  if (!items.some((i) => i.tie || i.inDoc || i.calendarOwner)) return ids;
   const out = new Set(ids);
-  for (const i of items) if (i.tie && (ids.has(i.id) || ids.has(i.tie))) { out.add(i.id); out.add(i.tie); }
-  // (And a document with the tables put in its text, «Таблица в документе»: those not without it.)
+  // Include embedded tables first so their titles stay attached when copying or deleting a document.
   for (const i of items) if (i.inDoc && ids.has(i.inDoc)) out.add(i.id);
+  for (const i of items) if (i.tie && (out.has(i.id) || out.has(i.tie))) { out.add(i.id); out.add(i.tie); }
+  // The three starter notes can also be used separately, even after moving one off the calendar.
+  for (const note of items) if (note.calendarOwner && out.has(note.calendarOwner)) {
+    const cal = items.find(it => it.id === note.calendarOwner);
+    const x = note.x + note.w / 2, y = note.y + note.h / 2;
+    if (cal?.calendar && x >= cal.x && x <= cal.x + cal.w && y >= cal.y && y <= cal.y + cal.h) out.add(note.id);
+  }
   return out;
 }
 

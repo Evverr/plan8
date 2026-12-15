@@ -1,5 +1,5 @@
 import type { Editor } from '../editor/editor';
-import { PAGE, pageMargins, type Item } from '../model/types';
+import { PAGE, PAGE_MIN_ROOM, pageMargins, type Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { font } from '../canvas/text';
 import { isLocked } from './labs';
@@ -31,7 +31,7 @@ export function toggleMargins(ed: Editor, id: string): void { show(ed, shownFor 
 /** A millimetre on the sheet (A4: 210 mm across). */
 export const MM = PAGE.W / 210;
 /** At least a millimetre of margin, and this much room left for the text, each way. */
-const MIN = MM, ROOM = 60 * MM;
+const MIN = MM;
 
 /** The sheet whose margins are out, picked alone and not typed in. */
 function sheetOf(ed: Editor): Item | null {
@@ -91,8 +91,8 @@ export function moveMargin(ed: Editor, sp: Point): void {
   if (!drag || !it) return;
   const m = pageMargins(it), z = ed.cam.z, s = drag.side;
   const d = (s === 'left' ? sp.x - drag.from.x : s === 'right' ? drag.from.x - sp.x : s === 'top' ? sp.y - drag.from.y : drag.from.y - sp.y) / z;
-  const other = s === 'left' ? m.right : s === 'right' ? m.left : s === 'top' ? m.bottom : m.top, size = s === 'left' || s === 'right' ? PAGE.W : PAGE.H;
-  const v = Math.round(Math.max(MIN, Math.min(size - other - ROOM, drag.was + d)) / MM) * MM;
+  const other = s === 'left' ? m.right : s === 'right' ? m.left : s === 'top' ? m.bottom : m.top, size = s === 'left' || s === 'right' ? it.w : it.h;
+  const v = Math.round(Math.max(MIN, Math.min(size - other - PAGE_MIN_ROOM, drag.was + d)) / MM) * MM;
   const next = { ...m, [s]: Math.round(v * 100) / 100 };
   if (next[s] === m[s]) return;
   ed.board.update(it.id, { pm: [next.top, next.right, next.bottom, next.left] });

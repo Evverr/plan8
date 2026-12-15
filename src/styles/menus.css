@@ -21,8 +21,9 @@
 .menu-wrap { position: relative; display: flex; }
 /* Keep the label gap separate from the outer inset and the trailing controls. */
 .board-menu { position: absolute; left: round(calc(-6px * var(--k)), 1px); top: calc(100% + var(--s12)); z-index: 7; width: max-content; box-sizing: border-box;
-  --menu-pad-r: var(--s14); --menu-label-gap: 24px; --menu-tail: 0px;
-  display: flex; flex-direction: column; gap: 0; padding: var(--s7) var(--menu-pad-r) var(--s11) var(--s14);
+  --menu-pad-l: var(--s14); --menu-pad-r: var(--s14); --menu-bottom-pad: var(--s11);
+  --menu-label-gap: 24px; --menu-tail: 0px;
+  display: flex; flex-direction: column; gap: 0; padding: var(--s7) var(--menu-pad-r) var(--menu-bottom-pad) var(--menu-pad-l);
   background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 6px rgba(0, 0, 0, .15); }
 .menu-item { position: relative; width: 100%; }
 .menu-row { position: relative; display: flex; align-items: center; gap: var(--s11); width: 100%; border: 0; background: none; padding: 0;
@@ -35,7 +36,11 @@
 .menu-row { box-sizing: border-box; min-height: var(--e38); padding: var(--s7) 0; }
 /* A menu without icons sits 4px further in; in one with some, a row without lines its text up with
    theirs (an icon's 24px and the 11px after it). */
-.board-menu.plain { padding-left: var(--s18); --menu-pad-r: var(--s18); }
+.board-menu.plain { --menu-pad-l: var(--s18); --menu-pad-r: var(--s18); }
+/* Menus with a trailing check need less space on the right. */
+.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu {
+  --menu-pad-l: var(--s16); --menu-pad-r: var(--s10); --menu-bottom-pad: var(--s9);
+}
 .menu-row.indent { padding-left: var(--s35); }
 /* Rows touch (the 14px between them is 7px of each), so the pointer lights them up edge to edge. */
 .menu-more { position: absolute; right: calc(var(--s13) - var(--menu-pad-r)); top: var(--s8); width: 24px; height: 24px; background: var(--fmt-ink);
@@ -93,8 +98,9 @@
 .size-dot:hover { background: var(--menu-control-off-hover); }
 .size-dot.on { background: #4DA3FF; }
 .menu-switch::before { content: ""; position: absolute; left: 0; top: var(--s5); width: var(--e24); height: var(--e14); border-radius: var(--s220); background: var(--menu-control-off); transition: background-color .15s ease-out; }
-:is(.menu-row, .settings-row):hover .menu-switch:not(.on)::before { background: var(--menu-control-off-hover); }
-.menu-switch.on::before { background: #007CFF; }
+:is(.menu-row, .settings-row):hover .menu-switch:not(.on)::before { background: var(--switch-off-hover); }
+.menu-switch.on::before { background: #188CFF; }
+:is(.menu-row, button):not(:disabled):hover > .menu-switch.on::before { background: #0177F4; }
 .menu-switch i { position: absolute; top: 29.17%; bottom: 29.17%; left: 12.5%; right: 45.83%; border-radius: var(--s220); background: #fff;
   box-shadow: 0 1px 1px rgba(0, 0, 0, .07); transition: left .15s ease-out, right .15s ease-out; }
 .menu-switch.on i { left: 45.83%; right: 12.5%; box-shadow: 0 1px 1px rgba(0, 0, 0, .17); }
@@ -116,23 +122,51 @@
 /* Where the screen ends, it opens to the left instead, overlapping the other edge. */
 .board-menu.sub.leftward { left: auto; right: calc(100% + var(--s11) - 3px); }
 .board-menu.plain > .menu-item > .board-menu.sub.leftward { right: calc(100% + var(--s15) - 3px); }
-/* A row lights up under the pointer, and while its further level is open. */
+/* Dropdowns share one highlight. Set the menu's actual side padding on the container;
+   compact lists already include the side inset. Only the paint changes, never row layout. */
+:root[data-soft-menu] {
+  --menu-highlight-x: 6px;
+  --menu-highlight-y: 1px;
+  --menu-highlight-radius: 6px;
+  --menu-highlight-opacity: .5;
+}
+:is(.tf-menu.params-menu, .op-pop.palette-pop) { --menu-pad-l: var(--s16); --menu-pad-r: var(--s16); }
 .menu-row { isolation: isolate; }
-.menu-row::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--menu-pad-r)) 0 round(calc(-14px * var(--k)), 1px); z-index: -1; transition: background-color .12s ease-out; }
-.board-menu.plain > .menu-item > .menu-row::before { left: round(calc(-18px * var(--k)), 1px); }
+/* Keep the full clickable strip between the label and each edge, including beside submenus. */
+.menu-row::after {
+  content: ""; position: absolute; z-index: -2;
+  inset: 0 calc(-1 * var(--menu-pad-r)) 0 calc(-1 * var(--menu-pad-l));
+}
+.tile-menu > :is(a, button), .tf-menu > .tf-item {
+  position: relative; isolation: isolate;
+  --menu-pad-l: 6px; --menu-pad-r: 6px;
+}
+:is(.menu-row, .tile-menu > :is(a, button), .tf-menu > .tf-item)::before {
+  content: ""; position: absolute; pointer-events: none; z-index: -1;
+  inset: var(--menu-highlight-y, 0px) calc(var(--menu-highlight-x, 0px) - var(--menu-pad-r))
+    var(--menu-highlight-y, 0px) calc(var(--menu-highlight-x, 0px) - var(--menu-pad-l));
+  border-radius: var(--menu-highlight-radius, 0px);
+  opacity: var(--menu-highlight-opacity, 1);
+  transition: background-color .12s ease-out;
+}
+:root:not([data-soft-menu]) :is(.tile-menu > :is(a, button), .tf-menu > .tf-item)::before {
+  inset: 0; border-radius: inherit;
+}
 /* Round only the hover background where it reaches the menu corners.
    Submenus must remain free to extend outside their parent. */
 .board-menu > .menu-item:first-child > .menu-row::before,
 .board-menu > .menu-row:first-child::before {
-  border-top-left-radius: calc(var(--s12) - var(--s7));
-  border-top-right-radius: calc(var(--s12) - var(--s7));
+  border-top-left-radius: var(--menu-highlight-radius, calc(var(--s12) - var(--s7)));
+  border-top-right-radius: var(--menu-highlight-radius, calc(var(--s12) - var(--s7)));
 }
 .board-menu > .menu-item:last-child > .menu-row::before,
 .board-menu > .menu-row:last-child::before {
-  border-bottom-left-radius: calc(var(--s12) - var(--menu-bottom-pad, var(--s11)));
-  border-bottom-right-radius: calc(var(--s12) - var(--menu-bottom-pad, var(--s11)));
+  border-bottom-left-radius: var(--menu-highlight-radius, calc(var(--s12) - var(--menu-bottom-pad, var(--s11))));
+  border-bottom-right-radius: var(--menu-highlight-radius, calc(var(--s12) - var(--menu-bottom-pad, var(--s11))));
 }
-.menu-row:hover::before, .menu-row[aria-expanded="true"]::before { background: var(--fmt-hover); }
+.menu-row:is(:hover, [aria-expanded="true"])::before,
+.tile-menu > :is(a, button):not(:disabled):hover::before,
+.tf-menu > .tf-item:not(.on):hover::before { background: var(--fmt-hover); }
 /* A row under the pointer: its icon a little darker. */
 .menu-row:hover .menu-icon, .menu-row[aria-expanded="true"] .menu-icon { color: color-mix(in srgb, var(--icon-faint) 70%, var(--menu-ink)); }
 /* «Удалить»: under the pointer red, its text red, its icon as light as ever but reddish. */
@@ -140,15 +174,47 @@
 .menu-row.danger:hover { color: var(--danger); }
 .menu-row.danger:hover .menu-icon { color: color-mix(in srgb, var(--danger) 55%, var(--surface)); }
 
+/* Desktop browsers with customizable selects can keep native keyboard and focus handling.
+   Touch devices and older engines keep their system picker. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    /* base-select can wrap its current value over the chevron. Use the measured label for that value. */
+    :root[data-soft-menu] .wish-category > span.selected { visibility: visible; z-index: 1; }
+    :root[data-soft-menu] .wish-category select.shelf-input { color: transparent; }
+    :root[data-soft-menu] .wish-category option { color: var(--menu-ink); }
+    :root[data-soft-menu] select:enabled:not([multiple], [size]) {
+      &, &::picker(select) { appearance: base-select; }
+      &::picker-icon { display: none; }
+      &::picker(select) {
+        background: var(--surface); color: var(--menu-ink); border: 0; border-radius: 12px;
+        padding: 7px var(--menu-highlight-x); box-shadow: var(--shadow);
+        max-height: min(60vh, 400px); overflow-y: auto;
+      }
+      option:not([hidden]) {
+        font: var(--weight-medium) var(--type-menu)/normal var(--ui);
+        padding: calc(7px - var(--menu-highlight-y)) 10px; min-height: 38px; box-sizing: border-box;
+        border-block: var(--menu-highlight-y) solid transparent;
+        background: transparent; background-clip: padding-box;
+        border-radius: var(--menu-highlight-radius); cursor: pointer;
+      }
+      option:enabled:hover, &:not(:has(option:hover)) option:focus-visible {
+        background-color: color-mix(in srgb, var(--fmt-hover) calc(100% * var(--menu-highlight-opacity)), transparent);
+      }
+      /* The checked option can keep browser focus while another row is hovered. */
+      &:has(option:hover) option:focus-visible { outline: none; }
+      option:focus-visible { outline-offset: -2px; }
+    }
+  }
+}
+
 /* The shapes' gear menu: beside their panel, its foot level with the panel's. A row can end in a
    number to type (the corners' rounding), in px. */
 .board-menu.shape-menu {
   top: auto; bottom: 0; left: calc(100% + var(--s12));
-  --menu-pad-r: var(--s20); padding: var(--s12) var(--menu-pad-r);
+  --menu-pad-l: var(--s20); --menu-pad-r: var(--s20); padding-block: var(--s12);
 }
 :root[data-rail="right"] .board-menu.drawing-settings { left: auto; right: calc(100% + var(--s12)); }
 .board-menu.shape-menu > .menu-item > .menu-row { cursor: default; padding: var(--s9) 0; }
-.board-menu.shape-menu .menu-row::before { left: calc(-1 * var(--menu-pad-r)); }
 .menu-input { margin-left: auto; display: flex; align-items: center; gap: var(--s4); color: var(--muted); }
 .menu-input i { font-style: normal; }
 
@@ -165,6 +231,7 @@
 .menu-item:has(> .phone-menu-page) > .menu-row,
 .phone-menu-page:has(> .board-menu > .menu-item > .phone-menu-page) > .phone-menu-back { display: none; }
 .phone-menu-page > .board-menu.sub {
+  --menu-pad-l: inherit; --menu-pad-r: inherit;
   position: static;
   width: 100%;
   padding: 0;

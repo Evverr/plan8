@@ -1,3 +1,4 @@
+import { calendarCell } from './calendar';
 import type { Item } from './types';
 import type { Point, Rect } from '../canvas/geometry';
 
@@ -49,9 +50,11 @@ export interface TableLine { id: string; axis: 'col' | 'row'; index: number }
 
 /** The column's right edge or the row's bottom edge within `tol` of the point (the outer right and
  *  bottom edges included), as the line to drag to resize that column or row. */
-export function lineAt(it: Item, p: Point, tol: number): { axis: 'col' | 'row'; index: number } | null {
+export function lineAt(it: Item, p: Point, tol: number, zoom: number): { axis: 'col' | 'row'; index: number } | null {
   if (p.x < it.x - tol || p.x > it.x + it.w + tol || p.y < it.y - tol || p.y > it.y + it.h + tol) return null;
   const cols = colsOf(it), rows = rowsOf(it);
+  // The widest column and tallest row intersect, so one cell must reach 40 × 20 screen pixels.
+  if (!cols.some(width => width * zoom >= 40) || !rows.some(height => height * zoom >= 20)) return null;
   const col = cols.findIndex((_, i) => Math.abs(it.x + sum(cols.slice(0, i + 1)) - p.x) <= tol);
   if (col >= 0) return { axis: 'col', index: col };
   const row = rows.findIndex((_, i) => Math.abs(it.y + sum(rows.slice(0, i + 1)) - p.y) <= tol);
@@ -75,6 +78,7 @@ export function movedLines(sizes: number[], picked: number[], d: number, min: nu
 /** Fields after adding (+1) or removing (-1) the last column or row; a table keeps at least one of each.
  *  A new column or row is as big as the last one. */
 export function withCount(it: Item, axis: 'col' | 'row', delta: 1 | -1): Partial<Item> {
+  if (it.calendar) return {};
   const cols = colsOf(it), rows = rowsOf(it), n = cols.length, size = n * rows.length;
   const cells = Array.from({ length: size }, (_, i) => cellText(it, i));
   const fmt = Array.from({ length: size }, (_, i) => it.cellFmt?.[i] ?? null);
@@ -96,12 +100,18 @@ export function withCount(it: Item, axis: 'col' | 'row', delta: 1 | -1): Partial
 
 /** The text formatting a cell can have of its own, over the table's, and its fill (bg: a key of
  *  FILLS or '#rrggbb'; bgo: its opacity, 0…1). A null in a cell's formatting means the usual look there, whatever the table's. */
-export const CELL_FORMAT = ['fs', 'ff', 'fw', 'fi', 'fu', 'fx', 'tc', 'mk', 'ta', 'va', 'ls', 'bg', 'bgo'] as const;
+export const CELL_FORMAT = ['fs', 'ff', 'fw', 'fi', 'fu', 'fx', 'tc', 'to', 'mk', 'mo', 'ta', 'va', 'ls', 'bg', 'bgo'] as const;
 
 /** Cell i as an item of its own: its box and text, in the table's formatting with its own over it. */
 export function cellItem(it: Item, i: number): Item {
-  const own = Object.entries(it.cellFmt?.[i] ?? {}).map(([k, v]) => [k, v ?? undefined]);
-  return { ...it, ...cellRect(it, i), text: cellText(it, i), ls: undefined, ...Object.fromEntries(own) };
+  const box = cellRect(it, i);
+  return { ...cellStyle(it, i), ...(it.calendar ? calendarCell(box, i).note : box), text: cellText(it, i) };
+}
+
+/** Same inheritance for the panel and canvas, without calculating cell geometry for a selection. */
+export function cellStyle(it: Item, i: number): Item {
+  const own = it.cellFmt?.[i];
+  return own ? { ...it, ...Object.fromEntries(Object.entries(own).map(([k, v]) => [k, v ?? undefined])) } : it;
 }
 
 /** Fields for formatting cell i by `patch`; a field set back to the usual (undefined) is a null when

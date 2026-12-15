@@ -1,3 +1,5 @@
+import { interfaceText } from '../i18n/english';
+import { offlineApp } from '../offline';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -20,7 +22,7 @@ function peerColor(color: string, id = 0): string {
   const hex = color?.toUpperCase();
   return PEER_COLORS.includes(hex) ? hex : STRONG_COLORS[legacy[hex]] ?? PEER_COLORS[id % PEER_COLORS.length];
 }
-const ANIMALS = ['Ёж', 'Лис', 'Барсук', 'Сова', 'Енот', 'Бобр', 'Кит', 'Рысь', 'Выдра', 'Лось', 'Тюлень', 'Сокол'];
+
 
 /** Board id from the address (?board=…); null when there is none, and the shelf of boards opens instead. */
 export function boardIdFromUrl(): string | null {
@@ -33,17 +35,15 @@ export function newBoardId(): string {
 }
 
 function loadMe(): Me {
-  const saved = readJSON<Me>('planx-me');
-  if (saved?.name && saved.color) {
-    const color = peerColor(saved.color);
-    if (color !== saved.color) writeJSON('planx-me', { ...saved, color });
-    return { ...saved, color };
-  }
+  const saved = readJSON<Partial<Me> & { defaultName?: boolean }>('planx-me');
+  const customName = !saved?.defaultName && saved?.name;
   const me = {
-    name: ANIMALS[Math.floor(Math.random() * ANIMALS.length)],
-    color: PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)],
+    name: customName || interfaceText('Пользователь'),
+    color: saved?.color ? peerColor(saved.color) : PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)],
   };
-  writeJSON('planx-me', me);
+  if (me.name !== saved?.name || me.color !== saved?.color) {
+    writeJSON('planx-me', { ...me, defaultName: !customName });
+  }
   return me;
 }
 
@@ -63,7 +63,8 @@ export class Connection implements Presence {
   constructor(readonly boardId: string, serverUrl = defaultServerUrl()) {
     this.me = loadMe();
     this.local = new IndexeddbPersistence(`planx-${boardId}`, this.doc);
-    this.provider = new WebsocketProvider(serverUrl, boardId, this.doc);
+    this.provider = new WebsocketProvider(serverUrl, boardId, this.doc, { connect: !offlineApp });
+    if (offlineApp) this.status = 'offline';
     const aw = this.provider.awareness;
     aw.setLocalState({ user: this.me, cursor: null, selection: [] });
     this.provider.on('status', ({ status }: { status: string }) => {
@@ -71,7 +72,12 @@ export class Connection implements Presence {
       this.notify();
     });
     this.provider.on('connection-close', () => { this.status = 'offline'; this.notify(); });
-    aw.on('change', () => {
+    aw.on('change', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }) => {
+      // A local cursor update still notifies the UI, but leaves the peer snapshot unchanged.
+      if (![...added, ...updated, ...removed].some(id => id !== aw.clientID)) {
+        this.notify();
+        return;
+      }
       this.peerCache = [];
       aw.getStates().forEach((st, id) => {
         if (id === aw.clientID || !st.user) return;

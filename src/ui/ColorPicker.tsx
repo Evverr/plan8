@@ -1,3 +1,4 @@
+import { swatchStyle } from './ColorChoices';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTransientPanelDrag } from './transientPanelDrag';
 
@@ -62,7 +63,7 @@ export function ColorPicker({ value, onChange, onStart, onEnd, at, box }: {
         <i style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, background: toHex(hsv) }} />
       </div>
       <div className="cp-row">
-        <span className="cp-swatch" style={{ background: toHex(hsv) }} />
+        <span className="cp-swatch" style={swatchStyle(toHex(hsv))} />
         <div ref={strip} className="cp-hue" data-no-panel-drag onPointerDown={(e) => drag(strip.current!, e, (fx) => ({ ...hsv, h: fx * 360 }))}>
           <i style={{ left: `${(hsv.h / 360) * 100}%`, background: hue }} />
         </div>

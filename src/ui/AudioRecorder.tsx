@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { popupText } from './popupText';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { clock, MAX_SECONDS, startRecording, type AudioNote, type Recording } from '../canvas/audio';
@@ -24,6 +25,8 @@ const METER = 16;
 /** (`at`: the rail's button dropped on the board there, a screen point: it opens round it, kept on the screen.) */
 export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote) => void; onClose: () => void; at?: { x: number; y: number } | null }) {
   const [state, setState] = useState<State>({ kind: 'idle' });
+  // Closing would discard a live or unsaved recording. Keep that an explicit action.
+  useEscape(true, () => { if (state.kind === 'idle' || state.kind === 'error') onClose(); });
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const levels = useRef<number[]>(Array(METER).fill(0));
   const live = useRef(state);

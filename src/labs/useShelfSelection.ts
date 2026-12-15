@@ -1,3 +1,4 @@
+import { toggleHits } from '../model/selection';
 import { pointerKind, SELECTION_HOLD_MS, SELECTION_PREVIEW_PX, selectionPreview } from '../device';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
@@ -71,11 +72,12 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     if (!g.active && Math.hypot(x - g.x, y - g.y) < 4) return;
     g.active = true;
     const rect = { x: Math.min(x, g.x), y: Math.min(y, g.y), width: Math.abs(x - g.x), height: Math.abs(y - g.y) };
-    const next = new Set(g.base);
+    const hits: string[] = [];
     for (const item of g.items) {
       const b = item.rect;
-      if (b.x < rect.x + rect.width && b.x + b.width > rect.x && b.y < rect.y + rect.height && b.y + b.height > rect.y) next.add(item.key);
+      if (b.x < rect.x + rect.width && b.x + b.width > rect.x && b.y < rect.y + rect.height && b.y + b.height > rect.y) hits.push(item.key);
     }
+    const next = toggleHits(g.base, hits);
     g.target = rect;
     drawMarquee(g, rect);
     if (next.size !== selectedNow.current.size || [...next].some((key) => !selectedNow.current.has(key))) choose(next);
@@ -187,9 +189,7 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     if (performance.now() < ignoreClickUntil.current) { e.preventDefault(); return true; }
     if (e.shiftKey) {
       e.preventDefault();
-      const next = new Set(selectedNow.current);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      choose(next);
+      choose(toggleHits(selectedNow.current, [key]));
       return true;
     }
     if (e.detail > 0 && selectedNow.current.has(key)) { e.preventDefault(); return true; }

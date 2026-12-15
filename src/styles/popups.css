@@ -91,21 +91,10 @@
 .pick-ghost .pick-glyph { display: block; width: 52px; height: 52px; }
 .pick-ghost .pick-glyph svg { display: block; width: 100%; height: 100%; }
 /* Outside the picker the ghost is a preview of the item at its board size. */
-.pick-ghost.preview { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .15)); opacity: .9; }
+.pick-ghost.preview { filter: none; opacity: .5; }
+.pick-ghost.preview canvas { display: block; }
 /* The tile being dragged leaves a faint place-holder where it will land in the picker. */
 .icon-grid button.dragging { opacity: .25; }
-/* Previews of what a rail tool makes, while it's dragged onto the board (ui/ToolPreview.tsx). */
-.tp-sticky { display: block; box-shadow: 0 2px 4px rgba(0, 0, 0, .15); }
-.tp-mind { display: block; white-space: nowrap; background: #fff; color: var(--ink); font-weight: var(--weight-medium); box-shadow: inset 3px 0 0 var(--tp-mind-color), 0 1px 2px rgba(0, 0, 0, .07); }
-.tp-text { display: block; color: var(--ink); white-space: nowrap; }
-/* A task closed, as canvas/task.ts draws it: its ring, its title. */
-.tp-task { display: flex; align-items: center; box-sizing: border-box; border: 2px solid rgba(0, 60, 255, .3); background: #F2F5FF; color: #000; font: var(--weight-medium) var(--type-title) var(--ui); }
-.tp-task i { flex: none; border-radius: 50%; border: 1.5px solid #D3D8DE; box-sizing: border-box; }
-.tp-code { display: block; box-sizing: border-box; background: #1F1F2A; border-top: 0 solid #191922; }
-.tp-frame { display: block; box-sizing: border-box; position: relative; background: var(--frame); border: 1px solid var(--line); border-radius: 8px; }
-.tp-frame b { position: absolute; left: 2px; bottom: 100%; margin-bottom: 4px; color: var(--muted); font-weight: var(--weight-medium); white-space: nowrap; }
-.tp-svg { display: block; overflow: visible; fill: var(--surface); stroke: var(--line); stroke-width: 1; }
-.tp-svg.shape { stroke: var(--shape-stroke); stroke-width: 2; stroke-linejoin: round; }
 .tp-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: var(--fmt-bg); box-shadow: var(--fmt-shadow); }
 .sticky-grid { grid-template-columns: repeat(4, 1fr); gap: var(--s8); }
 .pick-sticky { display: block; width: 44px; height: 44px; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
@@ -154,10 +143,6 @@ kbd { font-family: var(--ui); font-size: var(--type-small); background: var(--ac
 .task-pop .menu-row.on { color: var(--fmt-on-ink); }
 /* The task's menu, and choice menus that use its ticks at the right of a row. */
 :is(.task-pop, .check-menu) .menu-row.task-check { justify-content: space-between; gap: var(--menu-label-gap); }
-/* (Its ticks at the right, 10 from its edge, not the room the other menus keep there for an arrow.) */
-.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu { --menu-pad-r: var(--s10); padding-left: var(--s16); --menu-bottom-pad: var(--s9); padding-bottom: var(--menu-bottom-pad); }
-/* (Its rows lit under the pointer from its very left edge, as its padding is.) */
-:is(.board-menu.task-pop:has(.task-check), .board-menu.plain.check-menu) .menu-row::before { left: calc(-1 * var(--s16)); }
 :is(.task-pop, .check-menu) .menu-row.task-check.on { color: var(--ink); }
 :is(.task-pop, .check-menu) .menu-row.task-check .pi { width: var(--e24); height: var(--e24); background: var(--fmt-on-ink); }
 .preset-menu-item .task-check > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

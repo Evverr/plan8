@@ -7,6 +7,6 @@ it('uses Inter by default and retains explicit font choices', () => {
   expect(font(14, 400, 'mono')).toContain('JetBrains Mono');
 });
 
-it('offers the same ten sizes in both text menus', () => {
-  expect(FONT_SIZES).toEqual([10, 12, 13, 14, 16, 18, 24, 36, 48, 64]);
+it('offers the shared size presets through 128 px in both text menus', () => {
+  expect(FONT_SIZES).toEqual([10, 12, 13, 14, 16, 18, 24, 36, 48, 64, 128]);
 });

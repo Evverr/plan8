@@ -8,6 +8,141 @@ const panelsRec = `(() => { window.__f = []; const t0 = performance.now(); const
 const panelsSeen = `window.__f.filter((v, i, a) => v.split('@')[0] !== (a[i - 1] ?? '').split('@')[0]).join(' ')`;
 
 export const checks = {
+  async 'zoom lock respects actual press duration if release arrives before the timer'(p) {
+    await p.waitForPanels();
+    const press = duration => p.ev(`(() => {
+      const el = document.querySelector('.zoom .zpct');
+      const send = (type, t) => {
+        const event = new PointerEvent(type, {bubbles:true,isPrimary:true,pointerId:7,button:0});
+        Object.defineProperty(event,'timeStamp',{value:t});
+        el.dispatchEvent(event);
+      };
+      send('pointerdown',1000);
+      send('pointerup',1000+${duration});
+      el.click();
+      return planx.editor.zoomLocked;
+    })()`);
+    expect(await press(120), 'brief click stays unlocked').toBe(false);
+    expect(await press(419), 'under the hold threshold').toBe(false);
+    expect(await press(420), 'late timer cannot swallow a hold').toBe(true);
+    await sleep(480);
+    expect(await p.ev('planx.editor.zoomLocked'), 'no second toggle').toBe(true);
+    expect(await press(120), 'one click unlocks').toBe(false);
+  },
+
+  async 'zoom lock holds the exact scale while panning and releases without a reset'(p) {
+    await p.waitForPanels();
+    const pct = '.zoom .zpct', plus = '.zoom [data-key="zoom-in"]';
+    const camera = () => p.ev('planx.editor.cam');
+    await p.click(await p.at(plus));
+    const before = await camera();
+    const pos = await p.at(pct);
+    await p.mouse('mousePressed', ...pos);
+    await sleep(450);
+    expect(await p.ev("document.querySelector('.zpct').getAttribute('aria-pressed')"), 'locked before release').toBe('true');
+    await p.mouse('mouseReleased', ...pos);
+    expect((await p.rect(pct)).h, 'same height as adjacent buttons').toBe((await p.rect(plus)).h);
+    await p.click(await p.at(plus));
+    await p.key('3', 'Digit3', 51);
+    await p.key('2', 'Digit2', 50);
+    await p.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 300, deltaX: 0, deltaY: 120, modifiers: 2 });
+    await sleep(450);
+    expect((await camera()).z, 'clicks, keys and wheel').toBe(before.z);
+
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const touch = (type, ...points) => p.cdp('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    for (const stylus of [false, true]) {
+      await p.ev(`import('/src/labs/labs.ts').then(m => { m.setLab('stylusOnly', ${stylus}); planx.editor.setTool('${stylus ? 'pen' : 'select'}'); })`);
+      const start = await camera();
+      await touch('touchStart', [400, 300], [600, 300]);
+      await touch('touchMove', [380, 350], [680, 350]);
+      await touch('touchEnd');
+      await sleep(100);
+      const end = await camera();
+      expect(end.z, 'pinch keeps zoom').toBe(before.z);
+      expect(end.y > start.y, 'two fingers still pan').toBe(true);
+    }
+    await p.click(await p.at(pct));
+    expect(await p.ev('planx.editor.zoomLocked'), 'one click unlocks').toBe(false);
+    expect((await camera()).z, 'click preserves scale').toBe(before.z);
+    await touch('touchStart', await p.at(pct));
+    await sleep(450);
+    await touch('touchEnd');
+    await sleep(200);
+    expect(await p.ev('planx.editor.zoomLocked'), 'touch hold locks').toBe(true);
+    expect(await p.ev("getComputedStyle(document.querySelector('.zoom .zpct')).transitionDuration"), 'instant lock colour').toBe('0s');
+    await touch('touchStart', await p.at(pct));
+    await touch('touchEnd');
+    await sleep(200);
+    expect(await p.ev('planx.editor.zoomLocked'), 'one tap unlocks').toBe(false);
+    expect((await camera()).z, 'unlock does not reset').toBe(before.z);
+    await p.click(await p.at(pct));
+    expect((await camera()).z, 'short click resets again').toBe(1);
+  },
+
+  async 'the cat hides the rails but keeps the frame toolbar usable'(p) {
+    await p.waitForPanels();
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('panelOver', true))");
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      e.board.add(e.newItem('frame', 360, 280, { id: 'f', w: 320, h: 180, members: [] }));
+    })()`);
+    await p.click(await p.at('.zoom .avatar.me'));
+    await p.waitForPanels();
+    for (const rail of ['.topbar', '.tools', '.zoom']) expect((await p.rect(rail)).w, rail).toBe(0);
+    await p.click([500, 360]);
+    await sleep(400);
+    expect(await p.ev("planx.editor.selection.has('f')"), 'frame picked').toBe(true);
+    await p.click(await p.at('.panel-over:not(.gone) button[data-key="duplicate"]'));
+    expect(await p.ev('planx.board.list().length'), 'frame toolbar worked').toBe(2);
+    await p.click(await p.at('.cat-corner'));
+    await p.waitForPanels();
+  },
+
+  async 'narrow viewport keeps layers beside the rail and scrolls the list above Add'(p) {
+    await p.waitForPanels();
+    await p.click(await p.at('.labs-rail button[aria-label="Слои"]'));
+    for (const [width, height] of [[329, 640], [460, 230], [1100, 760]]) {
+      await p.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+      await sleep(350);
+      expect(await p.ev(`(() => {
+        const box = q => document.querySelector(q).getBoundingClientRect();
+        const pop = box('.layers-pop'), list = box('.layers-list'), row = box('.layer-row');
+        return pop.left >= 0 && pop.right <= box('.labs-rail').left && row.left >= pop.left
+          && row.right <= pop.right && list.bottom <= box('.layers-add').top && pop.bottom <= innerHeight;
+      })()`), 'layers fit at ' + width).toBe(true);
+    }
+  },
+
+  async 'submenu switches immediately but collapses all levels only after one second outside'(p) {
+    await p.waitForPanels();
+    const depth = () => p.ev("document.querySelectorAll('.topbar .drill-menu .sub:not(.gone, .gone *)').length");
+    await p.submenu('Интерфейс', 'Пресеты');
+    await p.mouse('mouseMoved', ...await p.row('Сохранить пресет'));
+    await p.mouse('mouseMoved', 410, 590);
+    await sleep(450);
+    expect(await depth(), 'both nested levels stay during the grace period').toBe(2);
+    await p.mouse('mouseMoved', ...await p.row('Сохранить пресет'));
+    await sleep(1100);
+    expect(await depth(), 'return to the third level cancels closing').toBe(2);
+    await p.mouse('mouseMoved', ...await p.row('Темная тема'));
+    await sleep(180);
+    expect(await depth(), 'another second-level row closes only its sibling').toBe(1);
+    await p.mouse('mouseMoved', ...await p.row('Настройки'));
+    await sleep(180);
+    expect(await depth(), 'another first-level row closes the branch immediately').toBe(0);
+
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 440, height: 640, deviceScaleFactor: 1, mobile: false });
+    await sleep(300);
+    await p.submenu('Интерфейс', 'Пресеты');
+    expect(await depth(), 'nested menus on a narrow screen').toBe(2);
+    await p.mouse('mouseMoved', 410, 590);
+    await sleep(1250);
+    expect(await depth(), 'all nested levels closed').toBe(0);
+    expect(!!await p.rect('.topbar .drill-menu'), 'first level stays open').toBe(true);
+  },
+
   async 'menu setup hint covers the rows beneath it and closes without toggling setup'(p) {
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('customize', true))()`);
     await p.submenu('Интерфейс');
@@ -167,6 +302,27 @@ export const checks = {
     expect((await p.rail()).n, 'buttons on the rail').toBe(before.n);
   },
 
+  async 'portrait selection panel stays above the object when the logo bar is at the bottom'(p) {
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 832, height: 1280, deviceScaleFactor: 1.5, mobile: true });
+    await p.ev(`localStorage.setItem('planx-topbar-low', '1'); localStorage.setItem('planx-topbar-x', '70');
+      localStorage.setItem('planx-labs', '["linkTool", "customize"]')`);
+    await p.reload();
+    await p.waitForPanels();
+    const bar = await p.rect('.topbar');
+    expect(bar.t > 1100, 'moved logo bar').toBe(true);
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      planx.board.add(e.newItem('rect', ${(bar.l + bar.r) / 2} - 65, 440, { id: 'rect', w: 130, h: 110 }));
+      e.setSelection(['rect']);
+    })()`);
+    await sleep(500);
+    expect((await p.rect('.panel-over:not(.gone)')).b < 440, 'free space above').toBe(true);
+    await p.ev("planx.board.update('rect', { y: 30 })");
+    await sleep(400);
+    expect((await p.rect('.panel-over:not(.gone)')).t > 140, 'no room above').toBe(true);
+  },
+
   async 'the top bar goes to the bottom, level with the zoom bar'(p) {
     await p.menu('Интерфейс', 'Пресеты', 'Базовый');
     await sleep(350);
@@ -181,6 +337,114 @@ export const checks = {
     const top = await p.rect('.topbar'), zoom = await p.rect('.bar.zoom');
     const apart = top.r + 12 <= zoom.l || top.b + 12 <= zoom.t || top.t >= zoom.b + 12;
     expect(apart, 'top bar clear of the zoom bar').toBeTruthy();
+  },
+
+  async 'overflow dots indicate hidden blue tools on both rails and the zoom bar'(p) {
+    await p.ev(`localStorage.setItem('planx-tools-cap','3');localStorage.setItem('planx-labs-cap','3');localStorage.setItem('planx-zoom-w','112')`);
+    await p.reload();
+    await p.waitForPanels();
+    const left = '.tools:not(.labs-rail) > button[aria-label="Ещё"]', right = '.labs-rail > button[aria-label="Ещё"]';
+    const zoom = '.bar.zoom .more-wrap > button';
+    const color = q => p.ev(`getComputedStyle(document.querySelector('${q} .pi')).backgroundColor`);
+    const normal = await color(left);
+    const background = q => p.ev(`(() => {
+      const el = document.querySelector('${q}');
+      return getComputedStyle(el, el.matches('.fb') ? '::before' : null).backgroundColor;
+    })()`);
+    const active = async (q, name, blue = 'rgb(0, 128, 255)') => {
+      expect(await background(q), name + ' background').toBe(blue);
+      expect(await color(q), name + ' dots').toBe('rgb(255, 255, 255)');
+    };
+    await p.click(await p.at(right));
+    await p.click(await p.at('.labs-more [data-more-key="links"]'));
+    await active(right, 'hidden links');
+    await p.click(await p.at(right));
+    await p.click(await p.at('.labs-more [data-more-key="links"]'));
+    expect(await color(right), 'links off').toBe(normal);
+    await p.ev("planx.editor.setTool('pen')");
+    await sleep(150);
+    await active(left, 'hidden pen');
+    await p.ev("planx.editor.setTool('comment')");
+    await sleep(150);
+    expect(await color(left), 'pen no longer active').toBe(normal);
+    await active(zoom, 'hidden comments');
+    await p.click(await p.at(zoom));
+    await active(zoom, 'comments while open and hovered');
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(true))");
+    await sleep(300);
+    await active(zoom, 'dark comments', 'rgb(40, 90, 154)');
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await p.click(await p.at(zoom));
+    await p.mouse('mouseMoved', 550, 450);
+    await p.ev("planx.editor.setTool('select')");
+    await sleep(150);
+    expect(await color(zoom), 'comments off').toBe(normal);
+  },
+
+  async 'the zoom bar: the map stays above the overflow row near the left edge'(p) {
+    await p.waitForPanels();
+    const bar = '.bar.zoom', more = bar + ' .more-pop:not(.gone)', map = '.minimap:not(.gone)';
+    await p.dragEdge(bar, 'right', -255, 0);
+    await p.dragEdge(bar, 'left', 90 - (await p.rect(bar)).l, 0);
+    await p.click(await p.at(bar + ' .more-wrap > button'));
+    const before = await p.rect(more);
+    await p.click(await p.at(more + ' [data-minimap-toggle]'));
+    const check = async width => {
+      const row = await p.rect(more), m = await p.rect(map);
+      expect(m.l >= 12 && m.r <= width - 12 && m.t >= 12, 'the whole map fits').toBe(true);
+      expect(row.t - m.b, 'above the extra row').toBeNear(8, 1);
+    };
+    await check(1200);
+    expect((await p.rect(more)).l, 'opening the map keeps the row still').toBe(before.l);
+    await p.click(await p.at(map + ' svg'));
+    await check(1200);
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 680, deviceScaleFactor: 1, mobile: false });
+    await sleep(350);
+    await check(320);
+  },
+
+  async 'the zoom bar: two shortened bottom bars keep the cat overflow horizontal'(p) {
+    await p.waitForPanels();
+    const bar = '.bar.zoom', more = bar + ' .more-pop:not(.gone)';
+    await p.dragEdge('.topbar', 'left', 100, 720);
+    for (const q of ['.topbar', bar]) await p.dragEdge(q, 'right', 115 - (await p.rect(q)).w, 0);
+    await p.dragEdge(bar, 'left', 1076 - (await p.rect(bar)).l, 0);
+    await p.dragEdge('.topbar', 'left', 944 - (await p.rect('.topbar')).l, 0);
+    expect((await p.rect('.topbar')).t, 'both on the bottom edge').toBe((await p.rect(bar)).t);
+    const open = async () => {
+      await p.click(await p.at(bar + ' .more-wrap > button'));
+      const row = await p.rect(more);
+      expect(row.h, 'one row even on the first opening').toBeNear((await p.rect(bar)).h, 1);
+      expect(row.r <= 1200 && row.l >= 0, 'within screen').toBe(true);
+    };
+    await open();
+    await p.click(await p.at(more + ' .avatar.me'));
+    await sleep(400);
+    await p.click(await p.at('.cat-corner'));
+    await p.waitForPanels();
+    await open();
+  },
+
+  async 'the zoom bar: the cat returns in the lower corner nearest the bar centre'(p) {
+    const bar = '.bar.zoom';
+    await p.waitForPanels();
+    const toggle = async left => {
+      const before = await p.rect(bar);
+      const icon = await p.rect(bar + ' .avatar.me img');
+      await p.click(await p.at(bar + ' .avatar.me'));
+      expect((await p.rect('.cat-corner img')).w, 'same cat size').toBe(icon.w);
+      const cat = await p.rect('.cat-corner');
+      expect(left ? cat.l : 1200 - cat.r, 'nearest corner').toBe(0);
+      expect(cat.b, 'on the bottom edge').toBe(await p.ev('innerHeight'));
+      await p.click(await p.at('.cat-corner'));
+      await p.waitForPanels();
+      expect((await p.rect(bar)).l, 'restores the bar in place').toBeNear(before.l, 1);
+    };
+    await toggle(false);
+    await p.ev("import('/src/ui/panels/size.ts').then(m => m.setPanelSize('l'))");
+    await sleep(350);
+    await p.dragEdge(bar, 'left', 90 - (await p.rect(bar)).l, 0);
+    await toggle(true);
   },
 
   async 'the zoom bar: its left end moves it, its right end shortens it'(p) {
@@ -242,6 +506,89 @@ export const checks = {
     await p.menu('Интерфейс', 'Пресеты', 'Проверка');
     await sleep(350);
     expect((await p.rect('.tools')).t, 'saved position restored').toBe(moved);
+  },
+
+  async 'drawing presets restore all pen and marker slots, zoom scaling and eraser after reload'(p) {
+    const run = body => p.ev(`(async () => {
+      const e = planx.editor;
+      const { panelPresets: presets } = await import('/src/ui/panels/presets.ts');
+      const { eraserStyle, setEraserStyle } = await import('/src/labs/eraseArea.ts');
+      ${body}
+    })()`);
+    const current = () => run(`return JSON.stringify([e.getUI().pens, eraserStyle()])`);
+    const a = await run(`
+      e.setPenStyle('pen', 0, { color: '#c5f5f3', size: 0.4, op: 0.25 });
+      e.setPenStyle('marker', 2, { color: 'pink', size: 36, op: 0.55 });
+      e.setDrawingSmoothing('pen', 0);
+      e.setDrawingSmoothing('marker', 85);
+      e.pickPen('marker', 2);
+      e.setDrawingScale(true);
+      setEraserStyle({ size: 63 });
+      return presets.requestSave('Ink A').id;
+    `);
+    const first = await current();
+    expect(await run(`setEraserStyle({ size: 18, whole: true }); return presets.state().activeId`), 'eraser change marks layout dirty').toBe(null);
+    const b = await run(`
+      e.setDrawingSmoothing('pen', 77);
+      e.pickPen('marker', 1);
+      e.pickPen('pen', 2);
+      e.setDrawingScale(false);
+      return presets.requestSave('Ink B').id;
+    `);
+    const second = await current();
+    expect(await run(`e.setPenStyle('pen', 1, { size: 3 }); return presets.state().activeId`), 'pen change marks layout dirty').toBe(null);
+    await run(`presets.apply('${a}')`);
+    expect(await current(), 'active board restores all slots and clears whole-line eraser').toBe(first);
+    await p.reload();
+    expect(await current(), 'restored after reload').toBe(first);
+    await run(`presets.apply('${b}')`);
+    expect(await current(), 'the other preset remains independent').toBe(second);
+    await run("presets.apply('basic')");
+    expect(await current(), 'layouts without drawing settings leave pens intact').toBe(second);
+  },
+
+  async 'update current preset only appears for an edited personal preset'(p) {
+    await p.waitForPanels();
+    const menu = ['Интерфейс', 'Пресеты'];
+    const check = async visible => {
+      await p.submenu(...menu);
+      const rows = await p.ev(`[...document.querySelectorAll('.check-menu[aria-label="Пресеты"] .menu-row')].map(b => b.textContent.trim())`);
+      expect(rows.includes('Обновить текущий'), 'update visibility').toBe(visible);
+      if (visible) {
+        expect(rows.slice(-2).join(), 'update above reset').toBe('Обновить текущий,Полный сброс');
+        expect(await p.ev("document.querySelector('.preset-menu-item [aria-checked=true]')?.textContent"), 'target preset').toBe('Личный');
+      }
+    };
+    const size = async label => {
+      await p.menu('Интерфейс', 'Размер панелей', label);
+      await sleep(300);
+    };
+    await p.menu(...menu, 'Компактный');
+    await size('Средний');
+    await check(false);
+    await p.menu(...menu, 'Сохранить пресет');
+    await p.cdp('Input.insertText', { text:'Личный' });
+    await p.click(await p.at('.confirm .btn.primary'));
+    await check(false);
+    await size('Маленький');
+    await check(true);
+    await size('Средний');
+    await check(false);
+    await p.escape();
+    await p.ev("planx.editor.setDrawingScale(true)");
+    await check(true);
+    await p.menu(...menu, 'Обновить текущий');
+    await check(false);
+    await p.menu(...menu, 'Базовый');
+    await sleep(350);
+    await p.ev("planx.editor.setDrawingScale(false)");
+    await check(false);
+    await p.menu(...menu, 'Личный');
+    await p.reload();
+    await p.waitForPanels();
+    expect(await p.ev('planx.editor.pens.scaleWithZoom'), 'updated drawing setting').toBe(true);
+    expect(await p.ev('document.documentElement.dataset.size'), 'other settings preserved').toBe('m');
+    await check(false);
   },
 
   async 'a saved preset restores settings switches and keeps its check clear of delete'(p) {

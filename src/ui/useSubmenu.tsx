@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEscape } from './useEscape';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { device } from '../device';
 import { PanelIcon } from './PanelIcon';
 
@@ -6,6 +7,7 @@ import { PanelIcon } from './PanelIcon';
 export function useSubmenu() {
   const phone = device.kind === 'phone';
   const [sub, setSub] = useState<string | null>(null);
+  useEscape(!!sub, () => setSub(null));
   const parent = useRef<{ menu: HTMLElement; button: HTMLButtonElement; scroll: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -18,6 +20,20 @@ export function useSubmenu() {
       parent.current = null;
     }
   }, [sub]);
+
+  // Attach only to the outer menu. All flyouts are descendants, including those
+  // positioned outside its bounds. Closing its first child removes the whole branch.
+  const closeTimer = useRef<number>();
+  const cancelClose = () => window.clearTimeout(closeTimer.current);
+  useLayoutEffect(() => cancelClose, []);
+  const rootEvents = phone ? {} : {
+    onPointerEnter: cancelClose,
+    onPointerLeave(event: PointerEvent) {
+      if (event.pointerType === 'touch' || !sub) return;
+      cancelClose();
+      closeTimer.current = window.setTimeout(() => setSub(null), 1000);
+    },
+  };
 
   const hover = (label: string | null) => { if (!phone) setSub(label); };
   const enter = (label: string, event: MouseEvent<HTMLButtonElement>) => {
@@ -40,5 +56,5 @@ export function useSubmenu() {
     </div>
   ) : children;
 
-  return { sub, hover, enter, page };
+  return { sub, hover, enter, page, rootEvents };
 }

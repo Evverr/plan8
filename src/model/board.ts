@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { linkShape, pathAt } from '../canvas/geometry';
 import type { Item, Link, LinkStyle, Side } from './types';
 import { OVERRIDES, type SyncOps } from './components';
 import { branchColor, branchEdges } from './mind';
@@ -10,7 +11,7 @@ export const LOCAL = { local: true };
 const SYNC = { sync: true };
 
 type YItem = Y.Map<unknown>;
-type MindSettings = Pick<Item, 'mw' | 'mrd' | 'mns' | 'mnb' | 'hideMindOutline' | 'hideMindColors'>;
+type MindSettings = Pick<Item, 'mw' | 'mrd' | 'mns' | 'mnb' | 'hideMindColors'>;
 
 // Snapshot the switches only. Explicit false values override the factory defaults
 // even when the corresponding flag was removed from the edited map.
@@ -18,11 +19,11 @@ function mindSettings(it: MindSettings): MindSettings {
   return {
     mw: Array.isArray(it.mw) ? it.mw.filter(w => ['right', 'left', 'up', 'down'].includes(w)) : ['right'],
     mrd: !!it.mrd, mns: !!it.mns, mnb: !!it.mnb,
-    hideMindOutline: it.hideMindOutline !== false, hideMindColors: it.hideMindColors !== false,
+    hideMindColors: it.hideMindColors !== false,
   };
 }
 
-const LINK_FIELDS = ['style', 'fromSide', 'toSide', 'color', 'lo', 'dash', 'heads', 'via', 'fromAt', 'toAt', 'lw', 'mind', 'mindStart'] as const;
+const LINK_FIELDS = ['style', 'fromSide', 'toSide', 'color', 'lo', 'dash', 'heads', 'startTip', 'endTip', 'tipScale', 'inserts', 'via', 'fromAt', 'toAt', 'lw', 'mind', 'mindStart', 'born', 'noGaps'] as const;
 
 function linkRecord(link: Link): YItem {
   const m = new Y.Map<unknown>();
@@ -48,6 +49,7 @@ export class Board {
   readonly undoManager: Y.UndoManager;
 
   private itemCache: Item[] | null = null;
+  private lastLineTime = 0;
   private itemIndex = new Map<string, Item>();
   private linkCache: Link[] | null = null;
   private mindEdges: Map<string, number> | null = null;
@@ -104,11 +106,36 @@ export class Board {
       this.itemIndex.clear();
       this.items.forEach((m, id) => {
         const it = { ...(m.toJSON() as Omit<Item, 'id'>), id } as Item;
+        // Early lists had a fixed blue stripe and stored sc: 'none' for the outer box.
+        if (it.todo && it.sw == null && it.sc === 'none') it.sc = '#73d3ff';
         out.push(it);
         this.itemIndex.set(id, it);
       });
       out.sort((a, b) => a.z - b.z || (a.id < b.id ? -1 : 1));
       this.itemCache = out;
+      // Resolve attached items in the read snapshot. Moving an endpoint or a bend needs no extra
+      // document writes or undo entries. Resolve attached endpoints before dependent routes.
+      if (out.some(it => it.joint)) {
+        const owners = new Map<string, Link>();
+        for (const l of this.linkList()) for (const a of l.inserts ?? []) owners.set(a.id, l);
+        const done = new Set<string>();
+        const place = (link?: Link) => {
+          if (!link || done.has(link.id)) return;
+          done.add(link.id);
+          place(owners.get(link.from));
+          place(owners.get(link.to));
+          const shape = linkShape(this.withMindEdge(link), id => this.itemIndex.get(id));
+          if (!shape) return;
+          for (const { id, t } of link.inserts ?? []) {
+            const it = this.itemIndex.get(id);
+            if (!it?.joint) continue;
+            const { p } = pathAt(shape.pts, t);
+            it.x = p.x - it.w / 2;
+            it.y = p.y - it.h / 2;
+          }
+        };
+        owners.forEach(place);
+      }
     }
     return this.itemCache;
   }
@@ -119,6 +146,7 @@ export class Board {
   }
 
   linkList(): Link[] {
+    if (!this.itemCache) this.list();
     if (!this.linkCache) {
       const out: Link[] = [];
       this.links.forEach((m, id) => {
@@ -160,13 +188,18 @@ export class Board {
     return { ...link, mindEdge: this.mindEdges.get(link.to) };
   }
 
+  private detachInsert(id: string): void {
+    const it = this.get(id);
+    if (it) this.update(id, { x: it.x, y: it.y, joint: undefined, lineLabel: undefined });
+  }
+
   /** Restoring the default branch leaves its topics and any inserted objects on the board. */
   resetMindLink(child: string): void {
     const parts = this.linkList().filter((l) => l.mind === child), joints = mindJoints(parts, new Set([child]));
     this.transact(() => {
       this.links.forEach((m, id) => { if (m.get('mind') === child) this.links.delete(id); });
       for (const id of joints) {
-        if (!this.linkList().some((l) => l.mind !== child && (l.from === id || l.to === id))) this.update(id, { joint: undefined, lineLabel: undefined });
+        if (!this.linkList().some((l) => l.mind !== child && (l.from === id || l.to === id))) this.detachInsert(id);
       }
     });
   }
@@ -224,6 +257,12 @@ export class Board {
     return l.length ? l[0].z : 0;
   }
 
+  // Several lines can be pasted together in the same millisecond.
+  private lineTime(): number {
+    this.lastLineTime = Math.max(Date.now(), this.lastLineTime + 1);
+    return this.lastLineTime;
+  }
+
   add(item: Item): void {
     this.transact(() => {
       // Its usual name told apart from the others of its kind already here (a copy's too): the next number.
@@ -236,6 +275,7 @@ export class Board {
         top = Math.max(top, n);
       });
       if (taken) item = { ...item, nm: top + 1 };
+      if (item.type === 'ink' && item.sharp && item.born == null) item = { ...item, born: this.lineTime() };
       const m = new Y.Map<unknown>();
       for (const [k, v] of Object.entries(item)) if (k !== 'id' && v !== undefined) m.set(k, v);
       this.items.set(item.id, m);
@@ -262,6 +302,7 @@ export class Board {
   update(id: string, patch: Partial<Item>): void {
     const m = this.items.get(id);
     if (!m) return;
+    if ('sc' in patch && m.has('todo') && !m.has('sw')) patch = { sw: 2, ...patch };
     // A direct colour change restores the usual link between node and branch.
     if (m.has('mindBranchInk') && !('mindBranchInk' in patch) && ('sc' in patch || 'fc' in patch || 'color' in patch))
       patch = { ...patch, mindBranchInk: undefined };
@@ -284,12 +325,12 @@ export class Board {
    * moment ago, as part of its undo step (so undoing it brings back what that took from the instances,
    * their copies as they were); after anyone else's, or an undo, outside the undo history.
    */
-  sync(ops: SyncOps): void {
+  sync(batch: SyncOps | SyncOps[]): void {
     const um = this.undoManager as unknown as { lastChange: number };
     const along = um.lastChange > 0 && Date.now() - this.lastLocal < 250;
     const was = this.undoManager.captureTimeout;
     if (along) this.undoManager.captureTimeout = Number.MAX_SAFE_INTEGER;
-    this.doc.transact(() => {
+    const apply = (ops: SyncOps) => {
       for (const it of ops.add) {
         const m = new Y.Map<unknown>();
         for (const [k, v] of Object.entries(it)) if (k !== 'id' && v !== undefined) m.set(k, v);
@@ -297,22 +338,38 @@ export class Board {
       }
       ops.change.forEach((p, id) => {
         const m = this.items.get(id);
-        if (m) for (const [k, v] of Object.entries(p)) if (k !== 'id') { if (v === undefined) m.delete(k); else m.set(k, v); }
+        if (m) for (const [k, v] of Object.entries(p)) if (k !== 'id' && m.get(k) !== v) {
+          if (v === undefined) m.delete(k); else m.set(k, v);
+        }
       });
       ops.remove.forEach((id) => this.items.delete(id));
       for (const l of ops.addLinks) {
-        const { id, from, to, fromSide, toSide, style } = l;
-        this.links.set(id, linkRecord(l.mind ? l : { id, from, to, fromSide, toSide, style }));
+        const { id, from, to, fromSide, toSide, style, born, noGaps, heads, startTip, endTip, tipScale, inserts } = l;
+        this.links.set(id, linkRecord(l.mind ? l : { id, from, to, fromSide, toSide, style, born, noGaps, heads, startTip, endTip, tipScale, inserts }));
       }
       ops.removeLinks.forEach((id) => this.links.delete(id));
-    }, along ? LOCAL : SYNC);
-    this.undoManager.captureTimeout = was;
+    };
+    try {
+      this.doc.transact(() => {
+        if (Array.isArray(batch)) batch.forEach(apply);
+        else apply(batch);
+      }, along ? LOCAL : SYNC);
+    } finally { this.undoManager.captureTimeout = was; }
   }
 
   /** Removes items and links by id, plus any link left without an end. */
   remove(ids: Iterable<string>): void {
     const gone = new Set(ids);
     this.transact(() => {
+      for (const l of this.linkList()) {
+        if (!l.inserts?.length) continue;
+        const remaining = l.inserts.filter(a => !gone.has(a.id));
+        if (gone.has(l.id) || gone.has(l.from) || gone.has(l.to) || (l.mind && gone.has(l.mind))) {
+          for (const a of remaining) this.detachInsert(a.id);
+        } else if (remaining.length !== l.inserts.length) {
+          this.updateLink(l.id, { inserts: remaining.length ? remaining : undefined });
+        }
+      }
       gone.forEach((id) => {
         this.items.delete(id);
         this.links.delete(id);
@@ -327,6 +384,7 @@ export class Board {
 
   addLink(link: Link): void {
     if (link.mindVirtual) return;
+    if (!link.mind && link.born == null) link = { ...link, born: this.lineTime() };
     this.transact(() => this.links.set(link.id, linkRecord(link)));
   }
 
@@ -369,7 +427,7 @@ export class Board {
 
   /** Changes how a link looks: its colour, opacity, dashes, arrowheads (an undefined field goes back
    *  to the usual). */
-  updateLink(id: string, patch: Pick<Link, 'color' | 'lo' | 'dash' | 'heads' | 'via' | 'fromSide' | 'toSide' | 'lw'>): void {
+  updateLink(id: string, patch: Pick<Link, 'color' | 'lo' | 'dash' | 'heads' | 'startTip' | 'endTip' | 'tipScale' | 'inserts' | 'via' | 'fromSide' | 'toSide' | 'lw' | 'noGaps'>): void {
     this.transact(() => {
       const m = this.editableLink(id);
       if (!m) return;

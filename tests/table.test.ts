@@ -14,10 +14,20 @@ describe('table', () => {
 
   it('grabs the line after a column or row, outer ones included', () => {
     const t = table();
-    expect(lineAt(t, { x: 121, y: 60 }, 4)).toEqual({ axis: 'col', index: 0 });
-    expect(lineAt(t, { x: 359, y: 60 }, 4)).toEqual({ axis: 'col', index: 2 });
-    expect(lineAt(t, { x: 60, y: 80 }, 4)).toEqual({ axis: 'row', index: 1 });
-    expect(lineAt(t, { x: 60, y: 60 }, 4)).toBeNull();
+    expect(lineAt(t, { x: 121, y: 60 }, 4, 1)).toEqual({ axis: 'col', index: 0 });
+    expect(lineAt(t, { x: 359, y: 60 }, 4, 1)).toEqual({ axis: 'col', index: 2 });
+    expect(lineAt(t, { x: 60, y: 80 }, 4, 1)).toEqual({ axis: 'row', index: 1 });
+    expect(lineAt(t, { x: 60, y: 60 }, 4, 1)).toBeNull();
+  });
+
+  it('allows all lines when one cell reaches both screen size thresholds', () => {
+    const t = table({ cols: [150, 400, 170], rows: [100, 90, 200], w: 720, h: 390 });
+    const at = { x: 150, y: 50 };
+    expect(lineAt(t, at, 5, 0.1)).toEqual({ axis: 'col', index: 0 });
+    expect(lineAt(t, { x: 40, y: 100 }, 5, 0.1)).toEqual({ axis: 'row', index: 0 });
+    expect(lineAt({ ...t, cols: [150, 399, 170], w: 719 }, at, 5, 0.1)).toBeNull();
+    expect(lineAt({ ...t, rows: [100, 90, 199], h: 389 }, at, 5, 0.1)).toBeNull();
+    expect(lineAt(table(), { x: 120, y: 60 }, 10, 0.5)).toEqual({ axis: 'col', index: 0 });
   });
 
   it('keeps the size in step with the columns and rows', () => {

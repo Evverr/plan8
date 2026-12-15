@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PENS } from '../src/editor/tools';
 import { ADVANCED_PRESET, BASIC_PRESET, type PanelSnapshot, type RailLayout } from '../src/ui/panels/presetModel';
 import { createPanelRuntime, type PanelStateAdapters } from '../src/ui/panels/panelState';
 import type { ChangeOptions } from '../src/ui/panels/signals';
@@ -19,6 +20,8 @@ class FakeAdapters implements PanelStateAdapters {
   setDocked = (value: boolean, options?: ChangeOptions) => { this.value.docked = value; this.changed(options); };
   rightPanel = () => this.value.rightPanel;
   setRightPanel = (value: boolean, options?: ChangeOptions) => { this.value.rightPanel = value; this.changed(options); };
+  drawing = () => this.value.drawing;
+  setDrawing = (value: PanelSnapshot['drawing'], options: ChangeOptions) => { this.value.drawing = value; this.changed(options); };
   settings = () => this.value.settings;
   setSettings = (values: Record<string, boolean>, options: ChangeOptions) => { this.value.settings = { ...values }; this.changed(options); };
   numbers = () => ({ ...this.value.numbers });
@@ -56,6 +59,18 @@ describe('panel runtime', () => {
     runtime.apply(next);
 
     expect(runtime.capture()).toEqual(next);
+    expect(manual).not.toHaveBeenCalled();
+  });
+
+  it('applies drawing settings silently and leaves them intact for layouts without them', () => {
+    const runtime = createPanelRuntime(new FakeAdapters(ADVANCED_PRESET.snapshot));
+    const manual = vi.fn();
+    runtime.subscribeManualChange(manual);
+    const drawing = { pens: DEFAULT_PENS, eraser: { size: 64, whole: true } };
+    runtime.apply({ ...BASIC_PRESET.snapshot, drawing });
+    expect(runtime.capture().drawing).toEqual(drawing);
+    runtime.apply(ADVANCED_PRESET.snapshot);
+    expect(runtime.capture().drawing).toEqual(drawing);
     expect(manual).not.toHaveBeenCalled();
   });
 

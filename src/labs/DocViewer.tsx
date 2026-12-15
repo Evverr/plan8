@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import { saveFile } from '../files';
@@ -7,6 +8,7 @@ import { docBlob, onOpenDoc, renderDoc } from './docx';
  *  the board; its pages fit the screen's width (an iPad's too). Esc or the cross closes it. */
 export function DocViewer({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState<{ id: string; name: string; src: string } | null>(null);
+  useEscape(!!open, () => setOpen(null));
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const pages = useRef<HTMLDivElement>(null);
 
@@ -18,7 +20,7 @@ export function DocViewer({ editor }: { editor: Editor }) {
   useEffect(() => {
     if (!open) return;
     // Keys are its own while it's open (Delete mustn't take the page off the board under it).
-    const key = (e: KeyboardEvent) => { e.stopImmediatePropagation(); if (e.key === 'Escape') setOpen(null); };
+    const key = (e: KeyboardEvent) => e.stopImmediatePropagation();
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [open]);

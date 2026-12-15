@@ -1,4 +1,6 @@
-import {tidyBranches} from '../model/mind';
+import {taskSpan} from './structures';
+import {descendants,mindRoot,tidyBranches} from '../model/mind';
+import {moveMindInserts} from '../labs/linkJoint';
 import {mindSize} from '../canvas/text';
 import {Board} from '../model/board';
 import {DEFAULTS,FILLS,kanbanLane,uid,type Item} from '../model/types';
@@ -58,6 +60,47 @@ export function appendCards(b:Board,f:Item,column:unknown,tasks:unknown[]) {
   return ids;
 }
 
+// Measure the completed tree before laying it out. Resizing around centres
+// preserves the side of each branch even for long labels.
+function layoutMap(b:Board,root:Item,items:Item[],locked:ReadonlySet<string>=new Set()){
+  const measured=items.map(i=>{
+    if(typeof document==='undefined'||locked.has(i.id)) return i;
+    const {w,h}=mindSize(i);
+    return {...i,w,h,x:Math.round(i.x+(i.w-w)/2),y:Math.round(i.y+(i.h-h)/2)};
+  });
+  const moves=tidyBranches(root.id,measured);
+  for(const item of measured){
+    const old=b.get(item.id)!;
+    if(locked.has(item.id)){moves.delete(item.id);continue;}
+    const {x,y}=moves.get(item.id)??item;
+    if(x!==old.x||y!==old.y) moves.set(item.id,{x,y});
+    if(item.w!==old.w||item.h!==old.h) b.update(item.id,{w:item.w,h:item.h});
+  }
+  moveMindInserts({board:b},moves);
+  for(const [id,pos] of moves) if(!locked.has(id)) b.update(id,pos);
+  if(root.mhand&&!locked.has(root.id)) b.update(root.id,{mhand:undefined});
+}
+
+// Called once after the complete AI edit, also when a removed branch
+// is no longer present in the draft. Do not touch other maps.
+export function tidyEditedMaps(b:Board,before:Board,changed:ReadonlySet<string>,locked:ReadonlySet<string>){
+  const roots=new Set<string>();
+  for(const id of changed){
+    const from=b.get(id)?b:before;
+    const item=from.get(id);
+    if(item?.type!=='mind'||item.host) continue;
+    const root=mindRoot(item,key=>from.get(key));
+    if(before.get(root.id)&&b.get(root.id)?.type==='mind') roots.add(root.id);
+  }
+  if(!roots.size) return;
+  const all=b.list();
+  for(const id of roots){
+    const root=b.get(id)!;
+    const members=descendants([id],all).map(key=>b.get(key)!);
+    layoutMap(b,root,[root,...members],locked);
+  }
+}
+
 // Build each section independently so native mind layout cannot move an existing branch.
 function section(raw:unknown):Item[] {
   const b=new Board();
@@ -88,16 +131,7 @@ function section(raw:unknown):Item[] {
         }
         const result=answer({id:1,method:'tools/call',params:{name:'add_mind_nodes',arguments:{board:'local',nodes}}},(_,fn)=>fn(b));
         valid(result && b.list().length===nodes.length);
-        // Measure with the canvas font before using the same layout as the toolbar.
-        // Preserve centres so measuring a long label cannot flip its branch.
-        const measured=b.list().map(i=>{
-          if(typeof document==='undefined') return i;
-          const {w,h}=mindSize(i);
-          return {...i,w,h,x:Math.round(i.x+(i.w-w)/2),y:Math.round(i.y+(i.h-h)/2)};
-        });
-        const root=measured.find(i=>!i.parent)!;
-        const positions=tidyBranches(root.id,measured);
-        for(const {id,x,y,w,h} of measured) b.update(id,{x,y,w,h,...positions.get(id)});
+        layoutMap(b,b.list().find(i=>!i.parent)!,b.list());
         break;
       }
       case 'table': {
@@ -111,7 +145,7 @@ function section(raw:unknown):Item[] {
         const cols=rows[0].map((_,i)=>Math.max(132,Math.min(320,24+9*Math.max(...rows.map(r=>r[i].length)))));
         const heights=rows.map(r=>Math.max(44,...r.map((s,i)=>20+21*sum(s.split('\n').map(line=>Math.max(1,Math.ceil(line.length*9/(cols[i]-24))))))));
         const t=add('table',{...tableLook(cols.length),cols,rows:heights,cells:rows.flat(),w:sum(cols),h:sum(heights)});
-        title(t,heading,'table','blue');
+        title(t,heading,'none','ink');
         break;
       }
       case 'document': {
@@ -138,15 +172,15 @@ function section(raw:unknown):Item[] {
         break;
       }
       case 'timeline': {
-        const a=record(raw,'kind title start tasks');
+        const a=record(raw,'kind title start tasks'),start=date(a.start);
         const tasks=array(a.tasks??[],0,38).map(v=>{
-          const t=record(v,'text day days color');
-          return {text:label(t.text),day:integer(t.day,0,730),days:integer(t.days,1,365),color:color(t.color,'blue')};
+          const t=record(v,'text day days start finish color');
+          return {text:label(t.text),...taskSpan(start,t),color:color(t.color,'blue')};
         });
         const end=Math.max(0,...tasks.map(t=>t.day+t.days));
         const ts=Math.min(6,...tasks.map(t=>t.days>=10?1:t.days>=5?2:t.days>=3?4:6));
         const step=DAY*ts;
-        const f=add('frame',{color:undefined,sc:undefined,so:undefined,tl:date(a.start),ts,text:heading,w:2*TL_PAD+step*Math.max(7,end+1),members:[]});
+        const f=add('frame',{color:undefined,sc:undefined,so:undefined,tl:start,ts,text:heading,w:2*TL_PAD+step*Math.max(7,end+1),members:[]});
         let y=66;
         const members=tasks.map(t=>{
           const card=add('task',{text:t.text,color:t.color,x:TL_PAD+t.day*step,y,w:t.days*step});

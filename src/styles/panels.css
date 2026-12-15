@@ -32,10 +32,20 @@
 .topbar { --gap: var(--s8); }
 .tfmt { --gap: var(--s14); --bar-h: var(--panel-h); }
 .draw-panel { --gap: var(--s18); }
-.shape-choices { display: flex; flex-direction: column; align-items: center; gap: inherit;
-  max-height: calc(100dvh - 16px - 2 * var(--s21) - var(--e34) - var(--gap));
-  overflow-y: auto; scrollbar-width: none; width: var(--e62); }
+.draw-panel.shape-panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+/* Include both end buttons' highlights and hit areas in the scrollport.
+   Borrow the space from the rail padding so the icons keep their positions. */
+.shape-choices {
+  --edge: calc(var(--gap) / 2);
+  display: flex; flex-direction: column; align-items: center; gap: inherit;
+  width: var(--e62); min-height: 0; padding-block: var(--edge); margin-block: calc(-1 * var(--edge));
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; touch-action: pan-y;
+}
+:root[data-customize] .shape-choices { touch-action: none; }
+.shape-choices::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .shape-choices > * { flex: none; }
+.draw-panel > :is([data-shape-settings], button[data-draw-settings]) > .pi { scale: .88; }
+.draw-panel > :is([data-shape-settings], button[data-draw-settings]):not(.on) > .pi { background-color: var(--icon-faint); }
 .tb, .zpct, .bar .sw:not(.custom) { position: relative; }
 .bar .ib::after, .bar .tb::after, .bar .zpct::after, .bar .sw:not(.custom)::after,
 .tfmt .sort-wrap > .fb::after, .tfmt .tf-drop > .fb::after, .tfmt .tf-drop > .fpick::after {

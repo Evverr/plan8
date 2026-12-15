@@ -1,18 +1,19 @@
 import { cardEndpoint } from './cardLinks';
 import { hasGrips, penGripAt, straightEdgeAt } from '../labs/paths';
 import type { Item, Link, Side } from '../model/types';
-import { DEFAULTS, EDITABLE, ROTATABLE, textPad, textPadB, textPadR, textPadY } from '../model/types';
+import { DEFAULTS, EDITABLE, ROTATABLE, textInsets } from '../model/types';
 import { fontOf, textBlockHeight, withList } from '../canvas/text';
 import { taskPartAt } from '../canvas/task';
 import type { Point } from '../canvas/geometry';
-import { nearTab, sameAims, tabAims, tabAnchor, tabAt, tabsFor } from '../labs/sideTabs';
-import { smartFrame, smartSelectionFrame, coveredAt, hitItem, hugsContents, linkBox, hitLink, instanceBounds, linkHandles, linkMiddleHandleHit, linkShape, onAudioButton, pointInRect, sidePoint, SIDES, toLocal } from '../canvas/geometry';
+import { nearTab, onOpenEdge, sameAims, tabAims, tabAnchor, tabAt, tabsFor } from '../labs/sideTabs';
+import { smartFrame, smartSelectionFrame, coveredAt, hitItem, hugsContents, linkBox, instanceBounds, linkHandles, linkMiddleHandleHit, linkShape, onAudioButton, pointInRect, sidePoint, SIDES, toLocal } from '../canvas/geometry';
 import { DOT_GAP, dotGap, HANDLE, smartHandleOffset, smartRotateOffset, linkRectAt } from '../canvas/renderer';
 import { instanceGlyph, instancePlus } from '../model/components';
 import { taskButtonAt } from './tasks';
 import { onCodeCopy, onCodeText } from '../labs/codeBlock';
 import { headerPartAt } from '../labs/header';
 import { onFormButton } from '../labs/formObject';
+import { todoHot, todoView } from '../labs/todo';
 import { pollHot } from '../labs/poll';
 import { kanbanHot } from '../labs/kanban';
 import { docBoxAt, pagerHot } from '../labs/docPage';
@@ -28,7 +29,7 @@ import { dotsOn, relatedAt } from '../labs/linkTool';
 import { linkPartAt } from '../labs/textLink';
 import { boardTip, linkTip } from '../labs/itemLink';
 import { lockAt, pillAt, reactionNames } from '../labs/overlays';
-import { zoomShows, zoomSize } from '../labs/zoomFade';
+import { zoomShows } from '../labs/zoomFade';
 
 /** How far outside a corner (in screen pixels) the pointer turns the item. */
 const ROTATE_ZONE = 18;
@@ -68,7 +69,7 @@ export const onBottomLeft = (ed: Editor, it: Item, w: Point): boolean => onTopLe
  *  instance by its contents. */
 export function sideAt(ed: Editor, it: Item, w: Point): 'w' | 'h' | 'l' | 't' | null {
   it = smartFrame(it);
-  if (it.fold || it.host || ed.editingId || ['mind', 'icon', 'emoji', 'ink', 'audio', 'image'].includes(it.type)) return null;
+  if (it.fold || it.host || ed.editingId || ['mind', 'formula', 'icon', 'emoji', 'ink', 'audio', 'image'].includes(it.type)) return null;
   // Near a ball on the frame («Полукруги на рамке»), it's the ball's, not the side's.
   // (Not a timeline's with Cmd held, «Масштаб таймлайна»: none then.)
   if (tabsFor(it, ed.editingId, ed.cam.z) && !ed.scalesTimeline(it) && nearTab(ed, it, w)) return null;
@@ -95,7 +96,7 @@ export function linkHandleAt(ed: Editor, w: Point): { id: string; node?: number;
   if (ed.selection.size !== 1) return null;
   const link = ed.selectedLinks()[0], shape = link && linkShape(link, (id) => ed.board.get(id));
   if (!link || !shape) return null;
-  const { nodes, middles } = linkHandles(link, shape), r = ed.reach(7);
+  const { nodes, middles } = linkHandles(link, shape, ed.cam.z), r = ed.reach(7);
   const node = nodes.findIndex((n) => Math.hypot(w.x - n.x, w.y - n.y) <= r);
   if (node >= 0) return { id: link.id, node };
   const mid = middles.find((m) => linkMiddleHandleHit(link, shape, m, ed.cam.z, w, r));
@@ -200,13 +201,17 @@ export function onInstanceGlyph(ed: Editor, it: Item, w: Point): boolean {
 
 /** Whether the point is on a component's tick for an instance of it. */
 export function onInstancePlus(ed: Editor, it: Item, w: Point): boolean {
-  if (!it.comp || it.stowed || !zoomShows('comp', ed.cam.z, ed.selection.has(it.id))) return false;
-  const p = instancePlus(linkBox(it), ed.cam.z / zoomSize('comp', ed.cam.z, ed.selection.has(it.id)));
+  if (!it.comp || it.stowed || !zoomShows('comp', ed.cam.z, !!it.standsIn || ed.selection.has(it.id))) return false;
+  const p = instancePlus(linkBox(it), ed.cam.z);
   return Math.hypot(w.x - p.x, w.y - p.y) <= Math.max(p.r * 1.3, ed.reach(0));
 }
 
 /** The component in sight whose tick is under the point, picked or not. */
-export const tickAt = (ed: Editor, w: Point): Item | null => ed.shown().find((it) => onInstancePlus(ed, it, w)) ?? null;
+export function tickAt(ed: Editor, w: Point): Item | null {
+  const shown = ed.shown(), active = ed.compHere && ed.board.get(ed.compHere);
+  if (active && onInstancePlus(ed, active, w) && shown.includes(active)) return active;
+  return shown.find(it => onInstancePlus(ed, it, w)) ?? null;
+}
 
 /** Whether a press is off the component being changed here: not on it, on what it holds or on the controls there. */
 export function offComponent(ed: Editor, w: Point, hit: Item | null): boolean {
@@ -250,6 +255,7 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
 /** The same, for any item (with the line tool, every item has its dots). */
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
   it = smartFrame(it.inst ? linkBox(it) : it);
+  if (ed.linkDots === it.id && ed.hotDot && onOpenEdge(it, ed.hotDot, w, ed.cam.z)) return ed.hotDot;
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
   for (const side of SIDES) {
     const p = sidePoint(it, side, dotGap(it, side) / ed.cam.z, tabAnchor(it, side));
@@ -275,7 +281,7 @@ function lineToolHover(ed: Editor, w: Point): void {
  *  relatedAt); the rest as ever. */
 function relatedHover(ed: Editor, w: Point): void {
   const it = hitItem(ed.shown(), w, ed.cam.z), host = it?.host ? ed.board.get(it.host) ?? it : it;
-  const link = it && it.type !== 'frame' ? null : hitLink(ed.shownLinks(), (id) => ed.board.get(id), w, ed.cam.z);
+  const link = ed.linkAt(w, it);
   const r = relatedAt(ed.shownLinks(), link ? null : host ?? null, link);
   const key = r ? [...r.links].join() : '';
   if (key !== (ed.related ? [...ed.related.links].join() : '')) { ed.related = r; ed.requestRender(); }
@@ -288,7 +294,8 @@ export const frameButtonUnder = (ed: Editor, w: Point) => frameButtonAt(ed.shown
  *  little of its box, and whatever's on it would be taken in its place. Not frames, which hold others. */
 /** Whether a point on a mind map node is on its text (inside its padding): a click there types in it. */
 export const onMindText = (it: Item, w: Point): boolean => {
-  const px = Math.min(textPad(it), 10), py = Math.min(textPadY(it), 10);
+  const pad = textInsets(it);
+  const px = Math.min(pad.left, 10), py = Math.min(pad.top, 10);
   return w.x > it.x + px && w.x < it.x + it.w - px && w.y > it.y + py && w.y < it.y + it.h - py;
 };
 
@@ -309,7 +316,8 @@ export function clickTypes(it: Item | null | undefined, w: Point): boolean {
   if (it.code) return !!it.text && onCodeText(it, w);
   if (!it.text?.trim() || it.rot) return false;
   // Its lines as laid out across it: down from its top, or in its middle.
-  const pad = textPad(it), padR = textPadR(it), padY = textPadY(it), padB = textPadB(it), width = it.w - pad - padR;
+  const { left: pad, right: padR, top: padY, bottom: padB } = textInsets(it);
+  const width = it.w - pad - padR;
   const th = Math.min(it.h - padY - padB, textBlockHeight(withList(it.text, it.ls), width, it.fs ?? DEFAULTS[it.type].fs ?? 16, fontOf(it)));
   const top = it.va === 'top' ? it.y + padY : it.va === 'bottom' ? it.y + it.h - padB - th : it.y + padY + (it.h - padY - padB - th) / 2;
   return w.x >= it.x + pad && w.x <= it.x + it.w - padR && w.y >= top && w.y <= top + th;
@@ -435,7 +443,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   ed.setHotLine(ed.lineRest?.lit ? line : null);
   // A link the pointer is on (where no item is over it, as a press would find it) is faintly lit.
   const under = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
-  const link = under && under.type !== 'frame' ? null : hitLink(ed.shownLinks(), (id) => ed.board.get(id), w, ed.cam.z);
+  const link = ed.linkAt(w, under);
   if ((link?.id ?? null) !== ed.hotLink) { ed.hotLink = link?.id ?? null; ed.requestRender(); }
   // A pad of stickers' holder, under the pointer off its top sticker: its line darker, for what a press
   // takes there is the pad, not a sticker («Стопка стикеров», src/labs).
@@ -459,6 +467,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const hot = ringFirst ? `ring:${ring.id}:${ring.way}` : plus ? plusKey(plus) : tick ? `tick:${tick.id}` : glyph ?? (tp === 'arrow' || tp === 'more' || tp === 'menu' || tp === 'pin' ? `task:${over!.id}:${tp}` : typeof tp === 'object' && tp ? `task:${over!.id}:${tp.del ? 'del' : 'sub'}:${tp.sub}` : null)
     ?? (over?.code && ed.editingId !== over.id && onCodeCopy(over, w) ? `code:${over.id}` : null)
     ?? (over?.form && onFormButton(over, w) ? `form:${over.id}` : null)
+    ?? (over?.todo && labOn('todoList') && !isLocked(over) ? todoHot(todoView(ed, over), w) : null)
     ?? (over?.poll ? pollHot(over, w) : null)
     ?? kanbanHot(ed.board.list(), w, over)
     // (A folded frame's magnifier.)
@@ -468,8 +477,14 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ?? (labOn('docPage') ? pagerHot(ed.board.list(), w) : null)
     // (A checklist's box on a document's page, «Markdown в документе».)
     ?? (labOn('docPage') && ed.editingId !== over?.id ? ((b) => (b ? `box:${b.it.id}:${b.at}` : null))(docBoxAt(ed.board.list(), w)) : null);
-  if (hot !== ed.hotPlus) { ed.hotPlus = hot; ed.requestRender(); }
+  if (hot !== ed.hotPlus) {
+    const todo = hot?.startsWith('todo:') || ed.hotPlus?.startsWith('todo:');
+    ed.hotPlus = hot;
+    if (todo) ed.emit();
+    ed.requestRender();
+  }
   if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
+  else if (hot?.startsWith('todo:text:') || hot?.startsWith('todo:heading:')) cursor = 'default';
   else if ((hot && !/^kb:.*:head:\d+$/.test(hot)) || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
   else if (linkHandleAt(ed, w)) cursor = 'move';
   else if (tab) cursor = 'pointer';

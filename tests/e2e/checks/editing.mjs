@@ -9,6 +9,40 @@ const count = (p, type) => p.ev(`planx.board.list().filter((i) => i.type === '${
 const sticky = (p, dx = 0) => put(p, `const s = e.newItem('sticky', X + ${dx}, Y, { w: 160, h: 160 }); b.add(s); return s.id;`);
 
 export const checks = {
+  async 'Shift marquee toggles crossed mind nodes, links, grouped objects and comments'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async () => {
+      const {editor:e,board:b}=planx;
+      e.cam={x:0,y:0,z:1}; e.camChanged();
+      for (const [id,x,y,parent] of [['root',150,335],['a',420,245,'root'],['b',420,430,'root']])
+        b.add(e.newItem('mind',x,y,{id,parent,w:110,h:36,text:id}));
+      for (const [id,x,y] of [['first',710,255],['second',890,255],['last',700,460]])
+        b.add(e.newItem('rect',x,y,{id,w:80,h:60,gp:id==='last'?undefined:['group']}));
+      const m=await import('/src/labs/comments.ts');
+      m.addComment(b,{x:622,y:290},undefined,'Note','Tester');
+      e.setSelection([]);
+    })()`);
+    const state=()=>p.ev(`(() => {
+      const e=planx.editor;
+      return [e.selectedItems().map(i=>i.id).sort().join(),e.selectedLinks().map(l=>l.mind).sort().join(),e.selectedComments.size].join('|');
+    })()`);
+    const shift={modifiers:8,steps:7};
+    await p.drag([343,140],[575,490]);
+    expect(await state(),'initial selection').toBe('a,b|a,b|0');
+    await p.drag([365,132],[751,340],shift);
+    expect(await state(),'remove upper branch, add group and pin').toBe('b,first,second|b|1');
+    await p.drag([365,132],[751,340],shift);
+    expect(await state(),'same box restores previous set').toBe('a,b|a,b|0');
+    await p.drag([343,140],[575,490],shift);
+    expect(await state(),'remove every branch').toBe('||0');
+    await p.drag([660,405],[850,566]);
+    expect(await state(),'plain selection').toBe('last||0');
+    await p.drag([330,138],[375,499],shift);
+    expect(await state(),'only lines touched, preserve rectangle').toBe('last|a,b|0');
+    await p.drag([330,138],[375,499],shift);
+    expect(await state(),'only lines toggled off').toBe('last||0');
+  },
+
   async 'slash opens a temporary cursor reply without adding a board item'(p) {
     await p.mouse('mouseMoved', 430, 390);
     await p.key('/', 'Slash', 191);
@@ -348,6 +382,103 @@ export const checks = {
       expect(await hidden(), 'count unfolds').toBe(false);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  },
+
+  async 'recolouring a bundle of mind branches keeps a single shared stem'(p) {
+    await put(p, `
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      const node = (id, x, y, parent) => b.add(e.newItem('mind', x, y, { id, parent, w: 120, h: 40, text: id }));
+      node('root', 130, 360);
+      node('parent', 340, 360, 'root');
+      for (let i = 0; i < 5; i++) node('child' + i, 650, 180 + 90 * i, 'parent');
+    `);
+    await p.drag([520, 140], [590, 620]);
+    expect(await p.ev('planx.editor.selectedLinks().length'), 'five branches selected').toBe(5);
+    await p.click(await p.at('[aria-label="Цвет и стрелки линий"]'));
+    await p.click(await p.at('[aria-label="Цвет: orange"]'));
+    await p.click([900, 600]);
+    // Scan across the shared 16px stem, halfway between the node and the fork.
+    const rows = await p.ev(`(() => {
+      const e = planx.editor, c = e.canvas, k = c.width / c.clientWidth;
+      e.render();
+      const ctx = c.getContext('2d'), rows = [];
+      const node = planx.board.get('parent'), x = node.x + node.w + 8;
+      for (let dy = -20; dy <= 20; dy++) {
+        const y = node.y + node.h / 2 + dy;
+        const [r,,b] = ctx.getImageData(Math.floor(x * k), Math.floor(y * k), 1, 1).data;
+        if (r > b + 40) rows.push(dy);
+      }
+      return rows;
+    })()`);
+    expect(rows.length > 0, 'orange stem visible').toBe(true);
+    expect(rows.filter(dy => Math.abs(dy) > 2).join(), 'no stray strokes').toBe('');
+  },
+
+  async 'mind node palette: individual outlines and mixed region link controls'(p) {
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=planx.board;
+      e.cam={x:0,y:0,z:1};e.camChanged();
+      for(const [id,x,y,parent] of [['root',140,336],['a',378,238,'root'],['b',604,238,'a'],['c',604,405,'a'],['d',895,405,'c']])
+        b.add(e.newItem('mind',x,y,{id,parent,w:128,h:36,text:id}));
+      e.setSelection([]);
+    })()`);
+    const click=async q=>p.click(await p.at(q));
+    await p.ev("planx.board.update('root',{hideMindColors:false})");
+    const blueBranch=()=>p.ev(`(() => {
+      const canvas=document.querySelector('.board-canvas'),ctx=canvas.getContext('2d'),z=canvas.width/canvas.clientWidth;
+      const {data}=ctx.getImageData(535*z,200*z,35*z,115*z);
+      for(let i=0;i<data.length;i+=4) if(data[i]<155 && data[i+1]>data[i]+35 && data[i+2]>230) return true;
+      return false;
+    })()`);
+    const mixedBox=()=>p.drag([330,138],[775,482]);
+    const linesOnly=()=>p.drag([530,130],[565,481]);
+    await linesOnly();
+    expect(await blueBranch(),'branches alone highlighted').toBe(true);
+    await mixedBox();
+    await sleep(420);
+    const lines=()=>p.ev('planx.editor.selectedLinks().map(l=>l.mind).sort().join()');
+    expect(await lines(),'only crossed lines').toBe('a,b,c,d');
+    expect(await blueBranch(),'mixed selection keeps native line colours').toBe(false);
+    const inks=()=>p.ev('planx.editor.selectedLinks().map(l=>l.color).sort().join()');
+    const before=await inks();
+    await click('.bar.panel [aria-label="Цвет"]');
+    await click('.palette-pop [aria-label="Цвет red"]');
+    expect(await p.ev("['a','b','c'].every(id=>planx.board.get(id).fc==='red')"),'node colour changed').toBe(true);
+    expect(await inks(),'node fill does not paint captured lines').toBe(before);
+    await p.escape();
+    expect(await p.ev("planx.editor.selectedItems().map(i=>i.id).sort().join()"),'nodes selected too').toBe('a,b,c');
+    await click('.bar.panel [aria-label="Вид линий"]');
+    await click('.palette-pop [aria-label="Прямая линия"]');
+    expect(await p.ev("planx.editor.selectedLinks().every(l=>l.style==='straight')"),'selected lines editable').toBe(true);
+    await click('.palette-pop [aria-label="Параметры линий"]');
+    expect(await p.ev("!!document.querySelector('.params-title')"),'line parameters').toBe(true);
+    await click('.params-colors [aria-label="Цвет: green"]');
+    expect(await inks(),'line dialog edits just the captured lines').toBe('green,green,green,green');
+    expect(await p.ev("planx.board.get('b').fc"),'fill still red').toBe('red');
+    await p.escape();await p.escape();
+    await linesOnly();
+    expect(await blueBranch(),'edited lines alone highlighted').toBe(true);
+    await mixedBox();
+    expect(await blueBranch(),'edited lines in mixed selection retain colour').toBe(false);
+    await p.escape();
+    for(const mode of ['light','panels','dark']){
+      await p.ev("import('/src/labs/darkPanels.ts').then(m=>m.setDarkPanels("+(mode==='panels')+"))");
+      await p.ev("import('/src/labs/theme.ts').then(m=>m.setDarkTheme("+(mode==='dark')+"))");
+      await p.ev(`planx.board.update('root',{mnb:${mode==='dark'}});planx.editor.setSelection(['b','c'])`);
+      await sleep(450);
+      const colors=()=>p.ev("planx.editor.shownLinks().map(l=>l.color).join()");
+      const old=await colors();
+      await click('.bar.panel button[aria-label="Цвет"]');
+      await click('.paint-target button[aria-label="Обводка"]');
+      await click('.palette-pop [aria-label="Цвет обводки red"]');
+      const stroke=()=>p.ev("import('/src/model/mind.ts').then(m=>['root','a','b','c','d'].map(id=>m.displayedMindStroke(planx.board.get(id),k=>planx.board.get(k))).join())");
+      expect(await stroke(),mode+' only the two nodes').toBe('none,none,red,red,none');
+      expect(await colors(),'lines retain colours').toBe(old);
+      await click('.palette-pop [aria-label="Без обводки"]');
+      expect(await stroke(),'removed').toBe('none,none,none,none,none');
+      await p.escape();
     }
   },
 

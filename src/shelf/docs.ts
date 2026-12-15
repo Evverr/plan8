@@ -1,3 +1,4 @@
+import { offlineApp } from '../offline';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebsocketProvider } from 'y-websocket';
@@ -18,14 +19,19 @@ const within = (ready: Promise<unknown>, ms: number) => Promise.race([ready, new
 export async function renameBoard(id: string, title: string): Promise<void> {
   const doc = new Y.Doc();
   const local = new IndexeddbPersistence(`planx-${id}`, doc);
-  const remote = new WebsocketProvider(defaultServerUrl(), id, doc);
+  const remote = offlineApp ? null : new WebsocketProvider(defaultServerUrl(), id, doc);
   try {
+    if (!remote) {
+      await local.whenSynced;
+      new Board(doc).setTitle(title);
+      return;
+    }
     await within(Promise.all([local.whenSynced, new Promise((r) => remote.once('sync', r))]), 2500);
     new Board(doc).setTitle(title);
     // A moment for the change to be sent and stored.
     await new Promise((r) => setTimeout(r, 400));
   } finally {
-    remote.destroy();
+    remote?.destroy();
     await local.destroy();
     doc.destroy();
   }

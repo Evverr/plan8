@@ -6,7 +6,7 @@ import { remapLinks, setRun, type TextRun } from '../model/textLinks';
 import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
 import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
-import { cleanPaste, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
+import { cleanPaste, colorKey, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
 import { labOn } from './labs';
 import { placeMdTables } from './mdFull';
 
@@ -396,21 +396,54 @@ export function richCode(): boolean {
   return rewrite((text, rs, s, e) => (e > s ? { text, rs: setRun(rs, s, e, 'm', !(rs ?? []).some((r) => r.m && r.s < e && r.e > s)), s, e } : null));
 }
 
-/** Whether the caret (or what's picked) is in code. */
-function inCode(root: HTMLElement): boolean {
-  const n = getSelection()?.anchorNode, el = n?.nodeType === Node.TEXT_NODE ? n.parentElement : (n as Element | null);
-  return !!el && el !== root && root.contains(el) && (!!el.closest('[data-code]') || !!el.closest('span')?.style.fontFamily.includes('JetBrains Mono'));
-}
-
 /** What's on what's picked: bold, italic, underlined, struck through, code; the caret's paragraph's level,
  *  list, size, alignment and kind. */
-export function richState(): { b: boolean; i: boolean; u: boolean; x: boolean; m: boolean; h: number; l: string | undefined; z: number | undefined; a: string | undefined; k: string | undefined; d: number } | null {
+export function richState() {
   if (!active) return null;
   const q = (c: string) => { try { return document.queryCommandState(c); } catch { return false; } };
-  const p = pickedParagraphs()[0], h = Number(p?.dataset.h) || 0;
-  const anchor = getSelection()?.anchorNode;
-  const inline = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest<HTMLElement>('[data-inline-size]');
-  return { b: h ? false : q('bold'), i: q('italic'), u: q('underline'), x: q('strikeThrough'), m: inCode(active.el), h, l: p?.dataset.l, z: inline ? parseFloat(inline.style.fontSize) : Number(p?.dataset.z) || undefined, a: p?.dataset.a, k: p?.dataset.k, d: Number(p?.dataset.d) || 0 };
+  const root = active.el, paragraphs = pickedParagraphs(), p = paragraphs[0];
+  const sel = getSelection(), range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  const anchor = sel?.anchorNode;
+  const here = anchor instanceof Element ? anchor : anchor?.parentElement;
+  // Read the styled span itself, including when the selection starts at a paragraph boundary.
+  const selected = new Set<Element>();
+  if (range && !range.collapsed) for (const para of paragraphs) {
+    const walk = document.createTreeWalker(para, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!range.intersectsNode(t) || (t === range.startContainer && range.startOffset === t.textContent?.length) ||
+          (t === range.endContainer && range.endOffset === 0)) continue;
+      if (t.parentElement) selected.add(t.parentElement);
+    }
+  }
+  if (!selected.size) selected.add(here && here !== root && root.contains(here) ? here : p ?? root);
+  const elements = [...selected];
+  const styles = elements.map(el => getComputedStyle(el));
+  const first = styles[0], rootColor = getComputedStyle(root).color;
+  const mixedColor = styles.some(s => s.color !== first.color);
+  const mixedFont = styles.some(s => s.fontFamily !== first.fontFamily);
+  const z = styles.every(s => s.fontSize === first.fontSize) ? parseFloat(first.fontSize) : 0;
+  const family = first.fontFamily.split(',')[0].replace(/["']/g, '');
+  const ff = Object.keys(FONTS).find(key => FONTS[key].label === family);
+  const h = Number(p?.dataset.h) || 0;
+  // A browser command can report just the first word's state for a mixed selection.
+  const typing = !range || range.collapsed;
+  const decorated = (line: string) => elements.every(el => {
+    for (let node: Element | null = el; node && node !== root; node = node.parentElement) {
+      if (getComputedStyle(node).textDecorationLine.includes(line)) return true;
+    }
+    return false;
+  });
+  return {
+    b: typing ? q('bold') : styles.every(s => parseInt(s.fontWeight) >= 600),
+    i: typing ? q('italic') : styles.every(s => s.fontStyle === 'italic'),
+    u: typing ? q('underline') : decorated('underline'),
+    x: typing ? q('strikeThrough') : decorated('line-through'),
+    m: elements.every(el => !!el.closest('[data-code]') || !!el.closest('span')?.style.fontFamily.includes('JetBrains Mono')),
+    h, mixedStyle: paragraphs.some(el => (Number(el.dataset.h) || 0) !== h || el.dataset.k !== p?.dataset.k),
+    l: paragraphs.every(el => el.dataset.l === p?.dataset.l) ? p?.dataset.l : undefined,
+    a: styles.every(s => s.textAlign === first.textAlign) ? first.textAlign : 'mixed',
+    k: p?.dataset.k, d: Number(p?.dataset.d) || 0, z, ff, mixedFont, mixedColor,
+    color: first.color === rootColor ? undefined : colorKey(first.color) };
 }
 
 /** Markdown typed at a paragraph's start, before a space («Markdown в документе»): what it makes it. */
@@ -590,7 +623,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     // A selection dragged with the mouse: picked here, not by the browser, from where it's pressed to the
     // place in the text nearest the pointer, along the line it's level with when it's past the text's left
     // or right edge (in the sheet's margin: the browser's own took the lines over it there, if only for a
-    // moment). A double or triple click (a word, a paragraph) and a press on a table's picture, the browser's.
+    // moment). A press on a table's picture is left to the browser.
     let from: [Node, number] | null = null;
     const placeAt = (x: number, y: number): Range | null => {
       // (Over the text: from its first line's start; under it, to its last line's end.)
@@ -598,12 +631,52 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       const at = document.caretRangeFromPoint?.(cx, Math.max(r.top + 1, Math.min(r.bottom - 1, y)));
       return at && el.contains(at.startContainer) && !(at.startContainer as Element).closest?.('.rich-obj') && !at.startContainer.parentElement?.closest('.rich-obj') ? at : null;
     };
+    // The first two clicks may land on the canvas. Continue the sequence in the new field.
+    let lastClick: { x: number; y: number; time: number; count: number } | undefined;
+    const pick = (at: Range, count: number, s: Selection) => {
+      dragging = false;
+      from = null;
+      s.collapse(at.startContainer, at.startOffset);
+      const para = paragraphAt(el);
+      if (count >= 5) s.selectAllChildren(el);
+      else if (count === 4 && para) s.selectAllChildren(para);
+      else if (count === 3) {
+        // Use the browser's visual line, including soft wraps and mixed font sizes.
+        s.modify('move', 'backward', 'lineboundary');
+        s.modify('extend', 'forward', 'lineboundary');
+      } else if (para) {
+        const text = para.textContent ?? '';
+        const pos = at.cloneRange();
+        pos.setStart(para, 0);
+        const offset = pos.toString().length;
+        const words = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text);
+        const here = words.containing(offset), prev = words.containing(offset - 1);
+        const word = here?.isWordLike ? here : prev?.isWordLike ? prev : here;
+        if (!word) return;
+        const base = indexAt(el, para, 0) + word.index;
+        const a = domAt(el, base, true), b = domAt(el, base + word.segment.length);
+        if (a && b) s.setBaseAndExtent(a[0], a[1], b[0], b[1]);
+      }
+    };
+    const initial = editor.editCaret;
+    if (typeof initial === 'object' && sel) {
+      const at = placeAt(initial.x, initial.y);
+      if (at) {
+        pick(at, 2, sel);
+        lastClick = { ...initial, time: performance.now(), count: 2 };
+      }
+    }
     const press = (e: MouseEvent) => {
-      if (e.button !== 0 || e.detail > 1 || e.defaultPrevented) return;
+      if (e.button !== 0 || e.defaultPrevented) return;
       const at = placeAt(e.clientX, e.clientY), s = getSelection();
       if (!at || !s) return;
       e.preventDefault();
       el.focus({ preventScroll: true });
+      const x = e.clientX, y = e.clientY, time = performance.now();
+      const repeats = lastClick && time - lastClick.time < 450 && Math.hypot(x - lastClick.x, y - lastClick.y) <= 5;
+      const count = e.shiftKey ? 1 : repeats && lastClick ? lastClick.count + 1 : e.detail === 2 ? 2 : 1;
+      lastClick = e.shiftKey || count === 5 ? undefined : { x, y, time, count };
+      if (count > 1) { pick(at, count, s); return; }
       if (e.shiftKey && s.rangeCount && el.contains(s.anchorNode)) s.setBaseAndExtent(s.anchorNode!, s.anchorOffset, at.startContainer, at.startOffset);
       else s.setBaseAndExtent(at.startContainer, at.startOffset, at.startContainer, at.startOffset);
       from = [s.anchorNode!, s.anchorOffset];
@@ -622,7 +695,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     const keep = () => { const s = getSelection(); if (active && s?.rangeCount && el.contains(s.anchorNode)) active.range = s.getRangeAt(0).cloneRange(); };
     document.addEventListener('selectionchange', keep);
     // Typed over, or taken out (Backspace, Delete, cut), what's picked with a table in it («Таблица в
-    // документе»: a double click picks its page's text, the table among it): the text alone taken out (and
+    // документе»: a selection can include a table along with text): the text alone taken out (and
     // typed in anew), the table kept, after it. A table goes by Backspace or Delete by it, nothing picked.
     const typedOver = (e: InputEvent) => {
       const s = getSelection(), t = e.inputType;

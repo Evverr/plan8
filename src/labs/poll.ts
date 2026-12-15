@@ -1,6 +1,7 @@
 import type { Board } from '../model/board';
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
+import { taskPaint } from '../canvas/task';
 import { font, wrapText } from '../canvas/text';
 import { myId } from './labs';
 import { BTN_H, drawButton } from './formObject';
@@ -114,7 +115,7 @@ function refit(board: Board, next: Item, patch: Partial<Item>): void {
   board.update(next.id, { ...patch, h: Math.round(pollLayout(next).h) });
 }
 
-interface Look { surface: string; bg: string; line: string; ink: string; muted: string; accent: string }
+interface Look { dim: number; surface: string; bg: string; line: string; ink: string; muted: string }
 
 /** Draws it, `hot` the part under the pointer; `k` the zoom times the pixel ratio, for the shadow. */
 export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k: number, hot: string | null): void {
@@ -153,9 +154,7 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
       text(value || (i === 0 ? 'Вопрос' : `Вариант ${i}`), f.x + POLL_FIELD_PAD, f.y + f.h / 2, POLL_FS, 500, value ? look.ink : look.muted);
       ctx.restore();
     });
-    ctx.globalAlpha = hot === 'add' ? 1 : 0.8;
-    text('+ Добавить вариант', l.add.x, l.add.y + l.add.h / 2, POLL_FS, 500, look.accent);
-    ctx.globalAlpha = 1;
+    text('+ Добавить вариант', l.add.x, l.add.y + l.add.h / 2, POLL_FS, 500, hot === 'add' ? look.ink : look.muted);
     // The app's main button, faint till two answers are typed in.
     const ready = answers.filter((a) => a.trim()).length >= 2;
     drawButton(ctx, l.start, 'Запустить', true, look, hot === 'start', !ready);
@@ -163,22 +162,29 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
   }
   l.lines.forEach((line, i) => text(line, l.rows[0]?.x ?? it.x + PAD, it.y + PAD + i * TITLE_LH + TITLE_LH / 2, TITLE_FS, 500, look.ink));
   const votes = votesOf(it), voters = votes.size, picked = mine(it), seen = picked.length > 0;
+  const { tint, edge } = taskPaint('blue', 'todo', look.dim < 1);
   const counts = answersOf(it).map((_, i) => [...votes.values()].filter((v) => v.includes(i)).length);
   answersOf(it).forEach((a, i) => {
     const r = l.rows[i], share = voters ? counts[i] / voters : 0;
-    // The row; once I've voted, a bar as long as its share in it (stronger on mine) and the share.
+    const hovered = hot === `answer:${i}`;
+    ctx.save();
     ctx.beginPath();
     ctx.roundRect(r.x, r.y, r.w, r.h, ROW_RAD);
-    ctx.fillStyle = look.accent;
-    ctx.globalAlpha = hot === `answer:${i}` ? 0.14 : 0.08;
+    // Keep the blue task tint even before the viewer has voted.
+    ctx.fillStyle = tint;
     ctx.fill();
+    if (picked.includes(i) || hovered) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = hovered ? 2 : 1;
+      ctx.stroke();
+    }
     if (seen && share > 0) {
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, Math.max(ROW_RAD * 2, r.w * share), r.h, ROW_RAD);
-      ctx.globalAlpha = picked.includes(i) ? 0.42 : 0.2;
+      ctx.fillStyle = edge;
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w - (seen ? 76 : 16), r.h);
@@ -193,11 +199,9 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
       text(pct, r.x + r.w - 14 - sign, r.y + r.h / 2, 18, 500, look.ink, 'right');
     }
   });
-  text(`${voters} ${plural(voters, 'голос', 'голоса', 'голосов')}`, l.total.x + l.total.w / 2, l.total.y + l.total.h / 2, POLL_FS, 500, look.accent, 'center');
+  text(`${voters} ${plural(voters, 'голос', 'голоса', 'голосов')}`, l.total.x + l.total.w / 2, l.total.y + l.total.h / 2, POLL_FS, 500, look.muted, 'center');
   text('Можно выбрать несколько', l.foot.x, l.foot.y + l.foot.h / 2, SMALL_FS, 500, look.muted);
   if (isAuthor(it)) {
-    ctx.globalAlpha = hot === 'edit' ? 1 : 0.8;
-    text('Редактировать', l.foot.x + l.foot.w, l.foot.y + l.foot.h / 2, SMALL_FS, 500, look.accent, 'right');
-    ctx.globalAlpha = 1;
+    text('Редактировать', l.foot.x + l.foot.w, l.foot.y + l.foot.h / 2, SMALL_FS, 500, hot === 'edit' ? look.ink : look.muted, 'right');
   }
 }

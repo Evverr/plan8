@@ -79,7 +79,7 @@ const lineH = (fs: number) => fs * LINE_HEIGHT;
 
 let measureCtx: CanvasRenderingContext2D | null = null;
 /** How wide a text is in a font of the card's (a rough guess with no canvas to measure on). */
-const widthOf = (text: string, size: number, weight: number) => {
+export const widthOf = (text: string, size: number, weight: number) => {
   if (typeof document === 'undefined') return text.length * size * 0.55;
   measureCtx ??= document.createElement('canvas').getContext('2d')!;
   measureCtx.font = font(size, weight, FAMILY);
@@ -219,11 +219,11 @@ const near = (p: Point, x: number, y: number, r: number) => Math.hypot(p.x - x, 
 export function taskPartAt(it: Item, p: Point): TaskPart | null {
   const ko = off(it);
   const l = taskLayout(it), q = { x: p.x - it.x, y: p.y - it.y };
-  // A bar (see compactTask): all of it its header (a double click opens it); too narrow for its title, its
+  // A bar (see compactTask): all of it its header (a double click edits its title); too narrow for its title, its
   // arrow (a click opens it).
   if (compactTask(it)) return q.y >= 0 && q.y < l.head && q.x >= 0 && q.x <= l.w ? (barTitle(it, l) ? 'head' : 'arrow') : null;
   // The header: the ring and the arrow theirs and 5 round them, the title's text the title, the rest
-  // of it the header itself (a double click there opens it further).
+  // of it the header itself (a double click there also edits its title).
   if (q.y >= 0 && q.y < l.head && q.x >= 0 && q.x <= l.w) {
     const on = (cx: number, half: number) => Math.abs(q.x - cx) <= half + AROUND && Math.abs(q.y - MID) <= half + AROUND;
     if (hasRing(it) && on(15 + STATUS / 2, STATUS / 2)) return 'status';

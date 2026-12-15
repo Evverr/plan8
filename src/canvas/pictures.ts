@@ -1,3 +1,4 @@
+import { paintShadow } from '../labs/shapeShadow';
 import { dimArtwork } from './dimArtwork';
 import { doodle } from './doodles';
 import type { Item } from '../model/types';
@@ -20,10 +21,37 @@ export function onPictureLoad(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** Share the board's redraw notification with small SVGs used by canvas objects. */
+export function boardImage(src: string) {
+  if (typeof Image === 'undefined') return;
+  const img = new Image();
+  img.onload = () => listeners.forEach(fn => fn());
+  img.src = src;
+  return img;
+}
+
+// Reuse the decoded formula mask while its colour or the board theme changes.
+const tinted = new WeakMap<HTMLImageElement, { color: string; canvas: HTMLCanvasElement }>();
+function formulaInk(img: HTMLImageElement, color: string) {
+  const old = tinted.get(img);
+  if (old?.color === color) return old.canvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  tinted.set(img, { color, canvas });
+  return canvas;
+}
+
 /** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */
-export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false, outline?: string): void {
+export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false, outline?: string, formulaColor?: string): void {
   // A game sticker, with its white outline.
-  const src = (it.doodle && doodle(it.doodle)?.outlined) || it.src || '';
+  const src = formulaColor ? it.formula?.mask : (it.doodle && doodle(it.doodle)?.outlined) || it.src || '';
+  if (!src || (formulaColor && !src.startsWith('data:image/png;base64,'))) return;
   let c = images.get(it.id);
   if (!c || c.src !== src) {
     const img = new Image();
@@ -38,24 +66,46 @@ export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder
     return;
   }
   ctx.imageSmoothingQuality = 'high';
+  if (formulaColor) {
+    ctx.drawImage(formulaInk(c.img, formulaColor), it.x, it.y, it.w, it.h);
+    return;
+  }
   const crop = preview?.id === it.id ? preview.bounds(it) : null;
   const rad = crop ? 0 : it.rad ?? 0;
-  if (rad) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(it.x, it.y, it.w, it.h, rad);
-    ctx.clip();
-  }
   const image = dark && it.doodle ? dimArtwork(c.img) : c.img;
   const part = it.imageCrop;
-  if (part && !crop) {
-    const { naturalWidth: w, naturalHeight: h } = c.img;
-    ctx.drawImage(image, part.x * w, part.y * h, part.w * w, part.h * h, it.x, it.y, it.w, it.h);
-  } else {
-    const b = crop ? fullPictureBox(it) : it;
-    ctx.drawImage(image, b.x, b.y, b.w, b.h);
+  const draw = (target: CanvasRenderingContext2D) => {
+    if (rad) {
+      target.save();
+      target.beginPath();
+      target.roundRect(it.x, it.y, it.w, it.h, rad);
+      target.clip();
+    }
+    if (part && !crop) {
+      const { naturalWidth: w, naturalHeight: h } = c.img;
+      target.drawImage(image, part.x * w, part.y * h, part.w * w, part.h * h, it.x, it.y, it.w, it.h);
+    } else {
+      const b = crop ? fullPictureBox(it) : it;
+      target.drawImage(image, b.x, b.y, b.w, b.h);
+    }
+    if (rad) target.restore();
+  };
+  if (!it.shadow || crop || it.doodle) draw(ctx);
+  else {
+    const m = ctx.getTransform(), scale = Math.hypot(m.a, m.b);
+    paintShadow(ctx, it, scale, () => {
+      if (!rad) return draw(ctx);
+      // Mask the bitmap before applying a shadow so the clip doesn't cut the shadow off.
+      const tmp = document.createElement('canvas'), k = Math.min(scale, 4096 / Math.max(it.w, it.h));
+      tmp.width = Math.max(1, Math.ceil(it.w * k));
+      tmp.height = Math.max(1, Math.ceil(it.h * k));
+      const mask = tmp.getContext('2d')!;
+      mask.scale(tmp.width / it.w, tmp.height / it.h);
+      mask.translate(-it.x, -it.y);
+      draw(mask);
+      ctx.drawImage(tmp, it.x, it.y, it.w, it.h);
+    });
   }
-  if (rad) ctx.restore();
   if (outline) {
     // Clip the outer half so even a thick outline stays inside the visible crop.
     const b = crop ?? it;

@@ -146,14 +146,14 @@ export function tidyKanbans(board: Board, skip: Set<string> = new Set(), glide =
 
 /** Cards gliding to their places in a column, by id: how far off it they were, and since when; in this long. */
 const glides = new Map<string, { dx: number; dy: number; at: number }>();
-const GLIDE_MS = 220;
+export const GLIDE_MS = 220;
+export const glideLeft = (elapsed: number) => Math.max(0, 1 - elapsed / GLIDE_MS) ** 3;
 /** How far off its place a card's drawn now, gliding there (easing out), if it is. */
 export function glideOffset(id: string, now: number): Point | null {
   const g = glides.get(id);
   if (!g) return null;
-  const k = (now - g.at) / GLIDE_MS;
-  if (k >= 1) { glides.delete(id); return null; }
-  const left = (1 - k) ** 3;
+  const left = glideLeft(now - g.at);
+  if (!left) { glides.delete(id); return null; }
   return { x: g.dx * left, y: g.dy * left };
 }
 export const gliding = (now: number): boolean => [...glides.values()].some((g) => now - g.at < GLIDE_MS);

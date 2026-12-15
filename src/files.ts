@@ -1,3 +1,5 @@
+import { interfaceText as tr } from './i18n/english';
+import { offlineApp, saveOnAndroid } from './offline';
 import type { Editor } from './editor/editor';
 
 /** Files handed to the browser to save: pictures, PDFs, the board itself. */
@@ -7,6 +9,10 @@ export const fileName = (ed: Editor, ext: string, name = ed.board.title) => `${(
 
 /** Hands the browser a file to save. */
 export function saveFile(blob: Blob, name: string): void {
+  if (offlineApp) {
+    void saveOnAndroid(blob, name).catch(() => window.alert(tr('Не получилось сохранить файл')));
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

@@ -1,12 +1,16 @@
 * { box-sizing: border-box; }
+/* WebView can highlight the entire board for a single tap. Keep our own pressed states. */
+html { -webkit-tap-highlight-color: transparent; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--ink); font: var(--weight-medium) var(--type-body)/1.4 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; }
 input, textarea, select { font-family: var(--ui); font-weight: var(--weight-medium); }
 button { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.board-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.board-canvas, .ink-preview { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+.ink-preview { pointer-events: none; }
+.board-canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* Panning (Space held, or the hand tool): an open hand, and a closed one while holding on. */
 .board-canvas[data-tool="hand"], .board-canvas.space { cursor: url(../ui/cursors/hand.svg) 12 12, grab !important; }
 .board-canvas.panning { cursor: url(../ui/cursors/hand-catch.svg) 12 12, grabbing !important; }

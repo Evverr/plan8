@@ -15,8 +15,6 @@ import { font } from '../canvas/text';
 
 /** The holder round the pad: its room each side and under it, and over it (for its name). */
 export const PAD_IN = 24, PAD_TOP = 48, PAD_NAME = 'Стикеры';
-/** How far its holder's line goes towards the darker one with the pointer on it (a touch lighter than all the way). */
-const PAD_HOT = 0.6;
 
 /** The pad's top sticker in its holder (the item). */
 export const padSticker = (it: Item): Rect => ({ x: it.x + PAD_IN, y: it.y + PAD_TOP, w: Math.max(1, it.w - PAD_IN * 2), h: Math.max(1, it.h - PAD_TOP - PAD_IN) });
@@ -50,7 +48,7 @@ export const padStart = (pad: Item): Point => { const r = padSticker(pad); retur
 
 /** The rounded holder with a faint resting outline and «Стикеры» along
  *  its top; then one darker sticker below and to the right of the top sticker. */
-export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { surface: string; line: string; hot: string; glow: number; ink: string; z: number }, under: string): void {
+export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { surface: string; line: string; glow: number; ink: string; z: number }, under: string): void {
   ctx.save();
   const alpha = ctx.globalAlpha;
   ctx.fillStyle = look.surface;
@@ -60,13 +58,8 @@ export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { s
   ctx.roundRect(it.x, it.y, it.w, it.h, 16);
   ctx.globalAlpha = alpha * 0.95;
   ctx.fill();
-  // Mix the hover tint into one stroke so the two colours share the same opacity.
-  ctx.globalAlpha = alpha * (0.01 + 0.29 * look.glow);
-  if (look.glow > 0) {
-    const tint = `color-mix(in srgb, ${look.hot} 88%, white)`;
-    ctx.strokeStyle = `color-mix(in srgb, ${look.line}, ${tint} ${look.glow * PAD_HOT * 100}%)`;
-  }
-  ctx.stroke();
+  ctx.globalAlpha = alpha * 0.01 * (1 - look.glow);
+  if (look.glow < 1) ctx.stroke();
   ctx.font = font(12, 500);
   ctx.fillStyle = look.ink;
   ctx.globalAlpha = 0.45;

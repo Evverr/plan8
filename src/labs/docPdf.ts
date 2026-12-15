@@ -1,5 +1,8 @@
+import { saveFile } from '../files';
+import { offlineApp } from '../offline';
 import type { Editor } from '../editor/editor';
-import { FILLS, PAGE, STROKE_COLORS, TEXT_COLORS, alignOf, textPad, textPadY, type Item } from '../model/types';
+import { pdfPageSize } from './docFormats';
+import { FILLS, STROKE_COLORS, TEXT_COLORS, alignOf, textPad, textPadY, type Item } from '../model/types';
 import type { TextLink, TextRun } from '../model/textLinks';
 import { font, fontOf, layoutText, type FontStyle } from '../canvas/text';
 import { cellItem, cellRect, cellText, colsOf, rowsOf } from '../model/table';
@@ -240,7 +243,7 @@ export async function docPdfBytes(ed: Editor, it: Item, name: string): Promise<U
   await Promise.all(filesToLoad.map(async (f) => loaded.set(f, new TtfFont(await fetchFont(f), f))));
   const doc = new Doc(loaded), all = docLines(it);
   const pages = pagesOf(it).map((n) => { const pg = new Page(doc); drawPage(ed, pg, doc, it, n, all); return pg; });
-  const pdf = new PdfWriter(), W = PAGE.W * PT, H = PAGE.H * PT;
+  const pdf = new PdfWriter(), { w: W, h: H } = pdfPageSize(it);
   const catalog = pdf.reserve(), tree = pdf.reserve(), resources = pdf.reserve();
   const kids: number[] = [];
   for (const pg of pages) {
@@ -264,18 +267,12 @@ export async function docPdfBytes(ed: Editor, it: Item, name: string): Promise<U
  *  has one; else as a download); then written. */
 export async function saveDocPdf(ed: Editor, it: Item, name: string, fileName: string): Promise<void> {
   type Picker = (o: object) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
-  const pick = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
+  const pick = !offlineApp && (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
   let handle: Awaited<ReturnType<Picker>> | null = null;
   if (pick) {
     try { handle = await pick({ suggestedName: fileName, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); } catch (e) { if ((e as Error).name === 'AbortError') return; }
   }
   const blob = new Blob([(await docPdfBytes(ed, it, name)) as BlobPart], { type: 'application/pdf' });
   if (handle) { const w = await handle.createWritable(); await w.write(blob); await w.close(); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = fileName;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  saveFile(blob, fileName);
 }

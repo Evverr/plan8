@@ -17,6 +17,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { Board } from '../src/model/board';
+import { DeferredUpdates } from './deferredUpdates';
 import { sampleBoard } from '../src/model/sample';
 import { addPoint, isPointId, isPointKind, listPoints, readPoint, removePoint } from './history';
 import { answerAll, type UseBoard } from './mcp';
@@ -41,6 +42,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 interface Room {
   name: string;
   doc: Y.Doc;
+  deferred: DeferredUpdates;
   awareness: awarenessProtocol.Awareness;
   conns: Map<WebSocket, Set<number>>;
   saveTimer: NodeJS.Timeout | null;
@@ -58,6 +60,7 @@ function save(room: Room): void {
   const tmp = fileFor(room.name) + '.tmp';
   fs.writeFileSync(tmp, Y.encodeStateAsUpdate(room.doc));
   fs.renameSync(tmp, fileFor(room.name));
+  room.deferred.saved();
 }
 
 function getRoom(name: string): Room {
@@ -70,9 +73,11 @@ function getRoom(name: string): Room {
     const s = sampleBoard();
     new Board(doc).replaceAll(s.items, s.links, s.title);
   }
+  const deferred = new DeferredUpdates(path.join(DATA_DIR, 'deferred', name));
+  deferred.reconcile(doc);
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null);
-  const r: Room = { name, doc, awareness, conns: new Map(), saveTimer: null, changed: false };
+  const r: Room = { name, doc, deferred, awareness, conns: new Map(), saveTimer: null, changed: false };
   room = r;
 
   doc.on('update', (update: Uint8Array, origin: unknown) => {
@@ -180,7 +185,8 @@ function onConnection(conn: WebSocket, roomName: string): void {
       if (type === MSG_SYNC) {
         const enc = encoding.createEncoder();
         encoding.writeVarUint(enc, MSG_SYNC);
-        syncProtocol.readSyncMessage(decoder, enc, room.doc, conn);
+        const kind = syncProtocol.readSyncMessage(decoder, enc, room.doc, conn);
+        if (kind !== syncProtocol.messageYjsSyncStep1) room.deferred.reconcile(room.doc);
         if (encoding.length(enc) > 1) send(room, conn, encoding.toUint8Array(enc));
       } else if (type === MSG_AWARENESS) {
         awarenessProtocol.applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), conn);

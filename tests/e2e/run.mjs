@@ -17,7 +17,7 @@ const env = await start();
 let failed = 0;
 try {
   for (const [name, fn] of chosen) {
-    const page = await env.page();
+    const page = await env.page(fn.freshTab);
     const t0 = Date.now();
     try {
       await page.open();
@@ -28,7 +28,7 @@ try {
       failed++;
       console.log(`  ✗ ${name}\n      ${e.stack ?? e.message}`);
     }
-    page.close();
+    await page.close();
   }
 } finally {
   await env.stop();

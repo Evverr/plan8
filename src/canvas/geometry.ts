@@ -1,4 +1,4 @@
-import { CLOUD_SIZE, type Item, type Link, type PolyShape, type Side } from '../model/types';
+import { CLOUD_SIZE, cornerCount, type Item, type Link, type PolyShape, type Side } from '../model/types';
 
 import { mindRadius } from './mindMetrics';
 import { branchCurve, branchFrom, mindWay } from '../model/mind';
@@ -127,18 +127,30 @@ const ring = (n: number, inner?: number) => Array.from({ length: inner ? n * 2 :
   const a = -Math.PI / 2 + (!inner && n % 2 === 0 ? Math.PI / n : 0) + (i * Math.PI * 2) / (inner ? n * 2 : n), r = inner && i % 2 ? inner : 1;
   return { x: Math.cos(a) * r, y: Math.sin(a) * r };
 });
-const fit = (pts: Point[]) => {
+const pointBounds = (pts: Point[]) => {
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
   const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  return { x0, y0, w, h };
+};
+const fit = (pts: Point[]) => {
+  const { x0, y0, w, h } = pointBounds(pts);
   return pts.map((p) => ({ x: (p.x - x0) / w, y: (p.y - y0) / h }));
 };
 
-export const MAX_CORNERS = 32;
-export function cornerCount(it: Pick<Item, 'shape' | 'corners'>): number | undefined {
-  const n = it.shape === 'triangle' ? 3 : it.shape === 'hexagon' ? 6 :
-    it.shape === 'pentagon' || it.shape === 'star' ? 5 : undefined;
-  if (!n) return undefined;
-  return Number.isFinite(it.corners) ? Math.max(3, Math.min(MAX_CORNERS, Math.round(it.corners!))) : n;
+export { cornerCount, MAX_CORNERS } from '../model/types';
+
+// Three rays need deeper notches: a half-radius notch would lie on the triangle's edge.
+const regularPoints = (count: number, star: boolean) => ring(count, star ? (count === 3 ? 0.38 : 0.5) : undefined);
+
+/** When the count changes, fit the box to the regular outline. Keep the centre and longest
+ * dimension fixed so repeated steps never shrink the figure or push it across the board. */
+export function changeCornerCount(it: Item, value: number): Partial<Item> {
+  const corners = cornerCount({ shape: it.shape, corners: value });
+  if (!corners || corners === cornerCount(it)) return {};
+  const bounds = pointBounds(regularPoints(corners, it.shape === 'star'));
+  const scale = Math.max(it.w, it.h) / Math.max(bounds.w, bounds.h);
+  const w = bounds.w * scale, h = bounds.h * scale;
+  return { corners, w, h, x: it.x + (it.w - w) / 2, y: it.y + (it.h - h) / 2 };
 }
 
 // Original cubic outline from Figma 214:7083, in its 135 × 102 view box.
@@ -316,8 +328,8 @@ export function traceStar(ctx: CanvasPath, b: { x: number; y: number; w: number;
 
 export function polyPoints(it: Item): Point[] {
   const count = cornerCount(it);
-  if (count && count !== cornerCount({ shape: it.shape })) {
-    const pts = fit(ring(count, it.shape === 'star' ? 0.5 : undefined));
+  if (count && it.corners !== undefined) {
+    const pts = fit(regularPoints(count, it.shape === 'star'));
     return pts.map(p => ({ x: it.x + p.x * it.w, y: it.y + p.y * it.h }));
   }
   // A star as its icon draws it, unless it's been given a corner radius of its own.
@@ -444,7 +456,15 @@ export function linkCurve(link: Link, get: (id: string) => Item | undefined, sta
 }
 
 /** How a link runs: through these points, and, a smooth one, as this curve (its points then along it). */
-export interface LinkShape { pts: Point[]; curve?: Bezier }
+export interface LinkShape { pts: Point[]; curve?: Bezier; cuts?: Rect[] }
+
+/** Below 100%, arrowheads and end spacing shrink more slowly than the board. */
+export const linkEndScale = (z: number) => Math.min(1, Math.sqrt(z));
+
+/** The bend of a connector never extends past halfway along either leg of a right angle. */
+export function linkCornerRadius(a: Point, p: Point, b: Point): number {
+  return Math.min(10, Math.hypot(p.x - a.x, p.y - a.y) / 2, Math.hypot(b.x - p.x, b.y - p.y) / 2);
+}
 
 /**
  * A link's shape by its style: a smooth curve out of its sides and into them; a straight line between
@@ -460,9 +480,18 @@ let instanceBox: ((it: Item) => Rect) | null = null;
 export const setInstanceBox = (fn: (it: Item) => Rect) => { instanceBox = fn; };
 export const linkBox = (it: Item): Item => (hugsContents(it) && instanceBox ? { ...it, ...instanceBox(it) } : it);
 
-export function linkShape(link: Link, getItem: (id: string) => Item | undefined): LinkShape | null {
+export function linkShape(link: Link, getItem: (id: string) => Item | undefined, jointGap = JOINT_GAP): LinkShape | null {
+  const shape = linkRoute(link, getItem, jointGap);
+  if (shape && link.inserts?.length) shape.cuts = link.inserts.flatMap(({ id }) => {
+    const it = getItem(id);
+    return it && !it.hid ? [boxOf(it)] : [];
+  });
+  return shape;
+}
+
+function linkRoute(link: Link, getItem: (id: string) => Item | undefined, jointGap: number): LinkShape | null {
   // A thing put into a line is met that much further out all round.
-  const get = (id: string) => { const found = getItem(id), it = found && linkBox(found); return it?.joint ? { ...it, x: it.x - JOINT_GAP, y: it.y - JOINT_GAP, w: it.w + JOINT_GAP * 2, h: it.h + JOINT_GAP * 2 } : it; };
+  const get = (id: string) => { const found = getItem(id), it = found && linkBox(found); return it?.joint && jointGap ? { ...it, x: it.x - jointGap, y: it.y - jointGap, w: it.w + jointGap * 2, h: it.h + jointGap * 2 } : it; };
   const a = get(link.from), b = get(link.to);
   if (!a || !b) return null;
   if (link.mindStart && link.mind === link.to) {
@@ -588,7 +617,20 @@ export function throughSmoothly(pts: Point[], steps = 16): Point[] {
 
 /** A picked link's handles: its nodes (on the board), and the middles of the stretches between its ends
  *  and nodes, to make a new node at (`at` is where in `via` it would go). */
-export function linkHandles(link: Link, shape: LinkShape): { nodes: Point[]; middles: Array<{ p: Point; at: number }> } {
+export function linkHandles(link: Link, shape: LinkShape, zoom = 1) {
+  const handles = routeHandles(link, shape);
+  if (!shape.cuts?.length) return handles;
+  const stride = link.style === 'elbow' || link.style === 'straight' ? 1 : 16;
+  const margin = (link.style === 'elbow' ? 14 : 10) / zoom;
+  handles.middles = handles.middles.flatMap(({ p, at }) => {
+    const pts = link.style === 'elbow' || link.via?.length ? shape.pts.slice(at * stride, (at + 1) * stride + 1) : shape.pts;
+    const free = freeMiddle({ pts, cuts: shape.cuts }, margin, p);
+    return free ? [{ p: free, at }] : [];
+  });
+  return handles;
+}
+
+function routeHandles(link: Link, shape: LinkShape): { nodes: Point[]; middles: Array<{ p: Point; at: number }> } {
   // A right-angled one: the middle of each of its stretches, to move that stretch (see movedStretch).
   if (link.style === 'elbow') {
     const pts = shape.pts;
@@ -628,10 +670,60 @@ export function linkMiddleHandleHit(link: Link, shape: LinkShape, middle: { p: P
   return pointInRect(point, { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 });
 }
 
-/** The point halfway along a line through the points. */
-export function pathMiddle(pts: Point[]): { p: Point; segment: number } {
+/** Closest point on a sampled route, measured along it rather than along its chord. */
+export function projectPath(pts: Point[], target: Point): number {
+  let total = 0, best = Infinity, along = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], dx = pts[i].x - a.x, dy = pts[i].y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const x = target.x - a.x, y = target.y - a.y;
+    const k = Math.max(0, Math.min(1, (x * dx + y * dy) / (length * length)));
+    const distance = Math.hypot(x - dx * k, y - dy * k);
+    if (distance < best) { best = distance; along = total + length * k; }
+    total += length;
+  }
+  return total ? along / total : 0.5;
+}
+
+/** Keep the original handle if clear. Otherwise centre it on the longest unoccupied stretch. */
+export function freeMiddle(shape: LinkShape, margin: number, preferred = pathMiddle(shape.pts).p): Point | undefined {
+  const { pts, cuts } = shape;
+  if (!cuts?.length) return preferred;
+  const clear = (p: Point) => cuts.every(r => p.x < r.x - margin || p.x > r.x + r.w + margin ||
+    p.y < r.y - margin || p.y > r.y + r.h + margin);
+  if (clear(preferred)) return preferred;
+  const blocked: [number, number][] = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], length = Math.hypot(b.x - a.x, b.y - a.y);
+    for (const r of cuts) {
+      let start = 0, end = 1;
+      for (const axis of ['x', 'y'] as const) {
+        const d = b[axis] - a[axis], lo = r[axis] - margin - a[axis], hi = lo + (axis === 'x' ? r.w : r.h) + 2 * margin;
+        if (!d) { if (lo > 0 || hi < 0) end = -1; continue; }
+        start = Math.max(start, (d > 0 ? lo : hi) / d);
+        end = Math.min(end, (d > 0 ? hi : lo) / d);
+      }
+      if (start <= end) blocked.push([total + length * start, total + length * end]);
+    }
+    total += length;
+  }
+  blocked.sort((a, b) => a[0] - b[0]);
+  blocked.push([total, total]);
+  let cursor = 0, longest = margin, middle = 0;
+  for (const [start, end] of blocked) {
+    if (start - cursor > longest) { longest = start - cursor; middle = (start + cursor) / 2; }
+    cursor = Math.max(cursor, end);
+  }
+  return middle ? pathAt(pts, middle / total).p : undefined;
+}
+
+export function pathMiddle(pts: Point[]) { return pathAt(pts, 0.5); }
+
+export function pathAt(pts: Point[], t: number): { p: Point; segment: number } {
   const lengths = pts.slice(1).map((q, i) => Math.hypot(q.x - pts[i].x, q.y - pts[i].y));
-  let left = lengths.reduce((a, b) => a + b, 0) / 2;
+  let left = lengths.reduce((a, b) => a + b, 0) * Math.max(0, Math.min(1, t));
   for (let i = 0; i < lengths.length; i++) {
     if (left <= lengths[i]) { const k = lengths[i] ? left / lengths[i] : 0; return { segment: i, p: { x: pts[i].x + (pts[i + 1].x - pts[i].x) * k, y: pts[i].y + (pts[i + 1].y - pts[i].y) * k } }; }
     left -= lengths[i];
@@ -785,11 +877,11 @@ export function distToSegment(p: Point, a: Point, b: Point): number {
 }
 
 // One continuous native pen path. Retrace one wing so both wings meet the tip.
-export function arrowPoints(a: Point, b: Point): Point[] {
+export function arrowPoints(a: Point, b: Point, scale = 1): Point[] {
   const halfAngle = 37.5 * Math.PI / 180;
   // Wing length is in board units, independent of shaft length and viewport zoom.
   const length = Math.hypot(a.x - b.x, a.y - b.y);
-  const depth = length ? 24 * Math.cos(halfAngle) / length : 0;
+  const depth = length ? 24 * scale * Math.cos(halfAngle) / length : 0;
   const dx = (a.x - b.x) * depth, dy = (a.y - b.y) * depth;
   const spread = Math.tan(halfAngle);
   const wing = (sign: number) => ({ x: b.x + dx - sign * dy * spread, y: b.y + dy + sign * dx * spread });
@@ -834,15 +926,35 @@ export function nearInk(it: Item, p: Point, tol: number): boolean {
   return false;
 }
 
+/** A child component already contributes its artwork. Its backing frame and
+ *  label aren't extra content. Keep explicitly sized boxes and empty children. */
+export function componentBounds(parts: Item[]): Rect | null {
+  const nested = (i: Item) => i.type === 'frame' && (i.comp || i.inst || i.nestedFrame) && !i.fold;
+  if (!parts.some(nested)) return boundsOf(parts);
+  const visible: Item[] = [];
+  for (const part of parts) {
+    if (!nested(part)) visible.push(part);
+    else if (part.air || part.constraintBox || !part.members?.length) {
+      const box = part.inst && part.constraintBox ? instanceBounds(part, parts) : part;
+      visible.push({ ...part, ...box, type: 'rect' });
+    }
+  }
+  return boundsOf(visible);
+}
+
 /** An instance hugs its visible contents, without the source frame's padding; empty ones keep a box. A
  *  component (unfolded) too: what it holds, however deep. One with room of its own (`air`): its frame. */
 export const instanceBounds = (it: Item, items: Item[]): Rect => {
   if (it.air) return boxOf(it);
-  if (!it.comp || it.fold) return boundsOf(items.filter((i) => i.host === it.id)) ?? boxOf(it);
+  if (it.inst && it.constraintBox) {
+    const r = it.constraintBox;
+    return { x: it.x + r.x, y: it.y + r.y, w: r.w, h: r.h };
+  }
+  if (!it.comp || it.fold) return componentBounds(items.filter((i) => i.host === it.id)) ?? boxOf(it);
   const by = new Map(items.map((i) => [i.id, i])), held: Item[] = [], seen = new Set<string>();
   const walk = (f: Item) => (f.members ?? []).forEach((m) => { const o = by.get(m); if (o && !seen.has(m)) { seen.add(m); held.push(o); walk(o); } });
   walk(it);
-  return boundsOf(held) ?? boxOf(it);
+  return componentBounds(held) ?? boxOf(it);
 };
 /** Whether it's drawn and framed by what it holds (see instanceBounds): an instance, an unfolded component. */
 export const hugsContents = (it: Item): boolean => !!it.inst || (!!it.comp && !it.fold);
@@ -859,6 +971,7 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
     // A turned item is tested in its own frame, where it lies square.
     p = it.rot ? toLocal(it, at) : at;
     if (it.type === 'frame') {
+      if (it.host && it.nestedFrame) continue;
       const b = hugsContents(it) ? instanceBounds(it, items) : it, q = hugsContents(it) ? at : p;
       const onLabel = !it.fold && !it.tl && q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y - FRAME_LABEL && q.y < b.y;
       if (onLabel || pointInRect(q, b)) return it;
@@ -882,20 +995,28 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
   return null;
 }
 
-export function hitLink(links: Link[], get: (id: string) => Item | undefined, p: Point, zoom: number): Link | null {
+/** The lower endpoint sets the connector's level in the actual paint order.
+ * Mind branches have a separate layout behind the nodes. */
+export function linkDepth(link: Link, order: ReadonlyMap<string, number>): number {
+  return link.mind ? 0 : Math.min(order.get(link.from) ?? 0, order.get(link.to) ?? 0);
+}
+
+export function hitLink(links: Link[], get: (id: string) => Item | undefined, p: Point, zoom: number,
+  order?: ReadonlyMap<string, number>, above = -1): Link | null {
   const tol = 7 / zoom;
   for (let i = links.length - 1; i >= 0; i--) {
+    if (above >= 0 && order && linkDepth(links[i], order) <= above) continue;
     const shape = linkShape(links[i], get);
-    if (shape && distToPath(p, shape.pts) <= tol) return links[i];
+    if (shape && !shape.cuts?.some(r => pointInRect(p, r)) && distToPath(p, shape.pts) <= tol) return links[i];
   }
   return null;
 }
 
-export function boundsOf(items: Item[]): Rect | null {
+export function boundsOf(items: Item[], measure: (it: Item) => Rect = boxOf): Rect | null {
   if (!items.length) return null;
   let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
   for (const it of items) {
-    const b = boxOf(it);
+    const b = measure(it);
     x1 = Math.min(x1, b.x);
     y1 = Math.min(y1, b.y - (it.type === 'frame' ? FRAME_LABEL : 0));
     x2 = Math.max(x2, b.x + b.w);

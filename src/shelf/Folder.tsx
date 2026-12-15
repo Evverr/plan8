@@ -18,17 +18,25 @@ const LEGACY_COLORS: Record<string, keyof typeof FOLDER_PALETTE> = {
 export const folderColor = (color: string): string => FOLDER_PALETTE[LEGACY_COLORS[color.toUpperCase()]]?.color ?? color;
 
 /** Figma Org / Folder: separate back, animated sheets and front, with a dynamic colour and title. */
-export function Folder({ color, sheets, count }: { color: string; sheets: (string | null)[]; count: string }) {
+export function Folder({ color, sheets, title, count = 0 }: { color: string; sheets: (string | null)[]; title: string; count?: number }) {
+  const [first, second, third] = sheets;
+  const previews = sheets.length === 1 ? [null, first, null]
+    : sheets.length === 2 ? [first, null, second]
+    : [first, second, third];
   return (
     <span className="fd" style={{ '--folder': folderColor(color) } as React.CSSProperties}>
       <span className="fd-back" />
       <img className="fd-shade" src={shade} alt="" draggable={false} />
-      <span className="fd-sheets">
-        {(sheets.length ? sheets.slice(0, 3) : [null, null, null]).map((url, i) => (
+      <span className="fd-sheets" data-count={sheets.length}>
+        {previews.map((url, i) => (
           <span key={i} className="fd-sheet">{url && <img src={url} alt="" draggable={false} />}</span>
         ))}
       </span>
-      <span className="fd-front"><img className="fd-front-effect" src={frontEffect} alt="" draggable={false} /><span className="fd-count">{count}</span></span>
+      <span className="fd-front">
+        <img className="fd-front-effect" src={frontEffect} alt="" draggable={false} />
+        {count > 0 && <span className="fd-total" aria-hidden="true">{count}</span>}
+        <span className="fd-count">{title}</span>
+      </span>
     </span>
   );
 }

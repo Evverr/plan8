@@ -1,3 +1,5 @@
+import { useEscape } from '../ui/useEscape';
+import { offlineApp } from '../offline';
 import { currentLocale, interfaceText, subscribeLocale } from '../i18n/english';
 import { popupText } from '../ui/popupText';
 import { toggleTheme, useDarkTheme } from '../labs/theme';
@@ -23,6 +25,7 @@ import { loadShelf, refreshPreviews, renameBoard } from './docs';
 import { openBoardFile } from '../collab/boardFile';
 import { boardIdIn, bringsFiles } from '../labs/boardImport';
 import { labOn, useLabs } from '../labs/labs';
+import { useShelfTouchDrag } from './useShelfTouchDrag';
 import { useShelfSelection } from '../labs/useShelfSelection';
 import { moveToTrash, restoreTrash, purgeTrash } from '../labs/shelfTrash';
 import { WishlistPage } from '../labs/WishlistPage';
@@ -58,7 +61,7 @@ const wishFromUrl = () => labOn('wishlist') && new URLSearchParams(location.sear
  * everything on them, and the folders inside it. From here boards and folders are made, found, sorted,
  * renamed, moved (by the menu or by dragging onto a folder), starred and taken off the shelf.
  */
-export function ShelfPage({ page }: { page: HomePage | null }) {
+export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | null; softMenu: boolean; onSoftMenu: () => void }) {
   const labs = useLabs();
   const [boards, setBoards] = useState<BoardEntry[] | null>(null);
   const [storedFolders, setFolders] = useState<FolderEntry[]>(readFolders);
@@ -72,12 +75,15 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   useEffect(() => writeText(FAVORITES_KEY, favorites ? '1' : null), [favorites]);
   const [sort, setSort] = useState<SortBy>(() => (SORTS.some((s) => s.id === readText(SORT_KEY)) ? readText(SORT_KEY) as SortBy : 'opened'));
   const [dialog, setDialog] = useState<Dialog>(null);
+  useEscape(!!dialog, () => setDialog(null));
   const [menu, setMenu] = useState<string | null>(null);
+  useEscape(!!menu, () => setMenu(null));
   const [toast, setToast] = useState<Toast | null>(null);
   // Bumped as the tiles' pictures are drawn afresh, to show them.
   const [, pictured] = useReducer((n: number) => n + 1, 0);
   const search = useRef<HTMLInputElement>(null);
-  const selection = useShelfSelection(labs.shelfSelection && !page && !wish && !dialog, `${here ?? ''}|${query}|${sort}|${page ?? ''}|${wish}|${trash}`);
+  const selectionScope = `${here ?? ''}|${query}|${sort}|${page ?? ''}|${wish}|${trash}`;
+  const selection = useShelfSelection(labs.shelfSelection && !page && !wish && !dialog, selectionScope);
 
   const reread = () => { setBoards(readShelf() ?? []); setFolders(readFolders()); };
 
@@ -118,7 +124,6 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
     const key = (e: KeyboardEvent) => {
       const typing = (e.target as Element | null)?.closest?.('input, textarea');
       if (e.key === '/' && !typing && !dialog) { e.preventDefault(); search.current?.focus(); }
-      if (e.key === 'Escape') { setMenu(null); setDialog(null); }
     };
     const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.tile-menu, .tile-more')) setMenu(null); };
     window.addEventListener('keydown', key);
@@ -148,7 +153,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const all = (boards ?? []).filter((b) => !!b.trashedAt === trash);
   const where = (b: BoardEntry) => placeOf(b.folder, folders);
   const parentOf = (f: FolderEntry) => placeOf(f.parent, folders);
-  const inside = (f: FolderEntry) => ({ boards: boardsInside(f.id, all, folders), own: all.filter((b) => b.folder === f.id), folders: folders.filter((x) => x.parent === f.id) });
+  const inside = (f: FolderEntry) => ({ own: all.filter((b) => b.folder === f.id), folders: folders.filter((x) => x.parent === f.id) });
   const boardTime = (b: BoardEntry, by: Exclude<SortBy, 'title'>) => b[by];
   const searching = query.trim() !== '';
   const levelFolders = folders.filter((f) => parentOf(f) === (current?.id ?? null));
@@ -161,7 +166,9 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const shownBoards = searching ? arrange(all, query, 'opened', boardTime)
     : arrange(scopeBoards, '', sort, boardTime).filter((b) => favoritesOnly ? b.pinned : sort !== 'opened' || !recentIds.has(b.id));
   const showFolderShelf = !trash || levelFolders.length > 0;
-  const folderLimit = () => setToast({ text: 'На главной можно разместить не больше пяти папок' });
+  const folderLimit = () => setToast({ text: offlineApp
+    ? 'На главной можно разместить не больше четырёх папок'
+    : 'На главной можно разместить не больше пяти папок' });
 
   const placeName = (id: string | null) => (id ? nameOf(folders.find((f) => f.id === id) ?? { title: '' }, UNTITLED_FOLDER) : 'Мои доски');
   const pathText = (id: string | null) => ['Мои доски', ...pathTo(id, folders).map((f) => nameOf(f, UNTITLED_FOLDER))].join(' › ');
@@ -261,7 +268,6 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   // `undefined`: no insertion target; `null`: after the last folder; string: before that folder.
   const [reorderBefore, setReorderBefore] = useState<string | null | undefined>(undefined);
   useEffect(() => () => dragImage.current?.remove(), []);
-  const keyOf = (what: Thing) => `${what.kind}:${what.id}`;
   const canDrop = (to: string | null) => {
     const items = dragging.current;
     if (trash || purging || !items.length || (to && !folders.some((f) => f.id === to))) return false;
@@ -321,64 +327,84 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
     dragImage.current?.remove(); dragImage.current = null;
     selection.afterDrag();
   };
+  const lift = (source: HTMLElement) => {
+    const keys = new Set(selection.take(source.dataset.shelfItem!));
+    const items: Thing[] = [
+      ...folders.filter((f) => keys.has(`folder:${f.id}`)).map((f): Thing => ({ kind: 'folder', id: f.id })),
+      ...all.filter((b) => keys.has(`board:${b.id}`)).map((b): Thing => ({ kind: 'board', id: b.id })),
+    ];
+    const selectedFolders = new Set(items.filter((d) => d.kind === 'folder').map((d) => d.id));
+    dragging.current = items.filter((d) => {
+      const parent = d.kind === 'folder' ? folders.find((f) => f.id === d.id)?.parent : all.find((b) => b.id === d.id)?.folder;
+      return !pathTo(placeOf(parent, folders), folders).some((f) => selectedFolders.has(f.id));
+    });
+    // The cursor carries an opaque copy while every source remains on its shelf at 50%.
+    const preview = document.createElement('div');
+    preview.className = 'shelf-drag-preview';
+    const copy = source.cloneNode(true) as HTMLElement;
+    copy.removeAttribute('data-shelf-item'); copy.removeAttribute('href');
+    preview.append(copy);
+    if (items.length > 1) {
+      const count = document.createElement('span'); count.className = 'shelf-drag-count'; count.textContent = String(items.length); preview.append(count);
+    }
+    selection.root.current?.append(preview);
+    dragImage.current = preview;
+    setDragKeys(keys); setMenu(null);
+    return preview;
+  };
   const dragFrom = (what: Thing) => ({
     draggable: true,
     onDragStart: (e: React.DragEvent<HTMLAnchorElement>) => {
-      const keys = new Set(selection.take(keyOf(what)));
-      const items: Thing[] = [
-        ...folders.filter((f) => keys.has(`folder:${f.id}`)).map((f): Thing => ({ kind: 'folder', id: f.id })),
-        ...all.filter((b) => keys.has(`board:${b.id}`)).map((b): Thing => ({ kind: 'board', id: b.id })),
-      ];
-      const selectedFolders = new Set(items.filter((d) => d.kind === 'folder').map((d) => d.id));
-      dragging.current = items.filter((d) => {
-        const parent = d.kind === 'folder' ? folders.find((f) => f.id === d.id)?.parent : all.find((b) => b.id === d.id)?.folder;
-        return !pathTo(placeOf(parent, folders), folders).some((f) => selectedFolders.has(f.id));
-      });
+      if (!e.currentTarget.draggable) { e.preventDefault(); return; }
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', what.id);
-      // The cursor carries an opaque copy while every source remains on its shelf at 50%.
-      const preview = document.createElement('div');
-      preview.className = 'shelf-drag-preview';
-      const copy = e.currentTarget.cloneNode(true) as HTMLElement;
-      copy.removeAttribute('data-shelf-item'); copy.removeAttribute('href');
-      preview.append(copy);
-      if (items.length > 1) {
-        const count = document.createElement('span'); count.className = 'shelf-drag-count'; count.textContent = String(items.length); preview.append(count);
-      }
-      selection.root.current?.append(preview);
-      dragImage.current = preview;
-      e.dataTransfer.setDragImage(preview, 35, 35);
-      setDragKeys(keys); setMenu(null);
+      e.dataTransfer.setDragImage(lift(e.currentTarget), 35, 35);
     },
     onDragEnd: endDrag,
   });
-  const dropInto = (to: string | null) => ({
-    onDragOver: (e: React.DragEvent) => { if (canDrop(to)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setReorderBefore(undefined); setDropOn(to ?? 'top'); } },
-    onDragLeave: (e: React.DragEvent) => {
-      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-      setDropOn((cur) => cur === (to ?? 'top') ? null : cur);
+
+  // The same destinations, validation and move operations for a mouse and a finger.
+  const target = (el: HTMLElement | null, drop: boolean) => {
+    const kind = el?.dataset.shelfDrop, id = el?.dataset.folderId || null;
+    const into = kind === 'into' && canDrop(id);
+    const reorder = kind === 'before' && canReorderFolders();
+    const bin = kind === 'bin' && (trash || labs.shelfTrash) && !purging && dragging.current.length > 0;
+    if (drop) {
+      if (into) moveGroup(id);
+      if (reorder) reorderFolders(id);
+      if (bin) {
+        const items = [...dragging.current];
+        if (trash) void deleteForever(items); else trashItems(items);
+      }
+    } else {
+      setDropOn(into ? id ?? 'top' : bin ? 'trash-target' : null);
+      setReorderBefore(reorder ? id : undefined);
+    }
+    return into || reorder || bin;
+  };
+  useShelfTouchDrag(selection.root, selectionScope, { lift, target, end: endDrag });
+  const destination = (kind: 'into' | 'before' | 'bin', id?: string | null) => ({
+    'data-shelf-drop': kind,
+    'data-folder-id': id ?? undefined,
+    onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      if (!dragging.current.length) return;
+      e.stopPropagation();
+      if (target(e.currentTarget, false)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }
     },
-    onDrop: (e: React.DragEvent) => {
+    onDragLeave: (e: React.DragEvent<HTMLElement>) => {
+      if (!dragging.current.length || (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) return;
+      target(null, false);
+    },
+    onDrop: (e: React.DragEvent<HTMLElement>) => {
       if (!dragging.current.length) return;
       e.preventDefault(); e.stopPropagation();
-      if (canDrop(to)) moveGroup(to);
+      target(e.currentTarget, true);
       endDrag();
     },
   });
   const reorderZone = (before: string | null, side: 'before' | 'after') => (
     <span className={`folder-reorder-zone ${side} ${reorderBefore === before ? 'active' : ''}`} aria-hidden="true"
-      onDragOver={(e) => {
-        if (!canReorderFolders()) return;
-        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropOn(null); setReorderBefore(before);
-      }}
-      onDragLeave={(e) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setReorderBefore((cur) => cur === before ? undefined : cur);
-      }}
-      onDrop={(e) => {
-        if (!canReorderFolders()) return;
-        e.preventDefault(); e.stopPropagation(); reorderFolders(before); endDrag();
-      }} />
+      {...destination('before', before)} />
   );
   const reorderingFolders = dragKeys.size > 0 && canReorderFolders();
 
@@ -391,19 +417,20 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
 
   const folderTile = (f: FolderEntry, index: number) => {
     const key = `folder:${f.id}`, inner = inside(f);
-    const sheets = arrange(inner.own, '', 'edited', boardTime).slice(0, 3).map((b) => readThumb(b.id));
+    const previewBoards = inner.own.length || !inner.folders.length ? inner.own : boardsInside(f.id, all, folders);
+    const sheets = arrange(previewBoards, '', 'edited', boardTime).slice(0, 3).map((b) => readThumb(b.id));
     const parts = [
       inner.own.length ? `${inner.own.length} ${plural(inner.own.length, 'доска', 'доски', 'досок')}` : '',
       inner.folders.length ? `${inner.folders.length} ${plural(inner.folders.length, 'папка', 'папки', 'папок')}` : '',
     ].filter(Boolean);
     return (
-      <div className={`book ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...dropInto(f.id)}>
+      <div className={`book ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...destination('into', f.id)}>
         {reorderingFolders && reorderZone(f.id, 'before')}
         {reorderingFolders && index === shownFolders.length - 1 && reorderZone(null, 'after')}
         <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={`Открыть папку «${nameOf(f, UNTITLED_FOLDER)}»: ${parts.join(", ") || "пустая"}`} {...dragFrom({ kind: 'folder', id: f.id })}
           onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}
           onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}>
-          <Folder color={f.color} sheets={sheets} count={nameOf(f, UNTITLED_FOLDER)} />
+          <Folder color={f.color} sheets={sheets} title={nameOf(f, UNTITLED_FOLDER)} count={inner.own.length + inner.folders.length} />
         </a>
         {searching && <div className="folder-location">{pathText(parentOf(f))}</div>}
         {moreButton(key)}
@@ -456,13 +483,13 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
               <button role="menuitem" className="danger" disabled={purging} onClick={() => void deleteForever([{ kind: 'board', id: b.id }])}>Удалить навсегда</button>
             </> : <>
             <a role="menuitem" href={boardUrl(b.id)}>Открыть</a>
-            <a role="menuitem" href={boardUrl(b.id)} target="_blank" rel="noreferrer" onClick={() => setMenu(null)}>Открыть в новой вкладке</a>
+            {!offlineApp && <a role="menuitem" href={boardUrl(b.id)} target="_blank" rel="noreferrer" onClick={() => setMenu(null)}>Открыть в новой вкладке</a>}
             <hr />
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'rename', board: b }); }}>Переименовать</button>
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'color', board: b }); }}>Цвет уголка…</button>
             <button role="menuitem" onClick={() => { setMenu(null); setDialog({ kind: 'move', what: { kind: 'board', id: b.id } }); }}>Переместить…</button>
             <button role="menuitem" onClick={toggleFavorite}>{favoriteLabel}</button>
-            <button role="menuitem" onClick={() => { setMenu(null); void copyLink(b); }}>Скопировать ссылку</button>
+            {!offlineApp && <button role="menuitem" onClick={() => { setMenu(null); void copyLink(b); }}>Скопировать ссылку</button>}
             <hr />
             <button role="menuitem" className="danger" onClick={() => { setMenu(null); setDialog({ kind: 'remove', board: b }); }}>{labs.shelfTrash ? 'В корзину' : 'Убрать с полки'}</button>
             </>}
@@ -481,18 +508,7 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   const placeholderLabel = trash ? 'Удалить навсегда' : placeholderAction ? 'В корзину' : 'Новая доска';
   const newBoardTile = (
     <div className={`card card-placeholder ${dropOn === 'trash-target' ? 'trash-target-over' : ''}`} key="new-board"
-      onDragOver={(e) => {
-        if (!placeholderAction || !dragging.current.length || purging) return;
-        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; setDropOn('trash-target');
-      }} onDragLeave={(e) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropOn((value) => value === 'trash-target' ? null : value);
-      }} onDrop={(e) => {
-        if (!placeholderAction || !dragging.current.length || purging) return;
-        e.preventDefault(); e.stopPropagation();
-        const items = [...dragging.current]; endDrag();
-        if (trash) void deleteForever(items); else trashItems(items);
-      }}>
+      {...destination('bin')}>
       <button className="card-cover card-new" disabled={purging} onClick={() => {
         if (!placeholderAction) setDialog({ kind: 'new-board' });
       }} aria-label={placeholderLabel} title={placeholderLabel}>
@@ -502,12 +518,12 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
   );
 
   return (
-    <div ref={selection.root} className={`shelf-page ${selection.marquee ? 'is-selecting' : ''}`} {...dropZone} {...selection.handlers}>
+    <div ref={selection.root} data-offline={offlineApp || undefined} className={`shelf-page ${selection.marquee ? 'is-selecting' : ''}`} {...dropZone} {...selection.handlers}>
       {selection.marquee && <div className="shelf-marquee" aria-hidden="true" style={{ left: selection.marquee.x, top: selection.marquee.y, width: selection.marquee.width, height: selection.marquee.height }} />}
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>Отпустите, чтобы открыть доску</span></div>}
       <HomeHeader query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
-      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} />
+      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu} />
         : wish ? <main className="shelf-main"><h1 className="home-page-title">Фидбек</h1><WishlistPage /></main>
         : <main className="shelf-main" aria-label="Мои доски">
           {searching ? <>
@@ -519,11 +535,11 @@ export function ShelfPage({ page }: { page: HomePage | null }) {
           </> : <>
             <section>
               <nav className="crumbs" aria-label="Путь к папке">
-                <a href={shelfFolderUrl(null)} className={dropOn === 'top' ? 'drop' : ''} onClick={(e) => { e.preventDefault(); go(null); }} {...dropInto(null)}>{trash ? 'Корзина' : 'Папки'}</a>
+                <a href={shelfFolderUrl(null)} className={dropOn === 'top' ? 'drop' : ''} onClick={(e) => { e.preventDefault(); go(null); }} {...destination('into', null)}>{trash ? 'Корзина' : 'Папки'}</a>
                 {path.map((f, i) => <span key={f.id}>
                   <img src={arrowIcon} alt="" />
                   {i === path.length - 1 ? <b aria-current="page">{nameOf(f, UNTITLED_FOLDER)}</b>
-                    : <a href={shelfFolderUrl(f.id)} className={dropOn === f.id ? 'drop' : ''} onClick={(e) => { e.preventDefault(); go(f.id); }} {...dropInto(f.id)}>{nameOf(f, UNTITLED_FOLDER)}</a>}
+                    : <a href={shelfFolderUrl(f.id)} className={dropOn === f.id ? 'drop' : ''} onClick={(e) => { e.preventDefault(); go(f.id); }} {...destination('into', f.id)}>{nameOf(f, UNTITLED_FOLDER)}</a>}
                 </span>)}
               </nav>
               {showFolderShelf && <FolderShelf>{shownFolders.map(folderTile)}{!trash && (current || shownFolders.length < MAX_ROOT_FOLDERS) && newFolderTile}</FolderShelf>}
@@ -649,7 +665,7 @@ function FromElsewhere({ onFile }: { onFile: (f: File) => void }) {
       {!pasting ? (
         <div className="row from-row">
           <button type="button" className="btn" onClick={() => file.current?.click()}>Загрузить доску из файла</button>
-          <button type="button" className="btn" onClick={() => setPasting(true)}>Вставить адрес доски</button>
+          {!offlineApp && <button type="button" className="btn" onClick={() => setPasting(true)}>Вставить адрес доски</button>}
         </div>
       ) : (
         <form className="from-address" onSubmit={(e) => { e.preventDefault(); if (id) navigate(boardUrl(id)); }}>
@@ -679,7 +695,7 @@ function FolderDialog({ folder, inside, onClose, onSave }: { folder?: FolderEntr
         <input className="shelf-input" autoFocus placeholder="Название, например «Работа»" aria-label="Название папки" maxLength={30}
           value={title} onChange={(e) => setTitle(e.target.value)} onFocus={(e) => e.currentTarget.select()} />
         <div className="folder-edit">
-          <div className="folder-preview"><Folder color={color} sheets={[]} count={title.trim() || 'Пустая'} /></div>
+          <div className="folder-preview"><Folder color={color} sheets={[]} title={title.trim() || 'Пустая'} /></div>
           <div className="folder-fields">
             <div className="cover-label">Цвет</div>
             <ColorChoices choices={FOLDER_COLORS} value={color} onChange={setColor} />

@@ -1,3 +1,4 @@
+import { offlineApp } from '../offline';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebsocketProvider } from 'y-websocket';
@@ -43,7 +44,7 @@ export class Wishes implements WishFeed {
     if (!source) {
       // Not "planx-…", where the shelf looks for boards.
       this.local = new IndexeddbPersistence(`${ROOM}-planx`, this.doc);
-      this.remote = new WebsocketProvider(defaultServerUrl(), ROOM, this.doc);
+      if (!offlineApp) this.remote = new WebsocketProvider(defaultServerUrl(), ROOM, this.doc);
     }
   }
 

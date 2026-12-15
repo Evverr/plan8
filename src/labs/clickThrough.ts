@@ -2,6 +2,7 @@ import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { hitItem, type Point } from '../canvas/geometry';
 import { labOn } from './labs';
+import { hasGrips } from './paths';
 
 /**
  * "Клик сквозь": one item lying over another, a click on the one picked (a slow one, not half of a
@@ -18,7 +19,12 @@ export function itemsAt(ed: Editor, w: Point): Item[] {
 /** The item to pick for a click at `w` on `id`, picked already; null when nothing's under it. */
 export function under(ed: Editor, id: string, w: Point): Item | null {
   if (!labOn('clickThrough')) return null;
-  const all = itemsAt(ed, w), i = all.findIndex((it) => it.id === id);
+  // Use the current paint order, including ties. Only cycle through targets
+  // that the active drawing tool can actually edit.
+  const all = ed.tool === 'smart'
+    ? ed.shown().filter(it => hasGrips(it) && hitItem([it], w, ed.cam.z)).reverse()
+    : itemsAt(ed, w);
+  const i = all.findIndex((it) => it.id === id);
   if (i < 0 || all.length < 2 || all[i].type === 'mind') return null;
   return all[(i + 1) % all.length];
 }

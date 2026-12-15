@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { DEFAULT_LEFT_RAIL } from './panels/catalog';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { SHAPE_TOOLS, type Editor, type Pens, type Tool } from '../editor/editor';
@@ -18,7 +19,7 @@ import { ObjectsMenu, OBJECTS } from '../labs/ObjectsMenu';
 import { LinePanel } from '../labs/LinePanel';
 import { useRailItems, useRegisterRailItems, type RailItem } from './panels/RailItemsContext';
 import { useRailLayout } from './panels/railLayout';
-import { sharedRailDropOut, VerticalRailButton } from './panels/VerticalRails';
+import { hiddenToolClass, sharedRailDropOut, VerticalRailButton } from './panels/VerticalRails';
 import type { RailAnchor } from './panels/railPopup';
 
 /** Tool panel from the Figma mockup (Mol / Bar vertical). */
@@ -62,9 +63,11 @@ function savedShape(): Tool {
 }
 
 const DRAW_KEY = 'planx-last-draw';
-const DRAW_ICONS: Partial<Record<Tool, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'design' };
-function savedDraw(): Tool {
-  const t = readText(DRAW_KEY) as Tool | null;
+type DrawChoice = Tool | 'formula';
+const DRAW_ICONS: Partial<Record<DrawChoice, PanelIconName>> = { pen: 'pen', marker: 'highlighter', eraser: 'eraser', nib: 'pen-nib', smart: 'design', formula: 'function' };
+function savedDraw(): DrawChoice {
+  const t = readText(DRAW_KEY) as DrawChoice | null;
+  if (t === 'formula') return labOn('formula') ? t : 'pen';
   return t && isDrawTool(t) && (t !== 'nib' || labOn('nib')) ? t : 'pen';
 }
 
@@ -74,9 +77,10 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   /** The audio note's button dropped on the board: its recorder there, the note put there. */
   onRecordAt: (at: { x: number; y: number }) => void;
 }) {
-  // The drawing button brings back whichever of pen, highlighter, eraser and "Перо" was used last, and
-  // shows it, the next time too.
-  const lastDraw = useRef<Tool>(savedDraw());
+  // Formulas share the drawing shortcut, even though they open a dialog instead of a canvas tool.
+  const labs = useLabs();
+  const lastDraw = useRef<DrawChoice>(savedDraw());
+  if (lastDraw.current === 'formula' && !labs.formula) lastDraw.current = 'pen';
   const [lineFromShapes, setLineFromShapes] = useState(false);
   const shapeLine = lineFromShapes && tool === 'nib';
   const drawing = isDrawTool(tool) && !shapeLine;
@@ -94,25 +98,34 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   }
   const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'landscape';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
-  const labs = useLabs();
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);
   if (objecting) lastObject.current = tool;
   // Keep the choices available until this user places an item or link.
   const [variants, setVariants] = useState<string | null>(null);
+  useEscape(!!variants, () => setVariants(null));
   useEffect(() => {
     if (!variants) return;
     const off = editor.board.onLocalInsert(() => setVariants(null));
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setVariants(null); };
-    window.addEventListener('keydown', escape);
+    const onFormulaOpen = (event: Event) => {
+      if (variants === 'draw' && !(event as CustomEvent).detail?.id) {
+        lastDraw.current = 'formula';
+        writeText(DRAW_KEY, 'formula');
+        // Keep the tools available on cancel. The insert listener closes them on success.
+        return;
+      }
+      setVariants(null);
+    };
+    window.addEventListener('planx:formula', onFormulaOpen);
     const close = (e: PointerEvent) => {
       if (e.target === editor.canvas && variants !== 'objects') return;
+      if (variants === 'draw' && (e.target as Element | null)?.closest?.('.formula-layer, .formula-help')) return;
       if (!(e.target as Element | null)?.closest?.(`.draw-panel, .objects-menu, [data-key="${variants}"], [data-more-key="${variants}"]`)) setVariants(null);
     };
     window.addEventListener('pointerdown', close, true);
     return () => {
       off();
-      window.removeEventListener('keydown', escape);
+      window.removeEventListener('planx:formula', onFormulaOpen);
       window.removeEventListener('pointerdown', close, true);
     };
   }, [variants, editor]);
@@ -147,7 +160,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     can: (key: string) => !!toolOf(key) || key === 'image' || key === 'audio',
     preview: (key: string) => {
       const t = toolOf(key), icon = TOOLS[key]?.[1] ?? ICONS[key];
-      return (t && <ToolPreview tool={t} zoom={zoom} />) || (icon ? <span className="tp-icon"><PanelIcon name={icon} /></span> : null);
+      return (t && <ToolPreview editor={editor} tool={t} zoom={zoom} />) || (icon ? <span className="tp-icon"><PanelIcon name={icon} /></span> : null);
     },
     // Holding still also opens the choices without starting a drag.
     // («Стопка стикеров», src/labs: the sticker's too, a sticker or a pad of them.)
@@ -192,12 +205,13 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   };
   const ownItem = (key: string): RailItem | null => {
     const t = TOOLS[key], later = LATER[key];
-    if (key === 'sticky' && labs.stickyPad) return makeItem(key, tool === 'sticky' || tool === 'pad', tool === 'pad' ? 'Стопка стикеров' : 'Заметки (N)', tool === 'pad' ? 'layers' : 'sticker', () => toggleVariants(key, tool === 'pad' ? 'pad' : 'sticky'), false, variants === key);
+    if (key === 'sticky' && labs.stickyPad) return makeItem(key, tool === 'sticky' || tool === 'pad', tool === 'pad' ? 'Стопка стикеров' : 'Заметки (N)', tool === 'pad' ? 'collection' : 'sticker', () => toggleVariants(key, tool === 'pad' ? 'pad' : 'sticky'), false, variants === key);
     if (t) return makeItem(key, tool === t[0], t[2], t[1], () => editor.setTool(t[0]), key === 'page' && !labs.docPage);
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
     if (key === 'oval') return makeItem(key, shaping || shapeLine, 'Фигуры', shapeLine ? 'shape-line' : shapeIcon, () => toggleVariants(key, lastShape.current), false, variants === 'oval');
-    if (key === 'draw') return makeItem(key, drawing, 'Рисование (P)', drawIcon, () => toggleVariants(key, lastDraw.current), false, variants === 'draw');
-    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия (L)', 'path', () => toggleVariants(key, 'link'), labs.linkTool || !labs.lineTool, variants === 'lines');
+    if (key === 'draw') return makeItem(key, drawing, lastDraw.current === 'formula' ? 'Формулы' : 'Рисование (P)', drawIcon,
+      () => toggleVariants(key, lastDraw.current === 'formula' ? 'select' : lastDraw.current), false, variants === 'draw');
+    if (key === 'lines') return makeItem(key, tool === 'link', 'Линия', 'path', () => toggleVariants(key, 'link'), labs.linkTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });
     if (key === 'audio') return makeItem(key, recorderOpen, 'Аудиозаметка', 'microphone', onToggleRecorder, false, recorderOpen);
@@ -225,6 +239,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const fit = rail.fit;
   const [panelSize] = usePanelSize();
   const [moreOpen, setMoreOpen] = useState(false);
+  useEscape(moreOpen, () => setMoreOpen(false));
   const moreRef = useRef<HTMLButtonElement>(null), menuRef = useRef<HTMLDivElement | null>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -293,11 +308,11 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
       {...sort.container}
       style={rail.style}
       onPointerDown={(e) => { if (!rail.grip.onPointerDown(e)) sort.container.onPointerDown(e); }}
-      onPointerMove={(e) => { if (!sort.sorting) rail.grip.onPointerMove(e); sort.container.onPointerMove(e); }}
+      onPointerMove={(e) => { if (!sort.sorting) rail.grip.onPointerMove(e); }}
       onPointerLeave={rail.grip.onPointerLeave}>
       {main.map((k) => item(k))}
       {hidden.length > 0 && (
-        <button ref={moreRef} className={`fb ${moreOpen ? 'on' : ''}`} title="Ещё" aria-label="Ещё" aria-expanded={moreOpen} data-nosort
+        <button ref={moreRef} className={`fb ${moreOpen ? 'on' : ''} ${hiddenToolClass(hidden, items)}`} title="Ещё" aria-label="Ещё" aria-expanded={moreOpen} data-nosort
           onClick={() => setMoreOpen(!moreOpen)}>
           <PanelIcon name="more" />
         </button>
@@ -319,7 +334,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     {/* «Стопка стикеров» (src/labs): a sticker or a pad of them. */}
     {variants === 'sticky' && (
       <div className="draw-panel shape-panel" role="toolbar" aria-label="Стикеры">
-        {([['sticky', 'sticker', 'Стикер'], ['pad', 'layers', 'Стопка стикеров']] as const).map(([t, icon, label]) => (
+        {([['sticky', 'sticker', 'Стикер'], ['pad', 'collection', 'Стопка стикеров']] as const).map(([t, icon, label]) => (
           <button key={t} className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
             onClick={() => editor.setTool(t)}><PanelIcon name={icon} /></button>
         ))}

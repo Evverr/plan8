@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useRef, useState } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { SORTS, type SortBy } from './boards';
@@ -15,19 +16,15 @@ export function SortHeading<T extends string>({ title, label, options, sort, onS
   sort: T; onSort: (value: T) => void; favorites?: boolean; onFavorites?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEscape(open, () => { setOpen(false); trigger.current?.focus(); });
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
     const outside = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); }
-    };
     wrap.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
     window.addEventListener('pointerdown', outside);
-    window.addEventListener('keydown', escape);
     return () => {
       window.removeEventListener('pointerdown', outside);
-      window.removeEventListener('keydown', escape);
     };
   }, [open]);
   return <div className="shelf-sort-heading" ref={wrap} onBlur={(e) => {
@@ -55,7 +52,7 @@ export function SortHeading<T extends string>({ title, label, options, sort, onS
         <div className="menu-item">
           <button className="menu-row" role="menuitemradio" aria-checked={favorites}
             onClick={() => { onFavorites(); setOpen(false); trigger.current?.focus(); }}>
-            <span>Избранное</span><PanelIcon name="star" className="favorite-icon" />
+            <span>Избранное</span>
             {favorites && <PanelIcon name="check-m" className="menu-icon home-sort-check" />}
           </button>
         </div>

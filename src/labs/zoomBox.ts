@@ -18,6 +18,6 @@ export const holdZoomBox = (on: boolean) => {
 
 /** The box let go of: the camera flies to show it whole, as big as the screen takes (a click or a twitch, nothing). */
 export function zoomToBox(ed: Editor, r: Rect | null): void {
-  if (!r || r.w * ed.cam.z < 8 || r.h * ed.cam.z < 8) return;
+  if (ed.zoomLocked || !r || r.w * ed.cam.z < 8 || r.h * ed.cam.z < 8) return;
   flyTo(ed, cameraFor(ed, r, 1, MAX_Z));
 }

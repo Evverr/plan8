@@ -1,3 +1,4 @@
+import { offlineApp } from '../offline';
 import { currentLocale, interfaceText } from '../i18n/english';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { LIGHT_COLORS, LIGHT_SWATCHES } from '../model/types';
@@ -158,7 +159,7 @@ export function placeOf(parent: string | null | undefined, folders: FolderEntry[
   return parent && folders.some((f) => f.id === parent) ? parent : null;
 }
 
-export const MAX_ROOT_FOLDERS = 5;
+export const MAX_ROOT_FOLDERS = offlineApp ? 4 : 5;
 
 /** Missing or trashed parents put a folder back on the home shelf. */
 export function rootFolderCount(folders: FolderEntry[]): number {

@@ -1,20 +1,44 @@
 // "Wishlist" (src/labs/WishlistPage.tsx): by "Мои доски", a wish written in, liked once from a browser.
-import { expect, sleep } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
 
 const at = (p, sel) => p.ev(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
 
 export const checks = {
+  async 'feedback category width follows the longest translation within one third and one half of the form'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?wishlist'))");
+    await p.ev("document.fonts.ready.then(() => true)");
+    for (const lang of ['ru', 'en']) {
+      await p.ev(`import('/src/i18n/english.ts').then(m => m.setLocale('${lang}'))`);
+      for (const width of [1200, 550, 375]) {
+        await p.cdp('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+        await sleep(150);
+        const [actual, expected] = await p.ev(`(() => {
+          const select = document.querySelector('.wish-category select');
+          const base = document.querySelector('.wish-form textarea').getBoundingClientRect().width;
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.font = getComputedStyle(select).font;
+          const longest = Math.max(...Array.from(select.options, o => ctx.measureText(o.text).width));
+          // Two 14px gaps, 18px chevron, 6px end inset and two borders.
+          return [select.getBoundingClientRect().width, Math.min(base / 2, Math.max(base / 3, longest + 54))];
+        })()`);
+        expect(actual, lang + ' at ' + width).toBeNear(expected, 1);
+      }
+    }
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('ru'))");
+  },
+
   async 'wishes are written in, reacted to once each (as items on the board), sorted by reactions or date, hidden, deleted, and "Мои доски" leads back'(p) {
     // Kept to this browser: the sync server (the dev one, if it's running) never sees the test's wishes.
     // (No WebSocket at all: blocking its address isn't enough for Chrome.)
     await p.cdp('Page.enable');
     const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
     await p.cdp('Page.navigate', { url: 'http://localhost:5199/' });
-    await sleep(1200);
+    await until(() => p.rect('.home-menu-button'), 'shelf ready');
     // (None kept in this browser from before: only the test's own.)
     await p.ev(`new Promise((ok) => { const r = indexedDB.deleteDatabase('wishlist-planx'); r.onsuccess = r.onerror = r.onblocked = () => ok(); })`);
+    await p.ev('window.__oldShelf = true');
     await p.cdp('Page.reload');
-    await sleep(1200);
+    await until(() => p.ev("!window.__oldShelf && !!document.querySelector('.home-menu-button')"), 'shelf after reload');
     await p.click(await at(p, '.home-menu-button'));
     await p.click(await p.row('Фидбек'));
     expect(await p.ev('location.search'), 'its own address').toBe('?wishlist');

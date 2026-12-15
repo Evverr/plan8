@@ -1,3 +1,4 @@
+import { DEFAULT_PENS } from '../src/editor/tools';
 import { SETTINGS_LABS } from '../src/labs/labs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,6 +15,21 @@ import {
 import { DEFAULT_LEFT_RAIL, DEFAULT_RIGHT_RAIL, PANEL_NUMBER_KEYS, PANEL_ORDER_DEFAULTS } from '../src/ui/panels/catalog';
 
 describe('panel preset model', () => {
+  it('round-trips drawing slots independently and skips corrupt or absent drawing settings', () => {
+    const pens = structuredClone(DEFAULT_PENS);
+    pens.scaleWithZoom = true;
+    pens.pen.presets[0] = { color: '#c5f5f3', explicitColor: true, size: 0.4, smoothing: 0, op: 0 };
+    pens.marker.active = 2;
+    const drawing = { pens, eraser: { size: 45, whole: true } };
+    const saved = normalizePanelSnapshot({ drawing });
+    const copy = normalizePanelSnapshot(JSON.parse(JSON.stringify(saved)));
+    expect(copy.drawing).toEqual(drawing);
+    pens.marker.active = 99;
+    expect(saved.drawing?.pens.marker.active).toBe(2);
+    expect(normalizePanelSnapshot({ drawing }).drawing).toBeUndefined();
+    expect(normalizePanelSnapshot({}).drawing).toBeUndefined();
+  });
+
   it('defines stable first-launch and basic layouts', () => {
     expect(ADVANCED_PRESET).toMatchObject({ id: 'advanced', name: 'Компактный' });
     expect(ADVANCED_PRESET.snapshot).toMatchObject({ size: 's', glass: true, docked: true, rightPanel: true });

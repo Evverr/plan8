@@ -28,7 +28,33 @@ export async function carry(p, from, path) {
 }
 
 export const checks = {
+  async 'quick rail drops: first movement outside, one movement, and a held button'(p) {
+    await p.ev("localStorage.removeItem('planx-labs')");
+    await p.reload();
+    await p.waitForPanels();
+    const drop = async (key, at, hold, steps) => {
+      const from = await p.at('.tools [data-key="' + key + '"]');
+      const count = await p.ev('planx.board.list().length');
+      await p.mouse('mouseMoved', ...from);
+      await p.mouse('mousePressed', ...from);
+      if (hold) await sleep(hold);
+      for (let i = 1; i <= steps; i++) {
+        await p.mouse('mouseMoved', from[0] + (at[0] - from[0]) * i / steps, from[1] + (at[1] - from[1]) * i / steps);
+      }
+      await p.mouse('mouseReleased', ...at);
+      await sleep(250);
+      expect(await p.ev('planx.board.list().length'), key + ' creates one item').toBe(count + 1);
+      expect((await settled(p)).ghost, 'no preview left').toBe(0);
+      expect((await settled(p)).sorting, 'drag ended').toBe(0);
+      await p.escape();
+    };
+    await drop('oval', [640, 330], 0, 1);
+    await drop('sticky', [450, 490], 0, 4);
+    await drop('task', [810, 430], 250, 8);
+  },
+
   async 'rail buttons rearrange along the rail'(p) {
+    await p.waitForPanels();
     const k0 = await mainKeys(p, '.tools');
     const from = k0.find((k) => k[0] === 'sticky'), to = k0.find((k) => k[0] === 'task');
     // Drop inside the upper half, clear of the midpoint where the insertion side changes.
@@ -43,6 +69,7 @@ export const checks = {
   },
 
   async 'top bar buttons rearrange along the bar'(p) {
+    await p.waitForPanels();
     const k0 = await mainKeys(p, '.topbar');
     const from = k0.find((k) => k[0] === 'undo'), to = k0.find((k) => k[0] === 'ai');
     await carry(p, from.slice(1), [to.slice(1)]);

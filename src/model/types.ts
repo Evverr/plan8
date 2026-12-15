@@ -1,4 +1,4 @@
-export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon' | 'emoji' | 'ink' | 'image' | 'task' | 'table' | 'audio' | 'polygon' | 'mind' | 'page';
+export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon' | 'emoji' | 'ink' | 'image' | 'task' | 'table' | 'audio' | 'polygon' | 'mind' | 'page' | 'formula';
 /** How opaque a highlighter's line is unless set otherwise. */
 export const MARKER_OPACITY = 0.45;
 
@@ -38,6 +38,8 @@ export interface Item {
   ls?: ListKind;
   /** Icon id from src/icons/icons.json, icon items only. */
   icon?: string;
+  /** Editable source and high-resolution transparent preview, synced as one object. */
+  formula?: { latex: string; mask: string; width: number; height: number };
   /** Emoji id from src/emoji/emoji.ts (emoji-0 … emoji-80, or emoji-u… for the font's), emoji items only. */
   emoji?: string;
   /** Ink strokes: points as x0, y0, x1, y1… from the item's corner, laid out for width `iw`;
@@ -66,11 +68,19 @@ export interface Item {
   vx?: number[];
   /** An ink line through its points straight, corner to corner ("Перо"), not smoothed. */
   sharp?: boolean;
+  /** Unsmoothed freehand samples. Unlike pen-tool vertices, these have no editing handles. */
+  rawInk?: boolean;
   /** Recognized polygon or ellipse: direct grips and a pen-style outline (sc, so, sw). */
   smartShape?: boolean;
   smartArrow?: boolean;
   inkDash?: boolean;
+  /** Exclude this line from gaps at crossings. */
+  noGaps?: boolean;
   inkHeads?: 'start' | 'end' | 'both';
+  /** Endpoint formatting shared with connectors when pasting line styles. */
+  startTip?: Link['startTip'];
+  endTip?: Link['endTip'];
+  tipScale?: number;
   /** Origin of open strokes. False distinguishes new pen paths from legacy smart lines. */
   smartInk?: boolean;
   /** Handles of the curves at a figure's corners (`vx`, in the same box) or a line's points (`pts`, likewise):
@@ -99,6 +109,13 @@ export interface Item {
   /** Opacity of the fill and of the outline, 0…1; unset is solid (an icon's and a drawing's: theirs). */
   fo?: number;
   so?: number;
+  /** Shape shadow. Keep each control independent when collaborators edit the same shape. */
+  shadow?: boolean;
+  shadowBlur?: number;
+  shadowX?: number;
+  shadowY?: number;
+  shadowColor?: string;
+  shadowOpacity?: number;
   /** Put into a line ("Узел на линии", src/labs): its lines stop a little short of it. */
   joint?: boolean;
   /** Text inserted from the line menu grows around its centre while attached. */
@@ -182,6 +199,11 @@ export interface Item {
   cols?: number[];
   rows?: number[];
   cells?: string[];
+  /** YYYY-MM for a calendar. cells and cellFmt contain only the current month's notes. */
+  calendar?: string;
+  calendarMonths?: Record<string, { cells: string[]; cellFmt: NonNullable<Item['cellFmt']> }>;
+  /** A starter sticker moves with its calendar while it remains on it. */
+  calendarOwner?: string;
   /** Tables: each cell's own text formatting over the table's, row by row (see model/table.ts). */
   cellFmt?: Array<Partial<Record<string, unknown>> | null>;
   /** Frames: what was put in them and moves with them. Frames from before this have none and hold
@@ -203,8 +225,10 @@ export interface Item {
    *  card (mnb, the text alone), "Конфигурация". */
   mns?: boolean;
   mnb?: boolean;
-  /** Per-map appearance. Hiding colours or outlines leaves individual node styles intact. */
+  /** Older maps could give the first two levels automatic outlines. */
   hideMindOutline?: boolean;
+  /** Explicit strokes also work on plain text nodes. Older sc values can be branch colours. */
+  manualMindStroke?: boolean;
   hideMindColors?: boolean;
   /** A mind map's central topic: its nodes with round ends («Круглые края»): one line, a pill; more, a
    *  card as round as that pill's ends; none with a strip. */
@@ -241,7 +265,7 @@ export interface Item {
   /** A component's first instance: the one it turned into (its diamond solid; the component's changed in
    *  its place). Gone, the oldest left (see `born`) takes its place. */
   first?: string;
-  /** When an instance was made (ms), to tell which is the oldest. */
+  /** Creation time (ms) for instances and pen lines. */
   born?: number;
   /** A component put away once it's made an instance (not shown, kept for its instances); an instance
    *  put away while its component is out in its place, being changed (`standsIn`, on the component). */
@@ -258,6 +282,16 @@ export interface Item {
   localGeometry?: { dx?:number; dy?:number; w?:number; h?:number };
   /** An instance stretched: how much wider and taller its contents are than its component's. */
   grow?: { w: number; h: number };
+  /** 0..8 in reading order, relative to the component's visible bounds. Absent means automatic. */
+  constraints?: { point: number; size: 'fixed' | 'scale' };
+  /** Group rules belong to the component. Members keep their individual pins underneath. */
+  groupPins?: Record<string, NonNullable<Item['constraints']>>;
+  /** Content box relative to an instance, independent of the new extent of its pinned children. */
+  constraintBox?: { x: number; y: number; w: number; h: number };
+  /** A generated inner wrapper has no title or padding of its own. */
+  nestedFrame?: boolean;
+  /** Explicit automatic sizing instead of the fixed default for nested components. */
+  nestedAuto?: boolean;
   sw?: number;
   hl?: boolean;
   /** A rectangle that's a block of code ("Код", src/labs): its language, a key of LANGS in labs/codeBlock.ts. */
@@ -272,6 +306,10 @@ export interface Item {
   kb?: Array<{ n: string; c: string }>;
   /** Its height stretched by hand, kept so (else it's as tall as its cards need), till its cards need more. */
   kbH?: boolean;
+  /** «Список дел». A heading with empty text holds an empty section. breakBefore ends a section before an ungrouped row. */
+  todoH?: number; // Height chosen by hand, before wrapping pushes the bottom down.
+  todoPages?: NonNullable<Item['todo']>[]; // Additional pages. The original rows stay in todo.
+  todo?: Array<{ id: string; text: string; heading?: string; breakBefore?: boolean; done: boolean; depth?: number; collapsed?: boolean }>;
   /** A rectangle that's a poll («Голосование», src/labs/poll.ts): its question and answers, being set up
    *  (not started yet), and who put it there (their browser's id). Each one's votes are a field of their
    *  own, `pv:<their browser's id>`. */
@@ -305,34 +343,93 @@ export interface Person { n: string; c: string }
  *  on the left, 1.5 on the right, 2 above and below), how many pages it shows at most. */
 export const PAGE = { W: 794, H: 1123, LEFT: 113, RIGHT: 57, TOP: 76, BOTTOM: 76, MAX: 100 };
 /** A document's sheet's margins: its own («Поля документа», src/labs), or ГОСТ's. */
-export const pageMargins = (it: Pick<Item, 'pm'>): { top: number; right: number; bottom: number; left: number } =>
-  ({ top: it.pm?.[0] ?? PAGE.TOP, right: it.pm?.[1] ?? PAGE.RIGHT, bottom: it.pm?.[2] ?? PAGE.BOTTOM, left: it.pm?.[3] ?? PAGE.LEFT });
+export const PAGE_MIN_ROOM = 60 * PAGE.W / 210;
+export function pageMargins(it: Pick<Item, 'pm' | 'w' | 'h'>) {
+  const top = it.pm?.[0] ?? PAGE.TOP, right = it.pm?.[1] ?? PAGE.RIGHT;
+  const bottom = it.pm?.[2] ?? PAGE.BOTTOM, left = it.pm?.[3] ?? PAGE.LEFT;
+  // Keep custom margins stored intact even if a smaller sheet needs narrower margins.
+  const x = Math.min(1, Math.max(0, it.w - PAGE_MIN_ROOM) / (left + right || 1));
+  const y = Math.min(1, Math.max(0, it.h - PAGE_MIN_ROOM) / (top + bottom || 1));
+  return { top: top * y, right: right * x, bottom: bottom * y, left: left * x };
+}
 
 /** Preserve explicit document formatting. Other board items use Medium or Bold
  * without rewriting saved boards that still contain Regular or SemiBold. */
 export const itemWeight = (it: Pick<Item, 'type' | 'fw' | 'inDoc'>): number =>
   (it.type === 'page' || (it.type === 'table' && !!it.inDoc)) && it.fw !== undefined ? it.fw : (it.fw ?? 500) >= 700 ? 700 : 500;
-/** An ordinary rectangle shape has roomier text on its left and top. Cards built on rectangles
- *  (code blocks and headers) keep their own compact geometry. */
-const ordinaryRectangle = (it: Item): boolean => it.type === 'rect' && !it.code && !it.hd && !it.form && !it.poll && !it.pt;
 
-/** Inset of the text in stickers and shapes (on the left); figures without square corners keep it further in. */
-export const textPad = (it: Item): number =>
-  ordinaryRectangle(it) ? 14 : it.type === 'sticky' ? 14 : it.type === 'rect' || it.type === 'task' ? 10 : it.type === 'table' ? 16 : it.type === 'mind' ? (it.parent ? 15 : 32)
-    : it.type === 'page' ? pageMargins(it).left
-    : it.type === 'ellipse' ? Math.min(it.w, it.h) * 0.15 + 6 : it.type === 'polygon' ? Math.min(it.w, it.h) * 0.22 + 6 : 0;
-/** On the right: as on the left, but a document's sheet's narrower margin. */
-export const textPadR = (it: Item): number => (it.type === 'page' ? pageMargins(it).right : textPad(it));
+export const MAX_CORNERS = 32;
+export function cornerCount(it: Pick<Item, 'shape' | 'corners'>): number | undefined {
+  const n = it.shape === 'triangle' ? 3 : it.shape === 'hexagon' ? 6 :
+    it.shape === 'pentagon' || it.shape === 'star' ? 5 : undefined;
+  if (!n) return undefined;
+  return Number.isFinite(it.corners) ? Math.max(3, Math.min(MAX_CORNERS, Math.round(it.corners!))) : n;
+}
+
 export const STICKY_AUTHOR_PAD = 6, STICKY_AUTHOR_SIZE = 10, STICKY_AUTHOR_LINE = 12;
 const STICKY_AUTHOR_GAP = 3;
 
-/** Reserve the byline for the first keystroke so the caret stays in place.
- * Existing notes without a recorded author keep their original text layout. */
-export function textPadY(it: Item): number {
-  if (it.type === 'sticky' && (it.stickyAuthor || !it.text?.trim())) return STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE + STICKY_AUTHOR_GAP;
-  return ordinaryRectangle(it) ? 13 : it.type === 'mind' ? 8 : it.type === 'table' ? 8 : it.type === 'page' ? pageMargins(it).top : textPad(it);
+/** Text offset from the visible card background. */
+export const CARD_TEXT_INSET = { x: 27, y: 21 } as const;
+const insets = (left: number, top = left, bottom = top, right = left) => ({ left, top, bottom, right });
+
+/** Insets in percent of the shape's own width and height. A wide shaft, high apex or
+ * narrow base needs its own text area, independent of the zoom and aspect ratio. */
+function polygonTextInsets(it: Item) {
+  const percent = (side: number, top: number, bottom = top, right = side) =>
+    insets(it.w * side / 100, it.h * top / 100, it.h * bottom / 100, it.w * right / 100);
+  switch (it.shape) {
+    case 'arrow': return percent(5, 33, 33, 9);
+    case 'cloud': return percent(14, 16);
+    case 'parallelogram': return percent(14, 19);
+    case 'trapezoid': return percent(14, 16);
+    case 'rhombus': return percent(17, 20);
+    case 'cross': return percent(5, 35);
+    case 'star': return percent(18, 23, 20);
+    case 'triangle':
+    case 'pentagon':
+    case 'hexagon': {
+      // Changing the corner count keeps the original tool name.
+      const n = cornerCount(it);
+      if (n === 3) return percent(10, 21, 9);
+      if (n === 4) return percent(8, 8);
+      if (n === 5) return percent(12, 22, 10);
+      return n && n > 8 ? percent(15, 17) : percent(12, 16);
+    }
+    default:
+      // A free pen path has no regular outline. A polygon with no path defaults to a triangle.
+      return it.vx ? insets(Math.min(it.w, it.h) * 0.22 + 6) : percent(10, 21, 9);
+  }
 }
-export const textPadB = (it: Item): number => it.type === 'page' ? pageMargins(it).bottom : it.type === 'sticky' ? textPad(it) : textPadY(it);
+
+/** Shared by the canvas, text editor and click detection. */
+export function textInsets(it: Item) {
+  switch (it.type) {
+    case 'rect':
+      if (it.code || it.hd || it.form || it.poll || it.pt) return insets(10);
+      // Keep at least 20 px of writing space when a rectangle is very small.
+      return insets(Math.min(19, Math.max(0, (it.w - 20) / 2)),
+        Math.min(15, Math.max(0, (it.h - 20) / 2)));
+    case 'ellipse': return insets(it.w * .12, it.h * .14);
+    case 'polygon': return polygonTextInsets(it);
+    case 'sticky': {
+      // Reserve the byline on first input, preserving old notes with no author.
+      const byline = it.stickyAuthor || !it.text?.trim();
+      const top = byline ? STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE + STICKY_AUTHOR_GAP : 14;
+      // Mirror the byline clearance below centred text so its midpoint is the note's midpoint.
+      return insets(14, top, it.va === 'top' || it.va === 'bottom' ? 14 : top);
+    }
+    case 'page': return pageMargins(it);
+    case 'task': return insets(10);
+    case 'table': return insets(16, 8);
+    case 'mind': return insets(it.parent ? 15 : 32, 8);
+    default: return insets(0);
+  }
+}
+export const textPad = (it: Item): number => textInsets(it).left;
+export const textPadR = (it: Item): number => textInsets(it).right;
+export const textPadY = (it: Item): number => textInsets(it).top;
+export const textPadB = (it: Item): number => textInsets(it).bottom;
 export const alignOf = (it: Item): TextAlign => it.ta ?? (it.type === 'text' || it.type === 'table' || it.type === 'mind' || it.type === 'page' ? 'left' : 'center');
 
 /** The board's one colour system: a light fill and its contrasting strong colour, in panel order. */
@@ -351,6 +448,8 @@ export const CANVAS_PALETTE = [
 
 export const LIGHT_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key, light]) => [key, light]);
 export const STRONG_SWATCHES: Array<[string, string]> = CANVAS_PALETTE.map(([key, , strong]) => [key, strong]);
+export const todoSwatches = (swatches: Array<[string, string]>): Array<[string, string]> =>
+  swatches.map(pair => pair[0] === 'graphite' ? ['#ffffff', '#ffffff'] : pair);
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
 const STICKY_GRAY = '#f9f9f9';
@@ -381,6 +480,8 @@ export interface Link {
   id: string;
   from: string;
   to: string;
+  /** Object centres as fractions of the original path length. */
+  inserts?: { id: string; t: number }[];
   /** The child whose mind-map branch this link draws, and whether it starts at its current parent. */
   mind?: string;
   mindStart?: boolean;
@@ -398,7 +499,14 @@ export interface Link {
   color?: string;
   lo?: number;
   dash?: boolean;
+  /** Creation order at crossings, independent of edits and layer order. */
+  born?: number;
+  noGaps?: boolean;
   heads?: 'start' | 'both' | 'none';
+  /** Independent shapes, one shared scale. Unset keeps the original open arrow at 100%. */
+  startTip?: Link['endTip'];
+  endTip?: 'dot' | 'ring' | 'bar' | 'triangle';
+  tipScale?: number;
   /** Points on the board it runs through on its way (its nodes, as in Miro), in order. */
   via?: Array<{ x: number; y: number }>;
   /** Pinned to its sides, where along them (0…1: left to right, top to bottom); unset, their middles. */
@@ -437,6 +545,7 @@ export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }
   // (Shapes but the rectangle: their text from the middle, as a sticker's.)
   ellipse: { w: 170, h: 110, color: 'green', fs: 16, text: '' },
   frame: { w: 520, h: 380, text: 'Фрейм', color: 'gray', sc: 'gray', so: 0.25 },
+  formula: { w: 96, h: 40, color: 'ink' },
   icon: { w: 64, h: 64, color: 'ink' },
   emoji: { w: 27, h: 27 },
   ink: { w: 1, h: 1 },
@@ -471,15 +580,18 @@ export const kanbanOf = (items: Item[], id: string): Item | undefined => items.f
 export const COLORABLE: ItemType[] = ['sticky', 'rect', 'ellipse', 'polygon', 'task', 'mind'];
 /** What has an outline whose colour can be set apart from the fill. */
 export const STROKABLE: ItemType[] = ['rect', 'ellipse', 'polygon'];
-/** A plain frame (not a component, its instance or a timeline): filled and outlined as a rectangle is. */
-const plainFrame = (it: Item) => it.type === 'frame' && !it.comp && !it.inst && !it.tl;
+export const isShape = (it: Item) => STROKABLE.includes(it.type) && !it.hd && !it.code && !it.form && !it.poll && !it.todo;
+/** Kanbans share frame colours. Generated wrappers inside instances have no visible frame. */
+const paintableFrame = (it: Item) => it.type === 'frame' && !it.comp && !it.inst && !it.tl && !(it.host && it.nestedFrame);
+/** Only ordinary frames support folding and removing the frame around its contents. */
+export const isOrdinaryFrame = (it: Item) => paintableFrame(it) && !it.kb;
 /** Whether an item's fill (or its outline) can be given a colour. */
-export const fillable = (it: Item): boolean => COLORABLE.includes(it.type) || plainFrame(it);
-export const strokable = (it: Item): boolean => STROKABLE.includes(it.type) || plainFrame(it);
+export const fillable = (it: Item): boolean => COLORABLE.includes(it.type) || paintableFrame(it);
+export const strokable = (it: Item): boolean => STROKABLE.includes(it.type) || paintableFrame(it);
 export const HAS_FONT: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'table', 'polygon', 'mind', 'page'];
 /** What can be turned by its top right corner (a frame along with what it holds). Tables, mind map
  *  nodes and audio notes stay square to the board. */
-export const ROTATABLE: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'polygon', 'icon', 'emoji', 'image', 'ink', 'frame'];
+export const ROTATABLE: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'polygon', 'icon', 'formula', 'emoji', 'image', 'ink', 'frame'];
 export const EDITABLE: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'frame', 'task', 'table', 'polygon', 'mind', 'page'];
 
 export const uid = (): string =>

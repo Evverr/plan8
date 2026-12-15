@@ -2,6 +2,23 @@ import type { Item } from './types';
 import { FILLS } from './types';
 import { displayedMindFill, mindColorsVisible, mindRoot } from './mind';
 
+const shadeCache = new Map<string, string>();
+
+/** A '#rrggbb' or 'rgb(r,g,b)' colour with each channel multiplied by k: a darker colour, not a transparent one. */
+export function shade(color: string, k: number): string {
+  if (k === 1) return color;
+  const key = `${color}|${k}`;
+  let out = shadeCache.get(key);
+  if (!out) {
+    const ch = color.startsWith('#')
+      ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+      : (color.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+    out = `rgb(${ch.map((c) => Math.round(c * k)).join(',')})`;
+    shadeCache.set(key, out);
+  }
+  return out;
+}
+
 /** How light a '#rrggbb', 'rgb()' or 'rgba()' colour looks, 0 (black) to 1 (white). */
 export function luminance(color: string): number {
   const channels = color.startsWith('#')

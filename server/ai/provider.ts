@@ -19,7 +19,7 @@ export function provider(env:NodeJS.ProcessEnv) {
         !(url.protocol==='https:' || (local && url.protocol==='http:'))) return null;
       const id='custom-'+createHash('sha256').update(JSON.stringify([url.href,model])).digest('hex');
       const endpoint={url,model,key:env.PLAN_AI_KEY};
-      return {info:{id,label:model+' ('+url.host+')'},
+      return {info:{id,model,label:model+' ('+url.host+')'},
         propose:(input:unknown,signal:AbortSignal)=>custom.propose(endpoint,input,signal)};
     }
     default: return null;
