@@ -26,6 +26,7 @@ const NEAR = 28;
 /** Out whole (the pointer by it), the ball this many times bigger, and this much further off the frame's middle (px
  *  on screen): two pixels clear of its line. */
 const BIG = 1.4, AWAY = 3;
+const EDGE_BIG = BIG * 1.18;
 /** Out whole, it keeps the pointer over this many times the room (area) it took to come out, that room
  *  stretched ALONG times more along the frame. */
 const HOLD = 1.5, ALONG = 1.5;
@@ -87,9 +88,17 @@ const framePoint = (it: Item, side: Side, zoom: number): Point => ballPoint(it, 
 const ballGap = (zoom: number, out: number, v: number) =>
   (FRAME_OFF + AWAY * out) / zoom + radius(zoom) * (2 * v - 1);
 
-/** Frame attachment or fully extended ball centre, also used for touch targets. */
+/** Touch keeps the same reach out to the old tip in both display modes. */
 export const tabPoint = (box: Item, side: Side, zoom: number, expanded: boolean): Point =>
   expanded ? ballPoint(box, side, zoom, ballGap(zoom, 1, ON)) : framePoint(box, side, zoom);
+
+/** Opening still uses the original zones. Once open, let the pointer rest on
+ * the whole visible plus, including the half over the selected object. */
+export function onOpenEdge(box: Item, side: Side, w: Point, zoom: number): boolean {
+  if (!labOn('edgeControls')) return false;
+  const p = framePoint(box, side, zoom);
+  return Math.hypot(w.x - p.x, w.y - p.y) <= radius(zoom) * EDGE_BIG;
+}
 
 /** Whether the point is past the item's frame on that side (`off`: how far the frame stands off it). */
 const past = (it: Item, side: Side, w: Point, off: number) =>
@@ -103,7 +112,9 @@ export const tabAt = (ed: Editor, it: Item, w: Point): Side | null => tabAtZ(it,
 function tabAtZ(item: Item, w: Point, z: number, was: TabAims | null): Side | null {
   const it = linkBox(item), r = radius(z);
   for (const side of SIDES) {
-    if (!past(it, side, w, FRAME_OFF / z - mindInset(it, side, tabAnchor(it, side), FRAME_OFF / z)) || onBranchSide(it, side, w)) continue;
+    if (onBranchSide(it, side, w)) continue;
+    if (was?.[side] === ON && onOpenEdge(it, side, w, z)) return side;
+    if (!past(it, side, w, FRAME_OFF / z - mindInset(it, side, tabAnchor(it, side), FRAME_OFF / z))) continue;
     // (The ball out whole has its middle `mid` past the frame.)
     const by = framePoint(it, side, z), mid = AWAY / z + r * (2 * ON - 1);
     // How far out past the frame the point is, and how far along it from the middle.
@@ -168,31 +179,59 @@ let redraw: () => void = () => {};
 /** What draws the board again while they ease (the editor's). */
 export const setTabsRedraw = (fn: () => void): void => { redraw = fn; };
 
-const long = (t: { from: number; to: number }) => (t.to < t.from ? BACK : EASE);
-function easeTo(key: string, to: number, now: number): number {
+function easeTo(key: string, to: number, now: number, onEdge: boolean): number {
+  const duration = (t: { from: number; to: number }) => (t.to < t.from ? BACK : EASE) * (onEdge ? 0.5 : 1);
   const at = (t: { from: number; to: number; at: number }) => {
-    const k = Math.min(1, (now - t.at) / long(t)), e = 1 - (1 - k) * (1 - k);
+    const k = Math.min(1, (now - t.at) / duration(t)), e = 1 - (1 - k) * (1 - k);
     return t.from + (t.to - t.from) * e;
   };
   let t = shown.get(key);
   if (!t) shown.set(key, (t = { from: to, to, at: now }));
   else if (t.to !== to) shown.set(key, (t = { from: at(t), to, at: now }));
-  if (now - t.at < long(t)) redraw();
+  if (now - t.at < duration(t)) redraw();
   return at(t);
+}
+
+/** Grow in place, using the white rounded plus from the mind map buttons. */
+function drawEdgePlus(ctx: CanvasRenderingContext2D, p: Point, r: number, alpha: number) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.9 * Math.min(1, alpha / 0.8);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2 * r / 9;
+  ctx.lineCap = 'round';
+  const arm = r * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(p.x - arm, p.y); ctx.lineTo(p.x + arm, p.y);
+  ctx.moveTo(p.x, p.y - arm); ctx.lineTo(p.x, p.y + arm);
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** The balls on the picked one's frame (on the board, as the frame is drawn): each showing past it as
  *  much as `aims` says, easing there; the one wholly out (the pointer on it) bigger. */
 export function drawTabs(ctx: CanvasRenderingContext2D, item: Item, zoom: number, color: string, alpha: number, aims: TabAims | null): void {
   const it = linkBox(item), r = radius(zoom), now = performance.now(), want = aims ?? resting();
+  const onEdge = labOn('edgeControls');
   if (SHOW_ZONES) drawZones(ctx, it, zoom);
   ctx.save();
   ctx.fillStyle = color;
   for (const side of SIDES) {
-    const v = easeTo(`${it.id}:${side}`, want[side], now);
+    const value = easeTo(`${it.id}:${side}`, want[side], now, onEdge);
+    const f = framePoint(it, side, zoom);
+    const reveal = onEdge ? Math.max(0, Math.min(1, (value - REST) / (ON - REST))) : 0;
+    if (reveal > 0) {
+      drawEdgePlus(ctx, f, r * EDGE_BIG * (0.5 + reveal * 0.5), alpha * reveal);
+      if (reveal === 1) continue;
+    }
+    // Crossfade the original resting semicircle without sliding it off the edge.
+    const v = onEdge ? REST : value;
     // Its middle as far past the frame as it shows (v of its width), only what's past the frame drawn.
     const out = Math.max(0, Math.min(1, (v - BY) / (ON - BY))), grow = 1 + (BIG - 1) * out;
-    const f = framePoint(it, side, zoom), c = ballPoint(it, side, zoom, ballGap(zoom, out, v));
+    const c = ballPoint(it, side, zoom, ballGap(zoom, out, v));
     ctx.save();
     ctx.beginPath();
     const big = 1e4;
@@ -207,7 +246,7 @@ export function drawTabs(ctx: CanvasRenderingContext2D, item: Item, zoom: number
     ctx.clip('evenodd');
     ctx.beginPath();
     ctx.arc(c.x, c.y, r * grow, 0, Math.PI * 2);
-    ctx.globalAlpha = alpha + (0.8 - alpha) * out;
+    ctx.globalAlpha = (alpha + (0.8 - alpha) * out) * (1 - reveal);
     ctx.fill();
     ctx.restore();
   }
@@ -241,7 +280,7 @@ export function towardOffset(item: Item, side: Side, _items: Item[] = []): Point
   return side === 'right' ? { x: it.w + TAB_GAP, y: 0 } : side === 'left' ? { x: -it.w - TAB_GAP, y: 0 } : side === 'bottom' ? { x: 0, y: it.h + TAB_GAP } : { x: 0, y: -it.h - TAB_GAP };
 }
 
-/** «Предложить создать элемент» (src/labs): after a few copies made by a ball in a visit (SUGGEST_FOR), its copy
+/** «Предпросмотр копии» (src/labs): after a few copies made by a ball in a visit (SUGGEST_FOR), its copy
  *  shown as the pointer comes to a ball no more: switched off by itself, said so at the top till «Понятно» (where to switch it
  *  back). For now, on again each time the page is loaded, its count from nought. Switched on again by hand in the
  *  same visit, it stays on. */
@@ -252,7 +291,7 @@ export function copiedByBall(): void {
   if (++copies !== SUGGEST_FOR) return;
   setLab('suggestCopy', false);
   window.dispatchEvent(new CustomEvent('planx:toast', { detail: {
-    text: 'Предпросмотр копии объекта отключён. Включить его снова можно в меню доски: «Нововведения» → «Предложить создать элемент».', top: true, stay: true,
+    text: 'Предпросмотр возможной копии отключён. Чтобы вернуть его, откройте «Настройки» → «Работа с объектами» и включите «Предпросмотр копии».', top: true, stay: true,
     action: 'Понятно', run: () => {},
   } }));
 }

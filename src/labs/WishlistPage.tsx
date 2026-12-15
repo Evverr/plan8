@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { SortHeading } from '../shelf/ShelfSort';
 import { ago } from '../shelf/boards';
@@ -10,6 +11,7 @@ import { Wishes, type Wish, type WishFeed, type WishSort } from './wishes';
  *  «Скрыть» (shown faintly; for now anyone's, later the admins' alone). */
 function WishMenu({ wishes, w }: { wishes: WishFeed; w: Wish }) {
   const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -118,6 +120,8 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
       <form className="wish-form" onSubmit={(e) => { e.preventDefault(); add(); }}>
         {!discussion && <div className="wish-filters">
           <label className="wish-category select-field">
+            {/* A base-select measures just the current choice. Size the field from all translated labels. */}
+            {categories.map(c => <span key={c.id} aria-hidden="true" className={category === c.id ? 'selected' : undefined}>{c.label}</span>)}
             <select className="shelf-input" aria-label="Категория обратной связи" value={category} onChange={e => selectCategory(e.target.value)}>
               <option value="" hidden disabled />
               {categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}

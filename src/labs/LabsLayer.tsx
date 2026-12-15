@@ -1,3 +1,6 @@
+import { useNumberDrag } from '../ui/useNumberDrag';
+import { useEscape } from '../ui/useEscape';
+import { offlineApp } from '../offline';
 import { popupText } from '../ui/popupText';
 import { PanelHeading } from '../ui/PanelHeading';
 import { Discussion } from './Discussion';
@@ -6,6 +9,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Connection } from '../collab/connection';
 import { boxOf } from '../canvas/geometry';
+import { crowds, EDGE, shownRects } from '../layout';
 import { Glyph } from '../ui/glyphs';
 import { PanelIcon } from '../ui/PanelIcon';
 import { labOn, subscribeLabs, useLabs } from './labs';
@@ -38,8 +42,9 @@ import { useRightPanel } from './rightPanel';
 import { cropCursor, cropDragging, croppingId, drawCrop, endCropDrag, moveCrop, pressCrop } from './imageCrop';
 import { afterUp as afterJoinUp, beforeUp as beforeJoinUp, drawJoint, notePress as noteJoinPress } from './linkJoint';
 import { toggleDots, useDotsOn } from './linkTool';
-import { drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pressPlus, releasedForGrips, setHotGrip, setHotPlus, startGrip, tablePlusAt, tablePointer } from './tableMove';
-import { railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
+import { drawPuffs, drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pressPlus, releasedForGrips, setHotGrip, setHotPlus, startGrip, tablePlusAt, tablePointer } from './tableMove';
+import { railLayoutNow } from '../ui/panels/railLayout';
+import { railAnchorFromButton, railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
 import './labs.css';
 
 type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
@@ -55,8 +60,26 @@ const AWAY = '.labs-pop, .discussion, [data-rail-source="labs"], .labs-rail, .la
 export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; editor: Editor; conn: Connection; docked: boolean; tool: string }) {
   const labs = useLabs();
   const rightPanel = useRightPanel();
+  const topPills = useTopPills();
   const [pop, setPop] = useState<LabPop | null>(null);
   const [popAnchor, setPopAnchor] = useState<RailAnchor | null>(null);
+  // Follow the physical rail if resizing moves the button into its overflow menu.
+  const anchored = !!popAnchor;
+  useLayoutEffect(() => {
+    if (!anchored || !pop || pop === 'export' || pop === 'pdf') return;
+    let frame = 0;
+    const resize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const host = railLayoutNow().left.includes(pop) ? '.tools:not(.labs-rail)' : '.tools.labs-rail';
+        const button = document.querySelector<HTMLElement>(`${host} [data-key="${pop}"]`)
+          ?? document.querySelector<HTMLElement>(host + ' > button[data-nosort]');
+        if (button) setPopAnchor(railAnchorFromButton(button));
+      });
+    };
+    window.addEventListener('resize', resize);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize); };
+  }, [pop, anchored]);
   const [toast, setToast] = useState<string | null>(null);
   // The real board's, also while a point in its history's on the canvas.
   const realBoard = useMemo(() => editor.board, [editor]);
@@ -65,6 +88,9 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   const presence = useMemo(() => new LabsPresence(editor, conn, setToast), [editor, conn]);
   useEffect(() => () => presence.destroy(), [presence]);
   const following = useFollowing();
+  useEscape(!!following, () => presence.stopFollowing());
+  useEscape(laserOn, () => setLaserOn(false));
+  useEscape(!!pop, () => setPop(null));
   const laserRef = useRef(false);
   laserRef.current = laserOn && labs.laser;
 
@@ -77,7 +103,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   // Their drawing over the board, redrawn whenever one is switched on or off (the editor asks about
   // locks as it goes, so its handles change too).
   useEffect(() => {
-    const draw = (ctx: CanvasRenderingContext2D) => { const more = drawLabs(ctx, editor); if (labOn('tidy')) { drawTidy(ctx, editor); drawMindTidy(ctx, editor); } if (labOn('tableMove')) drawGrips(ctx, editor); if (labOn('docMargins')) drawMargins(ctx, editor); if (labOn('linkJoint')) drawJoint(ctx, editor); drawCrop(ctx, editor); drawGroup(ctx, editor); drawNib(ctx, editor); if (labOn('nib')) drawEditedPath(ctx, editor); if (labOn('softEraser')) drawEraser(ctx, editor); return more; };
+    const draw = (ctx: CanvasRenderingContext2D) => { const more = drawLabs(ctx, editor); if (labOn('tidy')) { drawTidy(ctx, editor); drawMindTidy(ctx, editor); } drawPuffs(ctx, editor); if (labOn('tableMove')) drawGrips(ctx, editor); if (labOn('docMargins')) drawMargins(ctx, editor); if (labOn('linkJoint')) drawJoint(ctx, editor); drawCrop(ctx, editor); drawGroup(ctx, editor); drawNib(ctx, editor); if (labOn('nib')) drawEditedPath(ctx, editor); if (labOn('softEraser')) drawEraser(ctx, editor); return more; };
     // (Locks and reactions under the selection frames.)
     const marks = (ctx: CanvasRenderingContext2D) => drawMarks(ctx, editor);
     editor.overlays.add(draw);
@@ -104,15 +130,14 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
 
   useEffect(() => { editor.canvas?.classList.toggle('laser', laserOn && labs.laser); }, [editor, laserOn, labs.laser]);
 
-  // Keys: Ctrl+F looks for text, ? opens the cheat sheet, K takes the laser, Esc puts all that away.
+  // Keys: Ctrl+F looks for text, ? opens the cheat sheet, K takes the laser.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF' && labOn('search')) { e.preventDefault(); setPopAnchor(null); setPop('search'); return; }
-      if (typing || (e.key === 'Escape' && t?.closest?.('.discussion .shelf-sort-heading:has([role=menu])'))) return;
+      if (typing) return;
       if (e.code === 'KeyK' && !e.ctrlKey && !e.metaKey && !e.altKey && labOn('laser')) { setLaserOn((v) => !v); return; }
-      if (e.key === 'Escape') { setLaserOn(false); presence.stopFollowing(); setPop(null); }
     };
     const close = () => setPop(null);
     const follow = (e: Event) => presence.follow((e as CustomEvent<number>).detail);
@@ -139,6 +164,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     let mindGap: { h: MindGap; from: number; k0: number } | null = null;
     const canvas = () => editor.canvas;
     const local = (e: PointerEvent) => { const r = canvas()!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    // The canvas hover handler runs first. Cancel its delayed cursor change while a gap owns the pointer.
+    const gapCursor = (axis: 'col' | 'row') => editor.setCursor(axis === 'col' ? 'col-resize' : 'row-resize', true);
     const addPoint = (e: PointerEvent) => {
       const p = local(e), now = performance.now();
       laser.mine = [...laser.mine.filter((q) => now - q.t < LASER_FADE), { ...editor.toWorld(p.x, p.y), t: now }];
@@ -170,6 +197,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
         canvas()!.setPointerCapture(e.pointerId);
         mindGap = { h: mh, from: mh.axis === 'col' ? e.clientX : e.clientY, k0: mindStretch(mh) };
         setHotMindGap(mh);
+        gapCursor(mh.axis);
         editor.board.beginGesture();
         return;
       }
@@ -207,6 +235,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
         canvas()!.setPointerCapture(e.pointerId);
         gap = { axis: along, from: along === 'col' ? e.clientX : e.clientY, gx: t.gx, gy: t.gy };
         setHotGap(along);
+        gapCursor(along);
         editor.board.beginGesture();
         return;
       }
@@ -267,6 +296,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       if (groupScaling()) { const p = local(e); moveGroupScale(editor, editor.toWorld(p.x, p.y)); return; }
       if (e.target === canvas() && !e.buttons && onGroupHandle(editor, local(e))) canvas()!.style.cursor = 'nwse-resize';
       if (mindGap) {
+        gapCursor(mindGap.h.axis);
         const d = ((mindGap.h.axis === 'col' ? e.clientX : e.clientY) - mindGap.from) / editor.cam.z;
         dragMindGap(editor, mindGap.h, mindGap.k0, d);
         return;
@@ -274,9 +304,10 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       if (e.target === canvas() && !e.buttons && labOn('tidy')) {
         const mh = mindGapAt(editor, local(e));
         setHotMindGap(mh);
-        if (mh) { canvas()!.style.cursor = mh.axis === 'col' ? 'col-resize' : 'row-resize'; editor.requestRender(); return; }
+        if (mh) { gapCursor(mh.axis); editor.requestRender(); return; }
       }
       if (gap) {
+        gapCursor(gap.axis);
         const d = ((gap.axis === 'col' ? e.clientX : e.clientY) - gap.from) / editor.cam.z;
         setGaps(editor, gap.axis === 'col' ? Math.round(gap.gx + d) : gap.gx, gap.axis === 'row' ? Math.round(gap.gy + d) : gap.gy);
         return;
@@ -286,7 +317,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
         const along = gapAt(editor, local(e));
         setHotGap(along);
         editor.requestRender();
-        if (along) canvas()!.style.cursor = along === 'col' ? 'col-resize' : 'row-resize';
+        if (along) gapCursor(along);
       }
     };
     const onUp = (e: PointerEvent) => {
@@ -332,7 +363,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   const all: Record<'call' | 'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock', RailButton> = {
     search: { icon: 'search', title: 'Поиск по доске (Ctrl+F)', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
     layers: { icon: 'layers', title: 'Слои', on: pop === 'layers', onClick: (anchor) => toggle('layers', anchor) },
-    history: { icon: 'book-open', title: 'История', on: pop === 'history', onClick: (anchor) => toggle('history', anchor) },
+    history: { icon: 'receipt', title: 'История', on: pop === 'history', onClick: (anchor) => toggle('history', anchor) },
     timer: { icon: 'timer', title: 'Общий таймер', on: pop === 'timer', onClick: (anchor) => toggle('timer', anchor) },
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
     call: { icon: 'phone-up', title: phone.title, on: phone.on || phone.shown, onClick: anchor => { setPop(null); phone.press(anchor); } },
@@ -340,9 +371,12 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     links: { icon: dots ? 'path-solid' : 'path', title: 'Связи', on: dots, onClick: () => { setPop(null); toggleDots(editor); } },
     discussion: { icon: 'comment', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
-    codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview tool="code" zoom={editor.cam.z} /> },
+    codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview editor={editor} tool="code" zoom={editor.cam.z} /> },
   };
-  const available = (id: string) => id === 'links' ? labs.linkTool : labs[id as keyof typeof labs];
+  const available = (id: string) => {
+    if (offlineApp && ['history', 'call', 'follow'].includes(id)) return false;
+    return id === 'links' ? labs.linkTool : labs[id as keyof typeof labs];
+  };
   const railItems = Object.fromEntries(LABS_RAIL_ORDER.map((id) => {
     const button = all[id as keyof typeof all];
     const item: RailItem = {
@@ -362,7 +396,10 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   }));
   useRegisterRailItems('labs', railItems);
   const placement = popAnchor ? railPopupPlacement(popAnchor, innerWidth) : null;
-  const popupStyle = placement ? { left: placement.left, right: placement.right } : undefined;
+  const popupStyle = placement ? {
+    left: placement.left, right: placement.right,
+    maxWidth: `calc(100vw - ${placement.side === 'left' ? placement.left : placement.right}px - 12px)`,
+  } : undefined;
 
   return (
     <>
@@ -379,7 +416,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       {labs.docx && <DocViewer editor={editor} />}
       <ContextMenu editor={editor} onAI={onAI} />
       {labs.comments && <CommentsLayer editor={editor} name={conn.me.name} />}
-      <div className="labs-top">
+      <div className="labs-top" ref={topPills}>
         <HistoryLookBar editor={editor} onToast={setToast} />
         {labs.timer && <TimerPill editor={editor} />}
         {following && (
@@ -476,8 +513,6 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
       const i = Math.min(active, found.length - 1);
       go(found[i], i);
       setActive((i + 1) % found.length);
-    } else if (e.key === 'Escape') {
-      window.dispatchEvent(new CustomEvent('planx:close-popovers'));
     }
   };
   return (
@@ -517,6 +552,7 @@ function TimerPop({ onStart, placement, onClose }: { onClose: () => void; onStar
   const [custom, setCustom] = useState('');
   const minutes = Number(custom.replace(',', '.'));
   const ok = minutes > 0 && minutes <= 180;
+  const drag = useNumberDrag(ok ? minutes : 0, 0, 180, n => setCustom(String(n)));
   return (
     <div className="pop labs-pop timer-pop" role="dialog" aria-label="Общий таймер" data-rail-side={placement?.side}
       style={placement ? { left: placement.left, right: placement.right } : undefined}>
@@ -526,11 +562,56 @@ function TimerPop({ onStart, placement, onClose }: { onClose: () => void; onStar
         {[1, 3, 5, 10, 15].map((m) => <button key={m} className="btn" onClick={() => onStart(m)}>{m} мин</button>)}
       </div>
       <form className="timer-custom" onSubmit={(e) => { e.preventDefault(); if (ok) onStart(minutes); }}>
-        <input className="input-compact" id="labs-timer-min" inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
+        <input className="input-compact" id="labs-timer-min" {...drag} inputMode="decimal" placeholder="Своё, мин" aria-label="Минут" value={custom} onChange={(e) => setCustom(e.target.value)} />
         <button className="btn primary" type="submit" disabled={!ok}>Запустить</button>
       </form>
     </div>
   );
+}
+
+/** Keep the top row in place until the timer's fading copy has also left the stack. */
+function useTopPills() {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const stack = ref.current;
+    if (!stack) return;
+    const obstacles = '.topbar, .bar.zoom, .peers, .tools';
+    const place = () => {
+      const timer = stack.querySelector('.timer-pill');
+      if (!timer) {
+        stack.classList.remove('with-timer');
+        stack.style.left = stack.style.marginTop = '';
+        return;
+      }
+      if (timer.classList.contains('gone')) return;
+      stack.classList.add('with-timer');
+      const width = stack.offsetWidth, height = stack.offsetHeight;
+      const top = parseFloat(getComputedStyle(stack).top);
+      const centre = (innerWidth - width) / 2;
+      const panels = shownRects(obstacles);
+      const row = panels.filter(p => p.top < top + height + EDGE && p.bottom + EDGE > top);
+      const fits = (left: number) => left >= EDGE && left + width <= innerWidth - EDGE
+        && !row.some(p => crowds({ left, top, width, height }, p));
+      const right = row.map(p => p.right + EDGE).filter(x => x > centre).sort((a, b) => a - b);
+      const left = row.map(p => p.left - EDGE - width).filter(x => x < centre).sort((a, b) => b - a);
+      const x = [centre, ...right, ...left].find(fits);
+      stack.style.left = x === undefined ? '50%' : (x + width / 2) + 'px';
+      const under = row.filter(p => crowds({ left: centre, top, width, height }, p));
+      stack.style.marginTop = x === undefined ? Math.max(0, ...under.map(p => p.bottom + EDGE - top)) + 'px' : '';
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(stack);
+    document.querySelectorAll(obstacles).forEach(el => observer.observe(el));
+    window.addEventListener('resize', place);
+    window.addEventListener('planx:side-panels', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      window.removeEventListener('planx:side-panels', place);
+    };
+  }, []);
+  return ref;
 }
 
 function TimerPill({ editor }: { editor: Editor }) {

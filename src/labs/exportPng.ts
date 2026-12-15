@@ -2,6 +2,7 @@ import type { Editor } from '../editor/editor';
 import { fileName, saveFile } from '../files';
 import type { Item, Link } from '../model/types';
 import { boundsOf } from '../canvas/geometry';
+import { paintedBox } from './shapeShadow';
 import { drawScene, readTheme, type Theme } from '../canvas/renderer';
 
 /** "Экспорт в PNG": the board, or what's selected, drawn into a picture and saved. */
@@ -33,7 +34,7 @@ export function lightTheme(): Theme {
  *  there's nothing to draw. */
 export function renderPicture(ed: Editor, opts: ExportOptions, fit?: { w: number; h: number }): HTMLCanvasElement | null {
   const { items, links } = exportItems(ed, opts.what);
-  const b = boundsOf(items);
+  const b = boundsOf(items, paintedBox);
   if (!b) return null;
   const bw = b.w + PAD * 2, bh = b.h + PAD * 2;
   let z = fit ? Math.min(fit.w / bw, fit.h / bh) : opts.scale;
@@ -59,7 +60,7 @@ export function renderPicture(ed: Editor, opts: ExportOptions, fit?: { w: number
 
 /** The size the picture comes out at, in pixels. */
 export function pictureSize(ed: Editor, opts: ExportOptions): { w: number; h: number } | null {
-  const b = boundsOf(exportItems(ed, opts.what).items);
+  const b = boundsOf(exportItems(ed, opts.what).items, paintedBox);
   if (!b) return null;
   const bw = b.w + PAD * 2, bh = b.h + PAD * 2;
   const z = Math.min(opts.scale, MAX_SIDE / bw, MAX_SIDE / bh, Math.sqrt(MAX_PIXELS / (bw * bh)));

@@ -7,7 +7,7 @@ import { drawEmoji } from '../emoji/emoji';
 import { drawIcon } from '../icons/icons';
 import { labOn, myId } from './labs';
 import { readJSON } from '../storage';
-import { zoomFade, zoomFading, zoomShows, zoomSize } from './zoomFade';
+import { zoomFade, zoomFading, zoomSize } from './zoomFade';
 
 /**
  * What the features on trial draw over the board, at screen scale: a lock on locked items, the
@@ -19,39 +19,34 @@ export const REACTIONS = ['emoji-27', 'emoji-24', 'emoji-23', 'emoji-25', 'emoji
 
 const dark = () => document.documentElement.dataset.theme === 'dark';
 
-type LockBadge = Point & { id: string; radius: number };
-const badges = new WeakMap<Editor, LockBadge[]>();
+const LOCK_RADIUS = 10;
+const badges = new WeakMap<Editor, Point & { id: string }>();
 
 export function lockAt(ed: Editor, p: Point): string | undefined {
-  const locks = badges.get(ed);
-  if (!locks?.length || !zoomShows('lock', ed.cam.z)) return;
-  for (let i = locks.length - 1; i >= 0; i--) {
-    const { id, x, y, radius } = locks[i];
-    if (Math.hypot(p.x - x, p.y - y) <= radius && ed.board.get(id)?.lock) return id;
-  }
+  const badge = badges.get(ed);
+  if (!badge || ed.revealedLock !== badge.id || !labOn('lock') || !labOn('lockIcon')) return;
+  if (Math.hypot(p.x - badge.x, p.y - badge.y) <= LOCK_RADIUS && ed.board.get(badge.id)?.lock) return badge.id;
 }
 
-/** A small round badge with our padlock, at the item's top right corner. */
-function drawLock(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, fade: number, k: number) {
+/** The revealed lock stays at the visible top right, in screen pixels. */
+function drawLock(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, width: number, height: number) {
   const b = boxOf(it), p = ed.toScreen({ x: b.x + b.w, y: b.y });
-  const x = Math.round(p.x) + 2, y = Math.round(p.y) - 2, r = 10;
-  badges.get(ed)?.push({ id: it.id, x, y, radius: r * k });
-  // k times its size, about its middle.
+  const inset = LOCK_RADIUS + 2;
+  const x = Math.max(inset, Math.min(width - inset, Math.round(p.x) + 2));
+  const y = Math.max(inset, Math.min(height - inset, Math.round(p.y) - 2));
+  badges.set(ed, { id: it.id, x, y });
   ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(k, k);
-  ctx.translate(-x, -y);
-  ctx.globalAlpha = (ed.selection.has(it.id) ? 1 : 0.8) * fade;
+  ctx.globalAlpha = ed.selection.has(it.id) ? 1 : 0.8;
   ctx.shadowColor = 'rgba(0, 0, 0, .18)';
   ctx.shadowBlur = 4;
   ctx.shadowOffsetY = 1;
   ctx.fillStyle = dark() ? '#2A2F38' : '#fff';
   ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.arc(x, y, LOCK_RADIUS, 0, Math.PI * 2);
   ctx.fill();
   ctx.shadowColor = 'transparent';
   // Our padlock (lock-l-solid: square, no keyhole), 16 across in the middle.
-  ctx.globalAlpha = (ed.hotLock === it.id ? 1 : 0.5) * fade;
+  ctx.globalAlpha = ed.hotLock === it.id ? 1 : 0.5;
   drawIcon(ctx, 'lock-l-solid', x - 8, y - 8, 16, dark() ? '#4DA3FF' : '#0080FF');
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -179,18 +174,21 @@ export const LASER_COLOR = '#FF3B30';
 /** Locks and reactions on items: drawn under the selection frames (see Editor.underlays). */
 export function drawMarks(ctx: CanvasRenderingContext2D, ed: Editor): void {
   pills = [];
-  badges.set(ed, []);
-  const lock = labOn('lock'), reactions = labOn('reactions');
+  badges.delete(ed);
+  const lock = ed.revealedLock && labOn('lock') && labOn('lockIcon') ? ed.revealedLock : undefined;
+  const reactions = labOn('reactions');
   if (lock || reactions) {
     const view = ed.viewRect();
     for (const it of ed.shown()) {
-      if (!it.lock && !it.rx) continue;
+      if (it.id !== lock && !(reactions && it.rx)) continue;
       const b = boxOf(it);
       if (b.x > view.x + view.w || b.y > view.y + view.h + 40 / ed.cam.z || b.x + b.w < view.x - 40 / ed.cam.z || b.y + b.h < view.y) continue;
       // (Picked or not: they aren't what's done to it.)
-      const rx = reactions && it.rx ? zoomFade('reactions', ed.cam.z) : 0, lk = lock && it.lock ? zoomFade('lock', ed.cam.z) : 0;
+      const rx = reactions && it.rx ? zoomFade('reactions', ed.cam.z) : 0;
       if (rx) { ctx.globalAlpha = rx; drawReactions(ctx, ed, it, zoomSize('reactions', ed.cam.z)); ctx.globalAlpha = 1; }
-      if (lk) drawLock(ctx, ed, it, lk, zoomSize('lock', ed.cam.z));
+      if (it.id === lock && it.lock && b.x + b.w >= view.x && b.y <= view.y + view.h) {
+        drawLock(ctx, ed, it, Math.round(view.w * ed.cam.z), Math.round(view.h * ed.cam.z));
+      }
     }
   }
 }

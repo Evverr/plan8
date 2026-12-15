@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { PanelHeading } from '../ui/PanelHeading';
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import type { Editor } from '../editor/editor';
@@ -22,6 +23,7 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const mine = useLayersMine();
   const [renaming, setRenaming] = useState<string | null>(null);
+  useEscape(!!renaming, () => setRenaming(null));
   const [scrollToEnd, setScrollToEnd] = useState(0);
   const [scrollHot, setScrollHot] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);

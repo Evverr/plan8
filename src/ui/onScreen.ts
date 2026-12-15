@@ -32,12 +32,14 @@ function fit(el: HTMLElement, first = false): void {
   const h = Math.min(r.height, innerHeight - EDGE * 2), w = r.width, left = r.left - tx, top = r.top - ty;
   // (The tool rail at the left, level with it: kept clear of, as of the edge.)
   const rail = document.querySelector('.tools')?.getBoundingClientRect();
-  // A drawing menu opening to the left of a right-hand rail is already clear of it.
-  const beforeRail = el.matches('.drawing-settings') && rail && left + w <= rail.left;
+  // Keep shape parameters and their flyout inside the space before a right-hand rail.
+  const rightRail = rail && rail.left > innerWidth / 2 && el.matches('.params-pop, .shadow-pop');
+  const beforeRail = rightRail || (el.matches('.drawing-settings') && rail && left + w <= rail.left);
   const min = !beforeRail && !phoneMenu && rail && rail.width && rail.bottom > top && rail.top < top + h && left < rail.right && !el.closest('.tools') ? rail.right + EDGE : EDGE;
   const preferredTop = phoneMenu && el.dataset.pageTop ? Number(el.dataset.pageTop) : top;
   const dy = Math.max(EDGE, Math.min(preferredTop, innerHeight - EDGE - h)) - top;
-  const dx = left + w > innerWidth - EDGE ? Math.max(min - left, innerWidth - EDGE - w - left) : left < min ? min - left : 0;
+  const right = rightRail ? rail.left : innerWidth;
+  const dx = left + w > right - EDGE ? Math.max(min - left, right - EDGE - w - left) : left < min ? min - left : 0;
   if (Math.round(dx) !== Math.round(tx) || Math.round(dy) !== Math.round(ty)) el.style.translate = dx || dy ? `${Math.round(dx)}px ${Math.round(dy)}px` : '';
 }
 

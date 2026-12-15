@@ -1,8 +1,11 @@
-import {displayedMindFill} from '../model/mind';
+import {columnOf} from '../labs/kanban';
+import {dayKey,dayOf,tlStart,TL_PAD} from '../canvas/timeline';
+import {displayedMindFill,displayedMindStroke} from '../model/mind';
 import type {Editor} from '../editor/editor';
 import type {Item} from '../model/types';
 import {family,lockedIds} from './family';
 import {slot,assets} from './properties';
+import {capabilities,itemKind} from './apply';
 import {DOODLES} from '../canvas/doodles';
 import {ICONS} from '../icons/icons';
 
@@ -96,6 +99,21 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   const shown=ed.shown();
   const roots=shown.filter(i=>selected?selection.has(i.id):
     i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y);
+  // On crowded boards keep exact named targets ahead of unrelated visible items.
+  // Never add items from outside the viewport or change the user's selection.
+  if(!selected&&roots.length>40){
+    const question=prompt.toLowerCase();
+    const named=new Set<string>();
+    for(const item of roots){
+      const label=item.text?.trim().toLowerCase();
+      if(label&&label.length>=3&&question.includes(label)){
+        named.add(item.id);
+        if(item.tie) named.add(item.tie);
+        if(item.host) named.add(item.host);
+      }
+    }
+    roots.sort((a,b)=>Number(named.has(b.id))-Number(named.has(a.id)));
+  }
   const pickedLinks=ed.board.linkList().filter(l=>selection.has(l.id));
   if(selection!==ed.selection && roots.length+pickedLinks.length!==selection.size)
     throw new Error('Выделение изменилось. Открой меню нужного объекта ещё раз.');
@@ -103,18 +121,34 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
     throw new Error('Выдели от одного до 40 объектов или связей.');
   const visible=selected?family(ed.board,roots.map(i=>i.id)):roots;
   const locked=lockedIds(ed.board);
+  // Only include relationships in the existing scope, never adjacent hidden content.
+  const owners=new Map<string,Item>();
+  for(const owner of visible.slice(0,40)){
+    if(owner.kb||owner.tl) for(const id of owner.members??[]) owners.set(id,owner);
+  }
   // Keep selected IDs even for large tables. Reserve request space for history,
   // palette, asset names and the prompt under the local server's 64 KB limit.
   let remaining=24000;
+  const detailed=selected&&roots.length<=4&&/содерж|перескаж|сократ|резюм|вывод|итог|переве|текст|прочти|прочита|выдели|собери|анализ|сравн|разбер|преврат|составь|по этому|из этого|из них|analy[sz]|summari|extract|translate|read|rewrite|turn .* into|compare/i.test(prompt);
   const items=visible.slice(0,40).map((i,index)=>{
-    const item=describe(i,locked.has(i.id),selection.has(i.id));
-    if(i.type==='mind') item.color=displayedMindFill(i,id=>ed.board.get(id));
+    const item=describe(i,locked.has(i.id),selection.has(i.id),owners.get(i.id));
+    if(i.type==='mind'){
+      item.color=displayedMindFill(i,id=>ed.board.get(id));
+      item.sc=displayedMindStroke(i,id=>ed.board.get(id));
+    }
     const budget=Math.max(0,remaining-400*(Math.min(40,visible.length)-index-1));
     const bytes=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
+    if(detailed&&selection.has(i.id)&&i.text&&i.text.length>500){
+      const original=item.text;
+      item.text=i.text.slice(0,8000);
+      if(bytes(item)>budget) item.text=original;
+      else if(item.text.length===i.text.length&&!i.cells&&!i.subs&&(i.desc?.length??0)<=250) item.truncated=false;
+    }
     if(bytes(item)>budget){
       item.truncated=true;
       item.cells=undefined;
       item.subs=undefined;
+      item.latex=undefined;
       item.text=item.text?.slice(0,80);
       item.desc=undefined;
     }
@@ -123,12 +157,13 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   });
   const ids=new Set(items.map(i=>i.id));
   const relevant=ed.board.linkList().filter(l=>!selection.has(l.id)&&ids.has(l.from)&&ids.has(l.to));
-  const links=[...pickedLinks,...relevant].slice(0,60).map(({id,from,to,style,color,lo,lw,dash,heads})=>
-    ({id,from,to,style,color,lo,lw,dash,heads,selected:selection.has(id)}));
+  const links=[...pickedLinks,...relevant].slice(0,60).map(({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps})=>
+    ({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps,selected:selection.has(id)}));
   const needs=(kind:string)=>items.some(i=>i.replace===kind);
   const words=prompt.toLowerCase().match(/[а-яёa-z0-9-]{3,}/g)??[];
   // Include the catalogue on empty boards too, but avoid matching «кот» in «который».
-  const wantsDoodles=needs('doodle') || /дудл|doodle|стикер|наклейк|капибар|котик/i.test(prompt)
+  const wantsEmoji=needs('emoji')||/эмод|смайл|лайк|реакци|карточ|emoji|smile|reaction|card|thumbs/i.test(prompt);
+  const wantsDoodles=needs('doodle') || /дудл|doodle|стикер|наклейк|капибар|котик|sticker|capybara|kitten/i.test(prompt)
     || words.some(word=>/^кот(а|у|ом|е|ы|ов|ам|ами|ах)?$/.test(word))
     || DOODLES.some(d=>prompt.toLowerCase().includes(d.name.toLowerCase()));
   const icons=(needs('icon')||/икон|значок|icon/i.test(prompt))?ICONS.map(i=>({id:i.id,name:i.ru,score:words.reduce((n,w)=>
@@ -144,19 +179,26 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
       .map(i=>({i,d:distance(i)})).sort((a,b)=>a.d-b.d).slice(0,8)
       .map(({i})=>({type:i.type,text:i.text?.slice(0,160),x:i.x,y:i.y,color:i.color,emoji:i.emoji,icon:i.icon}));
   }
-  return {selected,nearby,partial:visible.length>items.length||pickedLinks.length+relevant.length>links.length,items,links,
-    choices:{emoji:assets.emoji.map(id=>[id,emojiNames[id]??id]),icon:icons,doodle:wantsDoodles?DOODLES.map(i=>[i.id,i.name]):undefined}};
+  return {selected,capabilities,nearby,scope:selected?'selection':'viewport',partial:visible.length>items.length||pickedLinks.length+relevant.length>links.length,items,links,
+    choices:{emoji:wantsEmoji?assets.emoji.map(id=>[id,emojiNames[id]??id]):undefined,icon:icons,doodle:wantsDoodles?DOODLES.map(i=>[i.id,i.name]):undefined}};
 }
 
-function describe(i:Item,locked:boolean,selected:boolean){
-  const {id,type,x,y,w,h,z,text,color,parent,kb,tl,tie,cells,cols,st,code,hd,form,poll,pt,sc,tc,fs,shape,fc,host,inst,comp,
+function describe(i:Item,locked:boolean,selected:boolean,owner?:Item){
+  const step=owner?.tl?dayOf(owner):undefined;
+  const day=step&&owner?Math.floor((i.x-owner.x-TL_PAD+.5)/step):undefined;
+  const days=step&&owner&&day!==undefined?Math.max(1,Math.ceil((i.x+i.w-owner.x-TL_PAD-.5)/step)-day):undefined;
+  const {id,type,x,y,w,h,z,text,color,parent,kb,tl,tie,cells,cols,st,code,sc,tc,fs,shape,fc,host,inst,comp,
     emoji,icon,doodle,gp,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,desc,due,subs}=i;
-  return {id,type,selected,kind:i.objectLayout?.frame.cardTemplate?'card':i.pad?'pad':comp?'component':inst?'instance':doodle?'doodle':tl?'timeline':kb?'kanban':
-    type==='page'?'document':code?'code':hd?'title':form?'form':poll?'poll':pt?'endpoint':type,
+  return {id,type,selected,kind:itemKind(i),container:owner?.id,
+    column:owner?.kb?columnOf(owner,i.x+i.w/2):undefined,day,days,
+    taskStart:owner&&day!==undefined?dayKey(tlStart(owner),day):undefined,
+    taskFinish:owner&&day!==undefined&&days?dayKey(tlStart(owner),day+days-1):undefined,
+    rowCount:i.rows?.length,latex:i.formula?.latex,
     editable:!locked,locked,host,inst,comp,group:gp,replace:slot(i),emoji,icon,doodle,
     code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),
-    ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,hideMindOutline:i.hideMindOutline,
-    members:i.members?.slice(0,40),sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,
+    ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,
+    members:i.members?.slice(0,40),corners:i.corners,shadow:i.shadow,shadowColor:i.shadowColor,shadowOpacity:i.shadowOpacity,
+    shadowX:i.shadowX,shadowY:i.shadowY,shadowBlur:i.shadowBlur,sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,
     truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12,
     x,y,w,h,z,text:text?.slice(0,500),desc:desc?.slice(0,250),due,subs:subs?.slice(0,12).map(s=>({t:s.t.slice(0,100),done:s.done})),
     color:type==='mind'?fc??color:color,parent,st,tie,stages:kb?.map(s=>s.n),start:tl,columns:cols?.length,

@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { popupText } from './popupText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
@@ -41,6 +42,7 @@ export function TaskTipBubble() {
  *  room); ticked by «Не сворачивать» here, not by «Отменить», Esc or a press elsewhere. */
 export function TaskKeepPop({ editor }: { editor: Editor }) {
   const [ask, setAsk] = useState<TaskKeep | null>(null);
+  useEscape(!!ask, () => setAsk(null));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const on = (e: Event) => setAsk((e as CustomEvent<TaskKeep>).detail);
@@ -50,10 +52,8 @@ export function TaskKeepPop({ editor }: { editor: Editor }) {
   useEffect(() => {
     if (!ask) return;
     const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setAsk(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setAsk(null); } };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', esc, true);
-    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', esc, true); };
+    return () => { window.removeEventListener('pointerdown', close, true); };
   }, [ask]);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -79,6 +79,7 @@ export function TaskKeepPop({ editor }: { editor: Editor }) {
 /** A task's menu (its burger, at the foot of it opened): what's added to it, or taken away again. */
 export function TaskMenu({ editor }: { editor: Editor }) {
   const [at, setAt] = useState<TaskPick | null>(null);
+  useEscape(!!at, () => setAt(null));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const open = (e: Event) => setAt((e as CustomEvent<TaskPick>).detail);
@@ -88,10 +89,8 @@ export function TaskMenu({ editor }: { editor: Editor }) {
   useEffect(() => {
     if (!at) return;
     const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setAt(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null); };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', esc); };
+    return () => { window.removeEventListener('pointerdown', close, true); };
   }, [at]);
   const it = at ? editor.board.get(at.id) : undefined;
   if (!at || !it) return null;
@@ -149,6 +148,7 @@ export function TaskMenu({ editor }: { editor: Editor }) {
 
 export function TaskPop({ editor, me, peers }: { editor: Editor; me: Me; peers: Array<{ name: string; color: string }> }) {
   const [pick, setPick] = useState<TaskPick | null>(null);
+  useEscape(!!pick, () => setPick(null));
   const [name, setName] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -159,10 +159,8 @@ export function TaskPop({ editor, me, peers }: { editor: Editor; me: Me; peers: 
   useEffect(() => {
     if (!pick) return;
     const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setPick(null); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setPick(null); };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', esc); };
+    return () => { window.removeEventListener('pointerdown', close, true); };
   }, [pick]);
   const it = pick ? editor.board.get(pick.id) : undefined;
   if (!pick || !it) return null;

@@ -1,7 +1,7 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { instanceBounds, type Point } from '../canvas/geometry';
-import { drawGapHandle, gapReach } from './gapPill';
+import { drawGapHandle, gapContains, gapReach } from './gapPill';
 import type { AlignTo } from './align';
 
 /**
@@ -247,7 +247,7 @@ export function gapAt(ed: Editor, sp: Point): 'col' | 'row' | null {
   const w = ed.toWorld(sp.x, sp.y), near = gapReach(ed, w);
   for (const g of gapLines(tidyItems(ed, tidy), tidy)) {
     const along = g.axis === 'col' ? w.y : w.x, across = g.axis === 'col' ? w.x : w.y;
-    if (Math.abs(across - g.at) <= near && along >= g.from && along <= g.to) return g.axis;
+    if (Math.abs(across - g.at) <= near && gapContains(along, g.from, g.to, hot === g.axis, ed.cam.z)) return g.axis;
   }
   return null;
 }

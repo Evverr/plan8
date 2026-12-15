@@ -1,3 +1,5 @@
+import { useEscape } from '../ui/useEscape';
+import { offlineApp } from '../offline';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
@@ -10,6 +12,7 @@ import planLogoDark from './assets/plan-logo-dark.svg';
 function HeaderMenu({ language = false, children }: { language?: boolean; children: ReactNode }) {
   const label = language ? 'Язык' : 'Меню';
   const [open, setOpen] = useState(false);
+  useEscape(open, () => { setOpen(false); trigger.current?.focus(); });
   const focusOnOpen = useRef(false);
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   const focusFirst = () => wrap.current?.querySelector<HTMLButtonElement>('.home-menu:not(.gone) .menu-row')?.focus();
@@ -17,17 +20,14 @@ function HeaderMenu({ language = false, children }: { language?: boolean; childr
     if (!open) return;
     // A touch can blur a button before its click, with no next focus target.
     const outside = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
     const close = () => setOpen(false);
     window.addEventListener('pointerdown', outside);
     window.addEventListener('focusin', outside);
-    window.addEventListener('keydown', escape);
     window.addEventListener('popstate', close);
     if (focusOnOpen.current) focusFirst();
     return () => {
       window.removeEventListener('pointerdown', outside);
       window.removeEventListener('focusin', outside);
-      window.removeEventListener('keydown', escape);
       window.removeEventListener('popstate', close);
     };
   }, [open]);
@@ -76,9 +76,10 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
     <div className="shelf-head-inner">
       <div className="home-brand-group">
         <HeaderMenu>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onHome}><Glyph id="home" className="menu-icon" /><span>Домой</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><Glyph id="roles-library" className="menu-icon" /><span>Профиль</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><Glyph id="service" className="menu-icon" /><span>Настройки</span></button></div>
-          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>
+          {!offlineApp && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>}
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
           {feedback && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => navigate(`${location.pathname}?wishlist`)}><PanelIcon name="message" className="menu-icon" /><span>Фидбек</span></button></div>}
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('about')}><Glyph id="info-circle" className="menu-icon" /><span>О программе</span></button></div>

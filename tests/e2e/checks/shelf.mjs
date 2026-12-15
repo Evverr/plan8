@@ -2,6 +2,295 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'Shift marquee toggles folders and boards on the home page'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await p.ev(`(async () => {
+      const s=await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      s.addFolder('f0',{title:'Folder'});
+      s.writeShelf([s.newEntry('d0',{title:'Board',opened:10})]);
+    })()`);
+    const folder='[data-shelf-item="folder:f0"]', board='[data-shelf-item="board:d0"]';
+    await until(() => p.rect(board),'test board');
+    await sleep(450);
+    const selected=()=>p.ev(`[...new Set([...document.querySelectorAll('.selected > [data-shelf-item]')].map(el=>el.dataset.shelfItem))].sort().join()`);
+    const drag=async (q,modifiers=8)=>{
+      const r=await p.rect(q);
+      await p.drag([4,r.t+10],[r.l+40,r.t+45],{modifiers,steps:6});
+    };
+    await drag(folder,0);
+    expect(await selected(),'initial folder').toBe('folder:f0');
+    await drag(board);
+    expect(await selected(),'board added').toBe('board:d0,folder:f0');
+    await drag(folder);
+    expect(await selected(),'folder removed').toBe('board:d0');
+    await drag(board);
+    expect(await selected(),'nothing left').toBe('');
+  },
+
+  async 'folder sheets show one centred preview, two on the sides or the three last edited boards'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      const boards = [];
+      for (let n = 0; n <= 4; n++) {
+        const folder = 'f' + n;
+        s.addFolder(folder, { title: folder });
+        for (let i = 1; i <= n; i++) {
+          const id = folder + 'b' + i;
+          s.writeThumb(id, 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>#' + i);
+          boards.push(s.newEntry(id, { folder, items: 1, edited: i, opened: 10 - i }));
+        }
+      }
+      s.writeShelf(boards);
+    })()`);
+    const sheets = () => p.ev(`[...document.querySelectorAll('.book-cover[data-shelf-item]')].map(folder =>
+      [...folder.querySelectorAll('.fd-sheet')].map(sheet => sheet.querySelector('img')?.src.split('#')[1] || '-').join('')
+    ).join(',')`);
+    expect(await sheets(), 'three slots per folder, newest first').toBe('---,-1-,2-1,321,432');
+    await p.ev("import('/src/shelf/boards.ts').then(s => s.updateEntry('f4b1', { edited: 5 }))");
+    expect(await sheets(), 'editing an older board updates the preview').toBe('---,-1-,2-1,321,143');
+    const folder = '[data-shelf-item="folder:f0"]';
+    const total = folder + ' .fd-total';
+    expect(await p.rect(total), 'empty folder has no count').toBe(null);
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.updateFolder('f4', { parent: 'f1' });
+      s.updateFolder('f1', { parent: 'f0' });
+    })`);
+    expect(await sheets(), 'empty root uses descendants across levels, newest first').toBe('143,2-1,321');
+    expect(await p.ev(`document.querySelector('${total}').textContent`), 'one direct subfolder').toBe('1');
+    await p.ev("import('/src/shelf/boards.ts').then(s => s.updateEntry('f1b1', {folder:'f0'}))");
+    expect(await sheets(), 'a direct board takes priority over newer nested boards').toBe('-1-,2-1,321');
+    expect(await p.ev(`document.querySelector('${total}').textContent`), 'one board and one subfolder').toBe('2');
+    const opacity = () => p.ev(`getComputedStyle(document.querySelector('${total}')).opacity`);
+    await p.mouse('mouseMoved', ...await p.at(folder));
+    await sleep(250);
+    expect(await opacity(), 'hovering the folder alone keeps the count hidden').toBe('0');
+    const front = await p.rect(folder + ' .fd-front');
+    await p.mouse('mouseMoved', front.l + 5, front.t + 2);
+    await sleep(250);
+    expect(await opacity(), 'the first 4px above the count area stay inactive').toBe('0');
+    await p.mouse('mouseMoved', front.l + 5, front.t + 6);
+    await until(async () => await opacity() === '0.5', 'count visible across the top left corner');
+    await p.mouse('mouseMoved', front.l + 35, front.t + 40);
+    await sleep(250);
+    expect(await opacity(), 'inner edge of the corner still shows the count').toBe('0.5');
+    await p.mouse('mouseMoved', ...await p.at(folder));
+    await until(async () => await opacity() === '0', 'count hidden after leaving its area within the folder');
+  },
+
+  async 'the initial loading screen reveals the slogan only in the chosen language'(p) {
+    await p.cdp('Page.enable');
+    for (const [lang, title] of [['en','THE SPACE FOR IDEAS'], ['ru','ПРОСТРАНСТВО ДЛЯ ИДЕЙ']]) {
+      await p.ev(`localStorage.setItem('planx-locale','${lang}');window.__oldDocument=true`);
+      const {identifier} = await p.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`
+        const watcher = new MutationObserver(() => {
+          const line = document.querySelector('dialog.boot span');
+          if (!line || line.closest('[data-localized]')) return;
+          window.__initial = [getComputedStyle(line).visibility, line.offsetHeight];
+          watcher.disconnect();
+        });
+        watcher.observe(document,{childList:true,subtree:true});
+      `});
+      try {
+        await p.cdp('Page.reload');
+        await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot[data-localized]')"), 'language resolved');
+        expect(await p.ev("window.__initial?.[0]"),'no early slogan').toBe('hidden');
+        expect(await p.ev("document.querySelector('dialog.boot span').textContent"),'localized first appearance').toBe(title);
+        expect(await p.ev("document.querySelector('dialog.boot span').offsetHeight===window.__initial[1]"),'reserved tagline height').toBe(true);
+        await until(() => p.ev("getComputedStyle(document.querySelector('dialog.boot span')).opacity === '0.3'"),'slogan revealed');
+      } finally { await p.cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier}); }
+    }
+  },
+
+  async 'the initial loading screen fades in two stages over 800 ms'(p) {
+    await p.ev('window.__oldDocument = true');
+    await p.cdp('Page.reload');
+    await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot')?.getAnimations().length"), 'initial fade');
+    const state = await p.ev(`(() => {
+      const boot = document.querySelector('dialog.boot');
+      const bar = boot.querySelector('i');
+      const fade = boot.getAnimations()[0];
+      const progress = bar.getAnimations().find(a => a.effect.target === bar && a.effect.getTiming().iterations === 1);
+      const sample = time => {
+        for (const a of [fade, progress]) { a.pause(); a.currentTime = time; }
+        return [getComputedStyle(bar).opacity, getComputedStyle(boot).opacity];
+      };
+      return [fade.effect.getTiming().duration, getComputedStyle(boot).pointerEvents, ...sample(150), ...sample(300), ...sample(550)];
+    })()`);
+    expect(state.join(), 'progress fades first, then the screen').toBe('800,none,0.5,1,0,1,0,0.5');
+    await p.ev("document.querySelector('dialog.boot').getAnimations()[0].play()");
+    await until(() => p.ev("!document.querySelector('dialog.boot').open"), 'initial screen closed');
+  },
+
+  async 'touch drags boards and folders on the shelf without opening them or blocking scroll'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      for (const id of ['a','b','c']) s.addFolder(id, { title: id });
+      s.writeShelf(Array.from({length: 12}, (_, i) => s.newEntry('d'+i, { title: 'Board '+i, opened: 100-i })));
+    })()`);
+    const folder = id => '[data-shelf-item="folder:' + id + '"]';
+    const file = '[data-shelf-item="board:d0"]';
+    const touch = (type, point) => p.cdp('Input.dispatchTouchEvent', { type, touchPoints: point ? [{ x: point[0], y: point[1] }] : [] });
+    const drag = async (source, target, cancel = false) => {
+      await touch('touchStart', await p.at(source));
+      await sleep(350);
+      expect(!!await p.rect('.shelf-drag-preview'), 'hold lifts the tile').toBe(true);
+      await touch('touchMove', await p.at(target));
+      await sleep(70);
+      expect(!!await p.rect('.book.drop, .folder-reorder-zone.active'), 'destination highlighted').toBe(true);
+      await touch(cancel ? 'touchCancel' : 'touchEnd');
+      await sleep(250);
+      expect(!!await p.rect('.shelf-drag-preview'), 'preview removed').toBe(false);
+      expect(await p.ev('location.search'), 'no accidental navigation').toBe('');
+    };
+    const read = expr => p.ev("import('/src/shelf/boards.ts').then(s => " + expr + ")");
+    await drag(file, folder('b'), true);
+    expect(await read("s.readShelf()[0].folder ?? null"), 'cancel keeps file in place').toBe(null);
+    await drag(file, folder('b'));
+    expect(await read("s.readShelf()[0].folder"), 'board inside folder').toBe('b');
+    await drag(folder('c'), '.book:first-of-type .folder-reorder-zone.before');
+    expect(await read("s.readFolders().map(f=>f.id).join()"), 'reorder folders').toBe('c,a,b');
+    await drag(folder('a'), folder('b'));
+    expect(await read("s.readFolders().find(f=>f.id==='a').parent"), 'nested folder').toBe('b');
+    const [x,y] = await p.at(file);
+    await touch('touchStart', [x,y]);
+    for (let i=1;i<=6;i++) await touch('touchMove', [x,y-20*i]);
+    await touch('touchEnd');
+    await sleep(350);
+    expect(await p.ev("document.querySelector('.shelf-page').scrollTop > 0"), 'quick swipe scrolls').toBe(true);
+    await p.ev("document.querySelector('.shelf-page').scrollTop = 0");
+    await sleep(150);
+    await touch('touchStart', await p.at(folder('b')));
+    await touch('touchEnd');
+    await until(() => p.rect('.crumbs [aria-current]'), 'tap opens folder');
+    expect(!!await p.rect(folder('a')) && !!await p.rect(file), 'moved items in the folder').toBe(true);
+  },
+
+  async 'tablet input: profile starts without a photo or time zone and keeps user choices across languages'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?page=profile'))");
+    await until(() => p.rect('.profile .modal-foot .btn'), 'profile');
+    const profile = () => p.ev(`[document.querySelector('.profile-name').textContent,
+      !!document.querySelector('.profile-avatar-button img'), document.querySelector('.profile select').value].join('|')`);
+    expect(await profile(), 'empty profile').toBe('Пользователь|false|');
+    await p.click(await p.at('.profile .modal-foot .btn'));
+    expect(await p.ev("new Set([...document.querySelectorAll('.profile option')].map(o=>o.value).filter(Boolean)).size"), 'hourly choices').toBe(24);
+    await p.ev(`(() => {
+      const s = document.querySelector('.profile select');
+      s.value = 'Калининград (UTC+2)';
+      s.dispatchEvent(new Event('change',{bubbles:true}));
+    })()`);
+    await p.click(await p.at('.profile .modal-foot .primary'));
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await until(async () => await profile() === 'User|false|Калининград (UTC+2)', 'translated default name and preserved selection');
+    expect(await p.ev("document.querySelector('.profile select').selectedOptions[0].textContent"), 'translated city').toBe('Kaliningrad (UTC+2)');
+  },
+
+  async 'home help toggles softer highlights across dropdowns and board menus'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?page=help'))");
+    const shortcut = '.help-page .keys-row button[aria-pressed]';
+    const toggle = async () => {
+      await p.ev(`document.querySelector('${shortcut}').scrollIntoView({block:'center'})`);
+      await p.click(await p.at(shortcut));
+    };
+    await until(() => p.rect(shortcut), 'help shortcut');
+    expect(await p.ev(`document.querySelector('${shortcut}').textContent`), 'menu shortcut').toBe('Эта подсказка');
+    expect(!!await p.rect('.help-page [role=switch]'), 'no visible switch').toBe(false);
+    const highlight = async (first) => {
+      await p.mouse('mouseMoved', ...await p.at(first));
+      await sleep(180);
+      const result = await p.ev(`(() => {
+        const row = document.querySelector('${first}'), rect = row.getBoundingClientRect();
+        const menu = row.closest('.board-menu, .tile-menu, .tf-menu').getBoundingClientRect(), css = getComputedStyle(row, '::before');
+        return [Math.round(rect.left - menu.left + parseFloat(css.left)), Math.round(menu.right - rect.right + parseFloat(css.right)),
+          parseFloat(css.top) + parseFloat(css.bottom), parseFloat(css.borderRadius), Number(css.opacity)];
+      })()`);
+      return result.join(',');
+    };
+    const home = async (trigger) => {
+      await p.click(await p.at(trigger));
+      const value = await highlight('.home-menu:not(.gone) .menu-row');
+      await p.escape();
+      return value;
+    };
+    const soft = '6,6,2,6,0.5';
+    expect(await home('.home-menu-button'), 'soft by default').toBe(soft);
+    await toggle();
+    await p.ev('window.__leavingHelp = true');
+    await p.cdp('Page.reload');
+    await until(() => p.ev(`!window.__leavingHelp && !!document.querySelector('${shortcut}')`), 'Help after reload');
+    const standard = await home('.home-menu-button');
+    expect(standard === soft, 'ordinary highlight survives reload').toBe(false);
+    const language = await home('.home-language-button');
+    await toggle();
+    expect(await home('.home-menu-button'), 'insets, height reduction, radius, opacity').toBe(soft);
+    expect(await home('.home-language-button'), 'asymmetric check menu').toBe(soft);
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.book .tile-more'), 'folder menu button');
+    await p.ev("document.querySelector('.book .tile-more').click()");
+    expect(await highlight('.tile-menu > button'), 'compact folder menu').toBe(soft);
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?board=softmenu'))");
+    await until(() => p.rect('.topbar'), 'open board');
+    await p.reload();
+    await p.waitForPanels();
+    await p.submenu('Интерфейс', 'Пресеты');
+    expect(await highlight('.topbar .check-menu .menu-row'), 'nested preset menu after reload').toBe(soft);
+    await p.escape();
+    await p.click([660, 510]);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await p.cdp('Input.dispatchMouseEvent', { type, x: 660, y: 510, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
+    }
+    await until(() => p.rect('.context-menu .menu-row'), 'board context menu');
+    expect(await highlight('.context-menu .menu-row'), 'plain context menu').toBe(soft);
+    await p.escape();
+    await p.ev("planx.editor.dropItem('text', { x: 420, y: 400 })");
+    const font = '.tfmt button[aria-label^="Шрифт"]';
+    await until(() => p.rect(font), 'font picker');
+    await p.click(await p.at(font));
+    expect(await highlight('.tf-menu > .tf-item:not(.on)'), 'compact font list').toBe(soft);
+    await p.escape();
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?page=help'))");
+    await until(() => p.rect(shortcut), 'back to Help');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    expect(await p.ev(`document.querySelector('${shortcut}').textContent`), 'English shortcut').toBe('This help');
+    await toggle();
+    expect(await home('.home-menu-button'), 'ordinary highlight restored').toBe(standard);
+    expect(await home('.home-language-button'), 'ordinary check menu restored').toBe(language);
+  },
+
+  async 'AI connection help opens in both languages and preserves the form'(p) {
+    // The test server disables AI. Supply an empty provider list without connecting to a service.
+    await p.ev(`(() => {
+      const original = window.fetch;
+      window.fetch = (url, options) => url === '/__plan_ai/settings'
+        ? Promise.resolve(Response.json({active:null, providers:[]}))
+        : original(url, options);
+    })()`);
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?page=ai'))");
+    await until(() => p.rect('.ai-help-button'), 'AI settings');
+    await sleep(300);
+    await p.click(await p.at('.ai-help-button'));
+    expect(await p.ev("document.querySelector('dialog.ai-help[open] h2')?.innerText"), 'Russian help').toBe('Как подключить помощника');
+    await p.escape();
+    expect(await p.ev("!!document.querySelector('.ai-help[open]')"), 'Escape closes help').toBe(false);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await p.click(await p.at('.ai-add-row .btn'));
+    await p.click(await p.at('input[name=model]'));
+    await p.cdp('Input.insertText', { text: 'my-model' });
+    await p.click(await p.at('.ai-help-button'));
+    expect(await p.ev("document.querySelector('dialog.ai-help[open] h2')?.innerText"), 'English help').toBe('How to connect an assistant');
+    await p.click(await p.at('.ai-help .modal-head .ib'));
+    expect(await p.ev("document.querySelector('input[name=model]')?.value"), 'form kept').toBe('my-model');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('ru'))");
+  },
+
   async 'home language menu marks the selected language separately from the hamburger'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(async () => !!await p.rect('.home-language-button'));
@@ -10,12 +299,22 @@ export const checks = {
       await until(async () => !!await p.rect('.home-menu:not(.gone) [role=menuitemradio]'));
     };
     const checked = () => p.ev("document.querySelector('.home-menu:not(.gone) [aria-checked=true] span')?.lang");
+    const first = '.home-menu:not(.gone) .menu-item:first-child button';
+    const firstLabel = () => p.ev(`document.querySelector('${first} span')?.textContent`);
     await p.click(await p.at('.home-menu-button'));
+    expect(await firstLabel(), 'first item').toBe('Домой');
+    expect(!!await p.rect(first + ' svg.menu-icon path'), 'house icon').toBe(true);
     expect(await p.ev("document.querySelector('.home-menu:not(.gone)').innerText.includes('Язык')"), 'language removed from main menu').toBe(false);
     await open();
     expect(await checked(), 'Russian selected').toBe('ru');
     await p.click(await p.at('.home-menu:not(.gone) [lang=en]'));
     await until(async () => await p.ev("document.documentElement.lang === 'en'"));
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?page=about'))");
+    await p.click(await p.at('.home-menu-button'));
+    expect(await firstLabel(), 'English home item').toBe('Home');
+    await p.click(await p.at(first));
+    await until(() => p.rect('.shelf-recent .card-new'), 'back on the home shelf');
+    expect(await p.ev("location.pathname === '/' && !location.search"), 'same destination as the logo').toBe(true);
     await open();
     expect(await checked(), 'English selected').toBe('en');
     await p.click(await p.at('.home-menu:not(.gone) [lang=ru]'));
@@ -47,9 +346,22 @@ export const checks = {
       await p.ev(`document.querySelector('${last}').scrollIntoView({block:'center'})`);
       await tap(last);
       expect(!!await p.rect('dialog.boot[open] span'), 'last shortcut shows the loading screen').toBe(true);
+      expect(!!await p.rect('.shelf-recent .card-new'), 'home is already behind the preview').toBe(true);
       await tap('dialog.boot[open] span');
-      expect(!!await p.rect('dialog.boot[open]'), 'tap dismisses the preview').toBe(false);
-      expect(!!await p.rect(last), 'back in help').toBe(true);
+      const fading = () => p.ev("document.querySelector('dialog.boot[open]')?.getAnimations()[0]?.effect.getTiming().duration");
+      expect(await fading(), 'tap starts the same fade as startup').toBe(800);
+      await until(async () => !await p.rect('dialog.boot[open]'), 'preview fades away');
+      expect(await p.ev("location.search === '' && !!document.querySelector('.shelf-recent .card-new')"), 'tap reveals home').toBe(true);
+      await p.ev('history.back()');
+      await until(() => p.rect(last), 'back to Help');
+      const label = '.help-page section:last-child .keys-row:last-child button';
+      await p.ev(`document.querySelector('${label}').scrollIntoView({block:'center'})`);
+      await p.click(await p.at(label));
+      expect(await p.ev("getComputedStyle(document.querySelector('dialog.boot i')).opacity"), 'progress restored on reopen').toBe('1');
+      await p.escape();
+      expect(await fading(), 'Escape fades a reopened preview').toBe(800);
+      await until(async () => !await p.rect('dialog.boot[open]'), 'Escape closes the preview');
+      expect(!!await p.rect('.shelf-recent .card-new'), 'Escape reveals home').toBe(true);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
     }
@@ -116,7 +428,12 @@ export const checks = {
     const first = await p.ev('planx.conn.boardId ?? new URLSearchParams(location.search).get("board")');
     await sleep(1300);
     await p.ev('window.stillHere = 1');
-    await p.click(await p.at('.topbar .logo'));
+    const bar = await p.rect('.topbar'), sep = await p.rect('.topbar .logo + .sep');
+    const x = (bar.l + sep.l) / 2, y = bar.t + bar.h / 2;
+    for (const [cx, cy] of [[bar.l + 2, y], [sep.l - 2, y], [x, bar.t + 1], [x, bar.b - 1]]) {
+      expect(await p.ev(`!!document.elementFromPoint(${cx}, ${cy})?.closest('.logo.to-shelf')`), 'logo reaches every edge').toBe(true);
+    }
+    await p.click([bar.l + 2, y]);
     await sleep(800);
     expect([await p.ev('location.search'), !!(await p.rect('.shelf-page')), await p.ev('window.stillHere')].join(), 'the shelf, the page the same').toBe(',true,1');
     await p.click(await p.at(`.card-cover[href*="${first}"]`));

@@ -13,9 +13,10 @@
 @keyframes assistant-star-depth { from { scale: .88; } to { scale: 1.24; } }
 @keyframes assistant-star-turn { to { transform: rotate(386.71deg); } }
 @media (prefers-reduced-motion: reduce) { .plan-assistant::before { animation: none; } }
-.plan-assistant .modal-head { position: relative; padding: 19px 36px 0; justify-content: center; }
+.plan-assistant .modal-head { position: relative; padding: 19px 76px 0; justify-content: center; }
 .plan-assistant .modal-head h2 {
-  width: 209px; text-align: center; font: 600 24px/28px Inter,sans-serif;
+  width: max-content; min-width: min(209px, 100%); max-width: 100%; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 600 24px/28px Inter,sans-serif;
   background: linear-gradient(126deg,#4191ff 6%,#c000f5 49%); background-clip: text; color: transparent; opacity: .9;
 }
 .plan-assistant .modal-close {
@@ -278,7 +279,16 @@ dialog.pop.ai-confirm {
   margin: 0;
   border: 0;
   box-sizing: border-box;
-  width: min(320px, calc(100vw - 16px));
-  max-height: calc(100dvh - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: min(428px, calc(100vh - 16px));
+  max-height: min(428px, calc(100dvh - 16px));
 }
+dialog.pop.ai-confirm[data-standalone] { inset: 0; margin: auto; height: fit-content; }
+dialog.ai-confirm[open] { display: flex; flex-direction: column; gap: 20px; }
+dialog.ai-confirm .ai-confirm-body { min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+dialog.ai-confirm .row { flex-shrink: 0; flex-wrap: wrap; margin-top: 0; }
+dialog.ai-confirm p { margin-bottom: 0; }
+.ai-confirm-request { margin-bottom: 14px; }
+.ai-confirm-request strong { display: block; margin-bottom: 4px; }
+.ai-confirm-items { margin-top: 6px; opacity: .7; }
 dialog.ai-confirm::backdrop { background: rgb(0 0 0 / 12%); }

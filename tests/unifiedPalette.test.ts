@@ -1,4 +1,14 @@
 import { expect, it } from 'vitest';
+import { swatchStyle } from '../src/ui/ColorChoices';
+
+it('adds an inner edge only when all three channels are near white', () => {
+  for (const color of ['#fff', '#FFFFFF', '#FAFBFF', 'rgb(250, 255, 254)']) {
+    expect(swatchStyle(color).boxShadow).toContain('inset');
+  }
+  for (const color of ['#f9ffff', '#ffff00', 'transparent', 'rgb(250, 249, 255)']) {
+    expect(swatchStyle(color).boxShadow).toBeUndefined();
+  }
+});
 import { CANVAS_PALETTE, ICON_COLORS, type Item } from '../src/model/types';
 import { MIND_FILLS, MIND_STROKES, mindColorsVisible, mindOutlineVisible, mindEdgeColor, branchColor, mindFillKey, mindStrokeKey, mindFillPatch, displayedMindFill, paintMindFill, fillOpacity } from '../src/model/mind';
 import { STAGE_COLORS, STAGE_TINTS } from '../src/labs/kanban';
@@ -74,6 +84,9 @@ it.each([true, false])('keeps manual mind fills independent of branch colours (r
   expect(branchColor(painted, lookup)).toBe(branchColor(node, lookup));
   map.hideMindColors = false;
   expect(displayedMindFill(painted, lookup)).toBe(mindFillKey(node, lookup));
+  const recoloured = { ...painted, ...paintMindFill(painted, 'red', lookup) };
+  expect(displayedMindFill(recoloured, lookup)).toBe('red');
+  expect(branchColor(recoloured, lookup)).toBe(branchColor(node, lookup));
   map.hideMindColors = true;
   expect(displayedMindFill(painted, lookup)).toBe('#123456');
   map.mnb = true;

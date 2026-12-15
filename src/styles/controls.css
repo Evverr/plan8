@@ -31,7 +31,7 @@
 .btn.primary::before { box-shadow: none; background: linear-gradient(to bottom, #4191ff, #0066f5); }
 .btn.primary:hover:not(:disabled)::before { filter: brightness(1.08); }
 .btn:active:not(:disabled)::before { filter: brightness(.96); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.primary.danger::before { background: linear-gradient(to bottom, #F4594E, #ED1717); }
 
@@ -120,9 +120,10 @@ textarea::-webkit-resizer {
 }
 .color-choice > span { position: relative; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; }
 .color-choice:hover { background: var(--fmt-hover); }
-.color-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.color-choice:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Numeric fields use the compact input height and the same chevrons on every platform. */
+input[data-number-drag] { cursor: ew-resize; touch-action: pan-y pinch-zoom; -webkit-touch-callout: none; }
 .number-field { position: relative; display: inline-flex; width: 76px; }
 .number-field input.input-compact[type="number"] {
   appearance: textfield; -moz-appearance: textfield; margin: 0; min-width: 0;
@@ -154,8 +155,8 @@ textarea::-webkit-resizer {
   background: linear-gradient(135deg, #F56BFF, #A51AFF);
 }
 .ai-process-count {
-  position: absolute; right: 1px; bottom: 0; pointer-events: none;
-  color: #9449dc; font: 700 11px/1 Inter, sans-serif;
+  position: absolute; right: 4px; bottom: 3px; pointer-events: none;
+  color: #9449dc; font: 700 9px/1 Inter, sans-serif; opacity: .6;
 }
 :root[data-theme="dark"] .ai-process-count { color: #cf96ff; }
 .ib[aria-label="AI"]:hover,

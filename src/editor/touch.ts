@@ -1,5 +1,5 @@
 import type { Editor } from './editor';
-import { clamp, MAX_Z } from './camera';
+import { pinchZoom } from './camera';
 import { pointerKind, SELECTION_HOLD_MS } from '../device';
 import { linkBox, SIDES, type Point } from '../canvas/geometry';
 import { onBranchSide, tabPoint } from '../labs/sideTabs';
@@ -12,9 +12,11 @@ export class TouchInput {
   // Some browsers send contextmenu only after the finger lifts.
   heldForSelection = false;
 
-  beginHold(select: () => void): void {
+  beginHold(select: () => void, pressedAt: number): void {
     this.cancelHold();
-    this.holdTimer = setTimeout(select, SELECTION_HOLD_MS);
+    // Count from contact even while the first finger could still be joined by a second.
+    const elapsed = Math.max(0, performance.now() - pressedAt);
+    this.holdTimer = setTimeout(select, Math.max(0, SELECTION_HOLD_MS - elapsed));
   }
 
   cancelHold(): void {
@@ -71,27 +73,57 @@ export class TouchInput {
   }
 }
 
-// Keep pending touches out of the editor’s pointer set. A resting palm must never
-// start a stroke, end a pen gesture or turn it into a pinch.
-export class StylusNavigation {
+const TAP_MS = 400;
+
+// Recognise a pair before either finger can activate a tool. In stylus-only
+// mode a single finger is restricted to selection and manipulation as before.
+export class TouchNavigation {
+  private single?: { id: number; act: () => void; timer: ReturnType<typeof setTimeout> };
+
+  private cancelSingle() {
+    clearTimeout(this.single?.timer);
+    this.single = undefined;
+  }
+
+  // Start ordinary gestures at the original contact, on movement or release.
+  // A stationary hold also commits, in time for long-press selection.
+  commitSingle(e: PointerEvent) {
+    const pending = this.single;
+    if (!pending || pending.id !== e.pointerId) return;
+    this.clear();
+    pending.act();
+  }
+
+  tracks(id: number) { return this.fingers.has(id); }
+  get paired() { return this.fingers.size === 2; }
+
   private dragStart?: Point;
   private tap?: { starts: Map<number, Point>; time: number };
   private fingers = new Map<number, Point>();
   private pinch?: { distance: number; zoom: number; anchor: Point };
 
   clear() {
+    this.cancelSingle();
     this.tap = undefined;
     this.dragStart = undefined;
     this.fingers.clear();
     this.pinch = undefined;
   }
 
-  down(ed: Editor, e: PointerEvent) {
-    e.preventDefault();
+  down(ed: Editor, e: PointerEvent, single?: () => void) {
+    if (!single) e.preventDefault();
     if (ed.pointers.size || this.fingers.size >= 2) { this.tap = undefined; return; }
     ed.canvas!.setPointerCapture(e.pointerId);
     const p = ed.local(e);
-    if (!this.fingers.size) this.tap = { starts: new Map(), time: e.timeStamp };
+    if (!this.fingers.size) {
+      this.tap = { starts: new Map(), time: e.timeStamp };
+      if (single) {
+        const timer = setTimeout(() => this.commitSingle(e), TAP_MS);
+        this.single = { id: e.pointerId, act: single, timer };
+      }
+    } else {
+      this.cancelSingle();
+    }
     // Contact size varies by tablet and pressure. Reject palms by pen activity,
     // duration and motion instead of discarding ordinary wide fingertip taps.
     if (this.tap?.starts.size === 2) this.tap = undefined;
@@ -110,7 +142,7 @@ export class StylusNavigation {
   private checkTap(e: PointerEvent, p: Point) {
     if (!this.tap) return;
     const start = this.tap.starts.get(e.pointerId);
-    if (!start || e.timeStamp - this.tap.time > 400 ||
+    if (!start || e.timeStamp - this.tap.time > TAP_MS ||
       Math.hypot(p.x - start.x, p.y - start.y) > 10) this.tap = undefined;
   }
 
@@ -120,6 +152,10 @@ export class StylusNavigation {
     this.checkTap(e, p);
     this.fingers.set(e.pointerId, p);
     const start = this.dragStart;
+    if (this.single && start) {
+      if (Math.hypot(p.x - start.x, p.y - start.y) >= 3) this.commitSingle(e);
+      return;
+    }
     if (start && Math.hypot(p.x - start.x, p.y - start.y) > 10) {
       this.dragStart = undefined;
       return start;
@@ -128,7 +164,7 @@ export class StylusNavigation {
     if (!this.pinch || this.tap) return;
     const [a, b] = this.fingers.values();
     const { zoom, distance, anchor } = this.pinch;
-    const z = clamp(zoom * Math.hypot(a.x - b.x, a.y - b.y) / distance, ed.minZoom(), MAX_Z);
+    const z = pinchZoom(ed, zoom * Math.hypot(a.x - b.x, a.y - b.y) / distance);
     ed.cam = { z, x: (a.x + b.x) / 2 - anchor.x * z, y: (a.y + b.y) / 2 - anchor.y * z };
     ed.needsFit = false;
     ed.camChanged();

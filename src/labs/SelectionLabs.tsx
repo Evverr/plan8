@@ -1,9 +1,11 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { emojiSrc } from '../emoji/emoji';
 import { PanelIcon } from '../ui/PanelIcon';
-import { myId } from './labs';
+import { labOn, myId } from './labs';
+import { readText, writeText } from '../storage';
 import { REACTIONS, toggleReaction } from './overlays';
 import { shapeCols, startTidy, stopTidy, subscribeTidy, tidyMatches, tidyNow, type TidyShape } from './tidy';
 import { holds } from './tidyMind';
@@ -48,6 +50,7 @@ export function AlignButton({ editor, tidy: withTidy }: { editor: Editor; tidy?:
   });
   const n = t?.ids.length ?? 0, shapeOn = (s: TidyShape) => on && t!.cols === shapeCols(s, n) && (s !== 'grid' || (t!.cols !== 1 && t!.cols !== n));
   const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -77,13 +80,29 @@ export function AlignButton({ editor, tidy: withTidy }: { editor: Editor; tidy?:
   );
 }
 
+const LOCK_HINT_KEY = 'planx-hidden-lock-hint-seen';
+let lockHintShown = false;
+
 /** "Замок" on the selection panel: locks what's selected in place, or unlocks it if it all is. */
 export function LockButton({ editor, items }: { editor: Editor; items: Item[] }) {
   const locked = items.every((i) => i.lock);
   const title = locked ? 'Открепить' : 'Закрепить (не сдвинуть и не удалить)';
   return (
     <button className={`ib ${locked ? 'on' : ''}`} title={title} aria-label={title} aria-pressed={locked}
-      onClick={() => editor.board.transact(() => items.forEach((i) => editor.board.update(i.id, { lock: locked ? undefined : true })))}>
+      onClick={event => {
+        const showHint = !locked && !labOn('lockIcon') && !lockHintShown && !readText(LOCK_HINT_KEY);
+        const anchor = showHint ? event.currentTarget.getBoundingClientRect() : null;
+        editor.board.transact(() => items.forEach(i => editor.board.update(i.id, { lock: locked ? undefined : true })));
+        if (!locked) editor.setSelection([]);
+        if (!anchor) return;
+        lockHintShown = true;
+        writeText(LOCK_HINT_KEY, '1');
+        window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
+          anchor, messageLayout: true, only: true,
+          text: 'Замок скрыт. Разблокировать объект можно только через меню правой кнопки мыши. Выберите «Разблокировать».',
+          action: 'Понятно', ok: () => {},
+        } }));
+      }}>
       <PanelIcon name={locked ? 'lock-l' : 'unlock-l'} />
     </button>
   );
@@ -93,6 +112,7 @@ export function LockButton({ editor, items }: { editor: Editor; items: Item[] })
  *  (or take yours off), each with how many have put it on all of it. */
 export function ReactButton({ editor, items }: { editor: Editor; items: Item[] }) {
   const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

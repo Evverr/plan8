@@ -7,7 +7,7 @@ import { labOn } from './labs';
 import { codeTokens } from './codeColors';
 
 /**
- * «Документ» (src/labs): a sheet of A4 on the board, its margins as ГОСТ has them, its text typed in as a
+ * «Документ» (src/labs): a sheet on the board (A4 by default), its margins as ГОСТ has them, its text typed in as a
  * sticker's, at its own size, from the top: what doesn't fit on a page goes on to the next. Words in it
  * may be bold, italic… or code (styles on parts of it, model/textLinks.ts), a paragraph a heading (1…6,
  * bigger and bold, see setHeading there), a list's item, a checklist's, a quote or a divider; its lines wrap as wide as their words come out in
@@ -18,9 +18,9 @@ import { codeTokens } from './codeColors';
 /** Where the text goes on the sheet. */
 export const PAGE_TEXT = { w: PAGE.W - PAGE.LEFT - PAGE.RIGHT, h: PAGE.H - PAGE.TOP - PAGE.BOTTOM };
 /** Where the text goes on a sheet of its own margins («Поля документа», src/labs): from its top left, how big. */
-export function textArea(it: Pick<Item, 'pm'>): { x: number; y: number; w: number; h: number } {
+export function textArea(it: Pick<Item, 'pm' | 'w' | 'h'>): { x: number; y: number; w: number; h: number } {
   const m = pageMargins(it);
-  return { x: m.left, y: m.top, w: PAGE.W - m.left - m.right, h: PAGE.H - m.top - m.bottom };
+  return { x: m.left, y: m.top, w: it.w - m.left - m.right, h: it.h - m.top - m.bottom };
 }
 
 /** The page each sheet shows here, by id. */
@@ -378,7 +378,8 @@ export function docBoxAt(items: Item[], w: Point): { it: Item; at: number } | nu
 }
 
 /** How many pages it has (one at least). */
-export const pageCount = (it: Item): number => Math.max(1, ...docLines(it).map((l) => l.page + 1));
+export const pageCount = (it: Item): number => it.todo ? 1 + (it.todoPages?.length ?? 0)
+  : Math.max(1, ...docLines(it).map((l) => l.page + 1));
 export function needsDocHint(it: Item, editing: boolean): boolean {
   return !editing && !it.text && !it.rs?.some(r => r.o || r.k || r.l);
 }
@@ -446,7 +447,7 @@ const pagerMid = (it: Item): Point => ({ x: it.x + it.w - PAGER_RIGHT - (jumps(i
 export function pagerAt(items: Item[], w: Point): { it: Item; dir: -2 | -1 | 0 | 1 | 2 } | null {
   for (const it of items) {
     // (One of a single page has none.)
-    if (it.type !== 'page' || pagerCount(it) < 2) continue;
+    if ((it.type !== 'page' && !it.todo) || pagerCount(it) < 2) continue;
     const m = pagerMid(it);
     if (Math.abs(w.y - m.y) > 12) continue;
     if (Math.abs(w.x - (m.x - ARROW_DX)) <= 12) return { it, dir: -1 };

@@ -22,7 +22,7 @@ export function PollFields({ editor, item, zoom }: { editor: Editor; item: Item;
       {l.fields.map((f, i) => {
         const hint = i === 0 ? 'Вопрос' : `Вариант ${i}`;
         return (
-          <input key={i} className={`form-field ${i === 0 ? 'poll-question' : ''}`} value={i === 0 ? item.pq ?? '' : answers[i - 1]} placeholder={hint} aria-label={hint}
+          <input key={i} className={`form-field poll-field ${i === 0 ? 'poll-question' : ''}`} value={i === 0 ? item.pq ?? '' : answers[i - 1]} placeholder={hint} aria-label={hint}
             autoFocus={i === 0 && !item.pq} onChange={(e) => set(i, e.target.value)} onFocus={() => editor.beginChange()} onBlur={() => editor.endChange()}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && i === answers.length && answers[i - 1]) setAnswers(editor.board, item, [...answers, '']);

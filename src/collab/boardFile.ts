@@ -1,3 +1,4 @@
+import { offlineApp, saveOnAndroid } from '../offline';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import type { Editor } from '../editor/editor';
@@ -47,6 +48,7 @@ export function saveBoardFile(ed: Editor, name?: string): void {
 /** Saves the board through the browser's system "Save as" window. */
 export async function saveBoardFileAs(ed: Editor): Promise<boolean> {
   type Picker = (o: object) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
+  if (offlineApp) return saveOnAndroid(new Blob([encodeBoardFile(ed.board.doc)], { type: 'application/octet-stream' }), fileName(ed, 'plnt'));
   const pick = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
   if (!pick) { saveBoardFile(ed); return true; }
   let handle: Awaited<ReturnType<Picker>>;

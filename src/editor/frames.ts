@@ -1,12 +1,16 @@
 import type { Board } from '../model/board';
 import { mindJoints } from '../model/mindLinks';
-import type { Item, Link } from '../model/types';
+import { isOrdinaryFrame, type Item, type Link } from '../model/types';
 import type { Point, Rect } from '../canvas/geometry';
-import { FRAME_LABEL, center, fromLocal, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
+import { FRAME_LABEL, center, fromLocal, hugsContents, instanceBounds, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
 import type { Scene, Theme } from '../canvas/renderer';
 import { frameButtons, type FrameButton } from '../model/frame';
 import { descendants, foldedAway } from '../model/mind';
-import { labOn } from '../labs/labs';
+import { isLocked, labOn } from '../labs/labs';
+
+export function canUnframe(i: Item): boolean {
+  return isOrdinaryFrame(i) && !isLocked(i);
+}
 
 /** An open frame cannot be squeezed directly against what it holds. */
 export const FRAME_CONTENT_PAD = 10;
@@ -29,6 +33,28 @@ function frameContentBounds(frame: Item, items: Item[]): Rect | null {
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
   const x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+}
+
+/** Fit a format without moving the contents. Paper sizes are fixed, ratios may grow. */
+export function frameFormatOptions(board: Board, frame: Item) {
+  const open = frame.fold ? { ...frame, ...frame.fold, fold: undefined } : frame;
+  const items = board.list();
+  const held = carried(board, [open], items);
+  const bounds = frameContentBounds(open, items.filter(item => held.has(item.id)));
+  return (size: Pick<Item, 'w' | 'h'>, paper: boolean): Partial<Item> | null => {
+    const scale = bounds ? Math.max(1, (bounds.w + 2 * FRAME_CONTENT_PAD) / size.w,
+      (bounds.h + 2 * FRAME_CONTENT_PAD) / size.h) : 1;
+    if (paper && scale > 1) return null;
+    const w = size.w * scale, h = size.h * scale;
+    // Keep the top left in place unless moving the frame is needed to retain the padding.
+    const origin = (start: number, near: number, length: number, span: number) =>
+      Math.max(near + length + FRAME_CONTENT_PAD - span, Math.min(start, near - FRAME_CONTENT_PAD));
+    const x = bounds ? origin(open.x, bounds.x, bounds.w, w) : open.x;
+    const y = bounds ? origin(open.y, bounds.y, bounds.h, h) : open.y;
+    const mid = fromLocal(open, { x: x + w / 2, y: y + h / 2 });
+    return { x: mid.x - w / 2, y: mid.y - h / 2, ...(frame.fold ? { fold: { w, h } } : { w, h }),
+      ...(!frame.members && { members: membersOf(board, open, items) }) };
+  };
 }
 
 /** Clamp a proposed ordinary-frame size so the edge being dragged leaves ten board pixels around
@@ -202,7 +228,7 @@ function hiddenBy(board: Board, f: Item, items: Item[]): string[] {
 /** Whether nothing of an item shows: a line or an icon at no opacity, a shape or a sticker with no fill,
  *  outline or text to it. Not seen, it can't be taken hold of either. */
 export function unseen(it: Item): boolean {
-  if (it.type === 'ink' || it.type === 'icon') return it.fo === 0;
+  if (it.type === 'formula' || it.type === 'ink' || it.type === 'icon') return it.fo === 0;
   if (it.type !== 'rect' && it.type !== 'ellipse' && it.type !== 'polygon' && it.type !== 'sticky') return false;
   const noFill = it.color === 'none' || it.fo === 0, noLine = it.type === 'sticky' || it.sc === 'none' || it.so === 0;
   return noFill && noLine && (!it.text?.trim() || it.to === 0);
@@ -266,14 +292,47 @@ function kindOf(it: Item): ContainerKind | undefined {
   return it.kb || it.tl ? undefined : 'frame';
 }
 
-function ancestorsAllow(board: Board, parents: Map<string, string>, id: string | undefined, kinds: Set<ContainerKind>): boolean {
+// An instance and its original have the same nesting limits, wherever the
+// original is stored. Follow intervening frames, but never count generated parts.
+function componentId(it: Item): string | undefined {
+  if (it.host) return;
+  return it.comp ? it.id : it.inst?.startsWith('@') ? undefined : it.inst;
+}
+
+export function componentAbove(board: Board, parents: Map<string, string>, id?: string): string | undefined {
+  const seen = new Set<string>();
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const it = board.get(id);
+    if (it?.comp) return id;
+    id = parents.get(id);
+  }
+}
+
+function componentLevels(board: Board, parents: Map<string, string>, items: Item[]) {
+  const inner = new Set<string>(), outer = new Set<string>();
+  for (const it of items) {
+    const child = componentId(it);
+    if (!child) continue;
+    const owner = componentAbove(board, parents, parents.get(it.id));
+    if (owner) { outer.add(owner); inner.add(child); }
+  }
+  return { inner, outer };
+}
+
+function ancestorsAllow(board: Board, parents: Map<string, string>, id: string | undefined, kinds: Set<ContainerKind>,
+  components: Set<string>, items: Item[]): boolean {
   const seen = new Set<string>();
   while (id) {
     if (seen.has(id)) return false;
     seen.add(id);
     const item = board.get(id);
     const kind = item && kindOf(item);
-    if (kind && kinds.has(kind)) return false;
+    if (kind === 'frame' && kinds.has(kind)) return false;
+    if (item?.comp && components.size) {
+      const { inner, outer } = componentLevels(board, parents, items);
+      if (inner.has(id) || components.has(id) || [...components].some(c => outer.has(c))) return false;
+    }
     id = parents.get(id);
   }
   return true;
@@ -282,10 +341,24 @@ function ancestorsAllow(board: Board, parents: Map<string, string>, id: string |
 /** Check both the selection's contents and the containers it already belongs to. */
 export function canWrap(board: Board, selected: Item[], kind: ContainerKind): boolean {
   if (!selected.length) return false;
-  const items = board.list(), parents = pileParents(board, items), kinds = new Set([kind]);
-  for (const id of carried(board, selected, items).keys()) {
+  const items = board.list(), parents = pileParents(board, items), held = carried(board, selected, items);
+  if (kind === 'component') {
+    // A new component can go above a leaf or below a root, never between them.
+    if (selected.some(i => i.host || i.stowed)) return false;
+    const owners = new Set(selected.map(i => componentAbove(board, parents, parents.get(i.id))));
+    if (owners.size > 1) return false;
+    const owner = [...owners][0], { inner, outer } = componentLevels(board, parents, items);
+    if (owner && inner.has(owner)) return false;
+    for (const id of held.keys()) {
+      const it = board.get(id), child = it && componentId(it);
+      if (child && (owner || outer.has(child))) return false;
+    }
+    return true;
+  }
+  const kinds = new Set([kind]), components = new Set<string>();
+  for (const id of held.keys()) {
     const it = board.get(id);
-    if (it && (kindOf(it) === kind || !ancestorsAllow(board, parents, it.host ?? parents.get(id), kinds))) return false;
+    if (it && (kindOf(it) === kind || !ancestorsAllow(board, parents, it.host ?? parents.get(id), kinds, components, items))) return false;
   }
   return true;
 }
@@ -304,7 +377,7 @@ export function overlapsFrame(candidate: Item, visible: Item[]): boolean {
  * list of each frame that changes. Only this puts things in frames: an item that merely ends up under
  * a frame (a frame put around others, or dragged over it) stays out until it's moved or made there.
  */
-export function settled(board: Board, ids: Iterable<string>, fresh?: string): Map<string, string[]> {
+export function settled(board: Board, ids: Iterable<string>, fresh?: string, componentBoxes?: ReadonlyMap<string, Rect>): Map<string, string[]> {
   // Worked out on one look at the board (it reads back stale within a change).
   const items = board.list(), frames = items.filter((f) => f.type === 'frame');
   const held = new Map(frames.map((f) => [f.id, f.id === fresh ? [] : membersOf(board, f, items)]));
@@ -313,25 +386,36 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string): Ma
   const away = hiddenIn(board, items);
   let parents: Map<string, string> | undefined;
   const changed = new Set<string>();
+  const area = (r: Rect) => r.w * r.h;
+  const zone = (f: Item) => componentBoxes?.get(f.id) ?? f;
   for (const id of ids) {
     const it = board.get(id);
     // Mind map branches go wherever their node goes, what's in an instance where its component has it.
     if (!it || it.host || (it.type === 'mind' && it.parent)) continue;
-    const c = center(it);
+    const moving = componentBoxes && hugsContents(it) ? instanceBounds(it, items) : it;
+    const c = center(moving);
     const inside = it.type === 'frame' ? new Set(carried(board, [it], items).keys()) : new Set([id]);
-    const kinds = new Set<ContainerKind>();
+    const kinds = new Set<ContainerKind>(), components = new Set<string>();
     if (it.type === 'frame') {
       for (const child of inside) {
         const item = board.get(child), kind = item && kindOf(item);
         if (kind) kinds.add(kind);
+        const childId = item && componentId(item);
+        if (childId) components.add(childId);
       }
     }
-    const home = frames
-      .filter((f) => !f.fold && !f.inst && !away.has(f.id) && !inside.has(f.id) && pointInRect(toLocal(f, c), f) && (it.type !== 'frame' || f.w * f.h > it.w * it.h))
-      // Keep existing nested boards intact, but never add a new same-kind parent.
-      .filter(f => !kinds.size || held.get(f.id)!.includes(id) ||
-        ancestorsAllow(board, parents ??= pileParents(board, items), f.id, kinds))
-      .sort((a, b) => a.w * a.h - b.w * b.h)[0];
+    const target = frames
+      .filter(f => {
+        if (f.fold || f.inst || away.has(f.id) || inside.has(f.id)) return false;
+        const rect = zone(f);
+        if (rect === f) return pointInRect(toLocal(f, center(it)), f) && (it.type !== 'frame' || area(f) > area(it));
+        return pointInRect(c, rect) && (it.type !== 'frame' || area(rect) > area(moving) || held.get(f.id)!.includes(id));
+      })
+      .sort((a, b) => area(zone(a)) - area(zone(b)) ||
+        (componentBoxes && a.comp && b.comp ? Number(held.get(b.id)!.includes(id)) - Number(held.get(a.id)!.includes(id)) : 0))[0];
+    // A forbidden drop inside the child must not silently attach to its parent.
+    const home = target && (!kinds.size || held.get(target.id)!.includes(id) ||
+      ancestorsAllow(board, parents ??= pileParents(board, items), target.id, kinds, components, items)) ? target : undefined;
     if (parents && it.type === 'frame') {
       if (home) parents.set(id, home.id);
       else parents.delete(id);

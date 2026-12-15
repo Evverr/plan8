@@ -1,7 +1,11 @@
+import {appendStage,extendTable,moveCards,schedule} from './structures';
+import {formulaBox,type Formula} from '../labs/formula/model';
+import {renderedFormula} from './math';
 import {duplicate,erase} from './copies';
 import {editItem,editLink,object,number} from './properties';
+import {apply,editTarget} from './apply';
 import {family,lockedIds} from './family';
-import {addBlocks,appendCards} from './blocks';
+import {addBlocks,appendCards,tidyEditedMaps} from './blocks';
 import {clearSpace} from './space';
 import {creator,placeBatch} from './create';
 import {grouped} from '../labs/groups';
@@ -22,6 +26,9 @@ function fields(value:unknown, keys:string):Fields {
   check(Object.keys(value).every(k=>allowed.includes(k)));
   return value as Fields;
 }
+// Allow the same styling at creation time as in a later property edit.
+// Structural fields still go through the appropriate native constructor.
+const initialStyle=new Set(('rot fo so to sw rad fw ff fi fu fx va mk mo ls shadow shadowBlur shadowX shadowY shadowColor shadowOpacity frameContrast due subs boss doer').split(' '));
 function props(value:unknown,extra:string) {
   const p=fields(value,extra+' x y w h text color sc tc fs desc st shape ta');
   for(const k of ['x','y','w','h']) if(k in p) {
@@ -40,12 +47,12 @@ function props(value:unknown,extra:string) {
 
 // Stage against an independent replica. Yjs transactions alone do not roll back on exceptions.
 // Only the new updates are merged into the editor, with its normal local undo origin.
-export function prepare(board:Board,scope:string[],actions:unknown,layer?:string,center={x:0,y:0},selection:string[]=scope) {
+export function prepare(board:Board,scope:string[],actions:unknown,layer?:string,center={x:0,y:0},selection:string[]=scope,formulas:ReadonlyMap<string,Formula>=new Map()) {
   check(Array.isArray(actions) && actions.length<=40);
   const version=board.getVersion(), allowed=new Set(scope), refs=new Map<string,string>();
   const draft=new Board(), updates:Uint8Array[]=[];
   const changed=new Set<string>(), generated:string[]=[];
-  const create=creator();
+  const create=creator(formulas);
   function register(id:string,ref:unknown){
     if(ref!==undefined){
       check(typeof ref==='string'&&/^[\w-]{1,64}$/.test(ref)&&!refs.has(ref)&&!draft.get(ref)&&!draft.getLink(ref));
@@ -60,11 +67,14 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
     clearSpace(draft,ids);
     batches.push(ids);
   }
-  let removed=0, removedMasters=0, count=0, used=false;
-  const implicit=new Set<string>(),locked=lockedIds(board);
+  const removedItems:string[]=[], removedLinks:string[]=[];
+  let removedMasters=0, count=0, used=false;
+  const implicit=new Set<string>(),locked=lockedIds(board),wrappers=new Set<string>();
+  let result:string[]=[];
+  const applied=new Set<string>(),picked=new Set<string>();
   function requested(ids:unknown){
     check(Array.isArray(ids));
-    const values=ids.length===1&&ids[0]==='$selection'?selection:ids;
+    const values=ids.length===1&&ids[0]==='$selection'?selection:ids.length===1&&ids[0]==='$result'?result:ids;
     check(values.length>0&&values.length<=40,'Выбери объекты на доске.');
     return [...new Set(values.map(exposed))];
   }
@@ -103,11 +113,27 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
       }
     });
     draft.links.observe(e=>{
-      for(const [id,c] of e.changes.keys) if(c.action==='delete' && board.getLink(id)) removed++;
+      for(const [id,c] of e.changes.keys) if(c.action==='delete' && board.getLink(id)) removedLinks.push(id);
     });
     for(const a of actions) {
       check(a && typeof a==='object');
+      const start=generated.length;
+      let next:string[]|undefined;
       switch(a.op) {
+        case 'apply': {
+          const roots=requested(a.ids);
+          check(a.inside===undefined||typeof a.inside==='boolean');
+          // Only descend into parts already shown to the model or just created in this request.
+          const ids=a.inside?family(draft,roots).filter(i=>!roots.includes(i.id)).map(i=>exposed(i.id)):roots;
+          for(const id of ids) applied.add(id);
+          check(applied.size<=40,'За один запрос можно изменить до 40 объектов и связей.');
+          next=apply({b:draft,ids,source:exposed,implicit,locked,wrappers},a);
+          if(a.action==='unpack'){
+            for(const id of next){allowed.add(id);picked.add(id);}
+          }
+          if(a.action==='select') for(const id of next) picked.add(id);
+          break;
+        }
         case 'add_blocks': {
           fields(a,'op blocks');
           const result=addBlocks(draft,a.blocks,center,layer,40-count);
@@ -120,6 +146,44 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           fields(a,'op id column tasks');
           const frame=draft.get(target(a.id))!;
           generated.push(...appendCards(draft,frame,a.column,list(a.tasks)));
+          break;
+        }
+        case 'extend_table': {
+          fields(a,'op id rows columns');
+          check(('rows' in a)!==('columns' in a));
+          const id=target(a.id);
+          extendTable(draft,draft.get(id)!,'rows' in a?'row':'col',list('rows' in a?a.rows:a.columns));
+          next=[id];
+          break;
+        }
+        case 'add_stage': {
+          fields(a,'op id title color');
+          const id=target(a.id);
+          appendStage(draft,draft.get(id)!,a.title,a.color);
+          next=[id];
+          break;
+        }
+        case 'move_cards': {
+          fields(a,'op id column ids');
+          next=requested(a.ids);
+          list(next);
+          moveCards(draft,draft.get(target(a.id))!,a.column,next);
+          break;
+        }
+        case 'schedule_tasks': {
+          fields(a,'op id tasks');
+          const batch=schedule(draft,draft.get(target(a.id))!,list(a.tasks),target);
+          generated.push(...batch.created);
+          next=batch.ids;
+          break;
+        }
+        case 'set_formula': {
+          fields(a,'op id latex');
+          const id=target(a.id),old=draft.get(id)!;
+          check(old.type==='formula'&&old.formula&&!old.host);
+          const formula=renderedFormula(formulas,a.latex);
+          draft.update(id,{formula,...formulaBox(formula,old,[],old)});
+          next=[id];
           break;
         }
         case 'set_cells': {
@@ -136,6 +200,7 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
             cells[row*cols+col]=text;
           }
           draft.update(id,{cells});
+          next=[id];
           break;
         }
         case 'extend_mind': {
@@ -163,20 +228,23 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           break;
         }
         case 'group_items':
+        case 'frame_items':
         case 'make_component': {
           fields(a,a.op==='group_items'?'op ids':'op ids text ref');
           const ids=requested(a.ids), items=ids.map(id=>draft.get(target(id))!);
           check(items.every(i=>!i.host && i.ly===items[0].ly));
           if(a.op==='group_items'){
+            next=ids;
             const groups=grouped(draft.list(),items);
             check(groups);
             for(const [id,gp] of groups) draft.update(id,{gp});
           }else{
             check(items.every(i=>i.type!=='frame'&&!i.inst&&!i.comp));
             const box=boundsOf(items)!;
-            const id=uid(),text=a.text??'Компонент';
+            const comp=a.op==='make_component';
+            const id=uid(),text=a.text??(comp?'Компонент':'Фрейм');
             check(typeof text==='string'&&text.length<=160);
-            draft.add({...DEFAULTS.frame,id,type:'frame',comp:true,text,members:ids,ly:items[0].ly,
+            draft.add({...DEFAULTS.frame,id,type:'frame',...(comp&&{comp:true}),text,members:ids,ly:items[0].ly,
               x:box.x-20,y:box.y-20,w:box.w+40,h:box.h+40,z:Math.min(...items.map(i=>i.z))-1});
             register(id,a.ref);
             // Keep the wrapper with its contents on subsequent layout checks.
@@ -196,8 +264,14 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
         case 'add_items': {
           fields(a,'op items');
           const batch=list(a.items).map(value=>{
-            const p:Fields=a.op==='add_doodles'?{...fields(value,'ref doodle x y size'),type:'doodle'}:object(value);
-            if(p.color!==undefined && !(['ink','icon'].includes(String(p.type)) && p.color==='ink')) props({color:p.color},'');
+            const p:Fields=a.op==='add_doodles'?{...fields(value,'ref doodle x y size'),type:'doodle'}:{...object(value)};
+            const style:Fields={};
+            for(const key of Object.keys(p)){
+              if(!initialStyle.has(key)||(key==='sw'&&(p.type==='ink'||p.type==='path'))) continue;
+              style[key]=p[key];
+              delete p[key];
+            }
+            if(p.color!==undefined && !(['ink','icon','formula'].includes(String(p.type)) && p.color==='ink')) props({color:p.color},'');
             const native=create(p);
             let id:string;
             if(native){
@@ -218,6 +292,7 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
               if(item.type==='frame'&&item.color&&p.sc===undefined)
                 draft.update(id,{sc:item.color,so:item.color==='gray'?0.25:0.3});
             }
+            if(Object.keys(style).length) editItem(draft,id,style);
             register(id,p.ref);
             return {p,item:draft.get(id)!};
           });
@@ -230,6 +305,7 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           fields(a,'op ids count vary variants columns gap x y independent');
           check(Array.isArray(a.ids)&&a.ids.length>0&&a.ids.length<=40);
           const result=duplicate(draft,requested(a.ids),a,40-count);
+          next=result.picked;
           place(result.made);
           copies.push(...result.picked);
           count+=result.count;
@@ -238,29 +314,34 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
         }
         case 'update_items':
           fields(a,'op changes');
+          next=[];
           for(const value of list(a.changes)){
             const {id:ref,...data}=object(value),id=exposed(ref);
-            if(draft.getLink(id)) editLink(draft,id,data);
-            else {
-              if('x' in data||'y' in data) for(const child of family(draft,[id])) implicit.add(child.id);
-              editItem(draft,id,data);
-            }
+            editTarget(draft,id,data,implicit);
+            next.push(id);
           }
           break;
-        case 'add_links':
+        case 'add_links': {
           fields(a,'op links');
-          newLinks.push(...call(a.op,{links:list(a.links).map(v=>{
-            const p=fields(v,'from to style');
-            const from=target(p.from),to=target(p.to);
-            check(from!==to);
-            return {...p,from,to};
-          })}).ids);
+          const links=list(a.links).map(v=>{
+            const {from,to,...style}=object(v);
+            const ends={from:target(from),to:target(to)};
+            check(ends.from!==ends.to);
+            return {ends,style};
+          });
+          next=call(a.op,{links:links.map(l=>l.ends)}).ids;
+          next.forEach((id,index)=>editLink(draft,id,links[index].style));
+          newLinks.push(...next);
           break;
+        }
         case 'arrange_items':
           fields(a,'op ids layout gap columns x y');
           for(const k of ['gap','columns','x','y']) if(k in a) check(Number.isFinite(a[k]) && Math.abs(a[k])<=1e7);
           if('columns' in a) check(Number.isInteger(a.columns) && a.columns>=1 && a.columns<=40);
-          call(a.op,{...a,ids:list(a.ids).map(target)});
+          next=requested(a.ids);
+          next.forEach(target);
+          for(const child of family(draft,next)) implicit.add(child.id);
+          call(a.op,{...a,ids:next});
           break;
         case 'delete_items':
           fields(a,'op ids');
@@ -272,6 +353,8 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           break;
         default: throw new Error('Такое действие пока недоступно.');
       }
+      result=next??generated.slice(start).filter(id=>!draft.get(id)?.host);
+      for(const id of result) if(!board.get(id)&&!board.getLink(id)) allowed.add(id);
     }
     // Moving a frame through MCP can also move its contents. Check implicit changes too.
     for(const id of changed) {
@@ -279,11 +362,14 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
       if(!old) continue;
       check((allowed.has(id)||implicit.has(id)) && !locked.has(id),
         'Действие затрагивает другие или заблокированные объекты.');
-      if(!draft.get(id)) removed++;
+      if(!draft.get(id)) removedItems.push(id);
     }
+    // Only the native layout may shift unselected siblings. Direct edits above
+    // must still be in scope and unlocked. Never display the intermediate tree.
+    tidyEditedMaps(draft,board,changed,locked);
     // A later arrangement or size edit can invalidate the initial placement.
     // Keep new content attached to existing kanbans and mind maps in its native layout.
-    if(actions.some(a=>a.op==='arrange_items'||a.op==='update_items')){
+    if(actions.some(a=>a.op==='arrange_items'||a.op==='update_items'||a.op==='apply')){
       for(const ids of batches) clearSpace(draft,ids);
     }
     const copied=new Set(copies);
@@ -292,14 +378,16 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
       const i=draft.get(id);
       if(i?.type==='frame') for(const child of i.members??[]) nested.add(child);
     }
-    const selected=[...new Set([...generated,...copies])].filter(id=>{
+    const selected=[...new Set([...generated,...copies,...picked])].filter(id=>{
       const i=draft.get(id);
-      return i?!i.host&&!nested.has(id):copied.has(id)&&!!draft.getLink(id);
+      return i?!i.host&&!nested.has(id):(copied.has(id)||picked.has(id))&&!!draft.getLink(id);
     });
     if(!selected.length) selected.push(...newLinks.filter(id=>draft.getLink(id)));
     const patch=updates.length ? Y.mergeUpdates(updates) : null;
     const focus=boundsOf(generated.flatMap(id=>draft.get(id)??[]));
-    return {removed,removedMasters,focus,selection:selected,pins,copies:copies.filter(id=>draft.get(id)||draft.getLink(id)),changed:!!patch,commit(confirmRemoval=false) {
+    const removed=removedItems.length+removedLinks.length;
+    const unpackOnly=removed>0&&removed===[...wrappers].filter(id=>board.get(id)).length;
+    return {removed,removedItems,removedLinks,removedMasters,unpackOnly,focus,selection:selected,pins,copies:copies.filter(id=>draft.get(id)||draft.getLink(id)),changed:!!patch,commit(confirmRemoval=false) {
       check(!used && board.getVersion()===version,'Доска изменилась. Повтори запрос.');
       check(!removed || confirmRemoval,'Подтверди удаление.');
       used=true;

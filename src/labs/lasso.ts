@@ -1,3 +1,4 @@
+import { toggleHits } from '../model/selection';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { boxOf, center, distToSegment, fromLocal, hugsContents, inkPoints, instanceBounds, linkShape, pointInPolygon, polyPoints, toLocal } from '../canvas/geometry';
@@ -121,10 +122,5 @@ function lassoHits(ed: Editor, points: Point[], closed = false): Set<string> {
 
 /** Preview and commit toggle each touched selection target once for the whole stroke. */
 export function lassoSelection(ed: Editor, points: Point[], closed = false): Set<string> {
-  const next = new Set(ed.selection);
-  for (const id of lassoHits(ed, points, closed)) {
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-  }
-  return next;
+  return toggleHits(ed.selection, lassoHits(ed, points, closed));
 }

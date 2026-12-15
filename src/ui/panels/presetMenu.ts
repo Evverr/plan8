@@ -13,7 +13,7 @@ export function presetMenuRows(state: PanelPresetViewState, apply: (id: string) 
   return state.presets.map((preset) => ({
     id: preset.id,
     label: preset.name,
-    active: state.activeId === preset.id,
+    active: state.lastId === preset.id,
     deletable: !preset.builtin,
     apply: () => apply(preset.id),
     remove: preset.builtin ? undefined : anchor => remove(preset.id, anchor),

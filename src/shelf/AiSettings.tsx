@@ -1,6 +1,7 @@
 import { Switch } from '../ui/Switch';
 import { useEffect, useState, type FormEvent } from 'react';
 import { aiPreferences, type AiPreferences } from '../ai/session';
+import { AiHelp } from './AiHelp';
 import './ai-settings.css';
 
 export function AiSettings() {
@@ -48,8 +49,13 @@ export function AiSettings() {
         <label>Ключ API (если нужен)<input type="password" name="key" autoComplete="off" /></label>
         <small>Подходит сервис с API, совместимым с OpenAI Chat Completions.</small>
         <div><button className="btn" type="button" disabled={busy} onClick={() => setAdding(false)}>Отмена</button>
-          <button className="btn primary" disabled={busy}>Сохранить и включить</button></div>
-      </form> : <button className="btn" onClick={() => setAdding(true)}>Добавить помощника</button>)}
+          <button className="btn primary" disabled={busy}>Сохранить и включить</button>
+          <AiHelp />
+        </div>
+      </form> : <div className="ai-add-row">
+        <button className="btn" onClick={() => setAdding(true)}>Добавить помощника</button>
+        <AiHelp />
+      </div>)}
     </div>
   </main>;
 }

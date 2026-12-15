@@ -13,6 +13,11 @@ import { homePageFromUrl } from './shelf/Navigation';
 import { FULL_RESET_KEY, runBrowserFullReset } from './shelf/fullReset';
 
 import { upgradeDefaultTitles } from './shelf/templates';
+import { readText, writeText } from './storage';
+
+// Keep the original Help preference when extending it to all dropdowns.
+const SOFT_MENU_KEY = 'planx-soft-home-menu';
+const readSoftMenu = () => readText(SOFT_MENU_KEY) !== '0';
 
 upgradeDefaultTitles();
 
@@ -22,15 +27,62 @@ function Root() {
   useLayoutEffect(() => {
     const boot = document.querySelector<HTMLDialogElement>('dialog.boot');
     if (!boot) return;
-    const close = () => boot.close();
-    close();
-    boot.addEventListener('click', close);
+    // Startup and the preview in Help share the same fade, including Escape.
+    const progressDuration = 300, screenDuration = 500;
+    const duration = progressDuration + screenDuration;
+    let fade: Animation | undefined, progressFade: Animation | undefined;
+    const close = () => {
+      fade?.cancel();
+      progressFade?.cancel();
+      fade = progressFade = undefined;
+      boot.close();
+      boot.style.pointerEvents = '';
+    };
+    const dismiss = () => {
+      if (!boot.open || fade) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return close();
+      boot.style.pointerEvents = 'none';
+      progressFade = boot.querySelector('i')?.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: progressDuration, easing: 'ease-in-out', fill: 'forwards',
+      });
+      fade = boot.animate([
+        { opacity: 1 },
+        { opacity: 1, offset: progressDuration / duration, easing: 'ease-in-out' },
+        { opacity: 0 },
+      ], { duration, fill: 'forwards' });
+      fade.onfinish = close;
+    };
+    const cancel = (event: Event) => {
+      event.preventDefault();
+      dismiss();
+    };
+    dismiss();
+    boot.addEventListener('click', dismiss);
+    boot.addEventListener('cancel', cancel);
     window.addEventListener('popstate', close);
     return () => {
-      boot.removeEventListener('click', close);
+      close();
+      boot.removeEventListener('click', dismiss);
+      boot.removeEventListener('cancel', cancel);
       window.removeEventListener('popstate', close);
     };
   }, []);
+  const [softMenu, setSoftMenu] = useState(readSoftMenu);
+  useLayoutEffect(() => {
+    // Popups can also be mounted directly under body, outside the active page.
+    document.documentElement.toggleAttribute('data-soft-menu', softMenu);
+  }, [softMenu]);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === SOFT_MENU_KEY || event.key === null) setSoftMenu(readSoftMenu());
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  const toggleSoftMenu = () => {
+    writeText(SOFT_MENU_KEY, softMenu ? '0' : '1');
+    setSoftMenu(!softMenu);
+  };
   const [boardId, setBoardId] = useState(boardIdFromUrl);
   const [page, setPage] = useState(homePageFromUrl);
   useEffect(() => {
@@ -40,7 +92,7 @@ function Root() {
   }, []);
   return (
     <div className={`app-shell ${boardId ? 'on-board' : ''}`}>
-      <div className="app-content">{boardId ? <App key={boardId} boardId={boardId} /> : <ShelfPage page={page} />}</div>
+      <div className="app-content">{boardId ? <App key={boardId} boardId={boardId} /> : <ShelfPage page={page} softMenu={softMenu} onSoftMenu={toggleSoftMenu} />}</div>
     </div>
   );
 }

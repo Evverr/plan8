@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { popupText } from '../ui/popupText';
 import { PanelHeading } from '../ui/PanelHeading';
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
@@ -25,12 +26,7 @@ function askGoBack(editor: Editor, p: Point, onToast: (text: string) => void, on
 /** While a point's on the canvas: which, that it only shows, and the ways out. Esc too. */
 export function HistoryLookBar({ editor, onToast }: { editor: Editor; onToast: (text: string) => void }) {
   const point = useLooked();
-  useEffect(() => {
-    if (!point) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.confirm')) { e.stopPropagation(); endLook(editor); } };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, [point, editor]);
+  useEscape(!!point, () => endLook(editor));
   if (!point) return null;
   return (
     <div className="labs-pill history-pill" role="status">

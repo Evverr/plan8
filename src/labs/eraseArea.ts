@@ -3,7 +3,8 @@ import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { uid } from '../model/types';
 import { center, distToSegment, fromLocal, inkPoints, polyPoints, toLocal, type Point } from '../canvas/geometry';
-import { readJSON, writeJSON } from '../storage';
+import { eraserStyle } from '../editor/drawingSettings';
+export { ERASER_SIZES, eraserStyle, setEraserStyle, subscribeEraser, type EraserStyle } from '../editor/drawingSettings';
 import { isLocked } from './labs';
 
 /**
@@ -11,23 +12,6 @@ import { isLocked } from './labs';
  * wide as set in the drawing panel), leaving the rest of it as lines of their own; or, set so, whole
  * lines it touches, as before.
  */
-export interface EraserStyle { size: number; whole?: boolean }
-const KEY = 'planx-eraser';
-export const ERASER_SIZES = [8, 120];
-let style: EraserStyle = { size: 32, ...readJSON<EraserStyle>(KEY) };
-const listeners = new Set<() => void>();
-
-export const eraserStyle = () => style;
-export function setEraserStyle(patch: Partial<EraserStyle>): void {
-  style = { ...style, ...patch };
-  writeJSON(KEY, style);
-  listeners.forEach((fn) => fn());
-}
-export function subscribeEraser(fn: () => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
 const side = (a: Point, b: Point, p: Point) =>
   (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 
@@ -86,7 +70,7 @@ function densePoints(it: Item, step: number): Point[] {
  *  one is the lines between (each kept as the line was: colour, width, opacity). One undo step with
  *  the rest of the stroke (the gesture's). */
 export function eraseArea(ed: Editor, a: Point, b: Point): void {
-  const r = style.size / 2 / ed.cam.z;
+  const r = eraserStyle().size / 2 / ed.cam.z;
   const x1 = Math.min(a.x, b.x) - r, y1 = Math.min(a.y, b.y) - r, x2 = Math.max(a.x, b.x) + r, y2 = Math.max(a.y, b.y) + r;
   const gone: string[] = [], added: Item[] = [];
   for (const it of ed.board.list()) {
@@ -127,6 +111,7 @@ export function eraseArea(ed: Editor, a: Point, b: Point): void {
 export function drawEraser(ctx: CanvasRenderingContext2D, ed: Editor): void {
   const at = ed.pointerAt;
   // (Z held, the pointer's for zooming: see zoomBox.ts.)
+  const style = eraserStyle();
   if (ed.tool !== 'eraser' || !at || style.whole || zoomBoxHeld()) return;
   ctx.save();
   ctx.beginPath();

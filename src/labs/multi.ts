@@ -1,7 +1,10 @@
 import type { Editor } from '../editor/editor';
-import { DEFAULTS, HAS_FONT, type Item } from '../model/types';
+import { alignOf, DEFAULTS, HAS_FONT, itemWeight, type Item } from '../model/types';
 import { boxOf, instanceBounds, type Point, type Rect } from '../canvas/geometry';
-import { withScale } from '../model/table';
+import { cellStyle, colsOf, rowsOf, withScale } from '../model/table';
+import { DEFAULT_FONT } from '../canvas/text';
+import { descLook } from '../canvas/task';
+import { autoInk } from '../model/color';
 import { isLocked, labOn } from './labs';
 
 /**
@@ -10,25 +13,81 @@ import { isLocked, labOn } from './labs';
  * top left: where they are, how big, and their text with them.
  */
 
-/** Text formatting kept per item: the panel shows each where all the picked have it alike. */
-const FORMAT = ['fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'tc', 'mk', 'ta', 'va', 'ls'] as const;
+/** Only the toolbar carries mixed values. They never go into board data. */
+const FORMAT = ['fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'tc', 'to', 'mk', 'mo', 'ta', 'va', 'ls'] as const;
+type Field = typeof FORMAT[number];
+export type TextPanelItem = Item & { mixedText?: ReadonlySet<Field> };
+type Lookup = (id: string) => Item | undefined;
 
-/** Items the text panel takes as one. */
-export const TEXTUAL: Item['type'][] = ['text', 'sticky', 'table'];
+function effective(it: Item, get?: Lookup) {
+  const desc = it.type === 'task' ? descLook(it) : undefined;
+  return {
+    fs: desc?.fs ?? it.fs ?? DEFAULTS[it.type].fs ?? 16, ff: it.ff ?? DEFAULT_FONT, fw: itemWeight(it),
+    fi: !!it.fi, fu: !!it.fu, fx: !!it.fx, ta: desc?.align ?? alignOf(it), va: it.va, ls: it.ls,
+    tc: it.tc ?? autoInk(it, get) ?? 'ink', to: it.to ?? 1, mk: it.mk, mo: it.mo ?? 0.45,
+  };
+}
 
-/** One item standing for all the picked in the text panel: the first, with what they don't share
- *  left unset, as big as all of them; null unless the feature is on and they all have text. */
-export function asOne(items: Item[]): Item | null {
-  if (items.length < 2 || !labOn('multi') || !items.every((i) => TEXTUAL.includes(i.type))) return null;
-  const one: Item = { ...items[0], id: items.map((i) => i.id).join(','), ...around(items) };
-  for (const k of FORMAT) {
-    const v = items[0][k];
-    if (!items.every((i) => i[k] === v)) delete one[k];
+// Compare only populated overrides and a single representative of the unformatted cells.
+function tableStyles(table: Item, cells?: number[]): Item[] {
+  if (cells?.length) return cells.map(i => cellStyle(table, i));
+  const styles: Item[] = [];
+  table.cellFmt?.forEach((f, i) => { if (f) styles.push(cellStyle(table, i)); });
+  if (styles.length < colsOf(table).length * rowsOf(table).length) styles.push(table);
+  return styles;
+}
+
+function sharedStyle(base: Item, items: Item[], get?: Lookup): TextPanelItem {
+  const first = effective(items[0], get);
+  const mixedText = new Set<Field>();
+  for (let i = 1; i < items.length; i++) {
+    const next = effective(items[i], get);
+    for (const key of FORMAT) if (first[key] !== next[key]) mixedText.add(key);
   }
-  // Different sizes: none (the panel shows a dash).
-  const size = (i: Item) => i.fs ?? DEFAULTS[i.type].fs;
-  if (!items.every((i) => size(i) === size(items[0]))) one.fs = 0;
-  return one;
+  const result: TextPanelItem = { ...base, ...first, mixedText };
+  for (const key of mixedText) delete result[key];
+  if (mixedText.has('fs')) result.fs = 0;
+  return result;
+}
+
+export function tableTextStyle(table: Item, cells: number[]): TextPanelItem {
+  return sharedStyle(table, tableStyles(table, cells));
+}
+
+export const canAlignVertically = (it: Item) =>
+  ['sticky', 'rect', 'ellipse', 'polygon', 'table'].includes(it.type) && !it.code;
+
+/** The toolbar and its commands must agree on exactly which text is being edited.
+ * Read instance members locally, never follow a copy back to its source. */
+export function multiTextItems(items: Item[], get?: Lookup): Item[] {
+  const targets = new Map<string, Item>();
+  const add = (it: Item) => {
+    if (it.hid || isLocked(it) || it.code || it.hd || it.nt || it.form || it.poll || it.pad) return;
+    if (it.type === 'task' ? it.desc?.trim() : it.type === 'table'
+      ? it.cells?.some(c => c?.trim()) : HAS_FONT.includes(it.type) && it.text?.trim()) targets.set(it.id, it);
+  };
+  for (const it of items) {
+    if (it.hid || isLocked(it) || (it.host && isLocked(get?.(it.host)))) continue;
+    if (it.inst && get) {
+      for (const id of it.members ?? []) {
+        const child = get(id);
+        if (child?.host === it.id) add(child);
+      }
+    } else add(it);
+  }
+  return [...targets.values()];
+}
+
+/** Keep the panel anchored to the entire selection even when only one item has text. */
+export function asOne(items: Item[], get?: Lookup): TextPanelItem | null {
+  if (items.length < 2) return null;
+  const targets = multiTextItems(items, get);
+  if (!targets.length) return null;
+  const styles = targets.flatMap(i => i.type === 'table' ? tableStyles(i) : [i]);
+  // Vertical alignment only belongs to boxes. Ignore free text when reporting that setting.
+  const box = styles.find(canAlignVertically);
+  const base = { ...(box ?? styles[0]), id: items.map(i => i.id).join(','), ...around(items.map(boxOf)), rot: undefined };
+  return sharedStyle(base, box ? styles.map(i => canAlignVertically(i) ? i : { ...i, va: box.va }) : styles, get);
 }
 
 const shownBox = (ed: Editor, it: Item): Rect => (it.inst ? instanceBounds(it, ed.board.list()) : boxOf(it));

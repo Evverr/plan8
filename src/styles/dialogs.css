@@ -9,13 +9,24 @@
 .modal-body { padding: 10px 24px 22px; overflow-y: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
+/* A loading notice must not create a second grid row while the formula editor mounts. */
+.modal-dim.formula-layer { grid-template: minmax(0, 1fr) / minmax(0, 1fr); animation: fade-in .2s ease-out; }
+.formula-layer > * { grid-area: 1 / 1; }
+.formula-layer > .pop { animation: fade-in .22s ease-out; }
+.formula-loading { display: flex; align-items: center; gap: 14px; padding: 12px 16px;
+  background: var(--surface); color: var(--ink); border-radius: var(--popup-radius);
+  animation: fade-in .15s .45s backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .modal-dim.formula-layer, .formula-layer > .pop { animation: none; }
+}
+
 /* Profile: the character and name on top, then the fields two by two. */
 .profile-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
-.profile-avatar-button { position: relative; display: block; border: 0; padding: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.profile-avatar-button { position: relative; display: block; width: 88px; height: 88px; border: 0; padding: 0; border-radius: 50%; background: #343942; cursor: pointer; }
 .profile-avatar-button span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / 20%); opacity: 0; transition: opacity .15s; }
 .profile-avatar-button span::before { content: ""; width: 24px; height: 24px; background: white; mask: url('../ui/panel-icons/pen.svg') center / contain no-repeat; }
 .profile-avatar-button:is(:hover, :focus-visible) span { opacity: 1; }
-.profile-avatar { display: block; width: 88px; height: 88px; border-radius: 50%; object-fit: cover; object-position: center 20%; background: var(--bg); }
+.profile-avatar { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: center 20%; background: var(--bg); }
 .profile-name { font-size: var(--type-section); font-weight: var(--weight-medium); }
 .profile-role { margin-top: 2px; font-size: var(--type-body); color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
@@ -39,16 +50,29 @@
 }
 .profile .profile-view :is(input, textarea)::placeholder { color: var(--muted); opacity: .5; }
 .profile .profile-view .select-field::after { display: none; }
+.profile .profile-view select.empty { color: var(--muted); -webkit-text-fill-color: currentColor; }
+.profile .profile-view select.empty:disabled { opacity: .5; }
 .form-grid :is(input, select, textarea) { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: var(--type-body); resize: vertical; }
 @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
 
 /* Settings: each feature on trial, its name and what it does, its switch. */
-.modal.settings .settings-list + .settings-title { margin-top: 16px; }
-.settings-title { margin: 4px 0 8px; font-size: var(--type-menu); font-weight: var(--weight-medium); color: var(--muted); }
-.modal.settings { width: min(820px, 100%); }
-.settings-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+.settings-list + .settings-title { margin-top: 36px; }
+.settings-title:first-child { padding-top: 12px; }
+.settings-title { margin: 4px 4px 22px; }
+.settings-title, .ai-help .modal-head h2 { font: var(--weight-medium) var(--type-section)/22px var(--ui); color: var(--ink); }
+/* Keep the glass layer stationary behind the scrolling list. */
+.modal.settings { position: relative; width: min(820px, 100%); }
+.modal.settings .modal-body { overscroll-behavior: contain; }
+.modal.settings .modal-head { padding-left: 28px; }
+.settings-list { --settings-line: color-mix(in srgb, var(--line) 60%, transparent);
+  --settings-end: color-mix(in srgb, var(--line) 30%, transparent);
+  display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; border-top: 1px solid var(--settings-line); }
+.settings-list:not(:last-child) { --settings-end: transparent; }
+.settings-row:last-child { border-bottom-color: var(--settings-end); }
+@media (min-width: 641px) { .modal.settings .settings-row:nth-last-child(2) { border-bottom-color: var(--settings-end); } }
 @media (max-width: 640px) { .settings-list { grid-template-columns: 1fr; } }
-.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
-.settings-row > span:first-child { display: flex; flex-direction: column; gap: 2px; }
-.settings-row b { font-size: var(--type-body); font-weight: var(--weight-medium); }
+.settings-row { --heading-line: 20px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px 4px; border: 0; border-bottom: 1px solid var(--settings-line); background: none; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.settings-row > span:first-child { display: flex; flex-direction: column; gap: 4px; }
+.settings-row b { font-size: var(--type-body); font-weight: var(--weight-medium); line-height: var(--heading-line); }
+.settings-row > .menu-switch { margin-top: calc((var(--heading-line) - var(--e24)) / 2); }
 .settings-row > span:first-child > i { font-style: normal; font-size: var(--type-small); color: var(--muted); }

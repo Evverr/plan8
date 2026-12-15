@@ -1,21 +1,26 @@
+import { useEscape } from './useEscape';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DRAW_TOOLS, INK_RANGE, type Editor, type Pens, type PenTool, type Tool } from '../editor/editor';
 import { useDarkTheme } from '../labs/theme';
 import { penColor } from '../editor/tools';
 import { resolveInk, INK_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, MARKER_OPACITY } from '../model/types';
 import { useLabs } from '../labs/labs';
+import { PEN_MAX, PenScale, penSize } from '../labs/penScale';
 import { ERASER_SIZES, eraserStyle, setEraserStyle, subscribeEraser } from '../labs/eraseArea';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { useSortable } from './sortable';
+import { swatchStyle } from './ColorChoices';
 import { ColorPicker } from './ColorPicker';
+import { Switch } from './Switch';
 
-const PENS: Array<[Tool, PanelIconName, string]> = [
+const PENS: Array<[Tool | 'formula', PanelIconName, string]> = [
   ['pen', 'pen', 'Ручка (P)'],
   ['marker', 'highlighter', 'Маркер (M)'],
   ['eraser', 'eraser', 'Ластик (E)'],
   // "Перо" (src/labs), while it's switched on.
   ['nib', 'pen-nib', 'Перо: клики — вершины, клик по первой — фигура, Esc, Enter, двойной клик или повторное касание последней точки — линия'],
   ['smart', 'design', 'Смарт-рисование'],
+  ['formula', 'function', 'Формулы'],
 ];
 
 /** How opaque a pen's lines come out unless set otherwise. */
@@ -23,7 +28,10 @@ export const penOpacity = (tool: PenTool) => (tool === 'marker' ? MARKER_OPACITY
 
 const swatch = (color: string) => (color.startsWith('#') ? color : INK_COLORS[color] || 'var(--ink)');
 /** Preset dots grow with the line width, within the 30px button. */
-const dot = (tool: PenTool, size: number) => Math.round(4 + (Math.min(size, INK_RANGE[tool][1]) / INK_RANGE[tool][1]) * 18);
+function dot(size: number, max: number) {
+  const diameter = Math.round(4 + (Math.min(size, max) / max) * 18);
+  return { width: diameter, height: diameter };
+}
 
 /** A slider under its name, with how much it's at. */
 function Slider({ label, value, min, max, unit, onChange }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void }) {
@@ -41,31 +49,30 @@ function Slider({ label, value, min, max, unit, onChange }: { label: string; val
  *  Clicking the preset in use opens its colours and widths. */
 export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor; tool: Tool; pens: Pens; backToShapes?: () => void }) {
   const [editing, setEditing] = useState(false);
+  useEscape(editing, () => setEditing(false));
   const [picking, setPicking] = useState(false);
+  useEscape(editing && picking, () => setPicking(false));
   const [settings, setSettings] = useState(false);
+  useEscape(settings, () => setSettings(false));
   useEffect(() => {
     if (!settings) return;
     const away = (e: PointerEvent) => {
       if (!(e.target as Element | null)?.closest?.('[data-draw-settings]')) setSettings(false);
     };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); setSettings(false); }
-    };
     window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', key, true);
     return () => {
       window.removeEventListener('pointerdown', away, true);
-      window.removeEventListener('keydown', key, true);
     };
   }, [settings]);
   // Pen, highlighter and eraser can be rearranged by holding them; the presets stay put.
-  const labs = useLabs(), pens0 = PENS.filter(([t]) => t !== 'nib' || labs.nib);
+  const labs = useLabs(), pens0 = PENS.filter(([t]) => t === 'formula' ? labs.formula : t !== 'nib' || labs.nib);
   const sort = useSortable('planx-order-draw', pens0.map(([t]) => t), 'y');
   const pen = tool === 'nib' || tool === 'smart' ? 'pen' : tool === 'pen' || tool === 'marker' ? tool : null;
   const dark = useDarkTheme();
+  const finePen = pen === 'pen' && labs.penScale;
   const set = pen === 'pen' ? {
     ...pens.pen,
-    presets: pens.pen.presets.map((p, i) => ({ ...p, color: resolveInk(penColor(p, i), dark) })),
+    presets: pens.pen.presets.map((p, i) => ({ ...p, size: penSize(p.size, finePen), color: resolveInk(penColor(p, i), dark) })),
   } : pen ? pens[pen] : null;
   // "Ластик кружком" (src/labs): its size, or whole lines.
   const eraser = useSyncExternalStore(subscribeEraser, eraserStyle);
@@ -112,7 +119,11 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
         </button>
       ) : sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
-          onClick={() => { setEditing(false); editor.setTool(t); }}>
+          onClick={() => {
+            setEditing(false);
+            if (t === 'formula') editor.openFormula();
+            else editor.setTool(t);
+          }}>
           <PanelIcon name={icon} />
         </button>
       )])))}
@@ -123,7 +134,7 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
             <button key={i} className={`ink-preset ${set.active === i ? 'on' : ''}`} title="Цвет и толщина"
               aria-label={`Набор ${i + 1}`} aria-pressed={set.active === i}
               onClick={() => { if (set.active === i) setEditing(!editing); else { setEditing(false); editor.pickPen(pen, i); } }}>
-              <i style={{ background: swatch(p.color), width: dot(pen, p.size), height: dot(pen, p.size), opacity: p.op ?? penOpacity(pen) }} />
+              <i style={{ ...swatchStyle(swatch(p.color)), ...dot(p.size, finePen ? PEN_MAX : INK_RANGE[pen][1]), opacity: p.op ?? penOpacity(pen) }} />
             </button>
           ))}
           {editing && (
@@ -131,19 +142,19 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
               <div className="ink-color-rows">
                 <div className="ink-colors">
                   {[...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH].map(([c, color]) => (
-                    <button key={c} className={`sw ${set.presets[set.active].color === c ? 'on' : ''}`} style={{ background: color }}
+                    <button key={c} className={`sw ${set.presets[set.active].color === c ? 'on' : ''}`} style={swatchStyle(color)}
                       aria-label={`Цвет ${c}`} onClick={() => editor.setPenStyle(pen, set.active, { color: c })} />
                   ))}
                 </div>
                 <div className="ink-colors">
                   {INK_STRONG_SWATCHES.map(([c, color]) => (
-                    <button key={c} className={`sw ${set.presets[set.active].color === c ? 'on' : ''}`} style={{ background: color }}
+                    <button key={c} className={`sw ${set.presets[set.active].color === c ? 'on' : ''}`} style={swatchStyle(color)}
                       aria-label={`Цвет ${c}`} onClick={() => editor.setPenStyle(pen, set.active, { color: c })} />
                   ))}
                   {/* Custom is the eleventh circle of the strong row. */}
                   <div className="cp-wrap">
                     <button className={`sw custom ${set.presets[set.active].color.startsWith('#') || picking ? 'on' : ''}`} title="Свой цвет" aria-label="Свой цвет"
-                      style={set.presets[set.active].color.startsWith('#') ? { background: set.presets[set.active].color } : undefined} onClick={() => setPicking(!picking)} />
+                      style={set.presets[set.active].color.startsWith('#') ? swatchStyle(set.presets[set.active].color) : undefined} onClick={() => setPicking(!picking)} />
                     {picking && <ColorPicker value={swatch(set.presets[set.active].color).startsWith('#') ? swatch(set.presets[set.active].color) : '#212121'}
                       onChange={(c) => editor.setPenStyle(pen, set.active, { color: c })} />}
                   </div>
@@ -153,8 +164,12 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
                 {/* How opaque its lines really come out (a highlighter's see-through by default), and how thick; kept for each set. */}
                 <Slider label="Прозрачность" unit="%" min={0} max={100} value={Math.round((set.presets[set.active].op ?? penOpacity(pen)) * 100)}
                   onChange={(n) => { const v = n / 100; editor.setPenStyle(pen, set.active, { op: v === penOpacity(pen) ? undefined : v }); }} />
-                <Slider label="Толщина" unit=" px" min={INK_RANGE[pen][0]} max={INK_RANGE[pen][1]} value={set.presets[set.active].size}
-                  onChange={(v) => editor.setPenStyle(pen, set.active, { size: v })} />
+                {finePen ? (
+                  <PenScale size={set.presets[set.active].size} onChange={size => editor.setPenStyle(pen, set.active, { size })} />
+                ) : (
+                  <Slider label="Толщина" unit=" px" min={INK_RANGE[pen][0]} max={INK_RANGE[pen][1]} value={set.presets[set.active].size}
+                    onChange={size => editor.setPenStyle(pen, set.active, { size })} />
+                )}
               </div>
             </div>
           )}
@@ -174,11 +189,14 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
           )}
         </>
       )}
-      {!backToShapes && <button className={`fb ${settings ? 'on' : ''}`} title="Настройки рисования" aria-label="Настройки рисования"
-        aria-expanded={settings} data-nosort data-draw-settings
-        onClick={() => { setEditing(false); setPicking(false); setSettings(!settings); }}>
-        <PanelIcon name="more" />
-      </button>}
+      {!backToShapes && <>
+        <div className="tsep" aria-hidden="true" data-nosort />
+        <button className={`fb ${settings ? 'on' : ''}`} title="Настройки рисования" aria-label="Настройки рисования"
+          aria-expanded={settings} data-nosort data-draw-settings
+          onClick={() => { setEditing(false); setPicking(false); setSettings(!settings); }}>
+          <PanelIcon name="settings" />
+        </button>
+      </>}
       {settings && (
         <div className="board-menu shape-menu drawing-settings" role="dialog" aria-label="Настройки рисования" data-nosort data-draw-settings>
           {(['pen', 'marker'] as const).map(tool => (
@@ -186,6 +204,13 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
               unit="%" min={0} max={100} value={pens[tool].presets[pens[tool].active].smoothing ?? 50}
               onChange={value => editor.setDrawingSmoothing(tool, value)} />
           ))}
+          <div className="menu-item">
+            <button className="menu-row" role="switch" aria-checked={!!pens.scaleWithZoom}
+              onClick={() => editor.setDrawingScale(!pens.scaleWithZoom)}>
+              <span>Масштабирование</span>
+              <Switch on={!!pens.scaleWithZoom} decorative />
+            </button>
+          </div>
         </div>
       )}
       {/* Measure absent preset rows without adding space to the visible rail. */}

@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { popupText } from './popupText';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PanelIcon } from './PanelIcon';
@@ -9,15 +10,13 @@ export function HintButton({ text, className = '' }: { text: string; className?:
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const close = () => { setOpen(false); setBelow(false); };
+  useEscape(open, close);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
     window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', key);
     return () => {
       window.removeEventListener('pointerdown', away, true);
-      window.removeEventListener('keydown', key);
     };
   }, [open]);
   useLayoutEffect(() => {

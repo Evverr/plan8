@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
@@ -7,6 +8,7 @@ import { saveMarkdown, savePdf } from './docExport';
 /** «Документ» on the selection panel: saving it as a file, Markdown or PDF, picked from a list under it. */
 export function DocSave({ editor, item }: { editor: Editor; item: Item }) {
   const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

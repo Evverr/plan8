@@ -111,10 +111,17 @@ async function connect(url, errors = []) {
   return { ws, cdp };
 }
 
-async function openPage() {
-  const tabs = await (await fetch(`http://localhost:${DEBUG_PORT}/json`)).json();
+// A reused Chrome target can send only compatibility mouse events after touch emulation.
+export const inFreshTab = check => Object.assign(check, { freshTab: true });
+
+const listTabs = async () => (await fetch(`http://localhost:${DEBUG_PORT}/json`)).json();
+
+async function openPage(fresh = false) {
+  const tab = fresh
+    ? await (await fetch(`http://localhost:${DEBUG_PORT}/json/new?about:blank`, { method: 'PUT' })).json()
+    : (await listTabs()).find(t => t.type === 'page');
   const errors = [];
-  const { ws, cdp } = await connect(tabs.find((t) => t.type === 'page').webSocketDebuggerUrl, errors);
+  const { ws, cdp } = await connect(tab.webSocketDebuggerUrl, errors);
   await cdp('Runtime.enable');
   let down = false;
   const p = {
@@ -249,7 +256,13 @@ async function openPage() {
       await p.click(await p.at('.bar.panel .item-menu'));
       await p.click(await p.row(label));
     },
-    close: () => ws.close(),
+    close: async () => {
+      ws.close();
+      if (fresh) {
+        await fetch(`http://localhost:${DEBUG_PORT}/json/close/${tab.id}`);
+        await until(async () => !(await listTabs()).some(t => t.id === tab.id), 'touch tab closed');
+      }
+    },
   };
   return p;
 }

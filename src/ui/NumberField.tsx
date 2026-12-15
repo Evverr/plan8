@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
-import { useLabs } from '../labs/labs';
+import type { Editor } from '../editor/editor';
+import { useNumberDrag } from './useNumberDrag';
 
 interface Props {
-  smart: boolean;
+  editor: Editor;
   label: string;
   value: number;
   min: number;
@@ -12,36 +13,14 @@ interface Props {
 }
 
 /** Keep native keyboard stepping, with visible controls for mouse and touch. */
-export function NumberField({ smart, label, value, min, max, unit, onChange }: Props) {
-  const { stylusOnly } = useLabs();
-  const guardPen = smart || stylusOnly;
+export function NumberField({ editor, label, value, min, max, unit, onChange }: Props) {
   const [editing, setEditing] = useState(false);
   // Allow an unfinished number below the minimum, e.g. the first digit of 12 corners.
   const [partial, setPartial] = useState<string | null>(null);
-  const penTap = useRef<{ x: number; y: number } | null>(null);
-
-  // An idle editable input can attract tablet handwriting even when the pen
-  // is aiming for a neighbouring step button. Unlock only for deliberate input.
-  function beginInput(e: PointerEvent<HTMLInputElement>) {
-    if (!guardPen || e.pointerType !== 'pen') return;
-    e.preventDefault();
-    e.currentTarget.blur();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    penTap.current = { x: e.clientX, y: e.clientY };
-  }
-  function trackPen(e: PointerEvent<HTMLInputElement>) {
-    const start = penTap.current;
-    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) penTap.current = null;
-  }
-  function endInput(e: PointerEvent<HTMLInputElement>) {
-    if (e.pointerType !== 'pen') return;
-    trackPen(e);
-    if (!penTap.current) return;
-    penTap.current = null;
-    e.currentTarget.readOnly = false;
-    e.currentTarget.focus();
-    setEditing(true);
-  }
+  const drag = useNumberDrag(value, min, max, next => {
+    setPartial(null);
+    onChange(next);
+  }, editor);
 
   const change = (next: number) => onChange(Math.max(min, Math.min(max, next)));
   const latest = useRef({ value, min, max, onChange });
@@ -97,13 +76,14 @@ export function NumberField({ smart, label, value, min, max, unit, onChange }: P
     <span className="menu-input" data-no-panel-drag onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
       <span className="number-field">
         <input className="input-compact" type="number" inputMode="numeric"
-          readOnly={guardPen && !editing}
+          readOnly={editor.tool === 'smart' && !editing}
           onFocus={e => { e.currentTarget.readOnly = false; setEditing(true); }}
           onBlur={() => { setEditing(false); setPartial(null); }}
-          onPointerDown={beginInput} onPointerMove={trackPen} onPointerUp={endInput}
-          onLostPointerCapture={() => { penTap.current = null; }}
+          {...drag}
           min={min} max={max} step={1} aria-label={label} value={partial ?? value} onChange={e => {
             const raw = e.target.value;
+            // A leading minus is an empty value until the first digit is typed.
+            if (min < 0 && raw === '') { setPartial(''); return; }
             setPartial(min > 0 && Number(raw) < min ? raw : null);
             change(Number(raw) || 0);
           }} />

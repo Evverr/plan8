@@ -3,6 +3,10 @@ import type { DropOut } from '../sortable';
 import { railItemNow, type RailItem } from './RailItemsContext';
 import { railAnchorFromButton } from './railPopup';
 
+export function hiddenToolClass(hidden: string[], items: Record<string, RailItem>): string {
+  return hidden.some(key => key !== 'call' && items[key]?.solid) ? 'has-active-tool' : '';
+}
+
 export function VerticalRailButton({ item, onUsed }: { item: RailItem; onUsed?: () => void }) {
   return (
     <button className={`fb ${item.id === 'call' ? 'call-btn' : ''} ${item.active ? 'on' : ''} ${item.solid ? 'solid-on' : ''}`}

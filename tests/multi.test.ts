@@ -20,12 +20,14 @@ describe('several picked at once', () => {
   });
 
   it('the text panel takes them as one, with only what they share', () => {
-    // («Несколько сразу» off at first: turned on.)
-    setLab('multi', true);
-    const one = asOne([item('a', { fw: 700, ff: 'inter', x: 0 }), item('b', { fw: 700, ff: 'onest', x: 300 })])!;
+    setLab('multi', false);
+    const one = asOne([item('a', { text: 'A', fw: 700, ff: 'inter', x: 0 }), item('b', { text: 'B', fw: 700, ff: 'onest', x: 300 })])!;
     expect(one.fw).toBe(700);
     expect(one.ff).toBeUndefined();
     expect([one.x, one.w]).toEqual([0, 400]);
-    expect(asOne([item('a'), item('b', { type: 'icon' })])).toBeNull();
+    const icon = item('icon', { type: 'icon', fs: 12 });
+    expect(asOne([item('a'), icon])).toBeNull();
+    expect(asOne([icon, item('b', { text: 'Text', fs: 32 })])?.fs).toBe(32);
+    expect(asOne([icon, item('b', { nt: true, type: 'rect', text: 'Disabled' })])).toBeNull();
   });
 });

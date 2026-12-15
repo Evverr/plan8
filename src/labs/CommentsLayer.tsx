@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { Switch } from '../ui/Switch';
 import { useCallback, useLayoutEffect, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
@@ -28,6 +29,7 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
   useEffect(() => onComments(board, redraw), [board]);
   const [open, setOpen] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  useEscape(!!open || !!draft, () => { setOpen(null); setDraft(null); });
   // The action row determines the width. Keep the popup inside the viewport as fonts load.
   const draftCard = useRef<HTMLDivElement>(null);
   const [draftWidth, setDraftWidth] = useState(0);
@@ -122,10 +124,8 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
   useEffect(() => {
     if (!open && !draft) return;
     const away = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.comment-card, .comment-pin')) { setOpen(null); setDraft(null); } };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(null); setDraft(null); } };
     window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key); };
+    return () => { window.removeEventListener('pointerdown', away, true); };
   }, [open, draft]);
 
   useSyncExternalStore(subscribeLayers, layersVersion);
@@ -212,7 +212,10 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
           <>
             <span className="comment-pin ghost" style={pinStyle(p)} aria-hidden="true" />
             <div ref={draftCard} className="comment-card comment-new" style={card(p, draftWidth)} role="dialog" aria-label="Новый комментарий">
-              <Writer placeholder="Комментарий" action="Отправить" repeat={{ multiple, setMultiple }} onCancel={() => setDraft(null)} onSend={(text) => {
+              <Writer placeholder="Комментарий" action="Отправить" repeat={{ multiple, setMultiple }} onCancel={() => {
+                setDraft(null);
+                if (editor.tool === 'comment') editor.setTool('select');
+              }} onSend={(text) => {
                 const on = draft.on ? board.get(draft.on) : undefined;
                 addComment(board, draft.at, on, text, name);
                 setCommentsHidden(false);
@@ -233,6 +236,7 @@ export function CommentsLayer({ editor, name }: { editor: Editor; name: string }
 function Card({ c, style, name, editor, onClose }: { c: Comment; style: React.CSSProperties; name: string; editor: Editor; onClose: () => void }) {
   const board = editor.board;
   const [answering, setAnswering] = useState(false);
+  useEscape(answering, () => setAnswering(false));
   const remove = useCallback(() => {
     removeComment(board, c.id);
     onClose();
@@ -279,7 +283,9 @@ function Entry({ note, solved, onSolved, onEdit, onDelete }: {
   note: Note; solved?: boolean; onSolved?: () => void; onEdit: (text: string) => void; onDelete: () => void;
 }) {
   const [menu, setMenu] = useState(false);
+  useEscape(menu, () => setMenu(false));
   const [editing, setEditing] = useState(false);
+  useEscape(editing, () => setEditing(false));
   return (
     <div className="comment-entry">
       <div className="comment-head">

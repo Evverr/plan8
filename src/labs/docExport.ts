@@ -1,5 +1,6 @@
 import type { Editor } from '../editor/editor';
-import { PAGE, type Item } from '../model/types';
+import type { Item } from '../model/types';
+import { pdfPageSize } from './docFormats';
 import { headingAt, paraAt, type TextRun } from '../model/textLinks';
 import { drawScene } from '../canvas/renderer';
 import { fileName, saveFile } from '../files';
@@ -15,7 +16,7 @@ import { saveDocPdf } from './docPdf';
  * «Документ» (docPage.ts) saved as a file: Markdown (its styles as Markdown has them: bold **, italic *,
  * struck through ~~, underlined as <u>, code `…`; colours left out; each line a paragraph: headings,
  * lists, checklists, quotes and dividers as Markdown has them), or a PDF of its pages,
- * each an A4 page as the sheet shows it.
+ * each at the size shown on the board.
  */
 
 /** Its text in Markdown. */
@@ -103,7 +104,7 @@ export function saveMarkdown(ed: Editor, it: Item): void {
   saveFile(new Blob([docMarkdown(it)], { type: 'text/markdown' }), fileName(ed, 'md', titleOf(it)));
 }
 
-/** Saves it as a PDF, a page of A4 for each of its pages, at twice the board's size for sharpness. */
+/** Saves it as a PDF, one sheet for each of its pages, at twice the board's size for sharpness. */
 export async function savePdf(ed: Editor, it: Item): Promise<void> {
   // («PDF с текстом», src/labs: written by us, its text real text in it, not pictures of its pages.)
   if (labOn('pdfText')) { await saveDocPdf(ed, it, titleOf(it), fileName(ed, 'pdf', titleOf(it))); return; }
@@ -113,8 +114,8 @@ export async function savePdf(ed: Editor, it: Item): Promise<void> {
   for (let n = 0; n < pages.length; n++) {
     if (pages.length > 10 && n % 5 === 0) { say(`Готовлю PDF: страница ${n + 1} из ${pages.length}`); await new Promise((r) => setTimeout(r, 0)); }
     const canvas = document.createElement('canvas');
-    canvas.width = PAGE.W * scale;
-    canvas.height = PAGE.H * scale;
+    canvas.width = it.w * scale;
+    canvas.height = it.h * scale;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#fff';
@@ -134,8 +135,8 @@ export async function savePdf(ed: Editor, it: Item): Promise<void> {
     if (!blob) return;
     out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), w: canvas.width, h: canvas.height });
   }
-  // A4 in points.
-  saveFile(new Blob([pdfOfPages(out, 595.28, 841.89)], { type: 'application/pdf' }), fileName(ed, 'pdf', titleOf(it)));
+  const size = pdfPageSize(it);
+  saveFile(new Blob([pdfOfPages(out, size.w, size.h)], { type: 'application/pdf' }), fileName(ed, 'pdf', titleOf(it)));
   if (pages.length > 10) say(`PDF готов: ${pages.length} страниц`);
 }
 

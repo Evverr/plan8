@@ -69,10 +69,11 @@ export function Tooltips() {
         above: { left: midX, top: top + 2 - 5.89 - H },
         below: { left: midX, top: bottom - 2 + 5.89 },
       };
-      // Where it goes first: beside an upright panel, over or under a flat bar (whichever is towards
-      // the middle of the screen); then wherever it fits.
-      const upright = !!el.closest('.tools, .draw-panel, .tools-more'), high = bar.top + bar.height / 2 < innerHeight / 2;
-      const order: Side[] = upright ? ['right', 'left', 'above', 'below'] : high ? ['below', 'above', 'right', 'left'] : ['above', 'below', 'right', 'left'];
+      // Prefer above the selection and formatting panels, including their overflow rows.
+      // Other horizontal bars keep pointing towards the centre of the screen.
+      const upright = !!el.closest('.tools, .draw-panel, .tools-more');
+      const preferBelow = !el.closest('.bar.panel, .tfmt') && bar.top + bar.height / 2 < innerHeight / 2;
+      const order: Side[] = upright ? ['right', 'left', 'above', 'below'] : preferBelow ? ['below', 'above', 'right', 'left'] : ['above', 'below', 'right', 'left'];
       const fits = ({ left, top }: { left: number; top: number }) => left >= EDGE && left + w <= innerWidth - EDGE && top >= EDGE && top + H <= innerHeight - EDGE;
       const side = order.find((s) => fits(places[s])) ?? order[0];
       // Over or under, the pointer stands at the button's middle, kept clear of the rounded corners.

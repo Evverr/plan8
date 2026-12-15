@@ -121,7 +121,7 @@ export function drawNib(ctx: CanvasRenderingContext2D, ed: Editor): void {
   ctx.lineJoin = 'round';
   ctx.beginPath();
   s.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-  ctx.stroke();
+  if (style.size > 0) ctx.stroke();
   ctx.restore();
   drawNodes(ctx, ed, nodes, shut ? 0 : -1);
 }

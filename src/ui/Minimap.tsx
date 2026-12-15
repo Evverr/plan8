@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { boundsOf, type Rect } from '../canvas/geometry';
+import { EDGE, horizontalPanelRoom, shownRects } from '../layout';
 
 const W = 240, H = 160, PAD = 10;
 
@@ -13,8 +14,29 @@ function fitInto(r: Rect): Fit {
   return { s, ox: (W - r.w * s) / 2 - r.x * s, oy: (H - r.h * s) / 2 - r.y * s };
 }
 
+/** Centre the map on the overflow row, keeping the normal bar's right alignment otherwise. */
+export function placeMinimap(bar: HTMLElement, side: 'above' | 'below'): void {
+  const map = document.getElementById('board-minimap');
+  if (!map) return;
+  const row = bar.querySelector('.more-pop:not(.gone) [data-minimap-toggle]')?.closest('.more-pop');
+  const anchor = (row ?? bar).getBoundingClientRect();
+  const above = row ? row.classList.contains('above') : side === 'above';
+  const edge = above ? anchor.top - 8 : anchor.bottom + 8;
+  const available = (above ? edge : innerHeight - edge) - EDGE;
+  const padding = 2 * parseFloat(getComputedStyle(map).paddingTop);
+  const limit = Math.max(1, Math.min(innerWidth - 2 * EDGE - padding, (available - padding) * W / H));
+  map.style.setProperty('--map-room', limit + 'px');
+  const width = map.offsetWidth, height = map.offsetHeight;
+  const left = row ? anchor.left + (anchor.width - width) / 2 : anchor.right - width;
+  const top = Math.max(EDGE, above ? edge - height : edge);
+  const room = horizontalPanelRoom({ left, top, width, height }, shownRects('.tools, .tools-more, .draw-panel'), innerWidth);
+  if (room.maxWidth < width) map.style.setProperty('--map-room', Math.max(1, room.maxWidth - padding) + 'px');
+  map.style.left = room.left + 'px';
+  map.style.top = Math.max(EDGE, above ? edge - map.offsetHeight : edge) + 'px';
+}
+
 /** The whole board in miniature with a frame around what's on screen; click or drag on it to move there. */
-export function Minimap({ editor, items, docked, onClose }: { editor: Editor; items: Item[]; docked: boolean; onClose: () => void }) {
+export function Minimap({ editor, items, onClose }: { editor: Editor; items: Item[]; onClose: () => void }) {
   // The frame follows the window size too, and the editor doesn't announce resizes.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -51,12 +73,14 @@ export function Minimap({ editor, items, docked, onClose }: { editor: Editor; it
   const { s, ox, oy } = drag.current ?? fitInto(all);
 
   const moveTo = (e: React.PointerEvent<SVGSVGElement>, f: Fit) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    editor.centerOn({ x: (e.clientX - r.left - f.ox) / f.s, y: (e.clientY - r.top - f.oy) / f.s });
+    const matrix = e.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
+    editor.centerOn({ x: (p.x - f.ox) / f.s, y: (p.y - f.oy) / f.s });
   };
 
   return (
-    <div ref={root} className={`bar minimap ${docked ? 'docked' : ''}`}>
+    <div ref={root} id="board-minimap" className="bar minimap">
       <svg viewBox={`0 0 ${W} ${H}`} aria-label="Карта доски"
         onPointerDown={(e) => { drag.current = { s, ox, oy }; e.currentTarget.setPointerCapture(e.pointerId); moveTo(e, drag.current); }}
         onPointerMove={(e) => { if (drag.current) moveTo(e, drag.current); }}

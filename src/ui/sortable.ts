@@ -1,3 +1,4 @@
+import { useEscape } from './useEscape';
 import { cloneElement, createElement, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { PanelIcon } from './PanelIcon';
@@ -123,7 +124,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
   // One button lifted at a time, in one of two places: on the panel itself ('bar', where it only
   // moves along the panel) or in its "more" popover ('more', where it moves both ways, as the
   // popover may have rows and columns). It can go from one to the other while it's dragged.
-  const [drag, setDrag] = useState<{
+  const [drag, renderDrag] = useState<{
     key: string; zone: Zone;
     /** Where in the button it was taken hold of, from its top left corner. */
     gx: number; gy: number;
@@ -132,7 +133,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     /** Whether it has moved yet, whether it's out over the board, and the order from before. */
     moved: boolean; out: boolean; cross: RailDropTarget | null; before: string[];
   } | null>(null);
-  const press = useRef<{ el: HTMLElement; key: string; zone: Zone; x0: number; y0: number; x: number; y: number; timer: number; held?: boolean } | null>(null);
+  // Pointer events can arrive together before React paints the preview.
+  const liveDrag = useRef<typeof drag>(null);
+  const setDrag = (value: typeof drag) => { liveDrag.current = value; renderDrag(value); };
+  const stopTracking = useRef<(() => void) | null>(null);
+  const press = useRef<{ el: HTMLElement; key: string; zone: Zone; x0: number; y0: number; x: number; y: number; timer: number; held?: boolean; panY: boolean } | null>(null);
   const ref = useRef<HTMLElement>(null);
   const els = useRef(new Map<string, HTMLElement>());
   const swallowClick = useRef(false);
@@ -141,6 +146,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
   // aren't there to measure), the room there is, and whether the "more" popover is open.
   const [fit, setFit] = useState(Infinity);
   const [moreOpen, setMoreOpen] = useState(false);
+  useEscape(moreOpen, () => setMoreOpen(false));
   const sizes = useRef(new Map<string, number>());
   const lengths = useRef<number[]>([]);
   const room = useRef<number | null>(null);
@@ -148,6 +154,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
   const moreRef = useRef<HTMLElement | null>(null);
   const [, redraw] = useState(0);
   const moreZone = useRef<HTMLElement | null>(null);
+  // A popup opened from the overflow row belongs to it and follows its placement.
+  const childPopup = () => {
+    const id = moreZone.current?.querySelector('[aria-controls]')?.getAttribute('aria-controls');
+    return id ? document.getElementById(id) : null;
+  };
   const moreEls = useRef(new Map<string, HTMLElement>());
   const moreShown = useRef<string[]>([]);
   // Where each button stood when last seen, to slide it from there to a new place.
@@ -218,29 +229,27 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
   const pressOn = (zone: Zone) => (e: ReactPointerEvent<HTMLElement>) => {
     const target = e.target as Element;
     const el = target.closest<HTMLElement>(zone === 'bar' ? '[data-key]' : '[data-more-key]');
-    if (!el || e.button !== 0 || !zones[zone].box()?.contains(el)) return;
+    if (!el || e.button !== 0 || stopTracking.current || !zones[zone].box()?.contains(el)) return;
     // Parts that mustn't start a drag (on the panel: anything marked, the "more" popover included).
     const nosort = target.closest('[data-nosort]');
     if (nosort && (zone === 'bar' || el.contains(nosort))) return;
-    const p = { el, key: (zone === 'bar' ? el.dataset.key : el.dataset.moreKey)!, zone, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, timer: 0, held: false };
+    // A vertical touch swipe scrolls the choices. Keep a sideways pull onto the board.
+    const panY = e.pointerType === 'touch' && !customizeOn() && !!el.closest('[data-scroll-y]');
+    const p = { el, panY, key: (zone === 'bar' ? el.dataset.key : el.dataset.moreKey)!, zone, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, timer: 0, held: false };
+    press.current = p;
+    trackPointer(e.pointerId);
+    if (panY) return;
     p.timer = window.setTimeout(() => {
       // A hold that opens the button's variants keeps the press: moving on still drags the button.
-      // It's followed on the window from then on, as whatever opened may now lie under the pointer.
       if (zone === 'bar' && dropOut?.hold?.(p.key)) {
         swallowClick.current = true;
         p.held = true;
-        const off = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
-        const move = (ev: PointerEvent) => { if (press.current === p) pressMove(ev); if (press.current !== p) off(); };
-        const up = () => { off(); pressUp(); };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', up);
         return;
       }
       press.current = null;
       // ("Режим настройки меню", src/labs: with it off, lifted only to go onto the board.)
       if (canRearrange() || outs(p.key)) lift(p);
     }, HOLD_MS);
-    press.current = p;
   };
   // Wandering off the button before it lifts cancels the hold, except in a panel whose buttons can
   // be dragged onto the board: there pulling a button away picks it up at once.
@@ -252,6 +261,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     if (Math.hypot(p.x - p.x0, p.y - p.y0) <= HOLD_SLOP) return;
     clearTimeout(p.timer);
     press.current = null;
+    if (p.panY && Math.abs(p.y - p.y0) >= Math.abs(p.x - p.x0)) return;
     // ("Режим настройки меню": with it on, taken and moved at once anywhere; off, only onto the board,
     // not among the others, see dragMove.)
     if (outs(p.key) || customizeOn()) lift(p);
@@ -308,11 +318,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     const mid = along(d.x - d.gx, d.y - d.gy) + (axis === 'y' ? el.offsetHeight : el.offsetWidth) / 2;
     return i + 1 < list.length && mid > middle(list[i + 1]) ? list[i + 1] : i > 0 && mid < middle(list[i - 1]) ? list[i - 1] : null;
   };
-  // Once it has lifted, the pointer is followed on the window, so it can leave the panel; nothing
-  // is captured, so letting go in place still lands on the button as a click.
   const dragMove = (e: PointerEvent) => {
-    if (!drag) return;
-    const d = drag, dist = Math.hypot(e.clientX - d.x0, e.clientY - d.y0), sorts = canRearrange();
+    if (press.current) pressMove(e);
+    const d = liveDrag.current;
+    if (!d) return;
+    const dist = Math.hypot(e.clientX - d.x0, e.clientY - d.y0), sorts = canRearrange();
     // (Nothing to put in order, «Режим настройки меню» off: moved as soon as it's moved any way.)
     const moved = d.moved || (d.zone === 'bar' && sorts ? Math.abs(along(e.clientX, e.clientY) - along(d.x0, d.y0)) > HOLD_SLOP || dist > HOLD_SLOP * 3 : dist > HOLD_SLOP);
     const sourceSide = storageKey === 'planx-tools-order' ? 'left' : storageKey === 'planx-labs-order' ? 'right' : null;
@@ -350,7 +360,9 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     }
     setDrag(next);
   };
-  const dragEnd = () => {
+  const dragEnd = (cancelled: boolean) => {
+    pressUp();
+    const drag = liveDrag.current;
     if (!drag) return;
     // Settle into the slot from wherever it was let go, and don't count the release as a click.
     const el = zones[drag.zone].els.get(drag.key);
@@ -363,6 +375,11 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
     clearRailInsertHint();
     setDrag(null);
     if (drag.out) dropOut?.over?.(drag.key, null);
+    if (cancelled) {
+      setOrder(drag.before);
+      swallowClick.current = false;
+      return;
+    }
     if (!drag.moved) return;
     if (cross) {
       setRailLayout(moveRailItem(railLayoutNow(), drag.key, cross.side, cross.beforeId));
@@ -427,14 +444,18 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
       const style = getComputedStyle(parent);
       el.style.paddingInline = `${style.paddingLeft} ${style.paddingRight}`;
     }
+    const child = childPopup();
     const panels = [...document.querySelectorAll<HTMLElement>('.bar, .tfmt, .tools, .tools-more, .draw-panel, .more-pop')]
-      .filter((p) => p !== el && p !== parent && !p.contains(el) && !p.classList.contains('gone'))
+      .filter((p) => p !== el && p !== parent && p !== child && !p.contains(el) && !p.classList.contains('gone'))
       .map((p) => p.getBoundingClientRect()).filter((r) => r.width && r.height);
     const preferred = el.dataset.morePlace === 'above' ? 'above' : 'below';
     const put = (side: 'above' | 'below') => {
       el.classList.toggle('above', side === 'above');
       el.classList.toggle('below', side === 'below');
     };
+    // During entry the row is still a few pixels closer to its parent. Measure
+    // at rest so the neighbouring bar on the same edge cannot force a column.
+    el.style.setProperty('transform', 'none', 'important');
     const assess = (side: 'above' | 'below') => {
       put(side);
       el.style.removeProperty('max-width');
@@ -455,6 +476,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
       el.style.setProperty('--more-shift-x', `${next.left - after.left}px`);
       break;
     }
+    el.style.removeProperty('transform');
   });
   useEffect(() => {
     if (axis === 'x') window.dispatchEvent(new Event('planx:side-panels'));
@@ -462,33 +484,55 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
   // The popover closes on a press anywhere else.
   useEffect(() => {
     if (!moreOpen) return;
-    const close = (e: globalThis.PointerEvent) => { if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false); };
+    const close = (e: globalThis.PointerEvent) => {
+      const target = e.target as Node;
+      if (!moreRef.current?.contains(target) && !childPopup()?.contains(target)) setMoreOpen(false);
+    };
     window.addEventListener('pointerdown', close, true);
     return () => window.removeEventListener('pointerdown', close, true);
   }, [moreOpen]);
 
   const handlers = useRef({ move: dragMove, end: dragEnd });
   handlers.current = { move: dragMove, end: dragEnd };
-  const lifted = !!drag;
-  useEffect(() => {
-    if (!lifted) return;
-    const move = (e: PointerEvent) => handlers.current.move(e), end = () => handlers.current.end();
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
+  // Follow the original pointer from the press. Even its first move may
+  // already be over the canvas. Leave click targeting to the browser.
+  const trackPointer = (pointerId: number) => {
+    const move = (e: PointerEvent) => {
+      if (e.pointerId === pointerId) handlers.current.move(e);
     };
-  }, [lifted]);
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      const last = liveDrag.current ?? press.current;
+      if (e.type === 'pointerup' && last && (e.clientX !== last.x || e.clientY !== last.y)) move(e);
+      stop();
+      handlers.current.end(e.type === 'pointercancel');
+    };
+    const cancel = () => { stop(); handlers.current.end(true); };
+    const stop = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      window.removeEventListener('blur', cancel);
+      stopTracking.current = null;
+    };
+    stopTracking.current = stop;
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+    window.addEventListener('blur', cancel);
+  };
+  useEffect(() => () => {
+    if (press.current) clearTimeout(press.current.timer);
+    stopTracking.current?.();
+    if (liveDrag.current?.cross) clearRailInsertHint();
+  }, []);
 
   return {
     ref,
     lengths,
     sorting: !!drag,
     container: {
-      onPointerDown: pressOn('bar'), onPointerMove: pressMove, onPointerUp: pressUp, onPointerCancel: pressUp,
+      onPointerDown: pressOn('bar'),
       onClickCapture: (e: MouseEvent) => { if (swallowClick.current) { e.stopPropagation(); e.preventDefault(); } },
       onContextMenu: (e: MouseEvent) => { if (drag) e.preventDefault(); },
     },
@@ -504,7 +548,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
       moreShown.current = keys.filter((k) => !isSeparator(k));
       return {
         ref: (el: HTMLElement | null) => { moreZone.current = el; },
-        onPointerDown: pressOn('more'), onPointerMove: pressMove, onPointerUp: pressUp, onPointerCancel: pressUp,
+        onPointerDown: pressOn('more'),
         onClickCapture: (e: MouseEvent) => { if (swallowClick.current) { e.stopPropagation(); e.preventDefault(); } },
       };
     },
@@ -547,8 +591,9 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
       const out = shownKeys.map((k) => this.place(k, items[k]!));
       const hidden = keys.current.filter((k) => !shownKeys.includes(k) && !isSeparator(k));
       if (!hidden.length) { if (moreOpen) setMoreOpen(false); return out; }
+      const hasActiveTool = hidden.some(k => items[k]?.props.className?.split(/\s+/).includes('solid-on'));
       out.push(createElement('div', { key: '__more', className: 'more-wrap', 'data-nosort': true, ref: (e: HTMLElement | null): void => { moreRef.current = e; } },
-        createElement('button', { className: `ib ${moreOpen ? 'on' : ''}`, title: 'Ещё', 'aria-label': 'Ещё', 'aria-expanded': moreOpen, onClick: () => setMoreOpen(!moreOpen) },
+        createElement('button', { className: `ib ${moreOpen ? 'on' : ''} ${hasActiveTool ? 'has-active-tool' : ''}`, title: 'Ещё', 'aria-label': 'Ещё', 'aria-expanded': moreOpen, onClick: () => setMoreOpen(!moreOpen) },
           createElement(PanelIcon, { name: 'more' })),
         moreOpen && (() => {
           const inPop = trimSeparators(keys.current.filter((k) => !shownKeys.includes(k)));

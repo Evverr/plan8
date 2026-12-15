@@ -25,36 +25,26 @@
 /* The panel of what was picked by the «…» by its title («Троеточие у титула»): half seen, all of it under the pointer. */
 .bar.panel.quiet { opacity: .5; transition: opacity .15s ease; }
 .bar.panel.quiet:hover { opacity: 1; }
-/* A button that shows up on the panel as it's wanted («Ограничить по содержимому»): fading in. */
-.ib.comes-in { animation: fade-in .2s ease; }
 .tf-drop { position: relative; display: flex; }
 .tf-menu { position: absolute; z-index: 6; top: calc(100% + var(--s18)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--s2);
   min-width: 100%; max-height: var(--e300); overflow-y: auto; padding: var(--s6); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); }
 .tf-menu.grid { display: grid; grid-template-columns: repeat(4, var(--s26)); gap: var(--s13); padding: var(--s12); }
 .tf-menu.grid .sw { margin: 0; }
 .tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--panel-type-body); color: var(--ink); transition: background-color .12s ease-out; }
-.tf-menu:has(> .tf-item.num) {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(5, auto);
-  grid-auto-flow: column;
-  column-gap: var(--s12);
-  font-size: var(--panel-type-body);
-  font-variant-numeric: tabular-nums;
-  /* Two two-digit labels, button padding, column gap and menu padding. */
-  width: calc(1.2 * (4ch + 5 * var(--s12) + 2 * var(--s6)));
-  max-height: calc(100dvh - 16px);
+.tf-menu:not(.grid):has(> .tf-item.num) {
+  --size-row: calc(var(--s16) + 2 * var(--s7));
+  box-sizing: border-box;
+  min-width: 0;
+  width: calc(var(--menu-text-min) / 2);
+  max-height: min(calc(7 * var(--size-row) + 6 * var(--s2) + 16px), calc(100dvh - 16px));
+  border-block: 8px solid transparent;
+  border-inline-end: 1px solid transparent;
+  padding-block: 0;
+  padding-inline-end: calc(var(--s6) - 1px);
+  overscroll-behavior: contain;
 }
-.tf-menu:has(> .tf-item.num)::after {
-  content: "";
-  position: absolute;
-  inset: 12px auto 12px 50%;
-  width: 1px;
-  background: var(--fmt-line);
-  pointer-events: none;
-}
-.tf-item.num { justify-self: center; text-align: center; font-variant-numeric: tabular-nums; }
-.tf-item:hover { background: var(--fmt-hover); }
+.tf-item.num { flex: none; line-height: var(--s16); text-align: center; font-variant-numeric: tabular-nums; }
+.tf-link-row .tf-item:hover { background: var(--fmt-hover); }
 .tf-item.on { background: var(--fmt-on); }
 .tf-menu-sep { flex: none; height: 1px; margin: var(--s4) var(--s6); background: var(--line); }
 .tf-row { display: flex; gap: var(--s14); padding: var(--s8) var(--s10); }

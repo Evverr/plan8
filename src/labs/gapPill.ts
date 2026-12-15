@@ -13,6 +13,14 @@ export function gapReach(ed: Editor, w: Point): number {
   return (under && under.type !== 'frame' ? 6 : 12) / ed.cam.z;
 }
 
+const EXTRA = 0.1;
+
+/** Keep both ends of a highlighted line and the full pill targetable, even at low zoom. */
+export function gapContains(along: number, from: number, to: number, hot: boolean, zoom: number): boolean {
+  const half = Math.max((to - from) / 2 * (hot ? 1 + EXTRA : 1), (hot ? 11 : 8) / zoom);
+  return Math.abs(along - (from + to) / 2) <= half;
+}
+
 /** How far a gap's handle has grown (0…1, smoothly), under the pointer or being dragged, or going back. */
 function growth(ed: Editor, key: string, on: boolean): number {
   // (No frames while nothing moved: the time since is held short, or a pill at rest would jump.)
@@ -29,7 +37,7 @@ function growth(ed: Editor, key: string, on: boolean): number {
  * the pill takes its colour, twice as thick and 1.3 times as long; all of it comes and goes smoothly.
  */
 export function drawGapHandle(ctx: CanvasRenderingContext2D, ed: Editor, key: string, a: Point, b: Point, axis: 'col' | 'row', on: boolean, color: string): void {
-  const k = growth(ed, key, on), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, out = 1 + 0.1 * k;
+  const k = growth(ed, key, on), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, out = 1 + EXTRA * k;
   ctx.strokeStyle = color;
   ctx.globalAlpha = 0.35 + 0.35 * k;
   ctx.lineWidth = 1;

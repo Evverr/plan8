@@ -36,7 +36,7 @@ export function withoutLines(it: Item, axis: 'col' | 'row', lines: number[]): Pa
  *  ones. Whether they went. */
 export function cutLines(ed: Editor): boolean {
   const it = ed.selectedItems()[0];
-  if (it?.type !== 'table' || ed.cells.some((i) => cellText(it, i))) return false;
+  if (it?.type !== 'table' || it.calendar || ed.cells.some((i) => cellText(it, i))) return false;
   const whole = wholeLines(it, ed.cells);
   if (!whole) return false;
   ed.board.update(it.id, withoutLines(it, whole.axis, whole.lines));

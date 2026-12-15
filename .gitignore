@@ -14,3 +14,7 @@ data/
 *.plnt
 *.zip
 coverage/
+android/build/
+*.apk
+*.jks
+*.p12

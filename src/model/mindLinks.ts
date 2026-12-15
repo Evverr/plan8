@@ -49,6 +49,7 @@ export function mindJoints(links: Link[], children: ReadonlySet<string>): Set<st
   const joints = new Set<string>();
   for (const l of links) {
     if (!l.mind || !children.has(l.mind)) continue;
+    for (const a of l.inserts ?? []) joints.add(a.id);
     if (!l.mindStart) joints.add(l.from);
     if (l.to !== l.mind) joints.add(l.to);
   }

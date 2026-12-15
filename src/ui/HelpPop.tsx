@@ -8,7 +8,7 @@ const KEYS: Array<[string, Array<[string, string]>]> = [
   ['Инструменты', [['[V]', 'Выделение'], ['[H]', 'Рука'], ['[N]', 'Стикер'], ['[T]', 'Текст'], ['[R]', 'Прямоугольник'], ['[O]', 'Эллипс'],
     ['[C]', 'Связь'], ['[F]', 'Фрейм'], ['[P]', 'Ручка'], ['[M]', 'Маркер'], ['[E]', 'Ластик'], ['[I]', 'Иконки и эмодзи']]],
   ['Правка', [['[Ctrl] [Z]', 'Отменить своё'], ['[Ctrl] [Shift] [Z], [Y]', 'Вернуть'], ['[Ctrl] [C] [X] [V]', 'Копировать, вырезать, вставить'],
-    ['[Ctrl] [D]', 'Дублировать'], ['[Ctrl] [A]', 'Выделить всё'], ['[Ctrl] [G]', 'Сгруппировать'], ['[Ctrl] [Shift] [G]', 'Разгруппировать'], ['[Enter]', 'Редактировать текст'],
+    ['[Ctrl] [D]', 'Дублировать'], ['[Ctrl] [A]', 'Выделить всё'], ['[Ctrl] [G]', 'Сгруппировать'], ['[Ctrl] [Shift] [G]', 'Разгруппировать или убрать фрейм'], ['[Enter]', 'Редактировать текст'],
     ['[Del]', 'Удалить'], ['[←] [→] [↑] [↓]', 'Сдвинуть (с Shift на 10)'], ['[Ctrl] [↑] [↓]', 'На слой выше, ниже'], ['[Alt] + тянуть', 'Копия элемента']]],
   ['Вид', [['[Пробел] + тянуть', 'Двигать доску'], ['Колесо, щипок', 'Масштаб'], ['[+] [−]', 'Приблизить, отдалить'], ['[Shift] [1]', 'Показать всё'], ['[1] [2]', 'Всё, выбранное'],
     ['[3]', 'Масштаб 100%'], ['Двойной клик', 'По пустому месту: показать всё']]],
@@ -22,25 +22,28 @@ export function HelpPop() {
   </div>;
 }
 
-export function HelpContent({ onLastRow }: { onLastRow?: () => void }) {
+export function HelpContent({ softMenu, onSoftMenu, onPreview }: {
+  softMenu?: boolean; onSoftMenu?: () => void; onPreview?: () => void;
+}) {
   const mac = device.apple;
   const keyText = (k: string) => (k === 'Колесо, щипок' ? zoomHelp() : mac ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : k);
   const keys = (k: string) => keyText(k).split(/(\[[^\]]+\])/).filter(Boolean)
     .map((part, i) => (part.startsWith('[') ? <kbd key={i}>{part.slice(1, -1)}</kbd> : <span key={i}>{part}</span>));
   return (
     <div className="keys-grid">
-      {KEYS.map(([group, rows], section) => (
+      {KEYS.map(([group, rows]) => (
         <section key={group}>
           <h4>{group}</h4>
           <dl>
-            {rows.map(([k, what], row) => (
-              <div key={k + what} className="keys-row">
-                <dt>{onLastRow && section === KEYS.length - 1 && row === rows.length - 1
-                  ? <button className="help-preview" onClick={onLastRow}>{what}</button>
+            {rows.map(([k, what]) => {
+              const action = k === '[?]' ? onSoftMenu : k === '[Esc]' ? onPreview : undefined;
+              return <div key={k + what} className="keys-row">
+                <dt>{action
+                  ? <button type="button" className="help-preview" aria-pressed={k === '[?]' ? softMenu : undefined} onClick={action}>{what}</button>
                   : what}</dt>
                 <dd>{keys(k)}</dd>
-              </div>
-            ))}
+              </div>;
+            })}
           </dl>
         </section>
       ))}

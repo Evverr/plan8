@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
-import { endJump, jumpingIn, pagerAtMid, pagesOf, showPage, subscribeJump } from './docPage';
+import { useNumberDrag } from '../ui/useNumberDrag';
+import { endJump, jumpingIn, pagerAtMid, pageShown, pagesOf, showPage, subscribeJump } from './docPage';
 
 /**
  * «Документ»: the page to go to typed in where its pager's number is (clicked), as a frame's name is: a
@@ -11,7 +12,7 @@ export function PageJump({ editor }: { editor: Editor }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => subscribeJump(redraw), []);
   const id = jumpingIn(), it = id ? editor.board.get(id) : undefined;
-  if (!it || it.type !== 'page') return null;
+  if (!it || (it.type !== 'page' && !it.todo)) return null;
   return <JumpField key={it.id} editor={editor} id={it.id} />;
 }
 
@@ -34,9 +35,10 @@ function JumpField({ editor, id }: { editor: Editor; id: string }) {
     endJump();
     editor.requestRender();
   };
+  const drag = useNumberDrag(Number(value) || pageShown(it, of) + 1, 1, of, n => setValue(String(n)));
   const at = editor.toScreen(pagerAtMid(it));
   return (
-    <input ref={ref} className="page-jump" inputMode="numeric" aria-label={`Перейти к странице (1–${of})`} value={value} maxLength={3}
+    <input ref={ref} className="page-jump" {...drag} inputMode="numeric" aria-label={`Перейти к странице (1–${of})`} value={value} maxLength={3}
       style={{ left: at.x, top: at.y }}
       onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))}
       onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') go(); else if (e.key === 'Escape') endJump(); }} />

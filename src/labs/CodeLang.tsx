@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
@@ -7,6 +8,7 @@ import { langOf, LANGS } from './codeBlock';
 /** "Код" on the selection panel: the block's language, picked from a list dropped under it. */
 export function CodeLang({ editor, item }: { editor: Editor; item: Item }) {
   const [open, setOpen] = useState(false);
+  useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;

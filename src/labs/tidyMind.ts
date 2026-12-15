@@ -1,9 +1,9 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
-import { drawGapHandle, gapReach } from './gapPill';
+import { drawGapHandle, gapContains, gapReach } from './gapPill';
 import { moveMindInserts } from './linkJoint';
-import { descendants, mindLeftEdge, mindRoot, mindWay, upright, type Way } from '../model/mind';
+import { descendants, mindLeftEdge, mindLevelGap, mindRoot, mindWay, upright, type Way } from '../model/mind';
 
 /**
  * "Авторасположение" on a mind map node (src/labs): pressed, the node's branches are laid out and handles
@@ -11,13 +11,13 @@ import { descendants, mindLeftEdge, mindRoot, mindWay, upright, type Way } from 
  * next (between columns) a handle for the gap out from one to the other: the first one's (from the node to
  * its branches) for all of them, every other one's for its own. On each level (between its rows) a handle
  * for the gaps along it: the first level's for all levels, every other one's for its own. Each stretches the
- * gaps as they came out, in proportion, not evened out. Picked again later, it's an ordinary node; pressed
- * again with nothing moved by hand, it's all back as it was, stretches and handles.
+ * gaps proportionally. Selecting the node again keeps its current layout. Pressing the button again
+ * restores the default spacing and resets all handles.
  */
 interface MindTidy {
   /** The handles' stretches, out (kx) and along (ky), each way the node's branches grow (a central
    *  topic's: right, left, down, up, each on its own). */
-  id: string; base: Map<string, Point>; k: Partial<Record<Way, { kx: number[]; ky: number[] }>>; at: Map<string, Point>; on: boolean; warned?: boolean;
+  id: string; base: Map<string, Point>; k: Partial<Record<Way, { kx: number[]; ky: number[] }>>; at: Map<string, Point>; on: boolean; displaced?: Set<string>;
   /** Which two neighbours each level's handle along it stands between ("way:level"), kept so it doesn't hop while dragged. */
   pairs?: Map<string, [string, string]>;
 }
@@ -39,16 +39,6 @@ export function startMindTidy(ed: Editor, id: string): void {
   mt = base.size ? { id, base, k: {}, at: new Map(base), on: true } : null;
 }
 
-/** Laid out afresh after something in it was moved by hand: the handles' stretches of the last time
- *  taken up again, so it comes out as near as it can to how it was (what was moved jumps back). */
-export function restartMindTidy(ed: Editor, id: string): void {
-  const was = mt?.id === id ? mt : null;
-  startMindTidy(ed, id);
-  if (!was || !mt) return;
-  mt.k = was.k;
-  apply(ed);
-}
-
 /** Where everything growing from node `id` stands from its corner (so the node moved, with all of it
  *  going along, changes nothing). */
 function relative(ed: Editor, id: string): Map<string, Point> {
@@ -57,7 +47,7 @@ function relative(ed: Editor, id: string): Map<string, Point> {
 }
 
 /** Whether node `id`'s branches stand as last laid out here (nothing in them moved by hand, none added
- *  or taken away since): pressed again, "Авторасположение" leaves them so, its handles back. */
+ *  or taken away since), including adjustments made with the handles. */
 export function mindTidyKept(ed: Editor, id: string): boolean {
   if (mt?.id !== id) return false;
   const now = relative(ed, id);
@@ -69,17 +59,36 @@ export function mindTidyKept(ed: Editor, id: string): boolean {
  *  its layout will start afresh, with a button undoing the move (the layout kept then). Once only, till
  *  it's undone. */
 export function noteMindMoved(ed: Editor, ids: string[]): void {
-  if (!mt || mt.warned || !ids.some((id) => mt!.at.has(id))) return;
-  mt.warned = true;
-  const was = mt;
+  if (!mt || !ids.some((id) => mt!.at.has(id))) return;
+  const was = mt, board = ed.board;
+  const moved = was.displaced ?? new Set<string>();
+  for (const id of [...ids, ...descendants(ids, board.list())]) if (was.at.has(id)) moved.add(id);
+  if (was.displaced) return;
+  was.displaced = moved;
   window.dispatchEvent(new CustomEvent('planx:toast', { detail: {
     text: 'Вы подвинули элемент: авторасположение выключено', bottom: true,
-    action: 'Отменить', run: () => { ed.undo(); if (mt === was) mt.warned = false; },
+    action: 'Отменить', run: () => {
+      const anchor = board.get(was.id);
+      if (mt !== was || !anchor || ed.board !== board) return;
+      // Restore just this series of moves, relative to the current anchor. No unrelated undo entries.
+      const root = mindRoot(anchor, id => board.get(id)), moves = new Map<string, Point>();
+      for (const id of moved) {
+        const node = board.get(id), pos = was.at.get(id);
+        if (!node || !pos || node.lock || mindRoot(node, k => board.get(k)).id !== root.id) continue;
+        moves.set(id, { x: anchor.x + pos.x, y: anchor.y + pos.y });
+      }
+      board.beginGesture();
+      board.transact(() => {
+        moveMindInserts(ed, moves);
+        moves.forEach((point, id) => board.update(id, point));
+      });
+      // Board reads inside a transaction still see the previous cached positions.
+      if (root.mhand && mindTidyKept(ed, was.id)) board.update(root.id, { mhand: undefined });
+      board.endGesture();
+      was.displaced = undefined;
+    },
   } }));
 }
-
-/** Pressed again untouched: its handles back. */
-export function resumeMindTidy(): void { if (mt) mt.on = true; }
 
 /** Whether its handles are there: on since pressed, the node picked alone all the while, nothing in it
  *  moved. Once it isn't, it's off till pressed again. */
@@ -152,23 +161,20 @@ function applyWay(ed: Editor, n: Item, w: Way, next: Map<string, Point>): void {
     for (let i = 1; i < b.length; i++) pos.push(pos[i - 1] + b[i - 1][size] + gapTo(b[i][along] - b[i - 1][along] - b[i - 1][size]));
     const shift = (lo + hi) / 2 - (pos[0] + pos[b.length - 1] + b[b.length - 1][size]) / 2;
     const before = level ? rows[level - 1] : [n];
-    const columnRight = leftEdge
-      ? Math.min(...before.map((k) => placed(k).x))
-        - (Math.min(...before.map((k) => base(k).x)) - Math.max(...b.map((k) => k.x + k.w))) * kx
-      : undefined;
-    const columnWidth = leftEdge === 'left' ? Math.max(...b.map((k) => k.w)) : undefined;
+    // One level moves as a single column (or row). A shorter parent does
+    // not contribute extra space when the user stretches the shared gap.
+    const outer = (level: Item[]) => forth
+      ? Math.max(...level.map(item => item[out] + item[deep]))
+      : Math.min(...level.map(item => item[out]));
+    const near = forth ? Math.min(...b.map(k => k[out])) : Math.max(...b.map(k => k[out] + k[deep]));
+    const sign = forth ? 1 : -1;
+    const gap = sign * (near - outer(before.map(base)));
+    const edge = outer(before.map(placed)) + sign * Math.max(mindLevelGap(before[0]), gap * kx);
+    const width = leftEdge === 'left' ? Math.max(...b.map(k => k.w)) : undefined;
     b.forEach((k, i) => {
-      if (columnRight !== undefined) {
-        next.set(k.id, { x: Math.round(columnRight - (columnWidth ?? k.w)), y: Math.round(pos[i] + shift) });
-        return;
-      }
-      // Out: its gap from its parent times kx, from where its parent is now.
-      const p = placed(ed.board.get(k.parent!)!), bp = base(ed.board.get(k.parent!)!);
-      // (On the left, by their left edges: measured by the widest of its parent's, see model/mind.ts.)
-      const d = way === 'left' ? Math.max(...row.filter((s) => s.parent === k.parent).map((s) => s.w)) : k[deep];
-      const gap = forth ? k[out] - (bp[out] + bp[deep]) : bp[out] - (k[out] + d);
-      const o = forth ? p[out] + p[deep] + gap * kx : p[out] - gap * kx - d;
-      next.set(k.id, { [along]: Math.round(pos[i] + shift), [out]: Math.round(o) } as unknown as Point);
+      const o = forth ? edge : edge - (width ?? k[deep]);
+      const p = Math.round(pos[i] + shift);
+      next.set(k.id, up ? { x: p, y: Math.round(o) } : { x: Math.round(o), y: p });
     });
   });
 }
@@ -232,7 +238,7 @@ export function mindGapAt(ed: Editor, sp: Point): MindGap | null {
   const w = ed.toWorld(sp.x, sp.y), near = gapReach(ed, w);
   for (const g of lines(ed)) {
     const across = g.axis === 'col' ? w.x : w.y, alongP = g.axis === 'col' ? w.y : w.x;
-    if (Math.abs(across - g.at) <= near && alongP >= g.from && alongP <= g.to) {
+    if (Math.abs(across - g.at) <= near && gapContains(alongP, g.from, g.to, hot === key(g), ed.cam.z)) {
       // Out to the left (or up), the gap grows dragged that way.
       return { axis: g.axis, gap: g.gap, level: g.level, out: g.out, sign: g.out && (g.way === 'left' || g.way === 'up') ? -1 : 1, way: g.way };
     }
@@ -248,9 +254,11 @@ export const mindStretch = (h: MindGap) => (!mt ? 1 : (h.out ? stretches(h.way).
 export function dragMindGap(ed: Editor, h: MindGap, k0: number, d: number): void {
   if (!mt) return;
   const st = stretches(h.way);
-  // (Out, to a tenth of it at least; along, till its gap is MIN_GAP.)
-  const to = h.gap + d * h.sign;
-  (h.out ? st.kx : st.ky)[h.level] = k0 * (h.out ? Math.max(0.1, to / Math.max(1, h.gap)) : Math.max(MIN_GAP, to) / Math.max(1, h.gap));
+  const anchor = ed.board.get(mt.id);
+  if (!anchor) return;
+  const minimum = h.out ? mindLevelGap(h.level ? levels(ed, h.way)?.rows[h.level - 1]?.[0] ?? anchor : anchor) : MIN_GAP;
+  const to = Math.max(minimum, h.gap + d * h.sign);
+  (h.out ? st.kx : st.ky)[h.level] = k0 * to / Math.max(1, h.gap);
   apply(ed);
 }
 

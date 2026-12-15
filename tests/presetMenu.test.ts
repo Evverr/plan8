@@ -6,7 +6,8 @@ import type { PanelPresetViewState } from '../src/ui/panels/presets';
 describe('preset menu rows', () => {
   it('keeps built-ins first and exposes delete only for user presets', () => {
     const state: PanelPresetViewState = {
-      activeId: 'user-1',
+      activeId: null,
+      lastId: 'user-1',
       presets: [
         { ...BASIC_PRESET, builtin: true },
         { ...ADVANCED_PRESET, builtin: true },

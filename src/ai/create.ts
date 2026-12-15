@@ -1,3 +1,5 @@
+import {renderedFormula} from './math';
+import type {Formula} from '../labs/formula/model';
 import type {Board} from '../model/board';
 import {syncOps} from '../model/components';
 import {DEFAULTS,uid,type Item} from '../model/types';
@@ -17,7 +19,7 @@ type Data=Record<string,unknown>;
 const text=(v:unknown)=>{check(typeof v==='string'&&v.length<=4000);return v;};
 
 // One catalogue cursor per request, including requests split across operations.
-export function creator(){
+export function creator(formulas:ReadonlyMap<string,Formula>=new Map()){
   const used=new Map<Kind,Set<string>>();
   function pick(k:Kind,v:unknown){
     const ids:string[]=assets[k], seen=used.get(k)??new Set<string>();
@@ -57,6 +59,11 @@ export function creator(){
       case 'pad':
         keys('color');
         return {...DEFAULTS.sticky,...base,type:'sticky',pad:true,nt:true,text:'',w:DEFAULTS.sticky.w+2*PAD_IN,h:DEFAULTS.sticky.h+PAD_TOP+PAD_IN,...(p.color!==undefined&&{color:text(p.color)})};
+      case 'formula':{
+        keys('latex color');
+        const formula=renderedFormula(formulas,p.latex);
+        return {...DEFAULTS.formula,...base,type:'formula',formula,w:formula.width,h:formula.height,color:text(p.color??'ink')};
+      }
       case 'code':{
         keys('text language');
         const code=text(p.language??CODE_LANG);

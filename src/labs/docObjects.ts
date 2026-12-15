@@ -116,7 +116,7 @@ function spotAt(doc: Item, y: number, skip?: string): { after: number; y: number
 }
 
 function canDrop(it: Item): boolean {
-  return !it.host && (it.type === 'table' || (it.type === 'text' && !!it.text?.trim()
+  return !it.host && !it.calendar && (it.type === 'table' || (it.type === 'text' && !!it.text?.trim()
     && !it.lock && !it.gp?.length && !it.lineLabel && !it.tie && !it.hd));
 }
 
@@ -153,6 +153,23 @@ export const objMax = (doc: Item | undefined): { w: number; h: number } => {
   return { w: a.w, h: a.h - OBJ_GAP * 2 };
 };
 
+/** Keep shrinking embedded tables and changing the sheet in the same undo step. */
+export function setPageFormat(board: Board, doc: Item, { w, h }: Pick<Item, 'w' | 'h'>) {
+  if (doc.w === w && doc.h === h) return;
+  const room = objMax({ ...doc, w, h });
+  board.beginGesture();
+  board.transact(() => {
+    board.update(doc.id, { w, h });
+    for (const id of objectsIn(doc)) {
+      const table = board.get(id);
+      if (table?.type !== 'table' || table.inDoc !== doc.id) continue;
+      const patch = fitTableToPage(table, {}, room, true);
+      if (patch?.cols || patch?.rows) board.update(id, patch);
+    }
+  });
+  board.endGesture();
+}
+
 /** The room a table put in a document has where it is: as wide as the text; as tall as what's left of its
  *  page under where it stands (a page, at a page's top), so it's never made to go past the sheet's bottom. */
 export function roomFor(it: Item): { w: number; h: number } {
@@ -165,16 +182,19 @@ export function roomFor(it: Item): { w: number; h: number } {
  *  rows that would make it so not added, null; taller rows, made shorter alike to fit). */
 export function inDocLimit(it: Item, patch: Partial<Item>, here = true): Partial<Item> | null {
   if (!it.inDoc || it.type !== 'table') return patch;
-  const room = here ? roomFor(it) : objMax(it.inDoc ? docObject(it.inDoc) : undefined);
+  return fitTableToPage(it, patch, here ? roomFor(it) : objMax(docObject(it.inDoc)), !here);
+}
+
+function fitTableToPage(it: Item, patch: Partial<Item>, room: { w: number; h: number }, fitHeight: boolean) {
   const out = { ...patch }, cols = out.cols ?? colsOf(it), rows = out.rows ?? rowsOf(it), w = cols.reduce((a, b) => a + b, 0), h = rows.reduce((a, b) => a + b, 0);
   if (w > room.w + 0.5) {
     const k = room.w / w;
     out.cols = cols.map((v) => Math.floor(v * k * 10) / 10);
     out.w = out.cols.reduce((a, b) => a + b, 0);
   }
-  if (h > room.h + 0.5 && h > it.h) {
+  if (h > room.h + 0.5 && (fitHeight || h > it.h)) {
     if (rows.length > rowsOf(it).length) return null;
-    const k = Math.max(room.h, it.h) / h;
+    const k = (fitHeight ? room.h : Math.max(room.h, it.h)) / h;
     out.rows = rows.map((v) => Math.floor(v * k * 10) / 10);
     out.h = out.rows.reduce((a, b) => a + b, 0);
   }

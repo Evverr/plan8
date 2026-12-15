@@ -68,7 +68,7 @@ describe('panel preset controller', () => {
     expect(controller.state().activeId).toBe('user-1');
   });
 
-  it('applies immediately and removes the active marker after a manual change', () => {
+  it('keeps the check on an edited built-in without offering to update it', () => {
     const { controller, runtime } = setup();
 
     controller.apply('basic');
@@ -78,6 +78,89 @@ describe('panel preset controller', () => {
 
     runtime.emitManualChange();
     expect(controller.state().activeId).toBeNull();
+    expect(controller.state().lastId).toBe('basic');
+    expect(controller.updateCurrent()).toBe(false);
+  });
+
+  it('remembers the last selection, not creation order, across upgrades without resetting manual edits', () => {
+    const { runtime, controller, storage } = setup();
+    controller.requestSave('Первый');
+    controller.requestSave('Второй');
+    controller.apply('user-1');
+    runtime.value.size = 'l';
+    runtime.emitManualChange();
+    const saved = JSON.parse(storage.getItem(PANEL_PRESETS_KEY)!);
+    expect(saved.lastId).toBe('user-1');
+    const next = setup(new FakeRuntime(runtime.value), storage);
+    expect(next.runtime.applyCount).toBe(0);
+    expect(next.controller.state().lastId).toBe('user-1');
+    expect(next.controller.state().modifiedId).toBe('user-1');
+    next.controller.delete('user-1');
+    expect(setup(runtime, storage).controller.state().lastId).toBeNull();
+  });
+
+  it('reads older edited ids and only restores a missing check from a unique match', () => {
+    const { runtime, controller, storage } = setup();
+    controller.requestSave('Копия');
+    controller.requestSave('Другая');
+    const old = JSON.parse(storage.getItem(PANEL_PRESETS_KEY)!);
+    old.activeId = null;
+    delete old.lastId;
+    const read = () => {
+      storage.setItem(PANEL_PRESETS_KEY, JSON.stringify(old));
+      return setup(runtime, storage).controller.state().lastId;
+    };
+    expect(read()).toBeNull();
+    old.custom[0].snapshot.size = 'l';
+    expect(read()).toBe('user-2');
+    old.modifiedId = 'user-1';
+    expect(read()).toBe('user-1');
+  });
+
+  it('updates only the modified personal preset in place and detects a reversion', () => {
+    const { controller, runtime, storage } = setup();
+    controller.requestSave('Первый');
+    controller.requestSave('Второй');
+    controller.apply('user-1');
+    runtime.emitManualChange();
+    expect(controller.state().modifiedId).toBeUndefined();
+    runtime.value.size = 'l';
+    runtime.emitManualChange();
+    expect(controller.state().modifiedId).toBe('user-1');
+    runtime.value.size = 's';
+    runtime.emitManualChange();
+    expect(controller.state().modifiedId).toBeUndefined();
+    expect(controller.state().activeId).toBe('user-1');
+    runtime.value.settings!.darkPanels = true;
+    runtime.emitManualChange();
+    const next = setup(runtime, storage).controller;
+    expect(next.state().modifiedId).toBe('user-1');
+    expect(next.updateCurrent()).toBe(true);
+    expect(next.updateCurrent()).toBe(false);
+    const saved = setup(new FakeRuntime(), storage).controller.state();
+    expect(saved.activeId).toBe('user-1');
+    expect(saved.presets.slice(2).map(p => [p.name, p.snapshot.settings!.darkPanels])).toEqual([
+      ['Первый', true], ['Второй', false],
+    ]);
+  });
+
+  it('never updates built-ins, removed presets or a previous preset after switching', () => {
+    const { controller, runtime } = setup();
+    controller.requestSave('Первый');
+    runtime.value.size = 'm';
+    runtime.emitManualChange();
+    controller.delete('user-1');
+    expect(controller.updateCurrent()).toBe(false);
+    controller.requestSave('Второй');
+    runtime.value.docked = !runtime.value.docked;
+    runtime.emitManualChange();
+    for (const id of ['basic', 'advanced']) {
+      controller.apply(id);
+      runtime.value.glass = !runtime.value.glass;
+      runtime.emitManualChange();
+      expect(controller.state().modifiedId).toBeUndefined();
+      expect(controller.updateCurrent()).toBe(false);
+    }
   });
 
   it('deletes a custom preset without changing the current layout', () => {

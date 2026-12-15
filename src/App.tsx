@@ -1,3 +1,5 @@
+import { useEscape } from './ui/useEscape';
+import { offlineApp } from './offline';
 import {contextId,useConversations} from './ai/conversations';
 import { popupText } from './ui/popupText';
 import { device } from './device';
@@ -7,24 +9,29 @@ import { lazy, Suspense } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Board } from './model/board';
 import { Editor } from './editor/editor';
+import { instanceBounds } from './canvas/geometry';
 import { Connection } from './collab/connection';
 import { CursorReplies } from './collab/CursorReplies';
+import { FormulaHost } from './labs/formula/FormulaHost';
 import { Toolbar } from './ui/Toolbar';
 import { IconPicker } from './ui/IconPicker';
 import { usePanelEntrance } from './ui/panels/entrance';
 import { SelectionPanel } from './ui/SelectionPanel';
+import { openParent } from './ui/Constraints';
 import { usePanelPlace } from './labs/panelPlace';
+import { TodoField, TodoHover } from './labs/TodoField';
+import { todoRows } from './labs/todo';
 import { TextEditor } from './ui/TextEditor';
-import { MIXED, TextPanel } from './ui/FormatPanel';
+import { TextPanel } from './ui/FormatPanel';
 import { goToItem } from './labs/itemLink';
 import { cellAnchor } from './ui/cellAnchor';
 import { TaskKeepPop, TaskMenu, TaskPop, TaskTipBubble } from './ui/TaskPop';
 import { noteBoard } from './shelf/Navigation';
 import { navigate } from './route';
 import { PanelIcon } from './ui/PanelIcon';
-import { asOne } from './labs/multi';
+import { asOne, tableTextStyle } from './labs/multi';
 import { DockButton, useDock } from './ui/panels/dock';
-import { Minimap } from './ui/Minimap';
+import { Minimap, placeMinimap } from './ui/Minimap';
 import { AudioRecorder } from './ui/AudioRecorder';
 import { catFor, emojiUrl } from './emoji/emoji';
 import { MAX_DOC_MB, readFiles } from './labs/docx';
@@ -32,6 +39,7 @@ import { codeFileLanguage } from './labs/codeBlock';
 import { isTextDoc, placeTextFiles } from './labs/docImport';
 import { PageJump } from './labs/PageJump';
 import { cellItem } from './model/table';
+import { useZoomLock } from './labs/zoomLock';
 import { useSortable } from './ui/sortable';
 import { Tooltips } from './ui/Tooltips';
 import { FramePeek } from './ui/FramePeek';
@@ -41,9 +49,8 @@ import { ProfileDialog, SettingsDialog } from './ui/Dialogs';
 import { openBoardFile, saveBoardFileAs } from './collab/boardFile';
 import { useBar } from './ui/panels/bar';
 import type { Item, Link } from './model/types';
-import { alignOf } from './model/types';
 import { Labs } from './labs/LabsLayer';
-import { labOn, useLabs } from './labs/labs';
+import { hiddenLock, labOn, useLabs } from './labs/labs';
 import { morphFrom, morphPanel, selectionPanel } from './labs/textButton';
 import { FormFields } from './labs/FormFields';
 import { PollFields } from './labs/PollFields';
@@ -80,7 +87,6 @@ const DBL_WAIT = 300;
 const Assistant = lazy(() => import('./ai/Assistant'));
 
 export function App({ boardId }: { boardId: string }) {
-  usePanelEntrance();
   const conn = useMemo(() => new Connection(boardId), [boardId]);
   const board = useMemo(() => new Board(conn.doc), [conn]);
   const editor = useMemo(() => new Editor(board, { presence: conn, storageKey: `planx-cam-${boardId}` }), [board, conn, boardId]);
@@ -89,7 +95,18 @@ export function App({ boardId }: { boardId: string }) {
   useEffect(() => { Object.assign(window, { planx: { board, editor, conn } }); }, [board, editor, conn]);
 
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => editor.mount(canvas.current!), [editor]);
+  const inkPreview = useRef<HTMLCanvasElement>(null);
+  useEffect(() => editor.mount(canvas.current!, inkPreview.current!), [editor]);
+  useEffect(() => {
+    if (!offlineApp) return;
+    const onPencilTap = () => {
+      if (document.hidden || document.querySelector('dialog[open], .modal, .formula-pop:not([hidden])')
+        || document.activeElement?.matches('input, textarea, select, [contenteditable="true"]')) return;
+      editor.togglePencilEraser();
+    };
+    window.addEventListener('planx:pencil-eraser', onPencilTap);
+    return () => window.removeEventListener('planx:pencil-eraser', onPencilTap);
+  }, [editor]);
   // The board keeps its place on the start page's shelf (src/shelf) up to date, and is the one «Работа»
   // goes back to from the home menu.
   useShelfTracking(boardId, board);
@@ -110,10 +127,12 @@ export function App({ boardId }: { boardId: string }) {
   useSyncExternalStore(conn.subscribe, () => `${conn.status}|${conn.peers().length}|${conn.me.name}`);
 
   const [pop, setPop] = useState<Pop>(null);
+  useEscape(!!pop, () => setPop(null));
   const [toast, setToast] = useState<string | null>(null);
   // "Профиль" or "Настройки", open over the board.
   const [provider,setProvider]=useState<ProviderInfo|null>(null);
   useEffect(()=>{
+    if (offlineApp) return;
     let controller: AbortController;
     function refresh() {
       controller?.abort();
@@ -180,7 +199,6 @@ export function App({ boardId }: { boardId: string }) {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (e.key === '?') { e.preventDefault(); toggle('help'); setMinimap(false); }
-      if (e.key === 'Escape') setPop((cur) => (cur === 'help' ? null : cur));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -209,10 +227,11 @@ export function App({ boardId }: { boardId: string }) {
   // One chevron, in the zoom panel, sticks every panel around the edge of the screen to it.
   const [docked, toggleDock] = useDock('panels');
   const [minimap, setMinimap] = useState(false);
-  // Your cat clears the screen: every panel hides (styles.css, [data-ui="bare"]) but the cat itself,
-  // in a small square in the bottom right corner that brings them back.
-  const [bare, setBare] = useState(false), [meHover, setMeHover] = useState(false);
-  useEffect(() => { document.documentElement.dataset.ui = bare ? 'bare' : ''; }, [bare]);
+  // Hide the rails and keep the cat in the lower corner nearest the zoom bar.
+  const [catCorner, setCatCorner] = useState<'left' | 'right' | null>(null);
+  const bare = catCorner !== null;
+  const [meHover, setMeHover] = useState(false);
+  usePanelEntrance(bare);
   const enteringFullscreen = useRef<Promise<void> | null>(null);
   const [boardFullscreen, setBoardFullscreen] = useState(() => !!document.fullscreenElement);
   useEffect(() => {
@@ -220,10 +239,33 @@ export function App({ boardId }: { boardId: string }) {
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
+  useEffect(() => {
+    if (!boardFullscreen || document.fullscreenElement !== document.documentElement) return;
+    // Let popups and the editor consume Escape before leaving the board's fullscreen mode.
+    type KeyboardLock = { lock(keys: string[]): Promise<void>; unlock(): void };
+    const keyboard = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+    if (!keyboard?.lock || !keyboard.unlock) return;
+    let active = true;
+    const exitIfIdle = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.repeat || e.isComposing || e.defaultPrevented) return;
+      if (document.fullscreenElement !== document.documentElement || document.querySelector('dialog[open]')) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.matches('input, textarea, select'))) return;
+      e.preventDefault();
+      void document.exitFullscreen().catch(() => keyboard.unlock());
+    };
+    keyboard.lock(['Escape']).then(() => {
+      if (active) window.addEventListener('keydown', exitIfIdle);
+    }).catch(() => { /* Permission denied: leave Escape to the browser. */ });
+    return () => {
+      active = false;
+      window.removeEventListener('keydown', exitIfIdle);
+      keyboard.unlock();
+    };
+  }, [boardFullscreen]);
   const clickCat = async (modified: boolean) => {
     setMeHover(false);
     if (modified && (document.fullscreenElement || enteringFullscreen.current)) {
-      setBare(false);
+      setCatCorner(null);
       // A second click can arrive before the browser finishes entering fullscreen.
       await enteringFullscreen.current;
       if (document.fullscreenElement) {
@@ -231,7 +273,8 @@ export function App({ boardId }: { boardId: string }) {
       }
       return;
     }
-    setBare(!bare);
+    const bar = zoomSort.ref.current?.getBoundingClientRect();
+    setCatCorner(bare ? null : bar && bar.left + bar.width / 2 < innerWidth / 2 ? 'left' : 'right');
     const root = document.documentElement;
     if (modified && !bare && root.requestFullscreen) {
       // If fullscreen is unavailable, the ordinary panel toggle still works.
@@ -255,6 +298,11 @@ export function App({ boardId }: { boardId: string }) {
   const topBar = useBar(topSort, { name: 'topbar', home: 'top', from: 'left', docked, keys: { x: 'planx-topbar-x', w: 'planx-topbar-w', far: 'planx-topbar-low' } });
   const zoomBar = useBar(zoomSort, { name: 'zoom', home: 'bottom', from: 'right', docked, keys: { x: 'planx-zoom-x', w: 'planx-zoom-w', far: 'planx-zoom-high' } });
   const closeMinimap = useCallback(() => setMinimap(false), []);
+  useEscape(minimap, closeMinimap);
+  // Measure after useSortable has moved or wrapped the overflow row.
+  useLayoutEffect(() => {
+    if (minimap && zoomSort.ref.current) placeMinimap(zoomSort.ref.current, zoomBar.place);
+  });
 
   // A template or an older copied-board link takes its contents and name from storage, then tidies the address.
   useEffect(() => {
@@ -287,6 +335,7 @@ export function App({ boardId }: { boardId: string }) {
   const displayTitle = nameOf({ title: board.title, defaultTitle }, '');
   const [title, setTitle] = useState(displayTitle);
   const [menuOpen, setMenuOpen] = useState(false);
+  useEscape(menuOpen, () => setMenuOpen(false));
   const burger = useRef<HTMLButtonElement>(null);
   const clearDialog = useRef<HTMLDivElement>(null);
   const burgerAnchor = useRef<{ x: number; panel: DOMRect } | null>(null);
@@ -322,10 +371,8 @@ export function App({ boardId }: { boardId: string }) {
     if (!menuOpen) return;
     // (By its class: the panel puts its own ref on the wrapper.)
     const close = (e: PointerEvent) => { if (!(e.target as Element | null)?.closest?.('.menu-wrap')) setMenuOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
     window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', esc); };
+    return () => { window.removeEventListener('pointerdown', close, true); };
   }, [menuOpen]);
   useEffect(() => setTitle(displayTitle), [displayTitle, locale]);
   useEffect(() => { document.title = displayTitle ? `${displayTitle} · Plan` : 'Plan'; }, [displayTitle]);
@@ -357,16 +404,22 @@ export function App({ boardId }: { boardId: string }) {
     const fromTyping = ui.picking && !!typedSticker && typedSticker !== pickKey && picked.length === 1 && picked[0].type === 'sticky';
     freeAt.current = { key: pickKey, at: ui.picking && (!freeAt.current.key || fromTyping) ? 0 : -1, typed: fromTyping ? typedSticker! : undefined };
   } else if (!ui.picking && !freeAt.current.at) freeAt.current.at = performance.now();
-  const typable = picked.length === 1 && TYPABLE.includes(picked[0].type) && !picked[0].code && !picked[0].hd ? picked[0].id : null;
+  const typable = picked.length === 1 && TYPABLE.includes(picked[0].type) && !picked[0].code && !picked[0].hd && !picked[0].todo ? picked[0].id : null;
   const holding = !!typable && !ui.editingId && !ui.picking && freeAt.current.at > 0 && performance.now() - freeAt.current.at < DBL_WAIT;
   useEffect(() => {
     if (!holding) return;
     const t = setTimeout(() => waited((n) => n + 1), DBL_WAIT - (performance.now() - freeAt.current.at) + 5);
     return () => clearTimeout(t);
   }, [holding, pickKey]);
-  const selItems = ui.away || holding ? [] : !ui.picking ? picked : rebuilds && before.length && picked.length ? before : [];
+  // Hide the master toolbar. A nested master still has a pin in its parent.
+  // Lasso keeps the previous selection for toggling, but needs the canvas clear until release.
+  const lassoArmed = ui.tool === 'lasso';
+  const panelItems = lassoArmed ? [] : !ui.picking ? picked : rebuilds && picked.length ? before : [];
+  const editingMaster = panelItems.length === 1 && panelItems[0].comp && !panelItems[0].stowed
+    && (ui.picking || !openParent(editor, panelItems[0].id));
+  const selItems = ui.away || holding || editingMaster || (picked.length > 0 && picked.every(hiddenLock)) ? [] : panelItems;
   useEffect(() => { if (!ui.picking) lastPicked.current = ui.selection; });
-  const linkCount = ui.picking ? 0 : ui.selection.filter((id) => board.getLink(id)).length;
+  const linkCount = ui.picking || lassoArmed ? 0 : ui.selection.filter((id) => board.getLink(id)).length;
   const editing = ui.editingId ? board.get(ui.editingId) : undefined;
   // Several picked with text ("Несколько сразу", src/labs): the panel takes them as one.
   // What has text the panel sets: text, basic stickers, tasks, tables, shapes (not mind map nodes, nor a
@@ -383,8 +436,9 @@ export function App({ boardId }: { boardId: string }) {
   }, [editor]);
   const taskDesc = typingDesc || (selItems.length === 1 && descOf === selItems[0].id);
   // (Not a «Титул», src/labs/header.ts: its title and description look as they're set there, no text panel.)
-  const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd || taskDesc) ? selItems[0] : asOne(selItems) ?? undefined;
+  const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd && !selItems[0].todo || taskDesc) ? selItems[0] : asOne(selItems, id => board.get(id)) ?? undefined;
   const labs = useLabs();
+  const zoomHold = useZoomLock(editor, labs.zoomLock);
   // «Панели без сдвига» (src/labs): popups come in by fading alone (styles/moves.css, data-pops).
   useEffect(() => { document.documentElement.dataset.pops = labs.stillPops ? 'still' : ''; }, [labs.stillPops]);
   // "Кнопка T" (src/labs): the text panel instead of the selection panel, asked for by its T, till the
@@ -399,6 +453,7 @@ export function App({ boardId }: { boardId: string }) {
   const textModeRef = useRef(textMode);
   textModeRef.current = textMode;
   const tMode = labs.textButton && !!tItem && textMode?.id === tItem.id && !editing;
+  useEscape(tMode, () => morphPanel('.tfmt', 'panel', () => setTextMode(null)));
   // Its text typed in (or being typed): the panel's for it while it stays picked.
   const [typedIn, setTypedIn] = useState<string | null>(null);
   useEffect(() => { if (ui.editingId) setTypedIn(ui.editingId); }, [ui.editingId]);
@@ -471,14 +526,10 @@ export function App({ boardId }: { boardId: string }) {
   // table's top while that's on the screen, else over the cell first typed in, kept but for one higher up).
   const typedCell = editing?.id === textItem?.id && editing?.type === 'table' && ui.editingCell !== null ? { ...cellItem(editing, ui.editingCell), ...cellAnchor(editor, editing, [ui.editingCell]) } : null;
   if (typedCell) lastCell.current = typedCell;
-  // (A table's cells picked, not typed in: its alignment theirs, as they all have it, or none lit where they
-  // differ, see MIXED.)
   const asCells = (t: Item): Item => {
-    if (t.type !== 'table' || !ui.cells.length || editing) return t;
-    const one = <T,>(f: (c: Item) => T) => { const vs = new Set(ui.cells.map((c) => f(cellItem(t, c)))); return vs.size === 1 ? [...vs][0] : MIXED; };
-    // (Put by what the panels of its cells go by, as the selection panel is: the one turning into the
-    // other where it stands, not gliding across the screen from the cell to the table, ui/cellAnchor.ts.)
-    return { ...t, ta: one((c) => alignOf(c)), va: one((c) => c.va), ...cellAnchor(editor, t, ui.cells) } as Item;
+    if (t.type !== 'table' || selItems.length !== 1 || editing) return t;
+    const look = tableTextStyle(t, ui.cells);
+    return ui.cells.length ? { ...look, ...cellAnchor(editor, t, ui.cells) } : look;
   };
   const panelNow = holdText ? lastPanel.current : tMode ? asCells(tItem!) : panelOn && textItem ? typedCell ?? (heldCell && heldCell.id === textItem.id ? heldCell : asCells(textItem)) : null;
   const [, panelGone] = useState(0);
@@ -497,26 +548,36 @@ export function App({ boardId }: { boardId: string }) {
   const tShape = tMode ? { dock: textMode?.dock } : lastT.current;
   // Asked to say yes (and, with `input`, a name first).
   // `only`: a note with just its button (no «Отмена»); `check`: a box under it, its state given to `ok`.
-  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; messageLayout?: boolean; anchor?: DOMRect; at?: { x: number; y: number } } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; messageLayout?: boolean; nearInstance?: string; anchor?: DOMRect; at?: { x: number; y: number } } | null>(null);
   const askDialog = useRef<HTMLDivElement>(null);
-  const askAnchor = ask?.anchor;
+  useEscape(!!ask, () => setAsk(null));
+  const nearInstance = ask?.nearInstance ? board.get(ask.nearInstance) : undefined;
+  let askAnchor = ask?.anchor;
+  if (nearInstance) {
+    const box = instanceBounds(nearInstance, board.list()), p = editor.toScreen(box);
+    const canvas = editor.canvas?.getBoundingClientRect();
+    askAnchor = new DOMRect(p.x + (canvas?.left ?? 0), p.y + (canvas?.top ?? 0), box.w * ui.cam.z, box.h * ui.cam.z);
+  }
   const preferAbove = ask?.messageLayout;
   useLayoutEffect(() => {
     const dialog = askDialog.current;
     if (!dialog || !askAnchor) return;
     const place = () => {
       const width = dialog.offsetWidth, height = dialog.offsetHeight;
-      const x = askAnchor.left + (askAnchor.width - width) / 2;
+      const right = askAnchor.right + 8, left = askAnchor.left - width - 8;
+      const side = nearInstance && (right + width <= innerWidth - 8 ? right : left >= 8 ? left : undefined);
+      const x = side ?? askAnchor.left + (askAnchor.width - width) / 2;
       const below = askAnchor.bottom + 8;
       const above = askAnchor.top - 8 - height;
-      const y = preferAbove && above >= 8 ? above : below + height <= innerHeight - 8 ? below : above;
+      const y = side !== undefined ? askAnchor.top + (askAnchor.height - height) / 2
+        : preferAbove && above >= 8 ? above : below + height <= innerHeight - 8 ? below : above;
       dialog.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + 'px';
       dialog.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
     };
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [askAnchor, preferAbove]);
+  }, [askAnchor, preferAbove, nearInstance]);
   const [askValue, setAskValue] = useState('');
   const [askChecked, setAskChecked] = useState(false);
   useEffect(() => {
@@ -578,6 +639,7 @@ export function App({ boardId }: { boardId: string }) {
 
   // All the others shown, after "+N" was pressed (back to five once they're five or fewer).
   const [peersOpen, setPeersOpen] = useState(false);
+  useEscape(peersOpen, () => setPeersOpen(false));
   if (peersOpen && peers.length <= 5) setPeersOpen(false);
 
   const share = async () => {
@@ -638,11 +700,12 @@ export function App({ boardId }: { boardId: string }) {
           });
           if (rest.length) void readFiles(rest, tooBig).then((pics) => editor.addPictures(pics, at));
         }} />
+      <canvas ref={inkPreview} className="ink-preview" width={0} height={0} aria-hidden="true" />
 
       <header ref={topSort.ref} className={`bar topbar sortable ${docked ? 'docked' : ''} ${topSort.sorting ? 'sorting' : ''}`} {...topSort.container}
         style={topBar.style}
         onPointerDown={(e) => { if (!topBar.grip.onPointerDown(e)) topSort.container.onPointerDown(e); }}
-        onPointerMove={(e) => { if (!topSort.sorting) topBar.grip.onPointerMove(e); topSort.container.onPointerMove(e); }}
+        onPointerMove={(e) => { if (!topSort.sorting) topBar.grip.onPointerMove(e); }}
         onPointerLeave={topBar.grip.onPointerLeave}>
         {topSort.renderFit({
           logo: <button className="logo to-shelf" title="На главную" aria-label="На главную" onClick={toShelf}>Plan</button>,
@@ -683,6 +746,10 @@ export function App({ boardId }: { boardId: string }) {
                 onExportPdf={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'pdf' })); }}
                 onSave={savePanelPreset}
                 onApplyPreset={(id) => { panelPresets.apply(id); setMenuOpen(false); }}
+                onUpdatePreset={() => {
+                  if (panelPresets.updateCurrent()) setToast('Пресет обновлён');
+                  setMenuOpen(false);
+                }}
                 onDeletePreset={deletePanelPreset}
                 onFullReset={(anchor) => {
                   setMenuOpen(false);
@@ -700,7 +767,7 @@ export function App({ boardId }: { boardId: string }) {
           // Light grey, and not pressable, while there's nothing to undo or redo.
           undo: <button className="ib" title="Отменить (Ctrl+Z)" aria-label="Отменить" disabled={!ui.canUndo} onClick={() => editor.undo()}><PanelIcon name="undo-on" /></button>,
           redo: <button className="ib" title="Вернуть (Ctrl+Shift+Z)" aria-label="Вернуть" disabled={!ui.canRedo} onClick={() => editor.redo()}><PanelIcon name="redo-on" /></button>,
-          ai: <button className="ib" data-ai-status={ai.star}
+          ai: offlineApp ? undefined : <button className="ib" data-ai-status={ai.star}
             title={ai.star==='ready'?'AI · Ответ готов':ai.star==='busy'?'AI · Обдумываю…':'AI'}
             aria-label="AI" aria-haspopup="dialog" aria-expanded={dialog==='ai'} aria-disabled={!provider}
             onClick={()=>{if(provider) openChat(ai.resume,'star');}}>
@@ -747,7 +814,7 @@ export function App({ boardId }: { boardId: string }) {
       <div ref={zoomSort.ref as React.RefObject<HTMLDivElement>} className={`bar zoom sortable ${docked ? 'docked' : ''} ${zoomSort.sorting ? 'sorting' : ''}`} {...zoomSort.container}
         style={zoomBar.style}
         onPointerDown={(e) => { if (!zoomBar.grip.onPointerDown(e)) zoomSort.container.onPointerDown(e); }}
-        onPointerMove={(e) => { if (!zoomSort.sorting) zoomBar.grip.onPointerMove(e); zoomSort.container.onPointerMove(e); }}
+        onPointerMove={(e) => { if (!zoomSort.sorting) zoomBar.grip.onPointerMove(e); }}
         onPointerLeave={zoomBar.grip.onPointerLeave}>
         {zoomSort.renderFit({
         people: <div className="avatars">
@@ -757,10 +824,13 @@ export function App({ boardId }: { boardId: string }) {
           </button>
         </div>,
         sep: <div className="sep" />,
-        map: <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} data-minimap-toggle
+        map: <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} aria-controls={minimap ? 'board-minimap' : undefined} data-minimap-toggle
           onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button>,
         'zoom-out': <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button>,
-        zoom: <button className="zpct" title="Масштаб 100%" onClick={() => editor.zoomCenter(1 / editor.cam.z)}>{Math.round(ui.cam.z * 100)}%</button>,
+        zoom: <button className={ui.zoomLocked ? 'zpct solid-on' : 'zpct'} aria-pressed={ui.zoomLocked}
+          title={ui.zoomLocked ? 'Масштаб зафиксирован. Нажмите, чтобы снять фиксацию'
+            : labs.zoomLock ? 'Масштаб 100%. Удерживайте, чтобы зафиксировать масштаб' : 'Масштаб 100%'}
+          onContextMenu={e => e.preventDefault()} {...zoomHold}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
         fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}><PanelIcon name="screen" /></button>,
         comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on solid-on comment-active' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
@@ -770,10 +840,11 @@ export function App({ boardId }: { boardId: string }) {
         }, zoomBar.space, zoomBar.place)}
       </div>
 
-      {minimap && <Minimap editor={editor} items={editor.shown()} docked={docked} onClose={closeMinimap} />}
+      {minimap && <Minimap editor={editor} items={editor.shown()} onClose={closeMinimap} />}
       <FramePeek editor={editor} board={board} />
       {cleared && <ClearFx key={cleared} onDone={endCleared} />}
       <Tooltips />
+      <FormulaHost editor={editor} />
       <Labs editor={editor} conn={conn} docked={docked} tool={ui.tool} onAI={provider ? () => openChat(contextId(editor.selection),'menu') : undefined} />
 
       {/* Typing in a table cell, the panel shows and sets that cell's own formatting. */}
@@ -795,7 +866,9 @@ export function App({ boardId }: { boardId: string }) {
       {/* «Голосование» (src/labs): its fields over it while it's being set up, picked, by who put it there. */}
       {selItems.length === 1 && selItems[0].poll && selItems[0].pd && isAuthor(selItems[0]) && !ui.moving && <PollFields editor={editor} item={selItems[0]} zoom={ui.cam.z} />}
       {/* A table cell is typed into as if it were an item of its own, the size of the cell. */}
-      {editing && (editing.type === 'table' && ui.editingCell !== null
+      {labs.todoList && <TodoHover editor={editor} />}
+      {editing && (editing.todo ? <TodoField key={`${editing.id}:${ui.editingCell}:${editor.todoDraft?.after ?? todoRows(editing)[ui.editingCell ?? 0]?.id ?? ""}:${editor.todoPart ?? ""}`} editor={editor} item={editing} index={ui.editingCell ?? 0} />
+        : editing.type === 'table' && ui.editingCell !== null
         ? <TextEditor key={`${editing.id}:${ui.editingCell}`} editor={editor} item={cellItem(editing, ui.editingCell)} />
         // («Документ», src/labs: typed in as it looks.)
         : editing.type === 'page' && labs.docPage ? <RichEditor key={editing.id} editor={editor} item={editing} />
@@ -889,7 +962,7 @@ export function App({ boardId }: { boardId: string }) {
         } }));
       }} />
       {bare && (
-        <button key={restoreTip} className="cat-corner" title={restoreTip} aria-label={restoreTip}
+        <button key={restoreTip} className={`cat-corner ${catCorner}`} title={restoreTip} aria-label={restoreTip}
           onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)}
           onClick={e => clickCat(device.apple ? e.metaKey : e.ctrlKey)}>
           <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />

@@ -1,8 +1,9 @@
+import { firstInstance } from '../model/components';
 import { SELECTION_PREVIEW_PX } from '../device';
 import type { Item } from '../model/types';
 import type { TableLine } from '../model/table';
 import { colsOf, rowsOf } from '../model/table';
-import { center, hitItem, hitLink, instanceBounds, linkShape, onAudioButton } from '../canvas/geometry';
+import { center, hitItem, instanceBounds, linkShape, onAudioButton, pointInRect } from '../canvas/geometry';
 import { frameTitleAt } from '../canvas/renderer';
 import { taskButtonAt } from './tasks';
 import { tabAt, tabsFor } from '../labs/sideTabs';
@@ -22,11 +23,12 @@ import { grabbableLine } from './tables';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
 import type { Editor } from './editor';
-import { isLocked, labOn } from '../labs/labs';
+import { pressTodo, todoView } from '../labs/todo';
+import { hiddenLock, isLocked, labOn } from '../labs/labs';
+import { under } from '../labs/clickThrough';
 import { zoomBoxHeld } from '../labs/zoomBox';
 import { nibPress } from '../labs/nib';
 import { nodeEditing, penGripAt, pressPenGrip, pressNode } from '../labs/paths';
-import { swapKind } from '../labs/swap';
 import { linkPartAt, openLink } from '../labs/textLink';
 import { pickLineObject } from '../labs/linkJoint';
 import { commentTarget, startComment } from '../labs/comments';
@@ -90,6 +92,10 @@ function startSmartControl(ed: Editor, w: { x: number; y: number }, target: NonN
     ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(items), moved: false, id: it.id, dbl: false,
       headTrace: allowHead && it.type === 'ink' && it.pts?.length === 4 && !it.bends ? [w] : undefined };
   }
+  // A stationary repeat selects the next drawing. A drag still belongs to
+  // the selected drawing, including its edges and control points.
+  const g = ed.gesture;
+  if (picked?.id === it.id && (g?.type === 'drag' || g?.type === 'pathNode')) g.smartClick = w;
 }
 
 // Fingers may transform the selection, but never start a stroke or arrowhead.
@@ -131,17 +137,18 @@ export function selectByFinger(ed: Editor, w: { x: number; y: number }): void {
   finishSmartLine(ed);
   ed.stopEditing();
   const hit = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
-  const link = hit && hit.type !== 'frame' ? null : hitLink(ed.shownLinks(), id => ed.board.get(id), w, ed.cam.z);
+  const link = ed.linkAt(w, hit);
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   const host = hit?.host && picked?.id !== hit.host && picked?.host !== hit.host ? hit.host : undefined;
-  const id = link?.id ?? host ?? hit?.id;
+  const next = ed.tool === 'smart' && picked ? under(ed, picked.id, w) : null;
+  const id = next?.id ?? link?.id ?? host ?? hit?.id;
   ed.setSelection(id ? [id] : []);
   ed.requestRender();
 }
 
 /** A press on the board: works out what it starts (a gesture followed till it's let go) or does at
  *  once, from the tool, what's under it and what's selected. */
-export function press(ed: Editor, e: PointerEvent, capture = true): void {
+export function press(ed: Editor, e: PointerEvent): void {
   const board = ed.board;
   ed.touch.cancelHold();
   ed.touch.heldForSelection = false;
@@ -154,13 +161,15 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   // (Typing in a table's cell, one of its lines taken too: done with the typing, its lines alone moved then,
   // see Editor.linesOnly.)
   const wasEditing = ed.editingId;
+  const previous = wasEditing ? board.get(wasEditing) : undefined;
+  const beforeTodo = previous?.todo ? todoView(ed, previous) : undefined;
   ed.stopEditing();
   // (Moved by the arrow keys till now: a press, and it's as picked again, see Editor.nudged.)
   ed.setNudged(false);
   // Same as in newItem: once someone works on the board, leave the camera to them.
   ed.needsFit = false;
   const sp = ed.local(e);
-  if (capture) ed.canvas!.setPointerCapture(e.pointerId);
+  if (!ed.canvas!.hasPointerCapture(e.pointerId)) ed.canvas!.setPointerCapture(e.pointerId);
   ed.pointers.set(e.pointerId, sp);
 
   if (ed.pointers.size === 2) {
@@ -191,6 +200,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   const titleCorner = title && ed.selection.size === 1 && ed.selection.has(title.id) && !isLocked(title)
     && (onRotate(ed, title, w) || onTopRight(ed, title, w));
   if (title && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    if (isLocked(title)) { ed.revealLock(title.id); return; }
     const now = performance.now();
     const dbl = ed.lastTap.id === title.id && (now - ed.lastTap.t < 380 || e.detail >= 2);
     ed.lastTap = { id: title.id, t: now };
@@ -200,11 +210,24 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     return;
   }
   let hit = (e.button === 0 && !e.shiftKey ? pickedUnder(ed, w) : null) ?? hitItem(ed.shown(), w, ed.cam.z);
-  const link = hit && hit.type !== 'frame' ? null : hitLink(ed.shownLinks(), (id) => board.get(id), w, ed.cam.z);
+  const link = ed.linkAt(w, hit);
   if (link) hit = null;
   if (e.button === 0 && ed.pickForLink && pickLineObject(ed, hit)) return;
+  if (e.button === 0 && ed.tool === 'select' && !ed.spaceDown && !zoomBoxHeld() && !e.shiftKey && !link && hit) {
+    const owner = hit.host ? board.get(hit.host) : undefined;
+    const locked = owner && isLocked(owner) ? owner : isLocked(hit) ? hit : undefined;
+    if (locked) { ed.revealLock(locked.id); return; }
+  }
   // Off the component being changed here: a click ends that once let go (see Editor.onPointerUp).
-  ed.offComponent = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld() && offComponent(ed, w, hit) ? sp : null;
+  ed.offComponent = ed.compHere && ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld() && offComponent(ed, w, hit)
+    ? { ...sp, id: ed.compHere } : null;
+  // A gap moves the open component like its title. Shift or a long touch still
+  // starts a marquee scoped to its contents.
+  const active = ed.compHere ? board.get(ed.compHere) : undefined;
+  const component = active?.comp && !active.stowed && !active.fold ? active.id : undefined;
+  const insideComponent = hit && hit.id === component && ed.tool === 'select' && e.button === 0
+    && !ed.spaceDown && !e.altKey && pointInRect(w, instanceBounds(hit, items)) ? hit : undefined;
+  if (insideComponent && e.shiftKey) hit = null;
   // An arrowhead taken hold of leads its arrow to another item, let go on it.
   // A picked link's node is moved, or a new one pulled out of a stretch's middle; a node pressed twice
   // quickly goes.
@@ -244,6 +267,18 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   if (hit?.host) {
     const card = board.get(hit.host);
     if (card && ed.cardParts(card)) hit = card;
+  }
+  // Keep the closed parent (solid diamond) selected as a whole between clicks.
+  // Ordinary copies still allow selecting the child under the pointer.
+  let parent = false;
+  if (hit && ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
+      && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    const owner = hit.host ? board.get(hit.host) : hit;
+    const source = owner?.inst && !owner.inst.startsWith('@') ? board.get(owner.inst) : undefined;
+    if (owner && source?.comp && source.stowed && !source.obj && firstInstance(source, items)?.id === owner.id) {
+      hit = owner;
+      parent = true;
+    }
   }
   const inside = !!hit?.host && !e.shiftKey && !e.altKey && ed.selection.size === 1
     && (ed.selection.has(hit.host) || board.get([...ed.selection][0])?.host === hit.host);
@@ -299,7 +334,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     // With Z held ("Зум рамкой"), anywhere is as the empty board.
     || (e.button === 0 && !ed.spaceDown && zoomBoxHeld());
   // Pressed twice on the empty board: everything on it comes into view, as with the "show all" button.
-  if (empty) {
+  if (empty && !insideComponent) {
     const now = performance.now(), last = ed.lastEmpty;
     ed.lastEmpty = { t: now, x: sp.x, y: sp.y };
     if (now - last.t < 380 && Math.hypot(sp.x - last.x, sp.y - last.y) < 12) {
@@ -308,27 +343,32 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
       return;
     }
   }
+  const marqueeScope = () => ({
+    component, within: insideComponent ? new Set(ed.carried([insideComponent]).keys()) : undefined,
+  });
+  const holdForMarquee = () => {
+    const pending = ed.gesture;
+    if (pending?.type !== 'pan' && pending?.type !== 'drag') return;
+    ed.touch.beginHold(() => {
+      if (ed.gesture !== pending || pending.moved || ed.pointers.size !== 1 || !ed.pointers.has(e.pointerId) || ed.tool !== 'select') return;
+      ed.touch.heldForSelection = true;
+      ed.canvas?.classList.remove('panning');
+      ed.offComponent = null;
+      ed.pickedLines = [];
+      ed.setSelection([]);
+      // Show a small box around the fingertip until it starts moving.
+      const r = SELECTION_PREVIEW_PX / (2 * ed.cam.z);
+      ed.gesture = { type: 'marquee', ...marqueeScope(), preview: true, start: w, base: new Set(), rect: { x: w.x - r, y: w.y - r, w: 2 * r, h: 2 * r } };
+      ed.setPicking(true);
+      ed.requestRender();
+    }, e.timeStamp);
+  };
   const touchPan = ed.byFinger && ed.tool === 'select' && !hit && !link && !onControl && !grabbableLine(ed, w, hit, e.pointerType);
   if (e.button === 1 || ed.spaceDown || (ed.tool === 'hand' && !(zoomBoxHeld() && e.button === 0)) || touchPan) {
     // A finger on the empty board pans it; let go without moving, it's a tap that drops the selection.
     ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y, tap: touchPan };
     ed.canvas!.classList.add('panning');
-    if (touchPan && e.button === 0 && !ed.spaceDown) {
-      const pan = ed.gesture;
-      ed.touch.beginHold(() => {
-        if (ed.gesture !== pan || pan.moved || ed.pointers.size !== 1 || !ed.pointers.has(e.pointerId) || ed.tool !== 'select') return;
-        ed.touch.heldForSelection = true;
-        ed.canvas?.classList.remove('panning');
-        ed.offComponent = null;
-        ed.pickedLines = [];
-        ed.setSelection([]);
-        // Show a small box around the fingertip until it starts moving.
-        const r = SELECTION_PREVIEW_PX / (2 * ed.cam.z);
-        ed.gesture = { type: 'marquee', preview: true, start: w, base: new Set(), rect: { x: w.x - r, y: w.y - r, w: 2 * r, h: 2 * r } };
-        ed.setPicking(true);
-        ed.requestRender();
-      });
-    }
+    if (touchPan && e.button === 0 && !ed.spaceDown) holdForMarquee();
     return;
   }
   if (e.button !== 0) return;
@@ -351,7 +391,9 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     case 'mind':
     case 'timeline':
     case 'form':
+    case 'todo':
     case 'poll':
+    case 'calendar':
     case 'kanban':
     case 'header':
     case 'page':
@@ -396,7 +438,7 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
       const shaft = ed.tool === 'smart' && picked?.type === 'ink' && picked.sharp ? picked.id : undefined;
       if (ed.selection.size) ed.setSelection([]);
       ed.gesture = { type: 'draw', tool: ed.tool === 'smart' ? 'pen' : ed.tool, smart: ed.tool === 'smart', shaft, pts: [w] };
-      ed.requestRender();
+      ed.requestInkRender();
       return;
     }
     // "Перо" (src/labs): a corner where clicked.
@@ -405,8 +447,9 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
       return;
     case 'eraser':
       board.beginGesture();
-      ed.gesture = { type: 'erase', last: w };
-      eraseAlong(ed, w, w);
+      // The first fingertip may be the start of a two-finger pan.
+      ed.gesture = { type: 'erase', last: w, pendingTouch: ed.byFinger };
+      if (!ed.byFinger) eraseAlong(ed, w, w);
       return;
   }
 
@@ -499,6 +542,12 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     return;
   }
   if (ed.pickedLines.length) { ed.pickedLines = []; ed.requestRender(); }
+  // With badges hidden, locked items are reachable from the context menu only.
+  if (hit && (hiddenLock(hit) || (hit.host && hiddenLock(board.get(hit.host))))) {
+    ed.lastTap = { id: '', t: 0 };
+    if (!e.shiftKey) ed.setSelection([]);
+    return;
+  }
   // A folded frame's button: a look at what it holds.
   const fb = e.shiftKey || (hit && hit.type !== 'frame') ? null : frameButtonUnder(ed, w);
   if (fb) {
@@ -548,6 +597,11 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(ed.board.list()), moved: false, id: head.f.id, dbl: false, fresh: true, was };
     return;
   }
+  if (hit?.todo && e.button === 0 && labOn('todoList') && !isLocked(hit) && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && pressTodo(ed, hit, w, beforeTodo)) {
+    // Keep focus stable until release distinguishes a click from a drag.
+    e.preventDefault();
+    return;
+  }
   // A poll's answer voted for (or not), its «+», its start, «Редактировать» («Голосование», src/labs);
   // setting it up, it's picked (its fields over it, see PollFields).
   const pollPart = hit?.poll && e.button === 0 && !e.shiftKey ? pollPartAt(hit, w) : null;
@@ -572,15 +626,23 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
   }
   if (hit) {
     const now = performance.now();
-    // Pressed twice: on the same item, or (an emoji, an icon, a shape) as the second press enters
-    // the instance it's in.
-    const enter = entering && ed.lastTap.id === hit.host && !!swapKind(hit);
-    // (Or as the system counts a double click, however slow it's set to be.)
-    const dbl = (ed.lastTap.id === hit.id || enter) && (now - ed.lastTap.t < 380 || e.detail >= 2) && !e.shiftKey;
+    // Entering an instance only selects the child, even if the first press selected
+    // the instance itself or the child was just picked inside a selected instance.
+    const twice = (now - ed.lastTap.t < 380 || e.detail >= 2) && !e.shiftKey;
+    const same = ed.lastTap.id === hit.id;
+    const pickChild = twice && !!hit.host && ((entering && ed.lastTap.id === hit.host) || (same && ed.lastTap.entering));
+    // Mouse clicks are counted by the OS on mousedown. Touch and pen only
+    // deliver pointer events reliably, so require two quick taps in one place.
+    const tapPoint = parent && (e.pointerType === 'touch' || e.pointerType === 'pen') ? sp : undefined;
+    const last = ed.lastTap;
+    const dbl = parent
+      ? same && !!tapPoint && !!last.at && last.pointer === e.pointerType && now - last.t < 300
+        && Math.hypot(last.at.x - sp.x, last.at.y - sp.y) < (ed.byFinger ? 16 : 8)
+      : same && twice;
     const pageDouble = hit.type === 'page' && ed.lastTap.id === hit.id && !e.shiftKey ? ed.lastTap.t : undefined;
-    ed.lastTap = { id: hit.id, t: now };
+    ed.lastTap = pickChild ? { id: '', t: 0 } : { id: hit.id, t: now, entering, at: tapPoint, pointer: e.pointerType };
     // A slow click on the one item picked: let go without dragging, it may pick what's under it.
-    const again = !dbl && !entering && !e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.id);
+    const again = !parent && !dbl && !entering && !e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.id);
     // Only a sheet already selected takes margin clicks; a drag still moves it normally.
     const pageMargin = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && wasEditing !== hit.id ? marginSide(ed, hit, w) : 0;
     // A click on a cell of the table already selected picks that cell (on letting go, if not dragged).
@@ -603,7 +665,8 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
     // document goes (the table in its place in it); only picked first, it's taken out of it.
     const doc = fresh && hit.type === 'table' && hit.inDoc && labOn('docTable') ? ed.board.get(hit.inDoc) : undefined;
     const orig = doc && !isLocked(doc) ? ed.dragSet(items, new Set([doc.id])) : ed.dragSet(items);
-    ed.gesture = { type: 'drag', start: w, orig, moved: false, id: hit.id, dbl, cell, enter, again, url, tap, sub, fresh, was, pageMargin, pageDouble, ...(doc && orig.has(doc.id) && { whole: true }) };
+    ed.gesture = { type: 'drag', start: w, orig, moved: false, id: hit.id, dbl, parentPress: parent && same, pickChild, cell, again, url, tap, sub, fresh, was, pageMargin, pageDouble, ...(doc && orig.has(doc.id) && { whole: true }) };
+    if (insideComponent && ed.byFinger) holdForMarquee();
     return;
   }
   ed.lastTap = { id: '', t: 0 };
@@ -614,12 +677,11 @@ export function press(ed: Editor, e: PointerEvent, capture = true): void {
       ed.setSelection(next);
     } else {
       ed.setSelection([link.id]);
-      // Dragged by its line ("Линии", src/labs), it's led to another item as by its head.
-      // The end it's led by: that of the half it's taken by.
-      if (!link.mind && labOn('lineTool')) ed.gesture = { type: 'relink', id: link.id, from: w, to: w, target: null, body: true, start: inFirstHalf(ed, link, w) };
+      // Dragging either half of a connector moves that end. Mind branches keep their own gestures.
+      if (!link.mind) ed.gesture = { type: 'relink', id: link.id, from: w, to: w, target: null, body: true, start: inFirstHalf(ed, link, w) };
     }
     return;
   }
   if (!e.shiftKey) ed.setSelection([]);
-  ed.gesture = { type: 'marquee', start: w, base: new Set(ed.selection), basePins: ed.selectedComments, rect: null };
+  ed.gesture = { type: 'marquee', ...marqueeScope(), start: w, base: new Set(ed.selection), basePins: ed.selectedComments, rect: null };
 }

@@ -1,3 +1,4 @@
+import { useEscape } from '../ui/useEscape';
 import { popupText } from '../ui/popupText';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -25,7 +26,19 @@ export function useCallButton(conn: Connection) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<RailAnchor | null>(null), pop = useRef<HTMLDivElement>(null);
   const members = call.members(), on = !!call.state.on, askers = call.askers(), count = members.length + (on ? 1 : 0);
-  const shown = open || askers.length > 0 || !!call.notice;
+  // Dismissing a join request neither refuses it nor opens the same popup again on the next update.
+  const [dismissed, setDismissed] = useState<number[]>([]);
+  const shown = open || askers.some(m => !dismissed.includes(m.id)) || !!call.notice;
+  useEffect(() => {
+    if (dismissed.some(id => !askers.some(m => m.id === id))) {
+      setDismissed(dismissed.filter(id => askers.some(m => m.id === id)));
+    }
+  }, [askers, dismissed]);
+  useEscape(shown, () => {
+    setDismissed(askers.map(m => m.id));
+    setOpen(false);
+    call.readNotice();
+  });
 
   // Off the board (another one opened), out of its call.
   useEffect(() => () => { if (call.state.on) call.leave(); }, [call]);
@@ -37,10 +50,8 @@ export function useCallButton(conn: Connection) {
       if (pop.current?.contains(e.target as Node) || (e.target as Element).closest?.('.call-btn')) return;
       if (!askers.length) { setOpen(false); call.readNotice(); }
     };
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); call.readNotice(); } };
     window.addEventListener('pointerdown', away, true);
-    window.addEventListener('keydown', esc);
-    return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc); };
+    return () => { window.removeEventListener('pointerdown', away, true); };
   }, [shown, askers.length, call]);
 
   // Keep the rail meter live without rerendering the board when the popup is closed.
@@ -134,7 +145,7 @@ export function useCallButton(conn: Connection) {
               <p><b className="call-name" title={m.name}>{m.name}</b> хочет присоединиться</p>
               <div className="row">
                 <button className="btn" onClick={() => call.refuse(m.id)}>Не сейчас</button>
-                <button className="btn primary" onClick={() => call.admit(m.id)}>Пустить</button>
+                <button className="btn" onClick={() => call.admit(m.id)}>Пустить</button>
               </div>
             </div>
           ))}

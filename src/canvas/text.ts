@@ -4,7 +4,7 @@ import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
 
 export const DEFAULT_FONT = 'inter';
-export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64];
+export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64, 128];
 export const FONT_FAMILY = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export { LINE_HEIGHT, MIND_PAD_Y };
 

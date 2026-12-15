@@ -40,6 +40,30 @@ export const checks = {
     expect(r[2].startsWith('0px') && r[2].endsWith('0px'), 'rail square at the left').toBeTruthy();
   },
 
+  async 'object panel hints prefer above even in the upper half of the board'(p) {
+    await p.waitForPanels();
+    await p.ev(`import('/src/labs/labs.ts').then(({setLab}) => {
+      setLab('panelOver', true);
+      setLab('instantTips', true);
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 };
+      e.camChanged();
+      planx.board.add(e.newItem('sticky', 500, 300, { id: 's', text: 'Текст' }));
+      e.setSelection(['s']);
+    })`);
+    await sleep(450);
+    const text = '.panel-over button[aria-label="Текст и шрифт"]';
+    for (const button of [text, '.tfmt button[aria-label="Жирный"]']) {
+      const pos = await p.at(button);
+      expect(pos[1] < 400, 'button is in the upper half').toBe(true);
+      await p.mouse('mouseMoved', ...pos);
+      await sleep(250);
+      const tip = await p.rect('.tip.above');
+      expect(!!tip && tip.b < pos[1], 'hint above ' + button).toBe(true);
+      if (button === text) { await p.click(pos); await sleep(600); }
+    }
+  },
+
   async 'the hints of a row stand level'(p) {
     await p.waitForPanels();
     const tops = [];

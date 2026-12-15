@@ -1,4 +1,4 @@
-import { mindOutlinesEnabled, mindRoot, mindStrokeOpacityPatch } from '../model/mind';
+import { mindStrokeOpacityPatch } from '../model/mind';
 import type { Item } from '../model/types';
 import { fillable, HAS_FONT, strokable } from '../model/types';
 
@@ -19,10 +19,10 @@ export function opacityPatch(it: Item, target: Exclude<Paint, 'down'> | 'mark' |
   const text = HAS_FONT.includes(it.type) || it.type === 'task';
   if (target === 'text' && text) return { to: v };
   if (target === 'mark' && text) return { mo: alpha };
-  if (target === 'icon' && ['icon', 'ink', 'image', 'emoji'].includes(it.type)) return { fo: it.hl ? alpha : v };
+  if (target === 'icon' && ['icon', 'formula', 'ink', 'image', 'emoji'].includes(it.type)) return { fo: it.hl ? alpha : v };
   if (target === 'fill' && fillable(it)) return { fo: it.type === 'mind' || it.type === 'frame' ? alpha : v };
   if (target === 'stroke' && it.type === 'mind' && get)
-    return mindOutlinesEnabled(mindRoot(it, get)) ? mindStrokeOpacityPatch(it, get, alpha) : undefined;
+    return mindStrokeOpacityPatch(it, get, alpha);
   if (target === 'stroke' && (strokable(it) || it.type === 'mind'))
     return { so: it.type === 'frame' ? alpha : v, ...(it.sc === 'none' && alpha > 0 && { sc: undefined }) };
 }

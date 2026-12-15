@@ -14,9 +14,10 @@ import { readJSON, writeJSON, writeText } from '../storage';
 import {popupText} from '../ui/popupText';
 import { Modal } from '../ui/Dialogs';
 import { prepare } from './actions';
+import { renderFormulas } from './math';
 import {useId} from 'react';
 import {chatKey,contextId,type Status} from './conversations';
-import { ask, Requests, type ProviderInfo, type Message } from './session';
+import { ask, assistantTitle, Requests, type ProviderInfo, type Message } from './session';
 import './assistant.css';
 
 // Use the running version's own labels and hints. Send only matches for this request.
@@ -25,11 +26,11 @@ function toolHints(prompt:string) {
   const stems=[...new Set(words(prompt).filter(w=>w.length>=4 || ['pdf','png'].includes(w))
     .map(w=>w.slice(0,5)).filter(w=>!['сдела','можно','чтобы','созда','добав','какие'].includes(w)))];
   return LABS.map(({id,label,hint})=>{
-    const title=words(label+' '+id), body=words(hint);
+    const title=words(label+' '+id+' '+interfaceText(label)), body=words(hint+' '+interfaceText(hint));
     const score=stems.reduce((n,s)=>n+(title.some(w=>w.startsWith(s))?4:body.some(w=>w.startsWith(s))?1:0),0);
     return {label,hint,enabled:labOn(id),score};
   }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,6)
-    .map(({label,hint,enabled})=>({label,hint,enabled}));
+    .map(({label,hint,enabled})=>({label:interfaceText(label),hint:interfaceText(hint),enabled}));
 }
 
 function context(ed:Editor,prompt:string,target?:Set<string>) {
@@ -62,6 +63,46 @@ function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement
   const fit=(area:typeof free)=>Math.min(area.w/Math.max(1,bounds.w),area.h/Math.max(1,bounds.h));
   const area=spaces.sort((a,b)=>fit(b)-fit(a))[0]??free;
   flyTo(editor,fittedTo(bounds,area,editor.minZoom(),0.12,1));
+}
+
+// One confirmation at a time, even when several object conversations finish together.
+let confirmationTail: Promise<void> = Promise.resolve();
+
+// Measure actual wrapping before positioning. A short question keeps its usual width.
+function fitRemovalDialog(dialog: HTMLDialogElement) {
+  const body = dialog.querySelector('.ai-confirm-body')!;
+  let high = Math.min(640, innerWidth - 16);
+  let low = Math.min(320, high);
+  const fits = (width: number, ratio = 1.5) => {
+    dialog.style.width = width + 'px';
+    return body.scrollHeight <= body.clientHeight && width >= dialog.offsetHeight * ratio;
+  };
+  if (fits(low, 1.4) || low === high || !fits(high)) return;
+  // Prefer the narrowest width close to 3:2 that fits the text without scrolling.
+  while (high - low > 8) {
+    const mid = Math.round((low + high) / 2);
+    if (fits(mid)) high = mid;
+    else low = mid;
+  }
+  dialog.style.width = high + 'px';
+}
+
+function removalDetails(editor:Editor, pending:ReturnType<typeof prepare>) {
+  const names:Record<string,string> = {sticky:'Стикер',rect:'Прямоугольник',ellipse:'Эллипс',polygon:'Фигура',mind:'Узел майнд-карты',
+    text:'Текст',frame:'Фрейм',icon:'Иконка',emoji:'Эмодзи',table:'Таблица',task:'Задача',image:'Картинка',ink:'Рисунок',page:'Документ',formula:'Формула'};
+  const label=(id:string)=>{
+    const i=editor.board.get(id);
+    if(!i) return interfaceText('Объект');
+    const kind=i.comp?'Компонент':i.inst?'Экземпляр':i.calendar?'Календарь':i.kb?'Канбан':i.tl?'Таймлайн':i.doodle?'Дудл':names[i.type]??'Объект';
+    const name=i.text?.trim().replace(/\s+/g,' ');
+    return interfaceText(kind)+(name?' «'+name.slice(0,60)+(name.length>60?'…':'')+'»':'');
+  };
+  const details=pending.removedItems.slice(0,5).map(label);
+  for(const id of pending.removedLinks.slice(0,5-details.length)){
+    const link=editor.board.getLink(id);
+    if(link) details.push(interfaceText('Линия')+' · '+label(link.from)+' → '+label(link.to));
+  }
+  return details.join(', ')+(pending.removed>details.length?'…':'');
 }
 
 export default function Assistant({editor,boardId,profile,onClose,provider,target:pinned,minimized,onMinimize,onStatus,options,onSwitch,entry}:{
@@ -137,7 +178,6 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   const hidden=useRef(minimized);
   const backgroundResult=useRef<{selection:string[],pins:string[]}|null>(null);
   const unreadAnswer=useRef(false);
-  const resume=useRef<(()=>void)|null>(null);
   useLayoutEffect(()=>{
     hidden.current=minimized;
     if(minimized) return;
@@ -148,7 +188,6 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       box.style.setProperty('--ai-history-height',Math.round(box.offsetHeight*1.54)+'px');
     }
     setShowHistory(expand);
-    resume.current?.();
     input.current?.focus();
     if(log.current) log.current.scrollTop=log.current.scrollHeight;
     const result=backgroundResult.current;
@@ -169,15 +208,19 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     unreadAnswer.current=false;
     if(!showHistory) toggleHistory();
   },[messages,minimized,showHistory]);
-  const [removal,setRemoval]=useState<{text:string,finish:(ok:boolean)=>void}|null>(null);
+  const [removal,setRemoval]=useState<{text:string,unpackOnly:boolean,finish:(ok:boolean)=>void,prompt:string,details:string}|null>(null);
   const confirmation=useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
     const dialog=confirmation.current;
-    if(!dialog||!removal||minimized) return;
+    if(!dialog||!removal) return;
     dialog.showModal();
     const position=()=>{
-      const box=workspace.current?.closest('.plan-assistant')?.getBoundingClientRect();
-      if(!box) return;
+      fitRemovalDialog(dialog);
+      const box=minimized ? null : workspace.current?.closest('.plan-assistant')?.getBoundingClientRect();
+      if(!box){
+        dialog.style.left=dialog.style.top='';
+        return;
+      }
       dialog.style.left=Math.max(8,Math.min(innerWidth-dialog.offsetWidth-8,box.left+(box.width-dialog.offsetWidth)/2))+'px';
       dialog.style.top=Math.max(8,Math.min(innerHeight-dialog.offsetHeight-8,box.top+(box.height-dialog.offsetHeight)/2))+'px';
     };
@@ -185,7 +228,8 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     window.addEventListener('resize',position);
     return ()=>{window.removeEventListener('resize',position);dialog.close();};
   },[removal,minimized]);
-  function confirmRemoval(count:number,masters:number,signal:AbortSignal){
+  function confirmRemoval(pending:ReturnType<typeof prepare>,prompt:string,signal:AbortSignal){
+    const {removed:count,removedMasters:masters,unpackOnly}=pending;
     return new Promise<boolean>(resolve=>{
       const cancel=()=>finish(false);
       const finish=(ok:boolean)=>{
@@ -194,22 +238,10 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         resolve(ok);
       };
       signal.addEventListener('abort',cancel,{once:true});
-      const text='Удалить объекты и связанные линии? Всего — '+count+'.'+
-        (masters?' Среди них оригиналы последних экземпляров — '+masters+'.':'');
-      setRemoval({text,finish});
-    });
-  }
-  function waitForOpen(signal:AbortSignal){
-    if(!hidden.current) return Promise.resolve();
-    onStatus('ready');
-    return new Promise<void>(resolve=>{
-      const finish=()=>{
-        signal.removeEventListener('abort',finish);
-        resume.current=null;
-        resolve();
-      };
-      resume.current=finish;
-      signal.addEventListener('abort',finish,{once:true});
+      const text=unpackOnly?interfaceText('Разобрать выделение? Объекты внутри останутся на доске.'):
+        interfaceText('Удалить объекты и связанные линии? Всего —')+' '+count+'.'+
+        (masters?' '+interfaceText('Среди них оригиналы последних экземпляров —')+' '+masters+'.':'');
+      setRemoval({text,finish,unpackOnly,prompt,details:removalDetails(editor,pending)});
     });
   }
   useLayoutEffect(()=>()=>requests.stop(),[requests]);
@@ -272,25 +304,36 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       // Independent creation and text-only replies cannot overwrite edited objects.
       if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
       current();
+      const formulas=await renderFormulas(reply.actions,signal);
+      current();
       const adding=reply.actions.some(a=>['add_items','add_blocks','add_doodles'].includes((a as {op:string})?.op));
       const layer=adding ? newItemLayer(board,false) : undefined;
       const prepareReply=()=>prepare(board,ids,reply.actions,layer,origin,
-        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id));
+        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas);
       let pending=prepareReply();
-      if(pending.removed && hidden.current){
-        await waitForOpen(signal);
-        current();
-        pending=prepareReply();
-      }
-      if(pending.removed && !(await confirmRemoval(pending.removed,pending.removedMasters,signal))) {
-        if(signal.aborted) return;
-        setNotice('Удаление отменено. Доска не изменилась.');
-        return;
+      if(pending.removed){
+        const previous=confirmationTail;
+        let release!:()=>void;
+        confirmationTail=new Promise<void>(resolve=>{release=resolve;});
+        try {
+          await previous;
+          current();
+          // A previous, independent request may have changed the board while queued.
+          if(board.getVersion()!==version) pending=prepareReply();
+          if(pending.removed && !(await confirmRemoval(pending,prompt,signal))) {
+            if(signal.aborted) return;
+            setNotice(pending.unpackOnly?'Действие отменено. Доска не изменилась.':'Удаление отменено. Доска не изменилась.');
+            return;
+          }
+        } finally { release(); }
       }
       current();
       pending.commit(pending.removed>0);
       // A confirmed deletion may have removed this conversation itself.
-      if(pinned && [...pinned].some(id=>!board.get(id)&&!board.getLink(id))) return;
+      if(pinned && [...pinned].some(id=>!board.get(id)&&!board.getLink(id))){
+        if(!hidden.current&&pending.selection.length) editor.setSelection(pending.selection,false);
+        return;
+      }
       if(adding) newItemLayer(board);
       const {selection,pins}=pending;
       if(selection.length||pins.length){
@@ -316,7 +359,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }
     }
   }
-  return <><Modal title={provider.id === 'cowork' ? 'AI · Коворк' : 'AI'} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
+  return <><Modal title={assistantTitle(provider)} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
     positionKey={pinned ? undefined : 'planx-ai-position:'+JSON.stringify([profile,boardId])}
     minimized={minimized} onMinimize={onMinimize} onClose={close}>
     <svg key={animationRun+":"+repeat} style={animationRun ? {animationDelay:'0s'} : undefined} className="ai-opening-stroke" aria-hidden="true" width="100%" height="100%">
@@ -406,8 +449,8 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       <span key={edge} className="ai-resize" data-modal-resize={edge} aria-hidden="true"
         onPointerDownCapture={()=>resize.current?.cancel()} />)}
   </Modal>
-  {removal && <dialog ref={confirmation} className="pop message-pop ai-confirm" role="alertdialog"
-    aria-label="Подтверждение удаления" aria-describedby={gradient+'-deletion'}
+  {removal && <dialog ref={confirmation} className="pop message-pop ai-confirm" data-standalone={minimized || undefined} role="alertdialog"
+    aria-label={removal.unpackOnly?'Подтверждение разбора':'Подтверждение удаления'} aria-describedby={gradient+'-deletion'}
     onCancel={e=>{e.preventDefault();removal.finish(false);}}
     onKeyDown={e=>e.stopPropagation()}
     onClick={e=>{
@@ -415,10 +458,17 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const r=e.currentTarget.getBoundingClientRect();
       if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) removal.finish(false);
     }}>
-    <p id={gradient+'-deletion'}>{popupText(removal.text)}</p>
+    <div className="ai-confirm-body" id={gradient+'-deletion'}>
+      {minimized && <div className="ai-confirm-request">
+        <strong>Ваш фоновый запрос к AI</strong>
+        <div translate="no">«{removal.prompt}»</div>
+      </div>}
+      <p translate="no">{popupText(removal.text)}</p>
+      {minimized && <div className="ai-confirm-items" translate="no">{removal.details}</div>}
+    </div>
     <div className="row">
       <button className="btn" onClick={()=>removal.finish(false)}>Отмена</button>
-      <button className="btn primary danger" onClick={()=>removal.finish(true)}>Удалить</button>
+      <button className="btn primary danger" onClick={()=>removal.finish(true)}>{removal.unpackOnly?'Разобрать':'Удалить'}</button>
     </div>
   </dialog>}
   </>;

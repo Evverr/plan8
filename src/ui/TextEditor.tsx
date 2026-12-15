@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
-import { alignOf, TEXT_COLORS, textPad, textPadB, textPadR, textPadY, type Item } from '../model/types';
+import { alignOf, TEXT_COLORS, textInsets, type Item } from '../model/types';
 import { naturalTextSize, fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
 import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, lightFrameTitle, frameStrokeColor, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
 import { center, instanceBounds } from '../canvas/geometry';
@@ -123,9 +123,10 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   // A sticker or a shape: its text shrinks to fit it as it's typed, as the canvas draws it.
   const boxed = ['sticky', 'rect', 'ellipse', 'polygon'].includes(item.type) && !code;
   const fs = field ? field.fs : folded ? FOLD_FS : plainFrame ? FRAME_TITLE_FS * titleScale : isFrame ? FRAME_TITLE_FS : item.fs ?? (code ? CODE_FS : 16);
-  const pad = code ? CODE_LEFT : textPad(item), padY = code ? CODE_TOP : textPadY(item), padB = code ? CODE_BOTTOM : textPadB(item);
+  const { left: pad, top: padY, bottom: padB, right: padR } = code
+    ? { left: CODE_LEFT, top: CODE_TOP, bottom: CODE_BOTTOM, right: CODE_PAD } : textInsets(item);
   const width = field ? field.w : folded ? Math.max(160, item.w - FOLD_PAD - FOLD_TITLE_GAP - FOLD_ICON - FOLD_RIGHT)
-    : titleBox ? titleBox.w : isFrame ? Math.max(160, item.w * 0.6) : code ? item.w - CODE_LEFT - CODE_PAD : item.w - pad - textPadR(item);
+    : titleBox ? titleBox.w : isFrame ? Math.max(160, item.w * 0.6) : item.w - pad - padR;
   const top = field ? field.y : folded ? item.y + (item.h - 26) / 2 : named ? named.y - 3 - 24 : titleBox ? titleBox.y : item.y + padY;
   const p = editor.toScreen({ x: field ? field.x : named ? named.x + 17 : titleBox ? titleBox.x : item.x + (folded ? FOLD_PAD : isFrame ? 0 : pad), y: top });
 

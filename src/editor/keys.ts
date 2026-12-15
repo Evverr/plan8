@@ -3,7 +3,7 @@ import { styleActions } from './styleClipboard';
 import type { Tool } from './tools';
 import { readPictures } from '../canvas/pictures';
 import type { Editor } from './editor';
-import { heldInPlace, labOn } from '../labs/labs';
+import { heldInPlace, isLocked, labOn } from '../labs/labs';
 import { holdZoomBox } from '../labs/zoomBox';
 import { zoomKey } from '../labs/zoomKeys';
 import { cancelNib, finishNib, nibPoints, undoNibCorner } from '../labs/nib';
@@ -12,11 +12,12 @@ import { cutLines } from '../labs/tableCut';
 import { withTies } from '../labs/header';
 
 /** Keys a tool is picked with. */
-const TOOL_KEYS: Record<string, Tool> = { KeyV: 'select', KeyH: 'hand', KeyN: 'sticky', KeyS: 'sticky', KeyT: 'text', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'comment', KeyL: 'link', KeyF: 'frame', KeyP: 'pen', KeyM: 'marker', KeyE: 'eraser' };
+const TOOL_KEYS: Record<string, Tool> = { KeyV: 'select', KeyH: 'hand', KeyN: 'sticky', KeyS: 'sticky', KeyT: 'text', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'comment', KeyL: 'lasso', KeyF: 'frame', KeyP: 'pen', KeyM: 'marker', KeyE: 'eraser' };
 
 /** The keyboard on the board (not while typing in a field). */
 export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   const t = e.target as HTMLElement | null;
+  if (e.key === 'Escape' && (e.repeat || e.isComposing || e.defaultPrevented)) return;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const mod = e.ctrlKey || e.metaKey;
   if (e.code === 'Space') { e.preventDefault(); ed.setSpace(true); return; }
@@ -72,9 +73,23 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
       // Ctrl+↑ / Ctrl+↓: a layer up or down.
       case 'ArrowUp': e.preventDefault(); ed.shiftZ(1); return;
       case 'ArrowDown': e.preventDefault(); ed.shiftZ(-1); return;
-      case 'KeyA': e.preventDefault(); ed.setSelection(ed.shown().map((i) => i.id)); return;
-      // Cmd+G a group of what's picked, Cmd+Shift+G undone («Группы», src/labs); without them, a frame round it.
-      case 'KeyG': e.preventDefault(); if (!labOn('groups')) { if (!ed.selectedItems().some((i) => i.gp?.length)) ed.frameSelection(); } else if (e.shiftKey) ed.ungroup(); else ed.group(); return;
+      case 'KeyA': {
+        e.preventDefault();
+        // Include visible editable branches just like a mixed marquee.
+        const ids = ed.shown().map(i => i.id);
+        for (const link of ed.shownLinks()) if (!link.mind || !isLocked(ed.board.get(link.mind))) ids.push(link.id);
+        ed.setSelection(ids);
+        return;
+      }
+      case 'KeyG':
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.shiftKey) {
+          // Release one level only, even if the group contains a frame.
+          if (!ed.ungroup()) ed.unframe();
+        } else if (labOn('groups')) ed.group();
+        else if (!ed.selectedItems().some((i) => i.gp?.length)) ed.frameSelection();
+        return;
       // Ctrl+Alt+B, as in Figma: the selected instances cut loose from their components.
       case 'KeyB': if (e.altKey) { e.preventDefault(); ed.detachInstances(); ed.detachHeaders(); } return;
       // Cmd+Shift+F: the picked frames taken away, what they held left on the board as it is, picked.
@@ -101,7 +116,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     ed.requestRender();
     return;
   }
-  if (e.key === 'Escape' && ed.cells.length) { ed.cells = []; ed.emit(); ed.requestRender(); return; }
+  if (e.key === 'Escape' && ed.cells.length) { e.preventDefault(); ed.cells = []; ed.emit(); ed.requestRender(); return; }
   // A table's cell picked, a letter (or any character) pressed: typed into it, at the end of its text, not a
   // tool's key (F framing the table, say). (The key goes into the field it opens.)
   if (ed.cells.length && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -109,6 +124,8 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     if (t?.type === 'table') { ed.startEditing(t.id, ed.cells[0], 'end'); return; }
   }
   if (e.key === 'Escape') {
+    if (ed.tool !== 'select' || ed.selection.size || ed.selectedComments.size || ed.pickedLines.length
+      || ed.revealedLock || ed.gesture || ed.editingId) e.preventDefault();
     if (ed.tool !== 'lasso') { ed.pickedLines = []; ed.setSelection([]); }
     ed.setTool('select');
     window.dispatchEvent(new CustomEvent('planx:close-popovers'));
@@ -155,7 +172,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   }
   if (e.code === 'KeyI') { window.dispatchEvent(new CustomEvent('planx:toggle-icons')); return; }
   if (e.code === 'KeyC' && (!labOn('comments') || e.altKey || e.shiftKey)) return;
-  if (e.code === 'KeyL' && (labOn('linkTool') || !labOn('lineTool'))) return;
+  if (e.code === 'KeyL' && (!labOn('lasso') || e.altKey || e.shiftKey || e.isComposing)) return;
   // (The key itself not typed into what the tool opens for typing: F, what's picked framed, its title.)
   if (TOOL_KEYS[e.code]) { e.preventDefault(); ed.setTool(TOOL_KEYS[e.code]); }
 }

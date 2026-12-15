@@ -24,6 +24,21 @@ const setup = async () => {
 const pointer = (altKey = false): PointerEvent => ({ altKey, shiftKey: false, metaKey: false, ctrlKey: false } as PointerEvent);
 
 describe('frame resize around its contents', () => {
+  it('fits the paper around distant objects, and grows ratios uniformly when necessary', async () => {
+    const { board } = await setup();
+    const { frameFormatOptions } = await import('../src/editor/frames');
+    board.update(content.id,{x:600,y:500,w:440,h:180});
+    const fit = frameFormatOptions(board,{...frame,w:1200,h:900});
+    expect(fit({w:397,h:559},true)).toBeNull();
+    expect(fit({w:794,h:1123},true)).toMatchObject({x:256,y:0,w:794,h:1123});
+    const wide = fit({w:300,h:200},false)!;
+    expect(wide.x).toBeCloseTo(590, 8);
+    expect(wide.w).toBeCloseTo(460, 8);
+    expect(wide.w! / wide.h!).toBeCloseTo(1.5, 8);
+    const folded = frameFormatOptions(board,{...frame,w:190,h:72,fold:{w:1200,h:900}});
+    expect(folded({w:794,h:1123},true)).toEqual({x:256,y:0,fold:{w:794,h:1123}});
+  });
+
   it('stops the right and bottom edges ten pixels past the contents', async () => {
     const { board, editor, moveGesture } = await setup();
     const gesture = { type: 'resize', id: frame.id, start: { x: 300, y: 200 }, orig: { ...frame } } as const;

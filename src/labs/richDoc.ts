@@ -154,7 +154,7 @@ function inkLike(css: string): boolean {
 }
 
 /** '#rrggbb' of a CSS colour ('rgb(…)'), a key of TEXT_COLORS when it's one of them. */
-function colorKey(css: string): string {
+export function colorKey(css: string): string {
   // (Or as a colour mixed has it, `color(srgb r g b / a)`, 0…1: a ticked item's text, faint, its own colour still.)
   const s = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(css);
   const m = s ? [s[0], ...[s[1], s[2], s[3]].map((v) => String(Math.round(parseFloat(v) * 255)))] : /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(css);

@@ -1,17 +1,12 @@
 import type { Editor } from '../editor/editor';
 import { uid, type Item, type Link } from '../model/types';
-import { center, linkHandles, linkShape, pathMiddle, nearestSide, type Point } from '../canvas/geometry';
+import { center, linkHandles, linkShape, freeMiddle, projectPath, pathAt, type Point } from '../canvas/geometry';
 import { isLocked } from './labs';
 import { mindJoints } from '../model/mindLinks';
 import { itemTextHeight } from '../canvas/text';
 import { linkWidth } from '../canvas/renderer';
 
-/**
- * "Узел на линии": with a line picked, a text, sticker, shape, emoji or task dragged onto one of its middle
- * circles stands in the line's middle there and becomes a part of it: the line is two then, from its
- * start to it and from it to its end (each with its middle circle), stopping 3 short of it either side
- * (see linkShape), and moving it moves the line. Dragged with Cmd (Ctrl) held, it comes out again.
- */
+/** New inserts follow one intact route. Older boards may still contain two joined links. */
 
 /** What can be put into a line: those, and the game stickers (pictures). */
 const JOINABLE = new Set(['text', 'sticky', 'rect', 'ellipse', 'polygon', 'emoji', 'icon', 'task']);
@@ -23,7 +18,7 @@ const MID_R = 6, HOT_R = 10;
 /** The line picked as the press began, its middles waiting for something to be dragged onto them. */
 let picked: string | null = null;
 /** Where the drag ended up joining, worked out before the editor lets go, done after. */
-let pending: { link: string; item: string; at: number; p: Point } | null = null;
+let pending: { link: string; item: string; p: Point } | null = null;
 
 /** Whether the press is still on (the line shown as picked meanwhile, from the moment something's
  *  pressed, not only once it's moved). */
@@ -39,16 +34,13 @@ export function notePress(ed: Editor): void {
 /** Each middle circle of the line: where, and which stretch of it. */
 function middles(ed: Editor, link: Link): Array<{ p: Point; at: number }> {
   const shape = linkShape(link, (id) => ed.board.get(id));
-  return shape ? linkHandles(link, shape).middles : [];
+  return shape ? linkHandles(link, shape, ed.cam.z).middles : [];
 }
 
 function insertion(ed: Editor, link: Link) {
   const shape = linkShape(link, id => ed.board.get(id));
   if (!shape?.pts.length) return null;
-  const { p, segment } = pathMiddle(shape.pts);
-  // Smooth stretches have 16 samples each. Elbows use one segment per bend.
-  const at = link.style === 'straight' || link.style === 'elbow' ? segment : Math.floor(segment / 16);
-  return { p, at, route: link.style === 'elbow' ? shape.pts : undefined };
+  return freeMiddle(shape, 12 / ed.cam.z);
 }
 
 export function insertLineText(ed: Editor, link: Link): void {
@@ -61,7 +53,7 @@ export function insertLineText(ed: Editor, link: Link): void {
   ed.lineDraft = { id: it.id, link };
   ed.board.transact(() => {
     ed.board.add(it);
-    joinLine(ed, link, it, spot.at, spot.p, spot.route);
+    joinLine(ed, link, it, spot);
   });
   ed.startEditing(it.id);
 }
@@ -78,7 +70,7 @@ export function pickLineObject(ed: Editor, it: Item | null | undefined): boolean
   if (!spot) return false;
   ed.pickForLink = null;
   ed.board.transact(() => {
-    joinLine(ed, link, it, spot.at, spot.p, spot.route);
+    joinLine(ed, link, it, spot);
     ed.settle([it.id]);
   });
   ed.setSelection([it.id]);
@@ -128,7 +120,7 @@ export function drawJoint(ctx: CanvasRenderingContext2D, ed: Editor): void {
   ctx.lineJoin = 'round';
   ctx.beginPath();
   pts.forEach((q, i) => { const s = ed.toScreen(q); if (i) ctx.lineTo(s.x, s.y); else ctx.moveTo(s.x, s.y); });
-  ctx.stroke();
+  if (!d.link.inserts?.length) ctx.stroke();
   for (const m of middles(ed, d.link)) {
     const p = ed.toScreen(m.p), on = hit?.at === m.at;
     ctx.beginPath();
@@ -144,7 +136,7 @@ export function drawJoint(ctx: CanvasRenderingContext2D, ed: Editor): void {
 export function beforeUp(ed: Editor): void {
   const d = dragged(ed), hit = d && over(ed, d.link, d.it);
   railOver(ed, null, null);
-  pending = d && hit && ed.moving ? { link: d.link.id, item: d.it.id, at: hit.at, p: hit.p } : null;
+  pending = d && hit && ed.moving ? { link: d.link.id, item: d.it.id, p: hit.p } : null;
   picked = null;
   down = false;
   ed.requestRender();
@@ -153,10 +145,10 @@ export function beforeUp(ed: Editor): void {
 /** Let go (after the editor): it joins the line. */
 export function afterUp(ed: Editor): void {
   if (!pending) return;
-  const { link: id, item, at, p } = pending;
+  const { link: id, item, p } = pending;
   pending = null;
   const link = ed.board.getLink(id), it = ed.board.get(item);
-  if (link && it) joinLine(ed, link, it, at, p);
+  if (link && it) joinLine(ed, link, it, p);
 }
 
 /** Something just made by a rail button dropped on the board, a line `linkId` picked as it was: put
@@ -165,11 +157,11 @@ export function joinDropped(ed: Editor, linkId: string | null, it: Item | undefi
   const link = linkId ? ed.board.getLink(linkId) : undefined;
   if (!link || !it || !joinable(it)) return;
   const hit = over(ed, link, it);
-  if (hit) joinLine(ed, link, it, hit.at, hit.p);
+  if (hit) joinLine(ed, link, it, hit.p);
 }
 
 /** Keep labels, inserted objects and manual bends between their topics as a mind map is laid out. */
-export function moveMindInserts(ed: Editor, moves: Map<string, Point>): void {
+export function moveMindInserts(ed: Pick<Editor, 'board'>, moves: Map<string, Point>): void {
   if (!moves.size) return;
   const board = ed.board, groups = new Map<string, Link[]>();
   for (const l of board.linkList()) if (l.mind) {
@@ -210,7 +202,7 @@ export function moveMindInserts(ed: Editor, moves: Map<string, Point>): void {
 export function rejoined(ed: Editor, gone: Set<string>): Link[] {
   const links = ed.board.linkList(), out: Link[] = [];
   for (const id of gone) {
-    if (!ed.board.get(id)?.joint) continue;
+    if (!ed.board.get(id)?.joint || links.some(l => l.inserts?.some(a => a.id === id))) continue;
     for (const start of links.filter((l) => l.mind && l.to === id && !gone.has(l.from) && !gone.has(l.mind))) {
       let joined: Link | null = start;
       const visited = new Set<string>();
@@ -227,7 +219,8 @@ export function rejoined(ed: Editor, gone: Set<string>): Link[] {
     if (gone.has(a.from) || gone.has(z.to) || a.from === z.to) continue;
     const startHead = a.heads === 'start' || a.heads === 'both', endHead = z.heads === undefined || z.heads === 'both';
     const via = [...(a.via ?? []), ...(z.via ?? [])], sided = !!(a.fromSide && z.toSide);
-    out.push({ id: uid(), from: a.from, to: z.to, style: a.style, color: a.color, lo: a.lo, dash: a.dash, lw: a.lw,
+    out.push({ id: uid(), from: a.from, to: z.to, style: a.style, color: a.color, lo: a.lo, dash: a.dash, lw: a.lw, born: a.born, noGaps: a.noGaps,
+      startTip: a.startTip, endTip: z.endTip, tipScale: z.tipScale ?? a.tipScale,
       ...(startHead ? { heads: endHead ? 'both' as const : 'start' as const } : endHead ? {} : { heads: 'none' as const }),
       ...(via.length && { via }), ...(sided && { fromSide: a.fromSide, toSide: z.toSide, fromAt: a.fromAt, toAt: z.toAt }) });
   }
@@ -241,6 +234,15 @@ export function pullOut(ed: Editor, ids: Iterable<string>): void {
   const b = ed.board;
   for (const id of ids) {
     const it = b.get(id), touching = b.linkList().filter((l) => l.from === id || l.to === id);
+    const owner = it?.joint && b.linkList().find(l => l.inserts?.some(a => a.id === id));
+    if (owner) {
+      const rest = owner.inserts!.filter(a => a.id !== id);
+      b.transact(() => {
+        b.updateLink(owner.id, { inserts: rest.length ? rest : undefined });
+        b.update(id, { x: it.x, y: it.y, joint: undefined, lineLabel: undefined });
+      });
+      continue;
+    }
     if (!it || touching.length !== 2) continue;
     const line = throughOne(id, touching[0], touching[1]);
     if (!line && touching.some((l) => l.mind)) continue;
@@ -261,50 +263,39 @@ function throughOne(id: string, a: Link, z: Link): Link | null {
   const half = (l: Link) => {
     const atFrom = l.from !== id, end = atFrom ? l.from : l.to, via = l.via ?? [];
     const head = atFrom ? l.heads === 'start' || l.heads === 'both' : l.heads === undefined || l.heads === 'both';
-    return { end, head, side: atFrom ? l.fromSide : l.toSide, at: atFrom ? l.fromAt : l.toAt, via: atFrom ? via : [...via].reverse() };
+    return { end, head, side: atFrom ? l.fromSide : l.toSide, at: atFrom ? l.fromAt : l.toAt, via: atFrom ? via : [...via].reverse(),
+      tip: atFrom ? l.startTip : l.endTip, tipScale: l.tipScale };
   };
   // The one coming in first, if one does.
   const [p, q] = a.to === id || z.from === id ? [half(a), half(z)] : [half(z), half(a)];
   if (p.end === q.end || p.end === id || q.end === id) return null;
   const via = [...p.via, ...[...q.via].reverse()], sided = !!(p.side && q.side);
-  return { id: uid(), from: p.end, to: q.end, style: a.style, color: a.color, lo: a.lo, dash: a.dash, lw: a.lw,
+  return { id: uid(), from: p.end, to: q.end, style: a.style, color: a.color, lo: a.lo, dash: a.dash, lw: a.lw, born: a.born, noGaps: a.noGaps,
+    startTip: p.tip, endTip: q.tip, tipScale: q.tipScale ?? p.tipScale,
     ...(a.mind && { mind: a.mind, mindStart: a.mindStart }),
     ...(p.head ? { heads: q.head ? 'both' as const : 'start' as const } : q.head ? {} : { heads: 'none' as const }),
     ...(via.length && { via }), ...(sided && { fromSide: p.side, toSide: q.side, fromAt: p.at, toAt: q.at }) };
 }
 
-/** Puts `it` into the line at its middle `p` on stretch `at`: the line made two, through it. */
-export function joinLine(ed: Editor, link: Link, it: Item, at: number, p: Point, route?: Point[]): void {
-  const b = ed.board, x = p.x - it.w / 2, y = p.y - it.h / 2, mid = { ...it, x, y };
-  const a = b.get(link.from), z = b.get(link.to);
-  if (!a || !z) return;
-  // Menu insertion keeps the visible bends. Drag insertion still lets elbows reroute.
-  const via = link.style === 'elbow' ? route?.slice(1, -1) : link.via, before = via?.slice(0, at), after = via?.slice(at);
-  // The heads it had at its start and end, on the two.
-  const h = link.heads, startHead = h === 'start' || h === 'both', endHead = h === undefined || h === 'both';
-  const look = { style: link.style, color: link.color, lo: link.lo, dash: link.dash, lw: link.lw };
-  // Pinned to its ends' sides, each meets the thing in the middle by the side facing the other end.
-  const first: Link = { id: uid(), from: link.from, to: it.id, ...look, heads: startHead ? 'start' : 'none',
-    ...(link.mind && { mind: link.mind, mindStart: link.mindStart }),
-    ...(before?.length && { via: before }), ...(link.fromSide && { fromSide: link.fromSide, fromAt: link.fromAt, toSide: nearestSide(mid, before?.length ? before[before.length - 1] : center(a)) }) };
-  const second: Link = { id: uid(), from: it.id, to: link.to, ...look, ...(endHead ? {} : { heads: 'none' as const }),
-    ...(link.mind && { mind: link.mind }),
-    ...(after?.length && { via: after }), ...(link.toSide && { fromSide: nearestSide(mid, after?.length ? after[0] : center(z)), toSide: link.toSide, toAt: link.toAt }) };
-  if (route) {
-    // Follow the segment at the cut, including when the line loops back.
-    const entry = route[at], exit = route[at + 1];
-    const side = Math.abs(exit.x - entry.x) > Math.abs(exit.y - entry.y)
-      ? (exit.x > entry.x ? 'right' : 'left') : (exit.y > entry.y ? 'bottom' : 'top');
-    first.fromSide ??= nearestSide(a, route[1]);
-    first.toSide = ({ right: 'left', left: 'right', bottom: 'top', top: 'bottom' } as const)[side];
-    second.fromSide = side;
-    second.toSide ??= nearestSide(z, route[route.length - 2]);
-  }
+/** Move a centre along the original route, leaving its endpoints, bends and style intact. */
+export function slideInsert(ed: Editor, it: Item, target: Point): boolean {
+  const owner = ed.board.linkList().find(l => l.inserts?.some(a => a.id === it.id));
+  if (!owner) return false;
+  const link = ed.board.getLink(owner.id);
+  if (link) joinLine(ed, link, it, target);
+  return true;
+}
+
+function joinLine(ed: Editor, link: Link, it: Item, target: Point): void {
+  const b = ed.board, shape = linkShape(link, id => b.get(id));
+  if (!shape) return;
+  const t = projectPath(shape.pts, target), { p } = pathAt(shape.pts, t);
+  const inserts = [...(link.inserts ?? [])], index = inserts.findIndex(a => a.id === it.id);
+  if (index >= 0 && inserts[index].t === t) return;
+  inserts[index < 0 ? inserts.length : index] = { id: it.id, t };
   b.transact(() => {
-    b.update(it.id, { x, y, joint: true });
-    b.remove([link.id]);
-    b.addLink(first);
-    b.addLink(second);
+    b.update(it.id, { x: p.x - it.w / 2, y: p.y - it.h / 2, joint: true });
+    b.updateLink(link.id, { inserts });
   });
   ed.requestRender();
 }

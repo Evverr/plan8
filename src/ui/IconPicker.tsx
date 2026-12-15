@@ -64,7 +64,7 @@ const DRAG_SLOP = 4;
 
 // Match the original doodles visually, accounting for transparent margins and denser artwork.
 const stickerPreviewSize: Record<keyof typeof DOODLE_SETS, number> = {
-  bright: 55, cat: 48, doodle: 52, capybara: 44, objects: 43, volume: 40, people: 44,
+  bright: 55, cat: 48, doodle: 52, capybara: 52, objects: 43, volume: 40, people: 44,
 };
 
 /** Picture of a tile: in the grid, twice as big while dragged around the picker, and outside it
