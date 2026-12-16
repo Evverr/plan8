@@ -479,7 +479,7 @@ export const checks = {
     expect(await selected(p), 'completed').toBe('instance');
   },
 
-  async '"Правка главного компонента": the main component picked as it is and changed: a note that all its instances change, once; moved, none; brought out to be changed, none'(p) {
+  async '"Правка главного компонента": editing the original or a linked copy opens no warning'(p) {
     await fixture(p);
     const note = async () => plain(await p.ev(`document.querySelector('.confirm p')?.textContent ?? null`));
     await p.ev(`(() => { const e = planx.editor, c = planx.board.get('source'); e.cam = { x: 600 - c.x - 175, y: 300 - c.y - 100, z: 1 }; e.camChanged(); e.setSelection(['source']); })()`);
@@ -493,10 +493,8 @@ export const checks = {
     await sleep(100);
     await p.ev(`planx.board.update('a', { color: 'green' })`);
     await sleep(300);
-    expect(await note(), 'changed: the note').toBe('Это главный компонент: изменения затронут все его экземпляры (1).');
+    expect(await note(), 'editing the original opens no warning').toBe(null);
     expect(await p.ev(`planx.board.list().find((i) => i.host === 'instance' && i.id.endsWith('~a'))?.color`), 'its instance changed with it').toBe('green');
-    await p.click(await p.at('.confirm .btn.primary'));
-    await sleep(200);
     await p.ev(`planx.board.update('a', { color: 'pink' })`);
     await sleep(300);
     expect(await note(), 'changed again, still picked: no note again').toBe(null);

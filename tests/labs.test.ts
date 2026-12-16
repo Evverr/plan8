@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { findOnBoard, snippet } from '../src/labs/search';
 import { addMinute, clockText, leftOf, pauseTimer, readTimer, resumeTimer, startTimer, stopTimer } from '../src/labs/timer';
-import { labOn, SETTINGS_LABS } from '../src/labs/labs';
+import { defaultLabOn, labOn, SETTINGS_LABS } from '../src/labs/labs';
 import { gridKind } from '../src/labs/boardGrid';
 import type { Item } from '../src/model/types';
 
@@ -28,10 +28,12 @@ describe('accepted interface features', () => {
     }
   });
 
-  it('keeps the eight workflow preferences configurable with their existing defaults', () => {
+  it('keeps the remaining workflow preferences configurable with their existing defaults', () => {
     const switches = new Set(SETTINGS_LABS.map(lab => lab.id));
+    expect(switches.has('headerMore')).toBe(false);
+    expect(labOn('headerMore')).toBe(false);
     const enabled = ['tableLook', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy'] as const;
-    const disabled = ['panelGlide', 'headerMore', 'quickCreate'] as const;
+    const disabled = ['panelGlide', 'quickCreate'] as const;
     for (const id of [...enabled, ...disabled]) expect(switches.has(id)).toBe(true);
     for (const id of enabled) expect(labOn(id)).toBe(true);
     for (const id of disabled) expect(labOn(id)).toBe(false);
@@ -39,6 +41,31 @@ describe('accepted interface features', () => {
 });
 
 describe('first-launch interface defaults', () => {
+  it('delays tips from the first visit, including in built-in presets', () => {
+    expect(defaultLabOn('instantTips')).toBe(false);
+    expect(labOn('instantTips')).toBe(false);
+  });
+
+  it('keeps an explicit instant-tip preference until the user switches it off', async () => {
+    const saved = new Map([['planx-tooltip-immediate', 'true']]);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    try {
+      vi.resetModules();
+      const labs = await import('../src/labs/labs');
+      expect(labs.labOn('instantTips')).toBe(true);
+      labs.setLab('instantTips', false);
+      vi.resetModules();
+      expect((await import('../src/labs/labs')).labOn('instantTips')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it('starts panel motion and free line ends switched off', () => {
     expect(labOn('stillPops')).toBe(false);
     expect(labOn('lineEnd')).toBe(false);

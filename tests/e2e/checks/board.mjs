@@ -831,6 +831,37 @@ export const checks = {
     expect(await lit(), 'only shared formatting lit').toBe('Курсив');
   },
 
+  async 'shared resize handle switches proportions live with Shift'(p) {
+    await put(p, `
+      b.add(e.newItem('rect', X, Y, {id:'a', w:100, h:100}));
+      b.add(e.newItem('sticky', X+150, Y+50, {id:'b', w:100, h:100}));
+      e.setSelection(['a','b']);`);
+    const handle = () => p.ev("import('/src/labs/multi.ts').then(m => m.groupHandle(planx.editor))");
+    expect(await handle(), 'no handle by default').toBe(null);
+    await setLab(p, 'multi', true);
+    await p.waitForPanels();
+    const size = () => p.ev(`(() => {
+      const a = planx.board.get('a'), b = planx.board.get('b');
+      return [a.w, a.h, b.x-a.x, b.y-a.y, b.w, b.h].join();
+    })()`);
+    const shift = down => p.cdp('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp',
+      key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: down ? 8 : 0 });
+    const h = await handle(), x = h.x + h.w/2, y = h.y + h.h/2;
+    await p.mouse('mousePressed', x, y);
+    await p.mouse('mouseMoved', x+250, y);
+    expect(await size(), 'keeps proportions').toBe('200,200,300,100,200,200');
+    await shift(true);
+    expect(await size(), 'width only').toBe('200,100,300,50,200,100');
+    await shift(false);
+    expect(await size(), 'proportions restored').toBe('200,200,300,100,200,200');
+    await p.mouse('mouseMoved', x+250, y-75, 8);
+    await p.mouse('mouseReleased', x+250, y-75, 8);
+    expect(await size(), 'free resize').toBe('200,50,300,25,200,50');
+    await p.key('z', 'KeyZ', 90, 4);
+    await sleep(200);
+    expect(await size(), 'undo the whole drag').toBe('100,100,150,50,100,100');
+  },
+
   async 'text panel reads the actual font and toggles across shapes and sticky notes'(p) {
     await setLab(p, 'multi', true);
     await put(p, `

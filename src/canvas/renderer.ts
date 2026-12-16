@@ -139,8 +139,8 @@ export interface Scene {
   related?: { links: Set<string>; items: Set<string> } | null;
   /** «Масштаб таймлайна» (src/labs): the timeline whose step is being changed (Cmd and its side), framed orange. */
   scaling?: string | null;
-  /** Images shown in Parameters stay selected without their frames. */
-  imageParams?: ReadonlySet<string>;
+  /** Items previewed in Parameters stay selected without their frames. */
+  paramsPreview?: ReadonlySet<string>;
   /** The mind map node button under the pointer, drawn full size and strength; the others are smaller and faint. */
   hotPlus: string | null;
   todoDrag?: TodoDrag;
@@ -265,15 +265,15 @@ export const dotsMoving = (): boolean => {
   return now - handleTurn.at < HANDLE_TURN || [...pillTurns.values()].some((t) => now - t.at < PILLS_SLIDE)
     || [...unpicked.values()].some((u) => now - u.at < PICK_OUT) || now - dragTurn.at < (dragTurn.hot ? DRAG_IN : DRAG_OUT)
     || [...dropTurns.values()].some((t) => now - t.at < DROP_FADE)
-    || [...imageParamsTurns.values()].some((t) => now - t.at < IMAGE_FRAME_FADE)
+    || [...paramsTurns.values()].some((t) => now - t.at < PARAMS_FADE)
     || [...tickTurns.values()].some((t) => now - t.at < TICK_FADE)
     || [...todoAddTurns.values()].some((t) => now - t.at < TODO_ADD_FADE) || gliding(now);
 };
 /** «Канбан»: its columns lit (or going) as a card's dragged over them, by `<id>:<column>`, in this long. */
 const dropTurns = new Map<string, { hot: boolean; from: number; at: number }>();
 const DROP_FADE = 160;
-const imageParamsTurns: typeof dropTurns = new Map();
-const IMAGE_FRAME_FADE = 180;
+const paramsTurns: typeof dropTurns = new Map();
+const PARAMS_FADE = 180;
 const tickTurns = new Map<string, { hot: boolean; from: number; at: number }>();
 const TICK_FADE = 110;
 const todoAddTurns: typeof tickTurns = new Map();
@@ -1575,10 +1575,10 @@ function linkLook(l: Link, theme: Theme): { color: string; dash: number[] } {
   };
 }
 
-function drawSmartRotate(ctx: CanvasRenderingContext2D, it: Item, z: number, off: number, color: string, active: boolean) {
+function drawSmartRotate(ctx: CanvasRenderingContext2D, it: Item, z: number, off: number, color: string, active: boolean, visibility: number) {
   turned(ctx, it, () => {
     ctx.save();
-    ctx.globalAlpha = active ? 1 : .5;
+    ctx.globalAlpha = visibility * (active ? 1 : .5);
     ctx.translate(it.x - off, it.y - off);
     ctx.scale(1 / z, 1 / z);
     ctx.strokeStyle = color;
@@ -1840,7 +1840,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   if (s.live) {
     const now = performance.now(), drop = s.kanbanDrop;
     turnHover(dropTurns, drop ? `${drop.id}:${drop.col}` : null, now, DROP_FADE);
-    turnHover(imageParamsTurns, s.imageParams ?? null, now, IMAGE_FRAME_FADE);
+    turnHover(paramsTurns, s.paramsPreview ?? null, now, PARAMS_FADE);
     turnHover(tickTurns, s.hotPlus?.startsWith('todo:check:') ? s.hotPlus : null, now, TICK_FADE);
     // The plus and the page menu share one row and one hover animation.
     const add = s.hotPlus?.replace(/^todo:pageMore:/, 'todo:add:');
@@ -2071,7 +2071,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   // (Dragged, it shows as not picked: nothing to fade out once it's let go and so unpicked.)
   if (s.live) picked = new Set(s.dragging ? [] : s.selection);
   // Clicking away from Parameters must not flash a second deselection outline.
-  if (s.live && s.imageParams) for (const id of s.imageParams) picked.delete(id);
+  if (s.live && s.paramsPreview) for (const id of s.paramsPreview) picked.delete(id);
   if (s.live) pickedAlone = s.selection.size === 1 && s.showHandle && !s.dragging ? [...s.selection][0] : null;
   if (s.live) for (const [id, u] of unpicked) {
     // (A task gliding open or closed, as it's drawn now.)
@@ -2116,8 +2116,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z, s.smartTurnStart) : smartFrame(framed));
     // («Канбан»: a card taken up, tilted, shows no frame: the column lit and the blue line show where it goes.)
     if (!it || s.nodesOf === id || (s.live && s.lifted?.includes(id))) continue;
-    const preview = s.live && it.type === 'image' && imageParamsTurns.get(id);
-    const visibility = preview ? 1 - dotLit(preview, now, IMAGE_FRAME_FADE) : 1;
+    const preview = s.live && paramsTurns.get(id);
+    const visibility = preview ? 1 - dotLit(preview, now, PARAMS_FADE) : 1;
     if (!visibility) continue;
     // Only the central topic gets an individual selection outline.
     // (An instance framed by its contents, its red title over them; a component's red edge is its frame.)
@@ -2156,14 +2156,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.lineWidth = PICK_LINE / cam.z;
       ctx.beginPath();
       ctx.roundRect(it.x + it.w + off - hs / 2, it.y + it.h + off - hs / 2, hs, hs, 3 / cam.z);
-      ctx.globalAlpha = handleFade;
+      ctx.globalAlpha = handleFade * visibility;
       ctx.fill();
       ctx.stroke();
       ctx.globalAlpha = 1;
       // Tab drawing and hit testing both resolve the frame from the original instance.
       ctx.save();
       hiddenUnder(ctx, it, s, view);
-      if (!s.smartDrawing && !framed?.rot && tabsFor(got, s.editingId ?? null, cam.z)) drawTabs(ctx, got, cam.z, theme.pick, PICK_FRAME, s.tabAims ?? null);
+      if (!s.smartDrawing && !framed?.rot && tabsFor(got, s.editingId ?? null, cam.z)) drawTabs(ctx, got, cam.z, theme.pick, PICK_FRAME * visibility, s.tabAims ?? null);
       ctx.restore();
     } else if (s.showHandle && s.editingId !== id && s.linesOnly !== id) {
       // (Not over what lies over its corner: see coveredAt. A component's at its edge, what it holds or its own.)
@@ -2179,7 +2179,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.stroke();
       ctx.globalAlpha = 1;
       if (s.smartDrawing && (it.smartShape || (it.type === 'ink' && it.sharp)))
-        drawSmartRotate(ctx, it, cam.z, smartRotateOffset(!!s.byFinger) / cam.z, theme.pick, s.smartTurnStart !== undefined || s.hotSmartRotate === id);
+        drawSmartRotate(ctx, it, cam.z, smartRotateOffset(!!s.byFinger) / cam.z, theme.pick, s.smartTurnStart !== undefined || s.hotSmartRotate === id, visibility);
       // («Полукруги на рамке», src/labs: its half circles instead.)
       // (Under what lies over it, as its frame: all of it at its own height.)
       ctx.save();

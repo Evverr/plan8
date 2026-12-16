@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'public' / 'fonts'
 CSS = ROOT / 'src' / 'fonts.css'
 FAMILIES = (
-    'family=Onest:wght@400;500;600;700&family=Unbounded:wght@600'
+    'family=Onest:wght@400;500;600;700&family=Unbounded:wght@400..700'
+    '&family=Nunito:ital,wght@0,400..700;1,400..700'
+    '&family=Shantell+Sans:ital,wght@0,400..700;1,400..700'
     '&family=Inter:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,700'
     '&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400;1,700'
     '&family=PT+Serif:ital,wght@0,400;0,700;1,400;1,700'
@@ -43,7 +45,14 @@ def main() -> None:
         old.unlink()
     saved: dict[str, str] = {}
     rules = []
-    for subset, body in re.findall(r'/\* ([\w-]+) \*/\s*@font-face \{(.*?)\}', css, re.S):
+    faces = re.findall(r'/\* ([\w-]+) \*/\s*@font-face \{(.*?)\}', css, re.S)
+    # Append new families in this order to keep the existing file numbers.
+    def order(face):
+        if "font-family: 'Shantell Sans'" in face[1]:
+            return 2
+        return 1 if "font-family: 'Nunito'" in face[1] else 0
+
+    for subset, body in sorted(faces, key=order):
         if subset not in SUBSETS:
             continue
         family = re.search(r"font-family: '([^']+)'", body).group(1)

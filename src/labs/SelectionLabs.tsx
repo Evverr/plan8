@@ -2,11 +2,13 @@ import { useEscape } from '../ui/useEscape';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { emojiSrc } from '../emoji/emoji';
+import { createPortal } from 'react-dom';
+import { layerRoot } from './sideViewport';
+import { EmojiGrid, usePickerPosition } from './SwapPop';
 import { PanelIcon } from '../ui/PanelIcon';
 import { labOn, myId } from './labs';
 import { readText, writeText } from '../storage';
-import { REACTIONS, toggleReaction } from './overlays';
+import { toggleReaction } from './overlays';
 import { shapeCols, startTidy, stopTidy, subscribeTidy, tidyMatches, tidyNow, type TidyShape } from './tidy';
 import { holds } from './tidyMind';
 import { alignItems, type AlignTo } from './align';
@@ -108,38 +110,34 @@ export function LockButton({ editor, items }: { editor: Editor; items: Item[] })
   );
 }
 
-/** "Реакции" on the selection panel: a button opening a row of emoji to put on what's selected
- *  (or take yours off), each with how many have put it on all of it. */
+/** The same emoji picker as the flag, with reactions applied to the whole selection. */
 export function ReactButton({ editor, items }: { editor: Editor; items: Item[] }) {
-  const [open, setOpen] = useState(false);
-  useEscape(open, () => setOpen(false));
-  const ref = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<DOMRect>();
+  const button = useRef<HTMLButtonElement>(null);
+  const popup = usePickerPosition(anchor);
+  useEscape(!!anchor, () => setAnchor(undefined));
   useEffect(() => {
-    if (!open) return;
-    const close = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    if (!anchor) return;
+    const close = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!button.current?.contains(target) && !popup.current?.contains(target)) setAnchor(undefined);
+    };
     window.addEventListener('pointerdown', close, true);
     return () => window.removeEventListener('pointerdown', close, true);
-  }, [open]);
+  }, [anchor, popup]);
   const me = myId();
   return (
-    <div ref={ref} className="op-wrap">
-      <button className={`ib ${open ? 'on' : ''}`} title="Реакция" aria-label="Реакция" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="op-wrap">
+      <button ref={button} className={`ib ${anchor ? 'on' : ''}`} title="Реакция" aria-label="Реакция" aria-expanded={!!anchor}
+        onClick={e => setAnchor(anchor ? undefined : e.currentTarget.getBoundingClientRect())}>
         <PanelIcon name="heart" />
       </button>
-      {open && (
-        <div className="op-pop react-pop" data-nosort role="menu" aria-label="Реакции">
-          {REACTIONS.map((emoji) => {
-            const mine = items.every((i) => i.rx?.[emoji]?.includes(me));
-            const n = items.length === 1 ? items[0].rx?.[emoji]?.length ?? 0 : 0;
-            return (
-              <button key={emoji} className={`react-btn ${mine ? 'on' : ''}`} role="menuitemcheckbox" aria-checked={mine}
-                onClick={() => toggleReaction(editor, items.map((i) => i.id), emoji)}>
-                <img src={emojiSrc(emoji)} alt="" draggable={false} />
-                {n > 0 && <span>{n}</span>}
-              </button>
-            );
-          })}
-        </div>
+      {anchor && createPortal(
+        <div ref={popup} className="pop swap-pop emoji react-pop" data-nosort role="dialog" aria-label="Реакции">
+          <EmojiGrid selected={id => items.every(it => it.rx?.[id]?.includes(me))}
+            count={id => items.length === 1 ? items[0].rx?.[id]?.length ?? 0 : 0}
+            pick={id => toggleReaction(editor, items.map(it => it.id), id)} />
+        </div>, layerRoot()
       )}
     </div>
   );

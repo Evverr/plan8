@@ -3,14 +3,16 @@
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
 import { swatchStyle } from './ColorChoices';
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { Drop, FontSizeDrop } from './FormatDrop';
+import { interfaceText } from '../i18n/english';
 
 import type { Editor } from '../editor/editor';
 import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
 import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
-import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
+import { DEFAULT_FONT, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
 import { autoInk } from '../model/color';
 import { canAlignVertically, type TextPanelItem } from '../labs/multi';
@@ -40,24 +42,9 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
 
 function Pick({ value, label, onClick }: { value: string; label: string; onClick?: () => void }) {
   return (
-    <button className="fpick" title={label} aria-label={`${label}: ${value}`} onClick={onClick}>
+    <button className="fpick" title={label} aria-label={`${interfaceText(label)}: ${interfaceText(value)}`} onClick={onClick}>
       {value}<Icon name="drop" className="caret" />
     </button>
-  );
-}
-
-/** A control with its menu dropped under it while open. */
-function Drop({ open, menu, grid, params, children }: { open: boolean; menu: ReactNode; grid?: boolean;
-  /** Holding a row of colours as in «Параметры» (src/labs/ContextMenu.tsx). */
-  params?: boolean; children: ReactNode }) {
-  const pop = useRef<HTMLDivElement>(null);
-  const drag = useTransientPanelDrag(pop, String(open));
-  return (
-    <div className="tf-drop">
-      {children}
-      {open && <div ref={pop} className={`tf-menu ${grid ? 'grid' : ''} ${params ? 'params-menu' : ''}`} role="menu" data-nosort data-transient-panel
-        onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture}>{params ? <div className="params-list">{menu}</div> : menu}</div>}
-    </div>
   );
 }
 
@@ -342,12 +329,10 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         gap2: <div className="fsep" />,
         // (In a document being typed in, the selected text: see sizePart.)
-        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={FONT_SIZES.map((s) => (
-          <button key={s} className={`tf-item num ${s === partSize ? 'on' : ''}`} onClick={() => sizePart(s) || set({ fs: s })}>{s}</button>
-        ))}>
+        size: <span className="sort-wrap"><FontSizeDrop open={menu === 'size'} value={partSize} onPick={s => sizePart(s) || set({ fs: s })}>
           {/* Several picked of different sizes (fs 0): none to show. */}
           <Pick value={partSize ? String(partSize) : '—'} label="Размер" onClick={() => toggle('size')} />
-        </Drop></span>,
+        </FontSizeDrop></span>,
         gap3: <div className="fsep" />,
         bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,
         italic: <span className="sort-wrap"><Btn icon="italic" label="Курсив" on={picked || rich ? partHas('i') : item.fi} onClick={() => stylePart('i') || set({ fi: item.fi ? undefined : true })} /></span>,

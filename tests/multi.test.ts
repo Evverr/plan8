@@ -8,9 +8,20 @@ const item = (id: string, extra: Partial<Item> = {}): Item => ({ id, type: 'stic
 describe('several picked at once', () => {
   it('scale with the corner, in proportion, the larger way, never below a tenth', () => {
     const box = { x: 0, y: 0, w: 200, h: 100 }, start = { x: 200, y: 100 };
-    expect(scaleFor(box, start, { x: 400, y: 120 })).toBe(2);
-    expect(scaleFor(box, start, { x: 220, y: 200 })).toBe(2);
-    expect(scaleFor(box, start, { x: -500, y: -500 })).toBe(0.1);
+    expect(scaleFor(box, start, { x: 400, y: 120 })).toEqual([2, 2]);
+    expect(scaleFor(box, start, { x: 220, y: 200 })).toEqual([2, 2]);
+    expect(scaleFor(box, start, { x: -500, y: -500 })).toEqual([0.1, 0.1]);
+  });
+
+  it('scales positions and sizes independently with Shift, without stretching letters', () => {
+    const box = { x: 30, y: 40, w: 200, h: 100 }, start = { x: 233, y: 143 };
+    const axes = scaleFor(box, start, { x: 433, y: 93 }, true);
+    expect(axes).toEqual([2, 0.5]);
+    expect(scaleFor(box, start, { x: -100, y: 243 }, true)).toEqual([0.1, 2]);
+    expect(scaled(item('a', { x: 80, y: 60, fs: 16 }), box, ...axes))
+      .toEqual({ x: 130, y: 50, w: 200, h: 50, fs: 8 });
+    expect(scaled(item('b', { type: 'table', cols: [40, 60], rows: [30, 70] }), box, ...axes))
+      .toMatchObject({ cols: [80, 120], rows: [15, 35], w: 200, h: 50 });
   });
 
   it('each scaled from the top left, text along; an instance only moves', () => {

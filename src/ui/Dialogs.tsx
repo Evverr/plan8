@@ -11,7 +11,7 @@ import { interfaceText } from '../i18n/english';
 
 /** A big popup over a dimmed board: its title, a cross, and what it holds; Esc or a click on the dim
  *  closes it. */
-export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey, iconClose }: { iconClose?: boolean; positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
+export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey, iconClose, fadeOnClose }: { fadeOnClose?: boolean; iconClose?: boolean; positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = dialogRef.current;
@@ -112,7 +112,24 @@ export function Modal({ title, onClose, children, className = '', page, movable,
       box.style.removeProperty('translate');
     };
   }, [movable,page,positionKey]);
-  useEscape(!page && !minimized, onMinimize ?? onClose);
+  const close = () => {
+    const box = dialogRef.current, layer = box?.parentElement;
+    if (!fadeOnClose || !box || !layer) return onClose();
+    if (layer.inert) return;
+    // Fade the live window and backdrop together. A cloned list would jump to the top.
+    const finish = () => {
+      if (dialogRef.current !== box) return;
+      layer.dataset.morphOut = ''; // Skip the generic popup copy in leaving.ts.
+      onClose();
+    };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
+    layer.inert = true;
+    const timing = { duration: 160, easing: 'ease-in-out', fill: 'forwards' } as const;
+    box.animate([{ translate: '0 0' }, { translate: '0 var(--slide)' }], timing);
+    const fade = layer.animate([{ opacity: getComputedStyle(layer).opacity }, { opacity: 0 }], timing);
+    fade.onfinish = fade.oncancel = finish;
+  };
+  useEscape(!page && !minimized, onMinimize ?? close);
   if (page) return (
     <section className={`page-view ${className}`} aria-label={title}>
       <h1>{title}</h1>
@@ -120,14 +137,14 @@ export function Modal({ title, onClose, children, className = '', page, movable,
     </section>
   );
   return (
-    <div className="modal-dim" style={minimized ? {display:"none"} : undefined} onPointerDown={(e) => { if (!keepOpenOutside && e.target === e.currentTarget) (onMinimize ?? onClose)(); }}>
+    <div className="modal-dim" style={minimized ? {display:"none"} : undefined} onPointerDown={(e) => { if (!keepOpenOutside && e.target === e.currentTarget) (onMinimize ?? close)(); }}>
       <div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           {onMinimize && <button className="ai-minimize" aria-label="Свернуть" onClick={onMinimize} />}
           {iconClose
-            ? <button className="ib" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
-            : <button className="modal-close" aria-label="Закрыть" onClick={onClose}>×</button>}
+            ? <button className="ib" aria-label="Закрыть" onClick={close}><PanelIcon name="cross" /></button>
+            : <button className="modal-close" aria-label="Закрыть" onClick={close}>×</button>}
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -278,14 +295,14 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
     return (
       <button key={id} className="settings-row" role="menuitemcheckbox" data-setting={id}
         aria-checked={labs[id]} onClick={() => setLab(id, !labs[id])}>
-        <span><b>{lab.label}</b><i>{lab.hint}</i></span>
+        <span><b>{lab.label}</b><i>{labs[id] && lab.hintOn ? lab.hintOn : lab.hint}</i></span>
         <Switch on={labs[id]} />
       </button>
     );
   });
 
   return (
-    <Modal title="Настройки" onClose={onClose} className="settings" page={page} iconClose>
+    <Modal title="Настройки" onClose={onClose} className="settings" page={page} iconClose fadeOnClose>
       <Heading className="settings-title">Общие</Heading>
       <div className="settings-list labs-list">
         <button className="settings-row" role="menuitemcheckbox" aria-checked={dark} onClick={onDark}>
@@ -314,8 +331,8 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
         {rows('extendedStylePaste', 'textPush', 'tlLinks', 'multi',
-          'headerMore', 'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'compWarn', 'suggestCopy', 'edgeControls')}
+          'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
+          'suggestCopy', 'edgeControls')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">

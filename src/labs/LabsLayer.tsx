@@ -293,7 +293,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
         if (plus) { canvas()!.style.cursor = 'pointer'; return; }
       }
       if (tidyDragging()) { const p = local(e); moveTidyDrag(editor, editor.toWorld(p.x, p.y)); return; }
-      if (groupScaling()) { const p = local(e); moveGroupScale(editor, editor.toWorld(p.x, p.y)); return; }
+      if (groupScaling()) { const p = local(e); moveGroupScale(editor, e.shiftKey, editor.toWorld(p.x, p.y)); return; }
       if (e.target === canvas() && !e.buttons && onGroupHandle(editor, local(e))) canvas()!.style.cursor = 'nwse-resize';
       if (mindGap) {
         gapCursor(mindGap.h.axis);
@@ -335,6 +335,11 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     const onUpFirst = () => { if (labOn('linkJoint')) beforeJoinUp(editor); };
     const onUpLast = () => { if (labOn('linkJoint')) afterJoinUp(editor); };
     const onWheel = (e: WheelEvent) => { if (e.target === canvas() && presence.followingId !== null) { presence.stopFollowing(); stopFlight(); } };
+    const onScaleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Shift' && !e.repeat && groupScaling()) moveGroupScale(editor, e.shiftKey);
+    };
+    window.addEventListener('keydown', onScaleKey);
+    window.addEventListener('keyup', onScaleKey);
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -343,6 +348,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     window.addEventListener('pointercancel', onUp);
     window.addEventListener('wheel', onWheel, { capture: true, passive: true });
     return () => {
+      window.removeEventListener('keydown', onScaleKey);
+      window.removeEventListener('keyup', onScaleKey);
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);

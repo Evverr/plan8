@@ -7,6 +7,36 @@ const hint = (p, selector) => p.ev(`(() => {
 })()`);
 
 export const checks = {
+  async 'instant tooltips start off and the settings description follows the switch'(p) {
+    const zoom = '.bar.zoom [aria-label="Отдалить"]';
+    const row = '[data-setting="instantTips"]';
+    const state = () => p.ev(`(() => {
+      const el = document.querySelector('${row}');
+      return [el.getAttribute('aria-checked'), el.querySelector('b').textContent, el.querySelector('i').textContent].join('|');
+    })()`);
+    await p.waitForPanels();
+    await p.mouse('mouseMoved', ...await p.at(zoom));
+    await sleep(350);
+    expect(!!await p.rect('.tip'), 'no immediate tooltip on first visit').toBe(false);
+    await until(() => p.rect('.tip'), 'first tooltip after the delay', 2000);
+    await p.menu('Настройки');
+    await until(() => p.rect(row), 'tooltip switch');
+    expect(await state(), 'default description').toBe('false|Подсказки без задержки|Первая подсказка на панели появляется через секунду, остальные — сразу.');
+    await p.click(await p.at(row));
+    expect(await state(), 'instant description').toBe('true|Подсказки без задержки|Подсказки появляются сразу при наведении на кнопку.');
+    await p.reload();
+    await p.waitForPanels();
+    await p.mouse('mouseMoved', ...await p.at(zoom));
+    await until(() => p.rect('.tip'), 'instant tooltip after reload', 500);
+    await p.menu('Настройки');
+    await until(() => p.rect(row), 'tooltip switch after reload');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await until(async () => (await state()).startsWith('true|Instant tooltips|'), 'English settings');
+    expect(await state(), 'English when on').toBe('true|Instant tooltips|Tooltips appear as soon as you hover over a button.');
+    await p.click(await p.at(row));
+    await until(async () => (await state()) === 'false|Instant tooltips|The first tooltip on a panel appears after one second. The rest appear immediately.', 'English when off');
+  },
+
   async 'timer and swatches stay quiet while their toolbar controls keep hints'(p) {
     const timer = '.labs-rail button[aria-label="Общий таймер"]';
     const quiet = selector => p.ev(`(() => {

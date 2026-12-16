@@ -9,9 +9,9 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'calendar' | 'todoList' | 'formula' | 'mindLines' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'compWarn' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'calendar' | 'todoList' | 'formula' | 'mindLines' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
-export interface Lab { id: LabId; label: string; icon: string; hint: string }
+export interface Lab { id: LabId; label: string; icon: string; hint: string; hintOn?: string }
 
 /** In the order they're listed in the menu. `icon` is from the board's icon set. */
 export const LABS: Lab[] = [
@@ -67,7 +67,7 @@ export const LABS: Lab[] = [
   { id: 'extendedStylePaste', label: 'Перенос стилей между объектами', icon: 'copy', hint: 'Между картинками или между фигурами стиль можно копировать всегда. Включите эту настройку, чтобы переносить совместимые параметры оформления между разными типами объектов.' },
   { id: 'objects', label: 'Объекты', icon: 'package', hint: 'Кнопка на левой панели (зажмите — меню объектов); первый — таймлайн' },
   { id: 'textLink', label: 'Ссылка в тексте', icon: 'link', hint: 'Кнопка-цепочка на панели текста. Ссылку на части текста открывает клик, на всём элементе — Cmd+клик (Ctrl+клик)' },
-  { id: 'multi', label: 'Настройки для нескольких объектов', icon: 'group', hint: 'Потяните за общий угловой маркер, чтобы изменить размер нескольких объектов. Кнопка «Т» для оформления текста доступна и без этой настройки.' },
+  { id: 'multi', label: 'Групповое масштабирование', icon: 'group', hint: 'Потяните за общий угол выделения, чтобы изменить размер объектов пропорционально. Удерживайте Shift, чтобы менять ширину и высоту независимо. Кнопка «Т» доступна в обоих режимах.' },
   { id: 'clickThrough', label: 'Клик сквозь', icon: 'layers', hint: 'Медленный повторный клик по выбранному выбирает то, что под ним' },
   { id: 'zoomBox', label: 'Зум рамкой', icon: 'expand-l', hint: 'Держите Z и обведите рамкой: то, что в ней, на весь экран' },
   { id: 'groups', label: 'Группы', icon: 'group', hint: 'Выбрано несколько: кнопка на панели или Cmd+G объединяет их в группу, группы — в группу групп. Клик выбирает группу целиком, двойной клик — уровень внутрь. Выбранная группа: на панели число объектов и «Разгруппировать» (Cmd+Shift+G), по уровню за раз' },
@@ -75,7 +75,7 @@ export const LABS: Lab[] = [
   { id: 'nearGuides', label: 'Направляющие по соседним объектам', icon: 'align-left', hint: 'При перетаскивании объект выравнивается по соседям в пределах 200 пикселей на экране. Линии направляющих тянутся только до этих соседей. Удерживайте Shift для выравнивания по всем видимым объектам, а Cmd или Ctrl — для перемещения без направляющих. Если настройка выключена, направляющие появляются только с Shift.' },
   { id: 'textBox', label: 'Текст рамкой', icon: 'text', hint: 'Инструмент «Текст»: протяните рамку — текст переносится по её ширине; её размер меняется за края и уголок, не поместившееся торчит из неё. Клик, как раньше, ставит строку' },
   { id: 'sideTabs', label: 'Полукруги на рамке', icon: 'shape-cross', hint: 'У выбранного на середине сторон рамки шарик выглядывает из-за неё на четверть, с курсором рядом — целый. Клик — копия в эту сторону, даже если там что-то лежит; потяните — линия' },
-  { id: 'edgeControls', label: 'Контролы на гранях', icon: 'shape-cross', hint: 'При наведении на полукруг появляется плюс прямо на грани рамки. Нажмите, чтобы создать копию, или потяните, чтобы провести линию.' },
+  { id: 'edgeControls', label: 'Контролы на гранях', icon: 'shape-cross', hint: 'Выберите, что появится при наведении на полукруг. Если настройка включена, на грани появится плюс. Если выключена, за рамкой появится кружок. Нажмите, чтобы создать копию, или потяните, чтобы провести линию.' },
   { id: 'suggestCopy', label: 'Предпросмотр копии', icon: 'shape-cross', hint: 'При наведении на маркер сбоку рамки появляется полупрозрачная копия объекта. После пяти копирований этим способом предпросмотр выключается. Сообщение о выключении можно закрыть кнопкой «Понятно». При перезагрузке предпросмотр снова включается.' },
   { id: 'lineEnd', label: 'Линии со свободным концом', icon: 'path', hint: 'Если отпустить конец линии на пустом месте, он останется там. Позже его можно перетащить на объект.' },
   { id: 'lineTips', label: 'Наконечники линий', icon: 'path', hint: 'Выберите «Начало» или «Конец» и нажмите на значок наконечника. Нажмите ещё раз, чтобы убрать его. Под шестерёнкой можно изменить масштаб обоих наконечников.' },
@@ -90,7 +90,8 @@ export const LABS: Lab[] = [
   { id: 'tlDurations', label: 'Длительности на таймлайне', icon: 'timeline', hint: 'Задачи, свернутые фреймы и прямоугольники на таймлайне — отрезки времени: при смене шага остаются на своих днях от начала до конца (стикеры, иконки, текст и прочее — отметки: только свой день). Задача уже обычной — цветная полоска, название в ней с троеточием, совсем узкая — одна полоска' },
   { id: 'tlScale', label: 'Масштаб таймлайна', icon: 'timeline', hint: 'Правая сторона или уголок таймлайна с зажатой Cmd: шаг меняется плавно, пока тянете (от 0,5x до 8x, ровные 1x, 2x, 4x и 6x чуть притягивают), дни шире или уже, их столько же, всё на нём едет со своими днями' },
   { id: 'headerMore', label: 'Меню у заголовков таймлайна и канбана', icon: 'more', hint: 'Троеточие рядом с заголовком выделяет таймлайн или канбан и открывает его панель. Пока курсор находится вне панели, она полупрозрачна.' },
-  { id: 'instantTips', label: 'Показывать подсказки сразу', icon: 'clock-l', hint: 'По умолчанию первые три посещения подсказки появляются сразу, затем — через секунду. Если изменить настройку вручную, выбор сохранится.' },
+  { id: 'instantTips', label: 'Подсказки без задержки', icon: 'clock-l',
+    hint: 'Первая подсказка на панели появляется через секунду, остальные — сразу.', hintOn: 'Подсказки появляются сразу при наведении на кнопку.' },
   { id: 'stillPops', label: 'Панели без сдвига', icon: 'layers', hint: 'Панели появляются плавно на месте. Выпадающие меню появляются без сдвига при любом положении переключателя.' },
   { id: 'quietPanel', label: 'Тихая панель', icon: 'layers', hint: 'Панель выделенного появляется полупрозрачной; стоит навести на неё — она вся, пока не выберете другое' },
   { id: 'stickyPad', label: 'Стопка стикеров', icon: 'collection', hint: 'Зажмите кнопку стикера на левой панели — «Стопка стикеров». Потяните из середины стопки — оторвётся новый стикер её цвета и сразу откроется для текста; за край стопка двигается, клик выделяет её (цвет на панели)' },
@@ -107,7 +108,6 @@ export const LABS: Lab[] = [
   { id: 'rootPlus', label: 'Плюсы центральной темы всегда', icon: 'branch', hint: 'Пока у центральной темы майнд-карты нет веток, её кнопки «+» видны всегда, на каждой стороне, куда включены ветки, — без выделения и наведения. Когда появится первая ветка, «+» показываются по клику, как у остальных' },
   { id: 'mindDblEdit', label: 'Текст майнд-карты двойным кликом', icon: 'branch', hint: 'Клик по элементу майнд-карты только выделяет его и показывает кнопки «+»; текст редактируется двойным кликом. При наведении кнопки «+» не появляются' },
   { id: 'mindOutline', label: 'Оформление майнд-карты', icon: 'branch', hint: 'Обводку узла можно задать в палитре. Цветные элементы включаются в конфигурации центральной темы.' },
-  { id: 'compWarn', label: 'Предупреждать об изменении главного компонента', icon: 'component', hint: 'При изменении главного компонента вне режима редактирования появляется предупреждение. Изменение сразу применяется к его экземплярам. Чтобы скрыть предупреждение, выберите «Больше не выводить».' },
   { id: 'itemLinks', label: 'Ссылка на объект', icon: 'link', hint: 'В меню объекта по правому клику — «Ссылка на объект»: ссылка копируется. Вставьте её в текст стикера: клик по ней показывает этот объект на доске и выделяет его' },
   { id: 'tlGrow', label: 'Таймлайн растёт', icon: 'timeline', hint: 'Копия того, что на таймлайне (шарик, Alt и стрелка, «Дублировать»), вылетевшая за его край, остаётся на нём: таймлайн раздвигается под неё с небольшим отступом, как канбан' },
   { id: 'piles', label: 'Кучки', icon: 'layers', hint: 'Фрейм, канбан или таймлайн со всем, что в нём, и титулом — одно целое: рисуются подряд (чужое либо над всей кучкой, либо под), «На слой выше/ниже» двигает всю кучку, скрываются, выравниваются, удаляются, копируются и приближаются (клавиша 2) целиком' },
@@ -141,32 +141,21 @@ export const BUILT_IN_LABS: readonly LabId[] = [
 const builtIn = new Set<LabId>(BUILT_IN_LABS);
 
 /** Retired experiments: hidden from settings and restored to off after a reload. */
-export const REMOVED_OFF_LABS: readonly LabId[] = ['quietPanel'];
+export const REMOVED_OFF_LABS: readonly LabId[] = ['quietPanel', 'headerMore'];
 const removedOff = new Set<LabId>(REMOVED_OFF_LABS);
 export const SETTINGS_LABS: Lab[] = LABS.filter((lab) => !builtIn.has(lab.id) && !removedOff.has(lab.id));
 
-// One visit per browser tab, including the home page. Reloads and board changes share it.
-function introductoryTips(): boolean {
-  const key = 'planx-tooltip-visits';
-  try {
-    const visit = sessionStorage.getItem(key);
-    if (visit !== null) return Number(visit) <= 3;
-    const next = Math.min(4, (Number(readText(key)) || 0) + 1);
-    sessionStorage.setItem(key, String(next));
-    writeText(key, String(next));
-    return next <= 3;
-  } catch { return true; }
-}
-const earlyTips = introductoryTips();
-const TIP_OVERRIDE = 'planx-tooltip-immediate';
 const KEY = 'planx-labs';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
-const START_OFF: LabId[] = ['extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd'];
+const START_OFF: LabId[] = ['instantTips', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd'];
 if (!offlineApp) START_OFF.push('stylusOnly');
-export const defaultLabOn = (id: LabId): boolean => id === 'instantTips' ? earlyTips : !START_OFF.includes(id) && !removedOff.has(id);
+export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';
 const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
+// Earlier versions stored a manual choice separately from the first three visits.
+const legacyTips = 'planx-tooltip-immediate';
+if (readJSON<boolean>(legacyTips) === true) onFirst.add('instantTips');
 /** What's switched off; anything not listed is on, so a new feature shows up switched on (but START_OFF). */
 const savedOff = readJSON<LabId[]>(KEY) ?? [];
 // Reset the per-visit copy suggestion before an active preset restores its saved value.
@@ -174,9 +163,7 @@ const keptOff = savedOff.filter((id) => id !== 'suggestCopy' && !builtIn.has(id)
 const normalizedOff = [...new Set<LabId>([...keptOff, ...REMOVED_OFF_LABS])];
 if (JSON.stringify(normalizedOff) !== JSON.stringify(savedOff)) writeJSON(KEY, normalizedOff);
 const off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
-// The ordinary off list also contains automatic defaults saved alongside unrelated switches.
-if (readJSON<boolean>(TIP_OVERRIDE) ?? earlyTips) off.delete('instantTips');
-else off.add('instantTips');
+
 let snapshot: Record<LabId, boolean> = makeSnapshot();
 const listeners = new Set<() => void>();
 
@@ -189,15 +176,13 @@ export function labOn(id: LabId): boolean {
 }
 
 export function setLab(id: LabId, on: boolean): void {
-  setLabs([[id, on]], undefined, true);
+  setLabs([[id, on]]);
 }
 
 /** Restore a group in one write and one notification, including switches that start off. */
-export function setLabs(values: [LabId, boolean][], options?: ChangeOptions, manual = false): void {
+export function setLabs(values: [LabId, boolean][], options?: ChangeOptions): void {
   if (!values.length) return;
   for (const [id, on] of values) {
-    // Restoring a built-in preset on startup must not freeze the first three visits.
-    if (id === 'instantTips') writeText(TIP_OVERRIDE, manual || on !== earlyTips ? String(on) : null);
     if (on) off.delete(id); else off.add(id);
     if (START_OFF.includes(id)) {
       if (on) onFirst.add(id); else onFirst.delete(id);
@@ -205,6 +190,7 @@ export function setLabs(values: [LabId, boolean][], options?: ChangeOptions, man
   }
   writeJSON(KEY, [...off]);
   writeJSON(ON_KEY, [...onFirst]);
+  if (values.some(([id]) => id === 'instantTips')) writeText(legacyTips, null);
   snapshot = makeSnapshot();
   listeners.forEach((fn) => fn());
   if (values.some(([id]) => SETTINGS_LABS.some(l => l.id === id))) notePanelChange(options);

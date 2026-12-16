@@ -1005,8 +1005,11 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       if (it) {
         const d = (it.type === 'polygon' && specialShapeSize(it.shape)) || DEFAULTS[it.type], side = ['rect', 'ellipse', 'polygon'].includes(it.type) && shapeStyle().square ? Math.max(d.w, d.h) : 0;
         const dw = side || d.w, dh = side || d.h;
-        if (it.w < 10 && it.h < 10) board.update(it.id, { w: dw, h: dh, x: Math.round(g.origin.x - dw / 2), y: Math.round(g.origin.y - dh / 2) });
-        else board.update(it.id, { w: Math.max(it.w, 30), h: Math.max(it.h, 30) });
+        if (it.w < 10 && it.h < 10) {
+          const origin = it.type === 'rect' ? ed.rectPlacementOrigin(g.origin)
+            : { x: Math.round(g.origin.x - dw / 2), y: Math.round(g.origin.y - dh / 2) };
+          board.update(it.id, { w: dw, h: dh, ...origin });
+        } else board.update(it.id, { w: Math.max(it.w, 30), h: Math.max(it.h, 30) });
         const created = board.get(it.id);
         if (created?.type === 'frame' && overlapsFrame(created, ed.shown())) {
           board.remove([it.id]);

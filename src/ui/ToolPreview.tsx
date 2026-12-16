@@ -7,8 +7,12 @@ import type { Item, Link } from '../model/types';
 /** Use the same board renderer for a dragged button and a tool selected by clicking.
  * Limit the backing bitmap for high zoom without shrinking the displayed footprint. */
 export function paintToolPreview(canvas: HTMLCanvasElement, editor: Editor, tool: Tool, z: number) {
-  const item = editor.placementItem(tool, { x: 0, y: 0 });
-  paintPreview(canvas, z, item, item.calendar ? [item, ...calendarStickers(item)] : [item], [], 0, 0);
+  const item = editor.placementItem(tool, { x: 0, y: 0 }, z);
+  // Keep the drawing centred in the bitmap and move the bitmap so the far edges aren't clipped.
+  const cx = tool === 'rect' ? item.x + item.w / 2 : 0;
+  const cy = tool === 'rect' ? item.y + item.h / 2 : 0;
+  canvas.style.transform = tool === 'rect' ? `translate(${cx * z}px, ${cy * z}px)` : '';
+  paintPreview(canvas, z, item, item.calendar ? [item, ...calendarStickers(item)] : [item], [], cx, cy);
 }
 
 export function paintObjectPreview(canvas: HTMLCanvasElement, z: number, { frame, parts, links }: NonNullable<Item['objectLayout']>) {

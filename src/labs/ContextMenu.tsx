@@ -16,8 +16,9 @@ import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { boxOf, hugsContents, instanceBounds, linkShape, center, hitItem, cornerCount, changeCornerCount, MAX_CORNERS, starRound } from '../canvas/geometry';
 import { linkInTextAt } from '../canvas/renderer';
-import { alignOf, isOrdinaryFrame, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
-import { naturalTextSize, fitHeight, DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
+import { alignOf, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
+import { naturalTextSize, fitHeight, DEFAULT_FONT, FONTS } from '../canvas/text';
+import { FontSizeDrop } from '../ui/FormatDrop';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill, mindRoot, mindWays } from '../model/mind';
 import { swatchStyle } from '../ui/ColorChoices';
@@ -623,6 +624,20 @@ function CalendarParams({ editor, it, set }: { editor: Editor; it: Item; set: (p
 /** Each item's parameters, one after another under its name, a line between. */
 function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
   const [, redraw] = useState(0);
+  // The list expands a card into editable parts, but the selection belongs to the whole card.
+  useLayoutEffect(() => {
+    const ids = editor.selectedItems().filter(it =>
+      (it.type === 'image' && !it.doodle) || isShape(it) || isOrdinaryFrame(it)
+      || it.type === 'sticky' || it.type === 'text' || editor.cardParts(it)
+    ).map(it => it.id);
+    if (!ids.length) return;
+    ids.forEach(id => editor.paramsPreview.add(id));
+    editor.requestRender();
+    return () => {
+      ids.forEach(id => editor.paramsPreview.delete(id));
+      editor.requestRender();
+    };
+  }, [editor, editor.selection]);
   return (
     <div className="params-list">
       {items.map((it, i) => {
@@ -716,17 +731,11 @@ function restyle(it: Item, patch: Partial<Item>): Partial<Item> {
   return { ...patch, ...(h && { h }), ...(h && it.host && !it.ovr?.includes('h') && { ovr: [...(it.ovr ?? []), 'h'] }) };
 }
 
-/** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
-export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, mixedOpacity, onColor, onOpacity }: {
-  editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
-  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
-}) {
+/** Float a picker outside the scrollable panel, above the button if it won't fit below. */
+function useFloatingPicker() {
   const [picking, setPicking] = useState(false);
   useEscape(picking, () => setPicking(false));
-  const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
-  // Any colour floats under its circle (over it when there's no room below), past the popup's edges
-  // if it must; a press elsewhere or the popup scrolled puts it away.
-  const swatch = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ x: number; y: number; above: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!picking) { setSpot(null); return; }
@@ -736,16 +745,40 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
       picker.popover = 'manual';
       picker.showPopover();
     }
-    const b = swatch.current!.getBoundingClientRect(), f = picker.getBoundingClientRect(), gap = 8;
+    const b = anchor.current!.getBoundingClientRect(), f = picker.getBoundingClientRect(), gap = 8;
     const x = Math.max(gap, Math.min(innerWidth - f.width - gap, b.left + b.width / 2 - f.width / 2));
     const above = b.bottom + gap + f.height > innerHeight - gap && b.top - gap - f.height >= gap;
     const y = above ? b.top - gap - f.height : b.bottom + gap;
     setSpot({ x: Math.round(x), y: Math.round(Math.max(gap, Math.min(innerHeight - gap - f.height, y))), above });
-    const away = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !swatch.current?.contains(t)) setPicking(false); };
+    const away = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !anchor.current?.contains(t)) setPicking(false); };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('scroll', away, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('scroll', away, true); };
   }, [picking]);
+  return { picking, setPicking, anchor, box, spot };
+}
+
+function ParamsFontSize({ size, onChange }: { size: number; onChange: (size: number) => void }) {
+  const { picking, setPicking, anchor, box, spot } = useFloatingPicker();
+  return (
+    <FontSizeDrop open={picking} value={size} floating={{ box, spot }} onPick={fs => {
+      onChange(fs);
+      setPicking(false);
+      anchor.current?.focus({ preventScroll: true });
+    }}>
+      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${size}`}
+        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{size}</button>
+    </FontSizeDrop>
+  );
+}
+
+/** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
+export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, mixedOpacity, onColor, onOpacity }: {
+  editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
+  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
+}) {
+  const { picking, setPicking, anchor: swatch, box, spot } = useFloatingPicker();
+  const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
   return (
     <div className="params-group">
       <div className="params-label">{label}</div>
@@ -995,15 +1028,6 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
   const rounding = it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
   const shadow = labOn('shapeShadow') && supportsShadow(it);
   const image = it.type === 'image' && !it.doodle;
-  useLayoutEffect(() => {
-    if (!image) return;
-    editor.imageParams.add(it.id);
-    editor.requestRender();
-    return () => {
-      editor.imageParams.delete(it.id);
-      editor.requestRender();
-    };
-  }, [editor, image, it.id]);
   const countLabel = it.shape === 'star' ? 'Количество лучей' : 'Количество углов';
   const cardShape = it.host && editor.cardParts(editor.board.get(it.host))?.shape.id === it.id;
   const fills = it.todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES) : it.type === 'sticky' ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : it.type === 'mind' ? Object.fromEntries(MIND_FILLS) : FILLS;
@@ -1099,10 +1123,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
             <span className="select-field"><select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
             </select></span>
-            <span className="select-field"><select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
-              {!FONT_SIZES.includes(fs) && <option hidden disabled value={fs}>{fs}</option>}
-              {FONT_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select></span>
+            <ParamsFontSize size={fs} onChange={fs => text({ fs })} />
           </div>
           <div className="params-text">
             {toggle('bold', 'Жирный', bold, { fw: bold ? 500 : 700 })}

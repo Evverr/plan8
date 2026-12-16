@@ -26,6 +26,6 @@ describe('built-in line dragging', () => {
 
     expect(labs.SETTINGS_LABS.some((lab) => lab.id === 'lineTool')).toBe(false);
     expect(labs.labOn('lineTool')).toBe(true);
-    expect(JSON.parse(localStorage.getItem('planx-labs')!)).toEqual(['multi', 'quietPanel']);
+    expect(JSON.parse(localStorage.getItem('planx-labs')!)).toEqual(['multi', 'quietPanel', 'headerMore']);
   });
 });

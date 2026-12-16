@@ -591,6 +591,29 @@ export const checks = {
     await check(false);
   },
 
+  async 'board settings fade out without resetting the scroll position'(p) {
+    for (const action of ['close', 'escape', 'outside']) {
+      await p.menu('Настройки');
+      const result = await p.ev(`(() => {
+        const dialog = document.querySelector('.modal.settings');
+        const layer = dialog.parentElement, body = dialog.querySelector('.modal-body');
+        body.scrollTop = 240;
+        const before = body.scrollTop;
+        if ('${action}' === 'close') dialog.querySelector('.modal-head button').click();
+        else if ('${action}' === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
+        else layer.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+        const fade = layer.getAnimations()[0];
+        if (!fade) return false;
+        fade.currentTime = fade.effect.getTiming().duration / 2;
+        const opacity = Number(getComputedStyle(layer).opacity);
+        return layer.inert && before > 0 && body.scrollTop === before && opacity > 0 && opacity < 1;
+      })()`);
+      expect(result, action + ' fades the scrolled dialog').toBe(true);
+      await sleep(250);
+      expect(await p.rect('.modal-dim'), 'dialog and backdrop removed').toBe(null);
+    }
+  },
+
   async 'a saved preset restores settings switches and keeps its check clear of delete'(p) {
     const open = async () => { await p.menu('Настройки'); await sleep(250); };
     const switches = () => p.ev(`[...document.querySelectorAll('.settings-row')].map(b => b.getAttribute('aria-checked')).join()`);

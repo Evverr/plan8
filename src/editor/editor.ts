@@ -84,8 +84,6 @@ const CLIP_KEY = 'planx-clipboard';
 const stickyWriter = () => readJSON<{ name?: string }>('planx-me')?.name?.trim() || undefined;
 /** Whether "the instance differs from its component" isn't to be said any more. */
 const DIFFERS_KEY = 'planx-no-differs-note';
-/** «Правка главного компонента»: its note not to be shown again (see warnComponent). */
-const MAIN_COMP_KEY = 'planx-no-main-comp-note';
 
 /** What the editor needs from the collaboration layer. Optional, so the editor also runs alone. */
 export interface Presence {
@@ -232,7 +230,7 @@ export class Editor {
   related: { links: Set<string>; items: Set<string> } | null = null;
   /** Preview while the popup is open. Keep the result after an edit until the next selection. */
   linkParamsOpen = false;
-  readonly imageParams = new Set<string>();
+  readonly paramsPreview = new Set<string>();
   private styledLinks: Set<string> | null = null;
   get linksAsThey(): boolean {
     return this.linkParamsOpen || this.styledLinks === this.selection;
@@ -322,7 +320,13 @@ export class Editor {
     return this.placementItem(this.tool, this.toWorld(this.pointerAt.x, this.pointerAt.y));
   }
 
-  placementItem(t: Tool, at: Point): Item {
+  /** Keep the pointer eight screen pixels inside a ready-sized rectangle at any zoom. */
+  rectPlacementOrigin(at: Point, zoom = this.cam.z): Point {
+    const inset = 8 / zoom;
+    return { x: at.x - inset, y: at.y - inset };
+  }
+
+  placementItem(t: Tool, at: Point, zoom = this.cam.z): Item {
     const make = (type: ItemType, data: Partial<Item> = {}) => {
       const it = this.itemDraft(type, 0, 0, data, true);
       it.x = Math.round(at.x - it.w / 2);
@@ -373,6 +377,7 @@ export class Editor {
       it.x = Math.round(at.x - it.w / 2);
       it.y = Math.round(at.y - it.h / 2);
     }
+    if (t === 'rect') Object.assign(it, this.rectPlacementOrigin(at, zoom));
     return it;
   }
   hotLock?: string;
@@ -707,8 +712,6 @@ export class Editor {
       if (tr.origin === LOCAL || tr.origin === this.board.undoManager) queueMicrotask(() => tidyTies(this.board));
       // A table put in a document's text where its room there is («Таблица в документе», src/labs), not while something's dragged.
       if ((tr.origin === LOCAL || tr.origin === this.board.undoManager) && !this.gesture) queueMicrotask(() => tidyDocObjects(this.board));
-      // A main component changed here as it is, not brought out to be changed: said so once («Правка главного компонента», src/labs).
-      if (tr.origin === LOCAL) queueMicrotask(() => this.warnComponent());
     };
     doc.on('afterTransaction', tidy);
     offs.push(() => doc.off('afterTransaction', tidy));
@@ -829,37 +832,6 @@ export class Editor {
       if (picked.some(id => held.has(id))) match = { component: c, held };
     }
     return match?.component;
-  }
-
-  /** «Правка главного компонента» (src/labs): a component picked (or something in it) on the board as it is,
-   *  not brought out to be changed in an instance's place, with instances of it: how it and all it holds
-   *  looked when picked (where they are against it, not on the board: moved, it's the same), to tell when
-   *  it's changed. */
-  private compSeen: { id: string; sig: string; said: boolean } | null = null;
-  private mainComponent(): Item | undefined {
-    if (!labOn('compWarn')) return undefined;
-    const c = this.pickedComponent(this.board.list().filter((i) => i.comp && !i.stowed));
-    return c && !c.standsIn && this.board.list().some((i) => i.inst === c.id) ? c : undefined;
-  }
-  private compSig(c: Item): string {
-    return JSON.stringify([...this.carried([c]).keys()].sort().map((id) => { const it = this.board.get(id); return it && { ...it, x: it.x - c.x, y: it.y - c.y, z: undefined }; }));
-  }
-  /** Picked: how it looks now. */
-  private noteComponent(): void {
-    const c = this.mainComponent();
-    this.compSeen = c ? { id: c.id, sig: this.compSig(c), said: false } : null;
-  }
-  /** Changed here, the first time since it was picked: said that all its instances change with it (as if it
-   *  were changed brought out in an instance's place). */
-  private warnComponent(): void {
-    const seen = this.compSeen, c = seen && !seen.said && !this.gesture ? this.mainComponent() : undefined;
-    if (!seen || !c || c.id !== seen.id || this.compSig(c) === seen.sig || readJSON<boolean>(MAIN_COMP_KEY)) return;
-    seen.said = true;
-    const n = this.board.list().filter((i) => i.inst === c.id).length;
-    window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-      text: `Это главный компонент: изменения затронут все его экземпляры (${n}).`, action: 'Понятно', only: true,
-      check: 'Больше не выводить это предупреждение', ok: (_: string, never: boolean) => { if (never) writeJSON(MAIN_COMP_KEY, true); },
-    } }));
   }
 
   /** A click off the component being changed here: done with it, as by its tick; what the click picked stays picked. */
@@ -1294,7 +1266,7 @@ export class Editor {
       placement: this.placementPreview(),
       ghostTab: this.tool === 'smart' || this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
-      imageParams: this.imageParams,
+      paramsPreview: this.paramsPreview,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
       linkTool: labOn('linkTool') && !dotsMode,
       // (Nothing under the pointer: those of the picked lines, kept till something else is picked.)
@@ -1629,8 +1601,6 @@ export class Editor {
       this.mindSpread = null;
       if (labOn('mindSpread') && this.board.get(spread.node)?.parent) this.glide(spreadCousins(spread.node, this.board.list(), labOn('mindOut')));
     }
-    // («Правка главного компонента»: a main component picked anew, how it looks now, see warnComponent.)
-    if (!was1 || this.compSeen?.id !== this.mainComponent()?.id) this.noteComponent();
     if (this.cells.length && (this.selection.size !== 1 || !this.selection.has(was[0]))) { this.cells = []; this.cellAnchor = null; }
     this.presence?.setSelection([...this.selection]);
     // An open task picked no more (a click elsewhere, Esc) closes, unless it's to stay open.
@@ -1981,7 +1951,7 @@ export class Editor {
     }
   }
 
-  /** Makes what a tool makes, at its usual size, centred on a screen point (a tool dragged off the
+  /** Makes what a tool makes, at its usual size, at a screen point (a tool dragged off the
    *  rail onto the board). Text, tasks and frames open for typing, as when made with the tool. */
   dropItem(tool: Tool, at: Point): void {
     if (tool === 'timeline') { this.addTimeline(this.toWorld(at.x, at.y)); return; }
@@ -2003,6 +1973,7 @@ export class Editor {
       d.w = d.h = Math.max(d.w, d.h);
       Object.assign(extra, { w: d.w, h: d.h });
     }
+    if (tool === 'rect') Object.assign(extra, this.rectPlacementOrigin(c));
     const it = this.newItem(type, c.x - d.w / 2, c.y - d.h / 2, extra);
     if (type === 'frame' && overlapsFrame(it, this.shown())) return;
     if (type === 'text') it.h = itemTextHeight(it);
