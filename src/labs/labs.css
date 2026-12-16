@@ -261,7 +261,7 @@
 .params-btn { width: var(--e30, 30px); height: var(--e30, 30px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: none; cursor: pointer; color: var(--ink); }
 .params-btn:hover { background: var(--fmt-hover); }
 .params-btn.on { background: var(--fmt-on); color: var(--fmt-on-ink); }
-.params-btn .pi { width: 24px; height: 24px; }
+.params-btn .pi { width: var(--e24); height: var(--e24); }
 .calendar-year { display: flex; align-items: center; justify-content: center; gap: var(--s16); margin-bottom: var(--s8); }
 .calendar-year .params-btn:last-child { transform: rotate(180deg); }
 .calendar-year .params-btn .pi { width: var(--s16); height: var(--s16); }
@@ -292,7 +292,7 @@
 /* The labels span the five markers only. The gear occupies its own column. */
 .tip-sides { grid-column: 1 / 6; display: flex; align-items: center; justify-content: space-between; gap: var(--s4); }
 .tip-sides .tip-reset { display: grid; place-items: center; align-self: stretch; min-width: 0; }
-.tip-preview { width: 36px; max-width: 100%; height: 12px; opacity: .55; transition: opacity .15s; pointer-events: none; }
+.tip-preview { width: calc(36px * var(--k)); max-width: 100%; height: var(--s12); opacity: .55; transition: opacity .15s; pointer-events: none; }
 .tip-reset:is(:hover, :focus-visible) .tip-preview { opacity: .82; }
 .tip-sides button { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .tip-sides button[aria-pressed="true"] { color: var(--ink); }
@@ -569,7 +569,7 @@ canvas.placing-comment { cursor: none !important; }
 :root[data-glass] .panel-shell { background-color: color-mix(in srgb, var(--panel-bg) 89%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The text panel's colour and highlight menus: a row of colours and opacity as in «Параметры». */
-.tf-menu.params-menu { display: block; width: round(calc(376px * var(--k)), 2px); padding: var(--s12) var(--s16); box-sizing: border-box; }
+.tf-menu.params-menu { display: block; width: round(calc(376px * var(--k)), 2px); padding: var(--s12) var(--s16) calc(var(--s12) + 6px); box-sizing: border-box; }
 .tf-menu.params-menu .params-group { padding: 0; }
 
 /* "Код": the block's language on its panel, the list rising over the panel as its other popups do

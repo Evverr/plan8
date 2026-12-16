@@ -65,7 +65,6 @@ import { readJSON, writeText } from './storage';
 import { nameOf, readShelf, updateEntry } from './shelf/boards';
 import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
-import { requestFullReset } from './shelf/fullReset';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
 import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
 import { panelPresets } from './ui/panels/presets';
@@ -751,17 +750,7 @@ export function App({ boardId }: { boardId: string }) {
                   if (panelPresets.updateCurrent()) setToast('Пресет обновлён');
                   setMenuOpen(false);
                 }}
-                onDeletePreset={deletePanelPreset}
-                onFullReset={(anchor) => {
-                  setMenuOpen(false);
-                  window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-                    anchor, messageLayout: true,
-                    text: 'Все файлы и папки будут удалены, а настройки вернутся к исходным значениям. Восстановить данные будет невозможно.',
-                    action: 'Удалить все',
-                    danger: true,
-                    ok: requestFullReset,
-                  } }));
-                }} />}
+                onDeletePreset={deletePanelPreset} />}
             </div>
           ),
           sep3: <div className="sep" />,

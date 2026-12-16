@@ -2,13 +2,13 @@
  *  Figma mockup (Mol / Bar). Each setting applies to the item's whole text. */
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
-import { swatchStyle } from './ColorChoices';
+import { swatchStyle, textSwatch } from './ColorChoices';
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import { Drop, FontSizeDrop } from './FormatDrop';
 import { interfaceText } from '../i18n/english';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
 import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
@@ -23,7 +23,7 @@ import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
 import { openUrl } from '../labs/itemLink';
-import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
+import { headingAt, paraAt, remapLinks, runColor, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -232,10 +232,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
   const mixedColor = rich?.mixedColor || mixed?.has('tc');
   const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
-  const textColor = mixedColor ? 'transparent' : hex(ink, TEXT_COLORS) || 'var(--fmt-ink)';
-  const colorKey = mixedColor ? undefined : ink === 'ink' || ink === 'black' ? 'graphite' : ink === 'white' ? '#FFFFFF' : ink;
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
   const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
+  const textColor = textSwatch(mixedColor ? null : picked ? runColor(runsOf(picked), picked.s, picked.e, ink) : ink);
   type TextToggle = 'b' | 'i' | 'u' | 'x';
   const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
     : !!picked && runsHave(runsOf(picked), picked.s, picked.e, key, value));
@@ -344,9 +343,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         // The text's colour and its highlight: the same row of colours and opacity as in «Параметры».
         color: <span className="sort-wrap"><Drop open={menu === 'color'} params menu={
           <ColorRow editor={editor} label="Цвет текста" colors={Object.fromEntries(STRONG_SWATCHES)}
-            current={colorKey} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
+            current={textColor.key ?? undefined} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
             onColor={(c) => stylePart('c', c) || set({ tc: c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
-          <Btn icon="color" label="Цвет текста" swatch={textColor} on={menu === 'color'} onClick={() => toggle('color')} />
+          <Btn icon="color" label="Цвет текста" swatch={textColor.color} on={menu === 'color'} onClick={() => toggle('color')} />
         </Drop></span>,
         mark: <span className="sort-wrap"><Drop open={menu === 'mark'} params menu={
           <ColorRow editor={editor} label="Выделение цветом" colors={MARK_COLORS} none current={mixed?.has('mk') ? undefined : item.mk ?? 'none'} opacity={item.mo ?? 0.45} mixedOpacity={mixed?.has('mo')}

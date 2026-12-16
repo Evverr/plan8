@@ -653,7 +653,10 @@ export const checks = {
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(25);
+    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(27);
+    for (const id of ['mindLineStyle', 'textOverview']) {
+      expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
+    }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
       ['discussion', 'todoList', 'calendar', 'csvImport', 'docLinks', 'taskFull'].every(id => labOn(id)))`), 'previously disabled built-ins restored').toBe(true);
     expect(await p.ev(`document.querySelector('[data-setting="mindOut"]').getAttribute('aria-checked')`), 'saved mind map preference preserved').toBe('false');
@@ -663,7 +666,7 @@ export const checks = {
     expect(await p.ev(`document.querySelector('${laser}').getAttribute('aria-checked')`), 'laser switched on').toBe('true');
     expect(!!(await p.rect('.labs-rail button[aria-label^="Лазерная указка"]')), 'laser button appears').toBeTruthy();
     await p.escape();
-    expect(await p.ev(`!!document.querySelector('.modal')`), 'Esc closes it').toBe(false);
+    await until(() => p.ev("!document.querySelector('.modal')"), 'Esc closes settings after the fade', 600);
     await p.reload();
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the built-in timer stays on after a reload').toBeTruthy();
     expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'built-in discussion stays on after reload').toBeTruthy();
@@ -1652,6 +1655,14 @@ export const checks = {
     await sleep(150);
     await p.click(await p.at('.params-colors button[aria-label="Цвет текста: red"]'));
     await sleep(150);
+    const bar = () => p.ev(`getComputedStyle(document.querySelector('.tfmt [aria-label="Цвет текста"] .font-swatch')).backgroundColor`);
+    expect(await bar(), 'selected word colour').toBe('rgb(224, 87, 46)');
+    await pick(1, 2, 2);
+    await p.click(await p.at('.tfmt button[aria-label="Цвет текста"]'));
+    await sleep(150);
+    await p.click(await p.at('.params-colors button[aria-label="Цвет текста: purple"]'));
+    await sleep(150);
+    expect(await bar(), 'typing colour before inserting a character').toBe('rgb(126, 92, 249)');
     // The first paragraph a heading 2 instead of 1, then done with it.
     await pick(0, 2, 2);
     await p.click(await p.at('.tfmt button[aria-label^="Стиль"]'));

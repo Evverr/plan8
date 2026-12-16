@@ -21,6 +21,7 @@ import { paintedBox, paintShadow } from '../labs/shapeShadow';
 import { mdCell } from '../labs/mdInline';
 import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from '../labs/sideTabs';
 import { zoomFade } from '../labs/zoomFade';
+import { drawTextOverview } from '../labs/textOverview';
 import { gripsOn } from '../labs/tableMove';
 import { gridStep } from './gridStep';
 import { gridDotsOpacity, gridKind } from '../labs/boardGrid';
@@ -422,18 +423,14 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   const text = withList(it.text ?? '', it.ls);
   if (!text) return;
   const size = it.fs ?? 16;
-  if (size * s.cam.z < 2.5) return; // too small to read; skip the work
+  const overview = s.live && labOn('textOverview');
+  if (!overview && size * s.cam.z < 2.5) return;
   const st = fontOf(it), align = alignOf(it);
   const w = it.w - pad - padR, h = shrink ? it.h - padY - padB : Infinity;
   const l = cachedLayout(ctx, `${it.type}|${w}|${h}|${size}|${st.weight}|${st.family}|${st.italic}|${text}`, text, w, h, size, st);
   const f = font(l.size, st.weight, st.family, st.italic);
   ensureFont(f);
   ctx.font = f;
-  // Each line sits in its line box as the browser sets it, so text typed over it in the overlay
-  // lands on the same pixels: the font's ascent and descent centred in the line, on its baseline.
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = align;
-  const fm = ctx.measureText('Hg'), ascent = fm.fontBoundingBoxAscent, descent = fm.fontBoundingBoxDescent;
   // Its own text colour; with none, white on a dark fill, else the usual.
   const tc = it.tc && (it.tc.startsWith('#') ? it.tc : TEXT_COLORS[it.tc]);
   const ink = tc ? shade(tc, s.theme.tones.text) : autoInk(it, s.get, s.theme.stickyInk) ?? color;
@@ -442,6 +439,15 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   const total = l.lines.length * l.lineHeight;
   const x = align === 'center' ? it.x + pad + w / 2 : align === 'right' ? it.x + it.w - padR : it.x + pad;
   let y = !shrink || it.va === 'top' ? it.y + padY : it.va === 'bottom' ? it.y + it.h - padB - total : it.y + padY + (it.h - padY - padB - total) / 2;
+  if (overview && l.size * s.cam.z < 2.5) {
+    drawTextOverview(ctx, l, x, y, w, align, ink, it.to ?? 1, s.cam.z);
+    return;
+  }
+  // Each line sits in its line box as the browser sets it, so text typed over it in the overlay
+  // lands on the same pixels: the font's ascent and descent centred in the line, on its baseline.
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = align;
+  const fm = ctx.measureText('Hg'), ascent = fm.fontBoundingBoxAscent, descent = fm.fontBoundingBoxDescent;
   // Links on parts of it (see model/textLinks.ts): those parts blue; each line found in the text as
   // drawn, to know which characters it holds.
   const links = it.links?.length ? drawnLinks(it.text ?? '', it.ls, it.links) : null;

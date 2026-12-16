@@ -15,6 +15,7 @@ import { HomeHeader } from './HomeHeader';
 import { PanelIcon } from '../ui/PanelIcon';
 import { ShelfSort } from './ShelfSort';
 import { HomePageView, PAGE_TITLES, type HomePage } from './Navigation';
+import { requestFullReset } from './fullReset';
 import arrowIcon from './assets/arrow-right.svg';
 import folderMoreIcon from './assets/folder-more.svg';
 import {
@@ -36,6 +37,7 @@ import './shelf.css';
 type Thing = { kind: 'board'; id: string } | { kind: 'folder'; id: string };
 
 type Dialog =
+  | { kind: 'full-reset' }
   | { kind: 'new-board' }
   | { kind: 'folder'; folder?: FolderEntry }
   | { kind: 'rename'; board: BoardEntry }
@@ -524,7 +526,8 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>Отпустите, чтобы открыть доску</span></div>}
       <HomeHeader query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
-      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu} />
+      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu}
+        onFullReset={() => setDialog({ kind: 'full-reset' })} />
         : wish ? <main className="shelf-main"><h1 className="home-page-title">Фидбек</h1><WishlistPage /></main>
         : <main className="shelf-main" aria-label="Мои доски">
           {searching ? <>
@@ -595,6 +598,16 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       {dialog?.kind === 'move' && <MoveDialog what={dialog.what} folders={folders}
         from={dialog.what.kind === 'board' ? where(all.find((b) => b.id === dialog.what.id)!) : parentOf(folders.find((f) => f.id === dialog.what.id)!)}
         onClose={() => setDialog(null)} onMove={(to) => { move(dialog.what, to); setDialog(null); }} />}
+      {dialog?.kind === 'full-reset' && (
+        <Modal label="Полный сброс" onClose={() => setDialog(null)}>
+          <h3>Полный сброс</h3>
+          <p>{popupText('Все файлы и папки будут удалены, а настройки вернутся к исходным значениям. Восстановить данные будет невозможно.')}</p>
+          <div className="row">
+            <button autoFocus className="btn" onClick={() => setDialog(null)}>Отмена</button>
+            <button className="btn primary danger" onClick={requestFullReset}>Удалить все</button>
+          </div>
+        </Modal>
+      )}
       {dialog?.kind === 'remove' && (
         <Modal label="Убрать доску с полки" onClose={() => setDialog(null)}>
           <h3>{popupText(`Убрать «${nameOf(dialog.board)}» с полки?`)}</h3>

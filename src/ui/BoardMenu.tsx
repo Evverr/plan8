@@ -43,8 +43,8 @@ function useBoardMenuRow() {
   return { row, rootEvents };
 }
 
-export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDeletePreset, onFullReset, onClearBoard, onSettings, dark = false, onDark, ...files }: FileActions & {
-  onShare?: () => void; onSave?: () => void; onFullReset?: (anchor: DOMRect) => void; onClearBoard?: () => void;
+export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDeletePreset, onClearBoard, onSettings, dark = false, onDark, ...files }: FileActions & {
+  onShare?: () => void; onSave?: () => void; onClearBoard?: () => void;
   onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset;
   onSettings?: () => void;
   dark?: boolean; onDark?: () => void;
@@ -57,7 +57,7 @@ export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDe
         <div className="menu-line" />
       </>}
       {row(<PanelIcon name="file-with-check-2" className="menu-icon" />, 'Файл', { more: <FileMenu {...files} /> })}
-      {row('template-task', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onUpdatePreset={onUpdatePreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} /> })}
+      {row('template-task', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onUpdatePreset={onUpdatePreset} onDeletePreset={onDeletePreset} dark={dark} onDark={onDark} /> })}
       {row('service', 'Настройки', { onClick: onSettings })}
       {row(<PanelIcon name="circle-cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
     </div>
@@ -78,7 +78,7 @@ function FileMenu({ onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportP
   );
 }
 
-function InterfaceMenu({ onSave, onApplyPreset, onUpdatePreset, onDeletePreset, onFullReset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset; onFullReset?: (anchor: DOMRect) => void; dark: boolean; onDark?: () => void }) {
+function InterfaceMenu({ onSave, onApplyPreset, onUpdatePreset, onDeletePreset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset; dark: boolean; onDark?: () => void }) {
   const [panelSize, setPanelSize] = usePanelSize();
   const grid = useGridKind(), labs = useLabs(), customize = useCustomize(), rightPanel = useRightPanel();
   const { sub, hover, enter, page } = useSubmenu();
@@ -93,7 +93,7 @@ function InterfaceMenu({ onSave, onApplyPreset, onUpdatePreset, onDeletePreset, 
   const arrow = <i className="menu-more" aria-hidden="true" />;
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Интерфейс">
-      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onApply={onApplyPreset} onUpdate={onUpdatePreset} onDelete={onDeletePreset} onFullReset={onFullReset} />)}
+      {row('Пресеты', arrow, undefined, <PresetsMenu onSave={onSave} onApply={onApplyPreset} onUpdate={onUpdatePreset} onDelete={onDeletePreset} />)}
       {labs.customize && <div className="menu-item" onPointerEnter={() => hover(null)}>
         <div className="menu-row has-hint" role="menuitem" tabIndex={0} onClick={() => setCustomize(!customize)}
           onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCustomize(!customize); } }}>
@@ -160,7 +160,7 @@ function ChoiceMenu<T extends string>({ label, now, of, onPick }: { label: strin
   );
 }
 
-function PresetsMenu({ onSave, onApply, onUpdate, onDelete, onFullReset }: { onSave?: () => void; onApply?: (id: string) => void; onUpdate?: () => void; onDelete?: DeletePreset; onFullReset?: (anchor: DOMRect) => void }) {
+function PresetsMenu({ onSave, onApply, onUpdate, onDelete }: { onSave?: () => void; onApply?: (id: string) => void; onUpdate?: () => void; onDelete?: DeletePreset }) {
   const ref = useRef<HTMLDivElement>(null), [leftward, setLeftward] = useState(false);
   const presets = usePanelPresets();
   useLayoutEffect(() => {
@@ -175,21 +175,19 @@ function PresetsMenu({ onSave, onApply, onUpdate, onDelete, onFullReset }: { onS
       {presetMenuRows(presets, (id) => onApply?.(id), (id, anchor) => onDelete?.(id, anchor)).map((row) => (
         <div key={row.id} className={`menu-item preset-menu-item ${row.deletable ? 'deletable' : ''}`}>
           <button className={`menu-row task-check ${row.active ? 'on' : ''}`} role="menuitemradio" aria-checked={row.active} onClick={row.apply}>
-            <span translate={row.deletable ? "no" : undefined}>{row.label}</span><PanelIcon name="check-m" style={row.active ? undefined : { visibility: 'hidden' }} />
+            <span translate={row.deletable ? "no" : undefined} style={row.id === presets.modifiedId ? { fontStyle: 'italic' } : undefined}>{row.label}</span>
+            <PanelIcon name="check-m" style={row.active ? undefined : { visibility: 'hidden' }} />
           </button>
           {row.remove && <button className="preset-delete menu-delete" title="Удалить пресет" aria-label={`Удалить пресет «${row.label}»`}
             onClick={(event) => { event.stopPropagation(); row.remove?.(event.currentTarget.getBoundingClientRect()); }}><PanelIcon name="cross" /></button>}
         </div>
       ))}
-      <div className="menu-line" />
-      {presets.modifiedId && <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onUpdate}>
-        <span>Обновить текущий</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
-      </button></div>}
-      <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={e => onFullReset?.(
-        e.detail ? new DOMRect(e.clientX, e.clientY, 0, 0) : e.currentTarget.getBoundingClientRect()
-      )}>
-        <span>Полный сброс</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
-      </button></div>
+      {presets.modifiedId && <>
+        <div className="menu-line" />
+        <div className="menu-item"><button className="menu-row task-check" role="menuitem" onClick={onUpdate}>
+          <span>Обновить текущий</span><PanelIcon name="check-m" style={{ visibility: 'hidden' }} />
+        </button></div>
+      </>}
     </div>
   );
 }

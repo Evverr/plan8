@@ -429,6 +429,11 @@ export function richState() {
   const h = Number(p?.dataset.h) || 0;
   // A browser command can report just the first word's state for a mixed selection.
   const typing = !range || range.collapsed;
+  // At a caret the browser keeps the next character's colour before it has created a styled span.
+  let color = first.color;
+  if (range?.collapsed && root.contains(range.startContainer)) {
+    try { color = document.queryCommandValue('foreColor') || color; } catch { /* Use the surrounding span. */ }
+  }
   const decorated = (line: string) => elements.every(el => {
     for (let node: Element | null = el; node && node !== root; node = node.parentElement) {
       if (getComputedStyle(node).textDecorationLine.includes(line)) return true;
@@ -445,7 +450,7 @@ export function richState() {
     l: paragraphs.every(el => el.dataset.l === p?.dataset.l) ? p?.dataset.l : undefined,
     a: styles.every(s => s.textAlign === first.textAlign) ? first.textAlign : 'mixed',
     k: p?.dataset.k, d: Number(p?.dataset.d) || 0, z, ff, mixedFont, mixedColor,
-    color: first.color === rootColor ? undefined : colorKey(first.color) };
+    color: color === rootColor ? undefined : colorKey(color) };
 }
 
 /** Markdown typed at a paragraph's start, before a space («Markdown в документе»): what it makes it. */

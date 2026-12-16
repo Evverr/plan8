@@ -3,6 +3,7 @@ import { DEFAULTS } from '../model/types';
 import { mindSize } from '../canvas/text';
 import { addChild, branchWays, childPlace, descendants, foldedWays, folding, insertBeside, mindWay, spreadCousins, type Toward } from '../model/mind';
 import { labOn } from '../labs/labs';
+import { matchingMindLine } from '../labs/mindLineStyle';
 
 /** The ways a node is added to a mind map (see addMindNode). */
 export type MindAdd = 'child' | 'left' | 'down' | 'up' | 'above' | 'below';
@@ -48,7 +49,11 @@ export function addMindNode(ed: Editor, fromId: string, kind: MindAdd, byPlus = 
   const way = mindWay(it, parent);
   if (byPlus && !beside && !branchWays(parent, items).includes(way)) ed.chevronless = `${parent.id}:${way}`;
   if (foldedWays(parent, parent.parent ? board.get(parent.parent) : undefined).includes(way)) board.update(parent.id, folding(parent, way, false));
-  board.add(it);
+  const line = labOn('mindLineStyle') && matchingMindLine(board, parent, it);
+  board.transact(() => {
+    board.add(it);
+    if (line) board.addLink(line);
+  });
   const moves = beside ? insertBeside(it.id, from.id, kind, board.list()) : addChild(it.id, board.list(), labOn('mindOut'));
   board.transact(() => moves.forEach((pt, k) => board.update(k, pt)));
   // By Enter, laid out at once as "+"s before or after are once their node's picked no more («Ровная ветка

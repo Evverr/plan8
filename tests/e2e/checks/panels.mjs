@@ -554,8 +554,12 @@ export const checks = {
       await p.submenu(...menu);
       const rows = await p.ev(`[...document.querySelectorAll('.check-menu[aria-label="Пресеты"] .menu-row')].map(b => b.textContent.trim())`);
       expect(rows.includes('Обновить текущий'), 'update visibility').toBe(visible);
+      expect(rows.includes('Полный сброс'), 'full reset stays off the board').toBe(false);
+      const italic = await p.ev(`[...document.querySelectorAll('.preset-menu-item .task-check > span')]
+        .filter(label => getComputedStyle(label).fontStyle === 'italic').map(label => label.textContent).join()`);
+      expect(italic, 'only the edited personal preset is italic').toBe(visible ? 'Личный' : '');
       if (visible) {
-        expect(rows.slice(-2).join(), 'update above reset').toBe('Обновить текущий,Полный сброс');
+        expect(rows.at(-1), 'update last').toBe('Обновить текущий');
         expect(await p.ev("document.querySelector('.preset-menu-item [aria-checked=true]')?.textContent"), 'target preset').toBe('Личный');
       }
     };
@@ -566,13 +570,17 @@ export const checks = {
     await p.menu(...menu, 'Компактный');
     await size('Средний');
     await check(false);
+    await size('Маленький');
     await p.menu(...menu, 'Сохранить пресет');
     await p.cdp('Input.insertText', { text:'Личный' });
     await p.click(await p.at('.confirm .btn.primary'));
     await check(false);
-    await size('Маленький');
-    await check(true);
     await size('Средний');
+    await check(true);
+    await size('Маленький');
+    await check(false);
+    await size('Средний');
+    await p.menu(...menu, 'Обновить текущий');
     await check(false);
     await p.escape();
     await p.ev("planx.editor.setDrawingScale(true)");

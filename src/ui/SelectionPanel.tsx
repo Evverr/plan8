@@ -2,20 +2,22 @@ import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
 import { opacityKey, type Paint } from '../editor/opacity';
 import { darkThemeOn } from '../labs/theme';
-import { isOrdinaryFrame, resolveInk } from '../model/types';
+import { autoInk } from '../model/color';
+import { asOne, type TextPanelItem } from '../labs/multi';
+import { isOrdinaryFrame, isShape, resolveInk } from '../model/types';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS, TEXT_COLORS } from '../model/types';
+import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS } from '../model/types';
 import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke } from '../model/mind';
 import { colsOf, rowsOf } from '../model/table';
 import { PanelIcon, preloadTextIcons, type PanelIconName } from './PanelIcon';
 import { openSwap, swapKind } from '../labs/swap';
 import { useSortable } from './sortable';
 import { PANEL_ORDER_DEFAULTS } from './panels/catalog';
-import { swatchStyle } from './ColorChoices';
+import { swatchStyle, textSwatch } from './ColorChoices';
 import { todoSwatches } from '../model/types';
 import { ColorPicker } from './ColorPicker';
 import { crowds, EDGE, fitPopovers, shownRects } from '../layout';
@@ -104,14 +106,13 @@ function usePaint(initial: Paint = 'fill'): [Paint[], (which: Paint, shift: bool
 const TEXT_SWATCHES: Array<[string, string]> = STRONG_SWATCHES;
 const NONE_SWATCH: [string, string] = ['none', ''];
 const strongKey = (color: string | null) => (!color || color === 'ink' || color === 'black' ? 'graphite' : color);
-const textLook = (tc: string | null) => (!tc || tc === 'ink' ? 'var(--ink)' : tc.startsWith('#') ? tc : TEXT_COLORS[tc] || 'var(--ink)');
 
 /** The fill/outline/text switch, each showing its colour now (outline and text where there are), and a
  *  line after it. */
 function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, downLabel, text }: {
   paint: Paint[]; pick: (which: Paint, shift: boolean) => void; fill?: string | null; stroke?: string | null; fillLabel: string; strokeLabel?: string;
   /** A table's: the lines down between its columns, a second outline circle. */
-  down?: string | null; downLabel?: string; text?: string | null;
+  down?: string | null; downLabel?: string; text?: string;
 }) {
   const fillLook = !fill ? 'var(--line)' : fill.startsWith('#') ? fill : fill === 'none' ? 'transparent' : FILLS[fill] ?? FILLS.blue;
   const lineLook = (c: string | null | undefined) => !c || c === 'none' ? 'var(--line)' : c.startsWith('#') ? c
@@ -140,7 +141,7 @@ function PaintSwitch({ paint, pick, fill, stroke, fillLabel, strokeLabel, down, 
           <button className={`ib ${paint.includes('text') ? 'on' : ''}`} title="Цвет текста" aria-label="Цвет текста"
             aria-pressed={paint.includes('text')} onClick={(e) => pick('text', e.shiftKey)}>
             {/* (As the text panel's: its icon over a bar in the colour.) */}
-            <PanelIcon name="color" /><i className="swatch" style={swatchStyle(textLook(text))} />
+            <PanelIcon name="color" /><i className="swatch font-swatch" style={swatchStyle(text)} />
           </button>
         )}
       </div>
@@ -182,19 +183,18 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
 
 // A named colour means a light fill but a strong stroke or text colour.
 // Keep native keys for those cases and use the exact HEX for the opposite row.
-function mindPaintValue(row: Array<[string, string]>, hex: string) {
+function paintValue(row: Array<[string, string]>, hex: string) {
   return row.find(([, value]) => value.toLowerCase() === hex.toLowerCase())?.[0] ?? hex;
 }
 
-function MindSwatches({ editor, target, current, onPick, allowNone }: {
+function DoubleSwatches({ editor, target, current, onPick, allowNone, light, strong }: {
   editor: Editor; target: 'fill' | 'stroke' | 'text'; current: string | null;
   onPick: (hex: string) => void; allowNone: boolean;
+  light: Array<[string, string]>; strong: Array<[string, string]>;
 }) {
-  const light = target === 'text' ? LIGHT_SWATCHES : MIND_FILLS;
-  const strong = target === 'text' ? STRONG_SWATCHES : MIND_STROKES;
   const native = target === 'fill' ? light : strong;
   const hex = native.find(([key]) => key === current)?.[1] ?? current ?? '';
-  const top = mindPaintValue(light, hex), bottom = mindPaintValue(strong, hex);
+  const top = paintValue(light, hex), bottom = paintValue(strong, hex);
   const inLight = top !== hex;
   const none = target === 'stroke' || (target === 'fill' && allowNone);
   const label = target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста';
@@ -235,7 +235,7 @@ function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; v
   );
 }
 
-function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
+function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[]; selection: Item[] }) {
   const [paint, pick] = usePaint(items.every(i => i.smartShape) ? 'stroke' : 'fill');
   const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon' || i.type === 'formula');
   // (A kanban, «Канбан», src/labs: its fill and how opaque only; a «Титул», its icon's colour and how opaque.)
@@ -246,17 +246,23 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   const smart = strokable.filter(i => i.smartShape);
   const stroke = same(strokable.map(i => i.type === 'mind' ? displayedMindStroke(i, get)
     : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
-  const text = same(colorable.map((i) => i.tc ?? 'ink'));
+  // Fill targets can include empty shapes and card backgrounds. Read the actual text targets, as T does.
+  const textItem: TextPanelItem | null = !texted ? null : selection.length > 1 ? asOne(selection, get) : selection[0];
+  const text = textSwatch(!textItem || textItem.mixedText?.has('tc') ? null : textItem.tc ?? autoInk(textItem, get) ?? 'ink');
   const shown = paint.filter((p) => (p !== 'fill' || canFill) && (p !== 'stroke' || strokable.length) && (p !== 'text' || texted));
   const targets: Paint[] = shown.length ? shown : [canFill ? 'fill' : 'stroke'];
   const target = targets.includes('fill') ? 'fill' : targets.includes('stroke') ? 'stroke' : 'text', both = targets.length > 1;
   const mind = colorable.some(i => i.type === 'mind');
+  const shapes = colorable.length > 0 && colorable.every(i => isShape(i) && !(i.host && editor.cardParts(get(i.host))));
+  const twoRows = mind || shapes;
+  const lightRow = mind && target !== 'text' ? MIND_FILLS : LIGHT_SWATCHES;
+  const strongRow = mind && target !== 'text' ? MIND_STROKES : STRONG_SWATCHES;
   const setColor = (c: string) => {
     editor.beginChange();
-    if (mind) {
-      const strong = mindPaintValue(target === 'text' ? STRONG_SWATCHES : MIND_STROKES, c);
+    if (twoRows) {
+      const strong = paintValue(strongRow, c);
       if (targets.includes('stroke')) editor.setStroke(strong);
-      if (targets.includes('fill')) editor.setColor(mindPaintValue(MIND_FILLS, c));
+      if (targets.includes('fill')) editor.setColor(paintValue(lightRow, c));
       if (targets.includes('text')) editor.setTextStyle({ tc: strong });
       editor.endChange();
       return;
@@ -307,14 +313,14 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
-    <Palette label="Цвет" onOpen={openingPaint ? () => pick(openingPaint, false) : undefined} className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
+    <Palette label="Цвет" onOpen={openingPaint ? () => pick(openingPaint, false) : undefined} className={twoRows || inks.length > 0 ? 'ink-palette-pop' : ''}>
       {colorable.length > 0 && <>
         {/* (Nothing but a fill to colour, a kanban's or a «Титул»'s icon: no switch, the colour picked shows it.) */}
-        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
-        {mind
-          ? <MindSwatches editor={editor} target={target} allowNone={allowNone} onPick={setColor}
-              current={target === 'fill' ? fill : strongKey(target === 'stroke' ? stroke : text)} />
-          : <Swatches editor={editor} swatches={lists ? todoSwatches(swatches) : swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : strongKey(text)} onPick={setColor}
+        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text.color : undefined} />}
+        {twoRows
+          ? <DoubleSwatches editor={editor} light={lightRow} strong={strongRow} target={target} allowNone={allowNone} onPick={setColor}
+              current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : text.key} />
+          : <Swatches editor={editor} swatches={lists ? todoSwatches(swatches) : swatches} current={target === 'fill' ? fill : target === 'stroke' ? strongKey(stroke) : text.key} onPick={setColor}
               label={target === 'fill' ? 'Цвет' : target === 'stroke' ? 'Цвет обводки' : 'Цвет текста'} noneLabel={target === 'fill' ? 'Без заливки' : 'Без обводки'} />}
         {target === 'stroke' && smart.length > 0 && <PenWidth editor={editor} lines={smart} />}
         <OpacitySlider editor={editor} targets={targets} value={opacity} onChange={(v) => targets.forEach((t) => t !== 'down' && editor.setOpacity(t, v))} />
@@ -665,7 +671,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         // All the colours are under the palette: a table's own when it's selected alone.
         // (Picking something else closes the palette: the key changes with the selection.)
         colors: tables.length === 1 && items.length === 1 ? <TableColors key={tables[0].id} editor={editor} table={tables[0]} cells={cells} />
-          : colored ? <ItemColors key={items.map((i) => i.id).join()} editor={editor} items={paintItems} />
+          : colored ? <ItemColors key={items.map((i) => i.id).join()} editor={editor} items={paintItems} selection={items} />
           // Links alone: their colour, opacity, dashes and arrowheads, all of them at once.
           : links.length > 0 ? <Palette key={links.map((l) => l.id).join()} label="Цвет и стрелки линий"><LinkParams editor={editor} ids={links.map((l) => l.id)} /></Palette> : undefined,
         // "Кроп картинки" (src/labs).

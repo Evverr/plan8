@@ -9,6 +9,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const files=['AI_INTEGRATION.md','README.md','AGENTS.md','Dockerfile','.dockerignore','.gitignore',
   'package.json','package-lock.json','tsconfig.json','index.html','vite.config.ts','vite.ai.config.ts'];
 const extensions=/\.(ts|tsx|js|mjs|css|json|html|md|py|png|svg|webp|jpe?g|ico|ttf|woff2?)$/i;
+const fontLicense=/^public\/fonts\/(?:print\/)?[\w-]+-OFL\.txt$/;
 function collect(dir) {
   if(!fs.lstatSync(path.join(root,dir)).isDirectory()) throw new Error(dir);
   for(const item of fs.readdirSync(path.join(root,dir),{withFileTypes:true})) {
@@ -16,7 +17,7 @@ function collect(dir) {
        /^(data|dist|node_modules|coverage|auth|credentials|secrets?|tokens?|service-account)(\.|$)/i.test(item.name)) continue;
     const name=dir+'/'+item.name;
     if(item.isDirectory()) collect(name);
-    else if(item.isFile() && extensions.test(name)) files.push(name);
+    else if(item.isFile() && (extensions.test(name) || fontLicense.test(name))) files.push(name);
   }
 }
 for(const dir of ['src','server','public','assets','scripts','tests','docs','skills/planx-board']) collect(dir);

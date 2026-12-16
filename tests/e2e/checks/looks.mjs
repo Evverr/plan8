@@ -7,6 +7,30 @@ const pickSize = async (p, size) => {
 };
 
 export const checks = {
+  async 'at eight percent tiny text and backgroundless mind nodes keep their lines'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 400, y: 300, z: .08 }; e.camChanged();
+      e.board.add(e.newItem('text', 0, 0, { w: 700, h: 100, fs: 24, text: 'A longer line of text on the board' + String.fromCharCode(10) + 'Short' }));
+      e.board.add(e.newItem('mind', 0, 300, { w: 300, h: 48, fs: 16, text: 'Backgroundless topic', mnb: true, mns: true }));
+    })()`);
+    await sleep(300);
+    const pixels = async () => p.ev(`(() => {
+      const c = planx.editor.canvas, d = c.width / c.clientWidth, ctx = c.getContext('2d');
+      return [[300, 3], [303, 3], [324, 4]].map(([y, h]) => Array.from(
+        ctx.getImageData(400*d, y*d, 56*d, h*d).data.filter((_, i) => i % 4 === 0)));
+    })()`);
+    const bars = await pixels();
+    await p.ev(`import('/src/labs/labs.ts').then(m => { m.setLab('textOverview', false); planx.editor.requestRender(); })`);
+    await sleep(180);
+    const blank = await pixels();
+    const [long, short, topic] = bars.map((row,i) => row.filter((v,j) => Math.abs(v - blank[i][j]) > 10).length);
+    expect(short, 'short line').toBeAtLeast(3);
+    expect(long, 'longer line').toBeAtLeast(2 * short);
+    expect(topic, 'mind node without fill').toBeAtLeast(6);
+  },
+
   async 'three panel sizes, every size in whole pixels'(p) {
     for (const [size, h] of [['Средние', 46], ['Маленькие', 42], ['Большие', 52]]) {
       await pickSize(p, size);
@@ -15,6 +39,91 @@ export const checks = {
       const off = await p.ev(`(() => { const b = document.querySelector('.bar.zoom .ib'), i = b.querySelector('.pi'); const rb = b.getBoundingClientRect(), ri = i.getBoundingClientRect();
         return [rb.width % 1, rb.height % 1, (ri.left - rb.left) - (rb.right - ri.right), (ri.top - rb.top) - (rb.bottom - ri.bottom)]; })()`);
       expect(off.every((v) => v === 0), `${size}: whole-pixel buttons with centred icons`).toBeTruthy();
+    }
+  },
+
+  async 'text colour under A follows editable text in both palettes even with empty shapes selected'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id, x, text] of [['a', 380, 'Текст'], ['b', 640, '']])
+        e.board.add(e.newItem('rect', x, 395, { id, w: 180, h: 100, text }));
+      e.setSelection(['a', 'b']);
+    })()`);
+    await sleep(350);
+    const tap = async q => { await p.click(await p.at(q)); await sleep(250); };
+    const bar = q => p.ev(`getComputedStyle(document.querySelector('${q} [aria-label="Цвет текста"] .font-swatch')).backgroundColor`);
+    await tap('.bar.panel [aria-label="Цвет"]');
+    await tap('.palette-pop [aria-label="Цвет текста"]');
+    await tap('.palette-pop [aria-label="Цвет текста purple"]');
+    expect(await bar('.palette-pop'), 'empty shape does not mask the ink').toBe('rgb(126, 92, 249)');
+    expect(await p.ev("planx.board.get('b').tc"), 'no formatting applied to empty shape').toBe(undefined);
+    await tap('.bar.panel [aria-label="Текст и шрифт"]');
+    expect(await bar('.tfmt'), 'same ink on T').toBe('rgb(126, 92, 249)');
+    await tap('.tfmt [aria-label="Цвет текста"]');
+    await tap('.tf-menu [aria-label="Цвет текста: red"]');
+    expect(await bar('.tfmt'), 'new ink while picker stays open').toBe('rgb(224, 87, 46)');
+  },
+
+  async 'extra toolbars and palettes follow the panel size without reloading'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id,x] of [['a', 460], ['b', 760]]) e.board.add(e.newItem('rect', x, 458, { id, w: 100, h: 80, text: id }));
+      e.board.addLink({ id: 'ab', from: 'a', to: 'b' });
+    })()`);
+    const tap = async q => { await p.click(await p.at(q)); await sleep(240); };
+    const palette = '.palette-pop:not(.gone)';
+    for (const [size, swatch, icon, extra] of [['m', 24, 22, 22], ['s', 20, 20, 19], ['l', 26, 24, 24]]) {
+      await p.ev(`import('/src/ui/panels/size.ts').then(m => m.setPanelSize('${size}'))`);
+      await p.ev("planx.editor.setSelection(['a', 'b', 'ab'])");
+      await sleep(350);
+      const h = (await p.rect('.bar.panel')).h;
+      await tap('.bar.panel [aria-label="Цвет"]');
+      expect((await p.rect(palette)).h, size + ' two-row palette height').toBe(h + extra);
+      expect(await p.ev(`document.querySelectorAll('${palette} .ink-palette-row').length`), size + ' two shape rows').toBe(2);
+      expect((await p.rect(palette + ' .sw')).w, size + ' colour swatch').toBe(swatch);
+      const indicator = q => p.ev(`(() => {
+        const s = getComputedStyle(document.querySelector('${q} .font-swatch'));
+        return [s.width, s.height, s.backgroundColor].join();
+      })()`);
+      if (size === 'm') {
+        await tap(palette + ' [aria-label="Контрастная заливка blue"]');
+        expect(await p.ev("planx.board.get('a').color"), 'contrast fill').toBe('#55ACFB');
+        expect(await p.ev(`document.querySelector('${palette} .sw.on').ariaLabel`), 'strong swatch selected').toBe('Контрастная заливка blue');
+        await tap(palette + ' [aria-label="Цвет red"]');
+        expect(await p.ev("planx.board.get('a').color"), 'light fill').toBe('red');
+        await tap(palette + ' [aria-label="Обводка"]');
+        await tap(palette + ' [aria-label="Цвет обводки (светлый) green"]');
+        expect(await p.ev("planx.board.get('a').sc"), 'light stroke').toBe('#D6F5D7');
+        await tap(palette + ' [aria-label="Цвет текста"]');
+        await tap(palette + ' [aria-label="Цвет текста purple"]');
+        expect(await p.ev("planx.board.get('a').tc"), 'strong text').toBe('purple');
+      }
+      const paintBar = await indicator(palette + ' .paint-target');
+      await tap('.bar.panel [aria-label="Вид линий"]');
+      expect((await p.rect(palette)).h, size + ' line toolbar height').toBe(h);
+      expect((await p.rect(palette + ' .pi')).w, size + ' line icon').toBe((await p.rect('.bar.panel .pi')).w);
+      await tap(palette + ' [aria-label="Параметры линий"]');
+      expect((await p.rect(palette + ' .params-btn .pi')).w, size + ' line style').toBe(icon);
+      expect((await p.rect(palette + ' .sw')).w, size + ' line colour').toBe(swatch);
+      await p.ev("planx.editor.setSelection(['a'])");
+      await sleep(350);
+      await tap('.bar.panel [aria-label="Текст и шрифт"]');
+      await tap('.tfmt [aria-label="Цвет текста"]');
+      expect(await indicator('.tfmt [aria-label="Цвет текста"]'), size + ' matching underline').toBe(paintBar);
+      expect((await p.rect('.tf-menu.params-menu .sw')).w, size + ' text colour').toBe(swatch);
+      const padding = () => p.ev(`(() => {
+        const s = getComputedStyle(document.querySelector('.tf-menu.params-menu:not(.gone)'));
+        return parseFloat(s.paddingBottom) - parseFloat(s.paddingTop);
+      })()`);
+      expect(await padding(), 'text colour bottom padding').toBe(6);
+      await tap('.tfmt [aria-label="Выделение цветом"]');
+      expect(await padding(), 'highlight bottom padding').toBe(6);
+      await p.ev('planx.editor.setSelection([])');
+      await sleep(240);
     }
   },
 

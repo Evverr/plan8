@@ -67,8 +67,11 @@
 .fb.sw-btn { min-width: var(--e24); width: var(--e24); height: var(--e30); }
 .fb.sw-btn::before { inset: round(calc(-6px * var(--k)), 1px) round(calc(-9px * var(--k)), 1px); }
 .fb.sw-btn > .pi { margin: 0 round(calc(-3px * var(--k)), 1px); }
-.fb .swatch { position: absolute; left: var(--s4); right: var(--s4); bottom: -1px; width: auto; height: var(--e4); padding: 0; border-radius: var(--s2); box-shadow: none; cursor: inherit; }
-.fb .font-swatch { height: calc(var(--e4) - 1px); bottom: 0; }
+:is(.fb, .paint-target .ib) > .font-swatch {
+  position: absolute; bottom: 0; width: calc(var(--e24) - 2 * var(--s4)); height: calc(var(--e4) - 1px);
+  left: calc(50% - var(--e24) / 2 + var(--s4)); padding: 0; border-radius: var(--s2); box-shadow: none; cursor: inherit;
+}
+.paint-target .ib > .font-swatch { bottom: calc((var(--e40) - var(--e30)) / 2); }
 .fb .font-swatch[data-empty] { height: var(--s2); box-shadow: 0 0 0 1px var(--fmt-ink); opacity: .25; }
 .fpick { position: relative; isolation: isolate; flex: none; height: var(--e30); border: 0; background: transparent; display: flex; align-items: center; gap: var(--s10); padding: 0; cursor: pointer; font: var(--weight-medium) var(--panel-type-body)/1 var(--ui); color: var(--ink); white-space: nowrap; }
 /* The link's menu: its address, then what to do with it. */

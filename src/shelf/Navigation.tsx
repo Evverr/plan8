@@ -21,14 +21,15 @@ export function toWork(): void {
 export const PAGE_TITLES: Record<HomePage, string> = { ai: 'Настройка AI', profile: 'Профиль', settings: 'Настройки', help: 'Помощь', about: 'О программе' };
 
 /** Existing page contents, now reached through the light header menu. */
-export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu }: {
-  page: HomePage; dark: boolean; onDark: () => void; softMenu: boolean; onSoftMenu: () => void;
+export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullReset }: {
+  page: HomePage; dark: boolean; onDark: () => void; softMenu: boolean; onSoftMenu: () => void; onFullReset: () => void;
 }) {
   if (page === 'ai') return <AiSettings />;
   if (page === 'about') return <main className="shelf-main about-page">
     <h1 className="home-page-title">О программе</h1>
     <p>{offlineApp && import.meta.env.VITE_PLAN_APK_NAME || 'Plan v0.4.2'}</p>
     {offlineApp && <p>Приложение сделал папа для Артёма</p>}
+    <button className="btn about-reset" aria-haspopup="dialog" onClick={onFullReset}>Полный сброс</button>
   </main>;
   if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} />;
   if (page === 'profile') {

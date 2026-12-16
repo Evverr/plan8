@@ -322,7 +322,7 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
-        {rows('instantTips', 'stillPops', 'lockIcon')}
+        {rows('instantTips', 'stillPops', 'lockIcon', 'textOverview')}
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
@@ -332,7 +332,7 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
       <div className="settings-list labs-list">
         {rows('extendedStylePaste', 'textPush', 'tlLinks', 'multi',
           'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'suggestCopy', 'edgeControls')}
+          'mindLineStyle', 'suggestCopy', 'edgeControls')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">

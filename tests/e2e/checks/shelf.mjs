@@ -2,6 +2,32 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'full reset is confirmed only from About and can be cancelled safely'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.home-menu-button'), 'home');
+    await p.click(await p.at('.home-menu-button'));
+    await p.click(await p.row('О программе'));
+    const trigger = '.about-page .about-reset', dialog = '.shelf-dialog[aria-label="Полный сброс"]';
+    await until(() => p.rect(trigger), 'reset on About');
+    await p.ev("localStorage.setItem('planx-reset-test', 'keep')");
+    for (const cancel of ['button', 'escape', 'outside']) {
+      await p.click(await p.at(trigger));
+      await until(() => p.rect(dialog), 'reset confirmation');
+      expect(await p.ev("document.activeElement.textContent"), 'safe initial focus').toBe('Отмена');
+      expect(await p.ev("document.querySelector('.shelf-dialog p').textContent.includes('Восстановить данные')"), 'warning').toBe(true);
+      if (cancel === 'escape') await p.escape();
+      else if (cancel === 'outside') await p.click([10, 10]);
+      else await p.click(await p.at(dialog + ' .btn:not(.danger)'));
+      await until(async () => !await p.rect(dialog), 'cancelled');
+      expect(await p.ev("localStorage.getItem('planx-reset-test')"), 'kept data').toBe('keep');
+      expect(await p.ev("sessionStorage.getItem('planx-full-reset-pending')"), 'not scheduled').toBe(null);
+    }
+    await p.click(await p.at(trigger));
+    await p.click(await p.at(dialog + ' .btn.danger'));
+    await until(() => p.rect('.shelf-recent .card-new'), 'fresh shelf after explicit reset');
+    expect(await p.ev("localStorage.getItem('planx-reset-test')"), 'cleared test data').toBe(null);
+  },
+
   async 'Shift marquee toggles folders and boards on the home page'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');

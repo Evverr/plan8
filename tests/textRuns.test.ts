@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { headingAt, remapLinks, runsHave, setHeading, setRun, type TextRun } from '../src/model/textLinks';
+import { headingAt, remapLinks, runColor, runsHave, setHeading, setRun, type TextRun } from '../src/model/textLinks';
 
 describe('styles on parts of the text («Документ»)', () => {
+  it('reports the selected colour across runs and inherited text, or no common colour', () => {
+    const runs = [{ s: 1, e: 3, c: 'blue' }, { s: 3, e: 6, b: true, c: 'blue' }];
+    expect(runColor(runs, 1, 5, 'ink')).toBe('blue');
+    expect(runColor(runs, 0, 5, 'ink')).toBeNull();
+    expect(runColor(runs, 0, 7, 'blue')).toBe('blue');
+    expect(runColor(undefined, 0, 7, '#112233')).toBe('#112233');
+  });
+
   it('sets one on a part, takes it off again, joins neighbours alike', () => {
     let r = setRun(undefined, 2, 5, 'b', true);
     expect(r).toEqual([{ s: 2, e: 5, b: true }]);
