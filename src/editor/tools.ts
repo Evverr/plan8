@@ -2,7 +2,7 @@ import type { PolyShape } from '../model/types';
 import { readJSON } from '../storage';
 import { offlineApp } from '../offline';
 
-export type Tool = 'select' | 'lasso' | 'hand' | 'sticky' | 'pad' | 'text' | 'rect' | 'ellipse' | 'link' | 'frame' | 'pen' | 'marker' | 'eraser' | 'smart' | 'nib' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'comment' | 'code' | PolyShape;
+export type Tool = 'select' | 'lasso' | 'hand' | 'sticky' | 'pad' | 'text' | 'rect' | 'ellipse' | 'link' | 'frame' | 'pen' | 'marker' | 'eraser' | 'smart' | 'nib' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'comment' | 'code' | PolyShape;
 export type PenTool = 'pen' | 'marker';
 export const DRAW_TOOLS: Tool[] = ['pen', 'marker', 'eraser', 'nib', 'smart'];
 /** Tools that draw a figure by dragging out its box; the polygons are one item type with a `shape`. */

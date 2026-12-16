@@ -342,6 +342,43 @@ export const checks = {
     expect(await p.ev("planx.board.list().filter(i=>i.inst).length"), 'no extra instances').toBe(2);
   },
 
+  async 'two component levels: colour on the solid diamond reaches nested copies, local edits stay local'(p) {
+    await fixture(p);
+    await p.ev(`(() => {
+      const {board:b,editor:e}=planx, first=b.get('instance');
+      b.update('source', {stowed:true, first:'instance'});
+      b.add({...first, id:'inner', x:700, members:[]});
+      b.add({...first, id:'inner2', x:700, y:first.y+210, members:[]});
+      b.add(e.newItem('frame',700,first.y,{id:'outer',comp:true,stowed:true,w:350,h:410,members:['inner','inner2'],first:'main'}));
+      for (const [id,x] of [['main',700],['copy',1100]]) b.add(e.newItem('frame',x,first.y,{id,inst:'outer',w:350,h:410,members:[]}));
+      e.syncNow();
+      b.update('copy~inner2~a',{color:'green'});
+      b.update('instance~a',{color:'orange',text:'Local'});
+    })()`);
+    const colors = () => p.ev(`['a','instance~a','inner~a','inner2~a','main~inner~a','main~inner2~a','copy~inner~a','copy~inner2~a'].map(id=>planx.board.get(id)?.color).join()`);
+    await p.click([390,330]);
+    for (const type of ['mousePressed','mouseReleased']) await p.mouse(type,390,330,4);
+    expect(await selected(p), 'direct pick inside the main component').toBe('instance~a');
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    await p.click(await p.at('.palette-pop [aria-label="Контрастная заливка pink"]'));
+    expect(await colors(), 'both branches and both outer copies').toBe([...Array(7).fill('#E85FBE'),'green'].join());
+    expect(await p.ev("planx.board.get('instance~a').ovr.join()"), 'only the old colour override clears').toBe('text');
+    await p.ev("planx.board.undo()");
+    expect(await colors(), 'undo restores the previous local colour').toBe('blue,orange,blue,blue,blue,blue,blue,green');
+    await p.ev("planx.editor.editComponentAt('instance')");
+    await p.click(await p.at('.confirm .btn.primary'));
+    await p.click([390,330]);
+    expect(await selected(p), 'the actual source is open').toBe('a');
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    await p.click(await p.at('.palette-pop [aria-label="Цвет red"]'));
+    await p.ev('planx.editor.finishComponent()');
+    expect(await colors(), 'source edit also replaces the old main colour').toBe([...Array(7).fill('red'),'green'].join());
+    await p.ev("planx.editor.setSelection(['copy~inner~a']); planx.editor.setColor('blue')");
+    expect(await colors(), 'an ordinary instance stays independent').toBe('red,red,red,red,red,red,blue,green');
+    await p.ev("planx.editor.setSelection(['main~inner~a']); planx.editor.setColor('yellow')");
+    expect(await colors(), 'the outer component changes just its own branch').toBe('red,red,yellow,red,yellow,red,blue,green');
+  },
+
   async 'two component levels: wrap an instance and keep a linked copy elsewhere'(p) {
     const ids = await p.ev(`(() => {
       const {editor:e,board:b} = planx;

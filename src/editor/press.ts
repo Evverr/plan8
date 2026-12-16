@@ -23,6 +23,7 @@ import { grabbableLine } from './tables';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
 import type { Editor } from './editor';
+import { pressOpinion } from '../labs/opinion';
 import { pressTodo, todoView } from '../labs/todo';
 import { hiddenLock, isLocked, labOn } from '../labs/labs';
 import { under } from '../labs/clickThrough';
@@ -391,6 +392,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'mind':
     case 'timeline':
     case 'form':
+    case 'opinion':
     case 'todo':
     case 'poll':
     case 'calendar':
@@ -595,6 +597,11 @@ export function press(ed: Editor, e: PointerEvent): void {
     ed.setPicking(true);
     ed.setSelection([head.f.id]);
     ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(ed.board.list()), moved: false, id: head.f.id, dbl: false, fresh: true, was };
+    return;
+  }
+  if (hit?.opinion && e.button === 0 && labOn('opinion') && !isLocked(hit)
+      && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && pressOpinion(ed, hit, w)) {
+    e.preventDefault();
     return;
   }
   if (hit?.todo && e.button === 0 && labOn('todoList') && !isLocked(hit) && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && pressTodo(ed, hit, w, beforeTodo)) {

@@ -328,6 +328,15 @@ export interface Item {
   po?: string[];
   pd?: boolean;
   pa?: string;
+  /** «Мнение». Each participant's position is a separate field, so concurrent drops merge. */
+  opinion?: boolean;
+  opinionAvatars?: boolean;
+  opinionQuestion?: string;
+  opinionLabel0?: string;
+  opinionLabel1?: string;
+  opinionLabel2?: string;
+  opinionLabel3?: string;
+  opinionLabel4?: string;
   /** The address the item leads to (src/labs, "Ссылка в тексте"). */
   url?: string;
   /** Links on parts of its text, by character (see model/textLinks.ts). */
@@ -590,14 +599,14 @@ export const kanbanOf = (items: Item[], id: string): Item | undefined => items.f
 export const COLORABLE: ItemType[] = ['sticky', 'rect', 'ellipse', 'polygon', 'task', 'mind'];
 /** What has an outline whose colour can be set apart from the fill. */
 export const STROKABLE: ItemType[] = ['rect', 'ellipse', 'polygon'];
-export const isShape = (it: Item) => STROKABLE.includes(it.type) && !it.hd && !it.code && !it.form && !it.poll && !it.todo;
+export const isShape = (it: Item) => STROKABLE.includes(it.type) && !it.hd && !it.code && !it.form && !it.poll && !it.opinion && !it.todo;
 /** Kanbans share frame colours. Generated wrappers inside instances have no visible frame. */
 const paintableFrame = (it: Item) => it.type === 'frame' && !it.comp && !it.inst && !it.tl && !(it.host && it.nestedFrame);
 /** Only ordinary frames support folding and removing the frame around its contents. */
 export const isOrdinaryFrame = (it: Item) => paintableFrame(it) && !it.kb;
 /** Whether an item's fill (or its outline) can be given a colour. */
-export const fillable = (it: Item): boolean => COLORABLE.includes(it.type) || paintableFrame(it);
-export const strokable = (it: Item): boolean => STROKABLE.includes(it.type) || paintableFrame(it);
+export const fillable = (it: Item): boolean => (!it.opinion && COLORABLE.includes(it.type)) || paintableFrame(it);
+export const strokable = (it: Item): boolean => (!it.opinion && STROKABLE.includes(it.type)) || paintableFrame(it);
 export const HAS_FONT: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'table', 'polygon', 'mind', 'page'];
 /** What can be turned by its top right corner (a frame along with what it holds). Tables, mind map
  *  nodes and audio notes stay square to the board. */

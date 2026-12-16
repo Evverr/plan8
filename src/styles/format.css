@@ -39,6 +39,13 @@
 .tf-menu.grid { display: grid; grid-template-columns: repeat(4, var(--s26)); gap: var(--s13); padding: var(--s12); }
 .tf-menu.grid .sw { margin: 0; }
 .tf-item { border: 0; background: transparent; border-radius: var(--s6); padding: var(--s7) var(--s12); text-align: left; white-space: nowrap; cursor: pointer; font-size: var(--panel-type-body); color: var(--ink); transition: background-color .12s ease-out; }
+/* Keep the font scrollbar inside the popup's rounded corners, including in the overflow menu. */
+:is([data-key="font"], [data-more-key="font"]) .tf-menu {
+  border-block: 10px solid transparent;
+  border-inline-end: 1px solid transparent;
+  padding-block: 0;
+  padding-inline-end: calc(var(--s6) - 1px);
+}
 .tf-menu:not(.grid):has(> .tf-item.num) {
   --size-row: calc(var(--s16) + 2 * var(--s7));
   box-sizing: border-box;

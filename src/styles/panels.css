@@ -31,14 +31,14 @@
 .bar { --gap: var(--s4); --bar-h: var(--panel-h); }
 .topbar { --gap: var(--s8); }
 .tfmt { --gap: var(--s14); --bar-h: var(--panel-h); }
-.draw-panel { --gap: var(--s18); }
+.tools, .draw-panel { width: var(--rail-w); }
 .draw-panel.shape-panel { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
 /* Include both end buttons' highlights and hit areas in the scrollport.
    Borrow the space from the rail padding so the icons keep their positions. */
 .shape-choices {
   --edge: calc(var(--gap) / 2);
   display: flex; flex-direction: column; align-items: center; gap: inherit;
-  width: var(--e62); min-height: 0; padding-block: var(--edge); margin-block: calc(-1 * var(--edge));
+  width: 100%; min-height: 0; padding-block: var(--edge); margin-block: calc(-1 * var(--edge));
   overflow-x: hidden; overflow-y: auto; scrollbar-width: none; touch-action: pan-y;
 }
 :root[data-customize] .shape-choices { touch-action: none; }
@@ -54,26 +54,33 @@
 /* Swatches sit 7px apart within their group. */
 .bar .sw:not(.custom)::after { left: -3.5px; right: -3.5px; }
 .tools .fb::after, .draw-panel .fb::after, .draw-panel .ink-preset::after {
-  content: ""; position: absolute; left: 50%; width: var(--e62); transform: translateX(-50%);
+  content: ""; position: absolute; left: 50%; width: var(--rail-w); transform: translateX(-50%);
   top: calc(var(--gap) / -2); bottom: calc(var(--gap) / -2); }
-.tools .fb::after { width: var(--rail-w); }
 .tools-more .fb::after { content: ""; position: absolute; left: round(calc(-9px * var(--k)), 1px); right: round(calc(-9px * var(--k)), 1px); top: round(calc(-9px * var(--k)), 1px); bottom: round(calc(-9px * var(--k)), 1px); }
 
 /* Tool panel, 1:1 with the Figma component "Mol / Bar vertical"; buttons share the format panel's styles. */
-.tools, .tools-more {
+.tools, .tools-more, .draw-panel {
   --gap: var(--s18);
   gap: var(--gap);
+}
+.tools, .tools-more {
   padding: var(--s15) calc((var(--rail-w) - var(--e30)) / 2);
 }
 .tools { position: fixed; z-index: 5; left: calc(12px + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
-  display: flex; flex-direction: column; align-items: center; width: var(--rail-w); }
+  display: flex; flex-direction: column; align-items: center; }
 .tools.docked { left: 0; border-radius: 0 var(--panel-radius) var(--panel-radius) 0; }
-/* With the rail stuck to the edge, what opens beside it moves in with it (keeping its 12px gap). */
-.tools.docked ~ .tools-more:not(.labs-more), .tools.docked ~ .draw-panel, .tools.docked ~ .recorder, .tools.docked ~ .icon-pick { left: calc(12px + var(--rail-w) + env(safe-area-inset-left, 0px)); }
+/* Leave the same 9px as the Objects menu, even when the rail moves to the opposite edge. */
+.draw-panel, .tools-more:not(.labs-more) {
+  --tool-panel-offset: calc(var(--tool-rail-inset, 12px) + var(--rail-w) + 9px);
+  left: var(--tool-panel-offset);
+}
+.tools.docked:not(.labs-rail) ~ :is(.tools-more:not(.labs-more), .draw-panel) { --tool-rail-inset: 0px; }
+.tools.docked ~ .recorder, .tools.docked ~ .icon-pick { left: calc(12px + var(--rail-w) + env(safe-area-inset-left, 0px)); }
 /* The rail's buttons that didn't fit, upright beside it like the rail itself and level with its
    bottom, in as many columns as the screen's height needs (rows and place set in Toolbar.tsx). */
-.tools-more { position: fixed; z-index: 5; left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px));
+.tools-more { position: fixed; z-index: 5;
   display: grid; grid-auto-flow: column; grid-auto-columns: var(--e30); }
+.tools-more:not(.labs-more) { padding-block: calc(var(--s15) - 4px); }
 /* Panels whose buttons can be rearranged: holding one lifts it so it can be moved (see ui/sortable.ts). */
 .sortable { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sortable.sorting, .sortable.sorting * { cursor: grabbing !important; }
@@ -83,8 +90,8 @@
 .rail-insert-line { position: fixed; z-index: 30; width: 24px; height: 2px; border-radius: 2px; background: #4DA3FF; pointer-events: none; transform: translateY(-1px); }
 .tsep { flex: none; width: var(--s20); height: var(--s7); position: relative; }
 /* Drawing tools, opened from the rail's drawing button: a second rail beside the first. */
-.draw-panel { position: fixed; z-index: 5; left: calc(24px + var(--rail-w) + env(safe-area-inset-left, 0px)); top: 50%; transform: translateY(-50%);
-  display: flex; flex-direction: column; align-items: center; gap: var(--s18); width: var(--e62); padding: var(--s21) var(--s16); }
+.draw-panel { position: fixed; z-index: 5; top: 50%; transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: center; padding-block: calc(var(--s21) - 4px); }
 .ink-preset, .ink-size { position: relative; flex: none; width: var(--e34); height: var(--e34); border-radius: 50%; border: 1.5px solid var(--fmt-line); background: transparent;
   display: grid; place-items: center; padding: 0; cursor: pointer; transition: border-color .12s ease-out; }
 .ink-preset:hover, .ink-size:hover { border-color: var(--muted); }

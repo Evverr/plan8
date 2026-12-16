@@ -7,7 +7,9 @@ const layers: Layer[] = [];
 function dismissTop(event: KeyboardEvent) {
   if (event.key !== 'Escape') return;
   // Leave the native cancel action to the browser, including AI deletion confirmations.
-  if (event.isComposing || document.querySelector('dialog[open]')) {
+  // The non-modal startup screen fades over an already interactive board.
+  // Its preview in Help, in contrast, is opened with showModal().
+  if (event.isComposing || document.querySelector('dialog[open]:not(.boot), dialog.boot:modal')) {
     event.stopImmediatePropagation();
     return;
   }

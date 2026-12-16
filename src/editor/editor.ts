@@ -21,7 +21,7 @@ import { cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, stopFlight, wh
 import { copiesOf } from './copies';
 import { canUnframe, canWrap, componentAbove, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
 import { draggedLink } from './cardLinks';
-import { componentLayout, contents, firstInstance, hasComponents, planInstanceSync } from '../model/components';
+import { componentLayout, contents, copyId, firstInstance, hasComponents, planInstanceSync } from '../model/components';
 import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerDescription, headerFit, headerHeight, headerLayout, headerTitle, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
 import { remapLinks } from '../model/textLinks';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
@@ -64,6 +64,7 @@ import { addPad, PAD_IN, PAD_TOP } from '../labs/stickyPad';
 import { zoomsWithKey } from '../labs/wheelZoom';
 import { codeFit, scrollCode, CODE_NEW, CODE_FS, CODE_LANG, CODE_RAD } from '../labs/codeBlock';
 import { FORM_H, FORM_RAD, FORM_W } from '../labs/formObject';
+import { newOpinion } from '../labs/opinion';
 import { newTodo, TODO_SIZE, todoView, pressTodo, type TodoDraft } from '../labs/todo';
 import { POLL_RAD, POLL_W, pollLayout } from '../labs/poll';
 import { FIRST_STAGES, dropTarget, kanbanSize, newCardBox, snaps, tidyKanbans } from '../labs/kanban';
@@ -87,6 +88,8 @@ const DIFFERS_KEY = 'planx-no-differs-note';
 
 /** What the editor needs from the collaboration layer. Optional, so the editor also runs alone. */
 export interface Presence {
+  me?: { name: string; color: string };
+  thumbnail?: string;
   setCursor(p: Point | null): void;
   setSelection(ids: string[]): void;
   peers(): Peer[];
@@ -311,7 +314,7 @@ export class Editor {
 
   private placementTool() {
     return isPoly(this.tool) || ['rect', 'ellipse', 'frame', 'sticky', 'pad', 'table', 'task', 'mind', 'page',
-      'text', 'code', 'kanban', 'calendar', 'timeline', 'form', 'header', 'poll', 'todo'].includes(this.tool);
+      'text', 'code', 'kanban', 'calendar', 'timeline', 'form', 'header', 'poll', 'opinion', 'todo'].includes(this.tool);
   }
 
   /** A transient drawing only. It never takes an id, a layer, an undo step or a presence update. */
@@ -346,6 +349,7 @@ export class Editor {
     }
     if (t === 'kanban') return make('frame', { ...kanbanSize(FIRST_STAGES.length), kb: FIRST_STAGES.map(s => ({ ...s })), text: 'Канбан', members: [] });
     if (t === 'form') return make('rect', { w: FORM_W, h: FORM_H, rad: FORM_RAD, form: true, fv: ['', ''], text: '' });
+    if (t === 'opinion') return make('rect', newOpinion());
     if (t === 'todo') return make('rect', newTodo());
     if (t === 'poll') {
       const it = make('rect', { poll: true, pd: true, pq: '', po: ['', ''], text: '', w: POLL_W, rad: POLL_RAD });
@@ -997,6 +1001,13 @@ export class Editor {
     this.setSelection([it.id]);
   }
 
+  addOpinion(c: Point): void {
+    const data = newOpinion();
+    this.addItem(this.newItem('rect', Math.round(c.x - data.w / 2), Math.round(c.y - data.h / 2), data));
+    this.setTool('select');
+    this.setSelection([]);
+  }
+
   addTodo(c: Point): void {
     this.addItem(this.newItem('rect', c.x - TODO_SIZE.w / 2, c.y - TODO_SIZE.h / 2, newTodo()));
     this.setTool('select');
@@ -1236,6 +1247,8 @@ export class Editor {
       hotLink: g ? null : this.hotLink,
       movingTaskId: g?.type === 'resize' || (g?.type === 'drag' && g.moved) ? g.id : undefined,
       todoHeading: this.editingTodoHeading,
+      opinionMe: this.presence?.me && { ...this.presence.me, thumbnail: this.presence.thumbnail },
+      opinionDrag: g?.type === 'opinionDrag' ? g : undefined,
       todoDrag: g?.type === 'todoDrag' && g.dy !== undefined ? g : undefined,
       componentBoxes: g?.type === 'drag' ? g.componentPreview : undefined,
       padGlow,
@@ -1446,7 +1459,7 @@ export class Editor {
   }
 
   setTool(tool: Tool): void {
-    if (this.gesture?.type === 'todoDrag' || (tool !== 'lasso' && this.gesture?.type === 'lasso')) cancelGesture(this);
+    if (this.gesture?.type === 'opinionDrag' || this.gesture?.type === 'todoDrag' || (tool !== 'lasso' && this.gesture?.type === 'lasso')) cancelGesture(this);
     this.hotSmartRotate = undefined;
     finishSmartLine(this);
     this.pickForLink = null;
@@ -1802,12 +1815,42 @@ export class Editor {
     this.setSelection([card.id]);
   }
 
+  /** The solid diamond stands for the original, even when a panel addresses its
+   *  displayed child. Stop at this level: an inner instance can have its own style. */
+  updateAppearance(it: Item, patch: Partial<Item>): void {
+    const board = this.board;
+    const open = this.compHere ? board.get(this.compHere) : undefined;
+    let target = it;
+    let display = open?.standsIn ? board.get(copyId(open.standsIn, it.id)) : undefined;
+    if (!display && it.host && it.from) {
+      const host = board.get(it.host);
+      const source = host?.inst && !host.objectLayout ? board.get(host.inst) : undefined;
+      if (source?.comp && source.stowed && !source.obj && !isLocked(source)
+          && (source.first === it.host || firstInstance(source, board.list())?.id === it.host)) {
+        const part = board.get(it.from);
+        if (part && it.id === copyId(it.host, part.id)) {
+          target = part;
+          display = it;
+        }
+      }
+    }
+    if (!display?.ovr?.some(key => key in patch)) return board.update(target.id, patch);
+    // Store the old local value in the same undo step as its override flag.
+    // The later sync alone would leave Undo with the new colour pinned.
+    const keep = display.ovr.filter(key => !(key in patch));
+    board.transact(() => {
+      board.update(target.id, patch);
+      board.update(display.id, patch);
+      board.update(display.id, { ovr: keep.length ? keep : undefined });
+    });
+  }
+
   /** Keep a manually chosen emoji independent of the fill, including on duplicated cards. */
   setItemFill(it: Item, color: string, frameContrast = false): void {
     const host = it.host ? this.board.get(it.host) : undefined;
     const card = this.cardParts(host);
     this.board.transact(() => {
-      this.board.update(it.id, it.type === 'frame' ? frameColorPatch(color, frameContrast)
+      this.updateAppearance(it, it.type === 'frame' ? frameColorPatch(color, frameContrast)
         : it.type === 'mind' ? paintMindFill(it, color, id => this.board.get(id)) : { color });
       if (!host || card?.shape.id !== it.id) return;
       if (it.color !== color && card.text.tc) this.board.update(card.text.id, { tc: undefined });
@@ -1834,8 +1877,8 @@ export class Editor {
     this.board.transact(() => {
       // Given a colour after none, it's fully there.
       for (const it of this.styleItems('shape')) {
-        if (it.type === 'mind') this.board.update(it.id, paintMindStroke(it, mindColor, id => this.board.get(id)));
-        else if (strokable(it)) this.board.update(it.id, {
+        if (it.type === 'mind') this.updateAppearance(it, paintMindStroke(it, mindColor, id => this.board.get(id)));
+        else if (strokable(it)) this.updateAppearance(it, {
           sc: color === 'gray' && it.type !== 'frame' && !it.smartShape ? undefined : color, ...(it.sc === 'none' && color !== 'none' && { so: undefined }),
         });
       }
@@ -1850,7 +1893,7 @@ export class Editor {
         if (of === 'icon' && it.type !== 'formula' && it.type !== 'icon' && it.type !== 'ink') continue;
         const patch = opacityPatch(it, of, value, id => this.board.get(id));
         if (patch && it.type === 'table' && (of === 'text' || of === 'mark')) this.setTableTextStyle(it, patch);
-        else if (patch) this.board.update(it.id, patch);
+        else if (patch) this.updateAppearance(it, patch);
       }
     });
   }
@@ -1880,7 +1923,7 @@ export class Editor {
         for (const target of targets) {
           if (target === 'down') continue;
           const patch = opacityPatch(it, target, value, id => this.board.get(id));
-          if (patch) this.board.update(it.id, patch);
+          if (patch) this.updateAppearance(it, patch);
         }
       }
     });
@@ -1891,14 +1934,14 @@ export class Editor {
 
   setIconColor(color: string): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) if (it.type === 'icon' || it.type === 'formula') this.board.update(it.id, { color });
+      for (const it of this.selectedItems()) if (it.type === 'icon' || it.type === 'formula') this.updateAppearance(it, { color });
     });
   }
 
   /** The colour of the selected drawings: one of the pens', or any ('#rrggbb'). */
   setInkColor(color: string): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) if (it.type === 'ink') this.board.update(it.id, { color });
+      for (const it of this.selectedItems()) if (it.type === 'ink') this.updateAppearance(it, { color });
     });
   }
 
@@ -1939,8 +1982,9 @@ export class Editor {
         // In a table, the cell being typed in takes it on its own; otherwise the whole table, every cell.
         // (A task's size is its description's, see descLook.)
         if (it.type === 'task' && 'fs' in patch) { const { fs, ...rest } = patch; this.board.update(it.id, { ...rest, dfs: fs }); }
-        else if (it.type !== 'table') this.board.update(it.id, patch);
-        else this.setTableTextStyle(it, patch);
+        else if (it.type === 'table') this.setTableTextStyle(it, patch);
+        else if ('tc' in patch || 'mk' in patch || 'to' in patch || 'mo' in patch) this.updateAppearance(it, patch);
+        else this.board.update(it.id, patch);
       }
       // Alignment and paint changes leave the size and position of each object intact.
       if (this.selection.size === 1 || ['ff', 'fs', 'fw', 'fi', 'ls'].some(k => k in patch)) refit();
@@ -1956,6 +2000,7 @@ export class Editor {
   dropItem(tool: Tool, at: Point): void {
     if (tool === 'timeline') { this.addTimeline(this.toWorld(at.x, at.y)); return; }
     if (tool === 'form') { this.addForm(this.toWorld(at.x, at.y)); return; }
+    if (tool === 'opinion') { this.addOpinion(this.toWorld(at.x, at.y)); return; }
     if (tool === 'todo') { this.addTodo(this.toWorld(at.x, at.y)); return; }
     if (tool === 'poll') { this.addPoll(this.toWorld(at.x, at.y)); return; }
     if (tool === 'calendar') { this.addCalendar(this.toWorld(at.x, at.y)); return; }
@@ -2694,7 +2739,7 @@ export class Editor {
     const it = this.board.get(id);
     if (it?.type === 'formula') { this.openFormula(id); return; }
     // (Nor a shape with no typing in it, «Без текста», nor a form: it's typed into by its fields.)
-    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || (it.todo && !labOn('todoList'))) return;
+    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || it.opinion || (it.todo && !labOn('todoList'))) return;
     // Commit the previous field before switching between title and description.
     if ((it.type === 'task' || it.hd) && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
     this.todoText = undefined;

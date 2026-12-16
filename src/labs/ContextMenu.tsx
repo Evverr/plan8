@@ -653,6 +653,8 @@ function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
               moveMindInserts(editor, moves);
               moves.forEach((point, id) => editor.board.update(id, point));
             });
+          } else if ('color' in patch || 'fo' in patch || 'sc' in patch || 'so' in patch || 'sw' in patch || 'tc' in patch || 'to' in patch) {
+            editor.updateAppearance(now, patch);
           } else editor.board.update(it.id, patch);
           redraw((n) => n + 1);
         };
@@ -660,8 +662,15 @@ function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
         return (
           <div key={it.id} className="params-item">
             {i > 0 && <div className="menu-line" />}
-            <div className="params-title">{now.calendar ? 'Календарь' : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>
-            {now.calendar ? <CalendarParams editor={editor} it={now} set={set} /> :
+            <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>
+            {now.opinion ? (
+              <div className="menu-item">
+                <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!!now.opinionAvatars}
+                  onClick={() => set({ opinionAvatars: now.opinionAvatars ? undefined : true })}>
+                  <span>Юзерпики</span><Switch on={!!now.opinionAvatars} />
+                </button>
+              </div>
+            ) : now.calendar ? <CalendarParams editor={editor} it={now} set={set} /> :
             now.type === 'page' ? <SheetFormats editor={editor} it={now} set={set} /> :
             <ItemParams editor={editor} it={now} set={set}
               configureMind={patch => {

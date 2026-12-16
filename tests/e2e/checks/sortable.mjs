@@ -54,6 +54,7 @@ export const checks = {
   },
 
   async 'rail buttons rearrange along the rail'(p) {
+    await p.customize(true);
     await p.waitForPanels();
     const k0 = await mainKeys(p, '.tools');
     const from = k0.find((k) => k[0] === 'sticky'), to = k0.find((k) => k[0] === 'task');
@@ -69,6 +70,7 @@ export const checks = {
   },
 
   async 'top bar buttons rearrange along the bar'(p) {
+    await p.customize(true);
     await p.waitForPanels();
     const k0 = await mainKeys(p, '.topbar');
     const from = k0.find((k) => k[0] === 'undo'), to = k0.find((k) => k[0] === 'ai');
@@ -149,6 +151,7 @@ export const checks = {
 
   async 'buttons in the rail\'s "more" column rearrange'(p) {
     await p.open(700, 420);
+    await p.customize(true);
     await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
     const k0 = await moreKeys(p, '.tools-more');
     await carry(p, k0[0].slice(1), [k0[2].slice(1)]);
@@ -159,6 +162,7 @@ export const checks = {
 
   async 'a button goes from "more" to the rail and back without getting stuck'(p) {
     await p.open(700, 420);
+    await p.customize(true);
     await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
     const [first, second] = await moreKeys(p, '.tools-more');
     const from = first.slice(1), other = second.slice(1), rail = await p.at('.tools [data-key="hand"]');

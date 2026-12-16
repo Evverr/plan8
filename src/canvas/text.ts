@@ -13,12 +13,12 @@ export const FONTS: Record<string, { label: string; css: string }> = {
   inter: { label: 'Inter', css: FONT_FAMILY },
   onest: { label: 'Onest', css: 'Onest, system-ui, sans-serif' },
   montserrat: { label: 'Montserrat', css: 'Montserrat, system-ui, sans-serif' },
-  unbounded: { label: 'Unbounded', css: 'Unbounded, system-ui, sans-serif' },
+  shantell: { label: 'Shantell Sans', css: '"Shantell Sans", cursive' },
   nunito: { label: 'Nunito', css: 'Nunito, system-ui, sans-serif' },
   serif: { label: 'PT Serif', css: '"PT Serif", Georgia, serif' },
   mono: { label: 'JetBrains Mono', css: '"JetBrains Mono", ui-monospace, monospace' },
   hand: { label: 'Caveat', css: 'Caveat, cursive' },
-  shantell: { label: 'Shantell Sans', css: '"Shantell Sans", cursive' },
+  unbounded: { label: 'Unbounded', css: 'Unbounded, system-ui, sans-serif' },
 };
 
 export interface FontStyle { weight?: number; family?: string; italic?: boolean }

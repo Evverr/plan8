@@ -1,3 +1,4 @@
+import { AVATAR_KEY, AVATAR_CHANGE } from '../labs/opinionProfile';
 import { useEscape } from './useEscape';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { SETTINGS_LABS, setLab, useLabs, type LabId } from '../labs/labs';
@@ -183,8 +184,6 @@ const ZONES = [
   'Анадырь (UTC+12)',
 ];
 
-const AVATAR_KEY = 'planx-profile-avatar';
-
 function ProfileAvatar() {
   const input = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState(() => readText(AVATAR_KEY));
@@ -212,6 +211,7 @@ function ProfileAvatar() {
         return;
       }
       setPhoto(data);
+      window.dispatchEvent(new Event(AVATAR_CHANGE));
     } catch {
       setError('Выберите изображение в формате JPEG или PNG.');
     } finally {
@@ -332,7 +332,7 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
       <div className="settings-list labs-list">
         {rows('extendedStylePaste', 'textPush', 'tlLinks', 'multi',
           'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'mindLineStyle', 'suggestCopy', 'edgeControls')}
+          'mindLineStyle', 'suggestCopy', 'edgeControls', 'opinion')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">

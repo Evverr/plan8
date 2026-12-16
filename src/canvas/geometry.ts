@@ -1,3 +1,4 @@
+import { opinionLayout } from '../labs/opinionLayout';
 import { CLOUD_SIZE, cornerCount, type Item, type Link, type PolyShape, type Side } from '../model/types';
 
 import { mindRadius } from './mindMetrics';
@@ -42,16 +43,20 @@ export function resizedFrom(it: Turned, w: number, h: number, dl: number, dt: nu
   return { x: c.x - w / 2, y: c.y - h / 2 };
 }
 
-/** Solid, what's under it hidden there: a task, a sticker, a picture, a table, a shape filled in. */
-// (Not a header, «Титул», src/labs/header.ts: its colour is its icon's.)
+function onOpinion(it: Item, p: Point) {
+  const { panel, tray } = opinionLayout(it);
+  return pointInRect(p, panel) || pointInRect(p, tray);
+}
+
+/** Solid areas hide the selection controls of items underneath. */
 export const solid = (o: Item): boolean => !o.rot && !o.hd
-  && (o.type === 'task' || o.type === 'sticky' || o.type === 'image' || o.type === 'table' || ((o.type === 'rect' || o.type === 'ellipse') && o.color !== 'none'));
+  && (!!o.opinion || o.type === 'task' || o.type === 'sticky' || o.type === 'image' || o.type === 'table' || ((o.type === 'rect' || o.type === 'ellipse') && o.color !== 'none'));
 
 /** Whether a point of `it` is under something solid over it (`items` bottom to top): its handle there,
  *  say, neither drawn nor taken hold of. */
 export function coveredAt(items: Item[], it: Item, p: Point): boolean {
   const at = items.findIndex((i) => i.id === it.id);
-  return at >= 0 && items.slice(at + 1).some((o) => solid(o) && p.x >= o.x && p.x <= o.x + o.w && p.y >= o.y && p.y <= o.y + o.h);
+  return at >= 0 && items.slice(at + 1).some((o) => solid(o) && (o.opinion ? onOpinion(o, p) : pointInRect(p, o)));
 }
 
 /** The box square to the board around an item, turned or not. */
@@ -988,6 +993,10 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
     if (it.type === 'ellipse') {
       const c = center(it);
       if (((p.x - c.x) / (it.w / 2)) ** 2 + ((p.y - c.y) / (it.h / 2)) ** 2 <= 1) return it;
+      continue;
+    }
+    if (it.opinion) {
+      if (onOpinion(it, p)) return it;
       continue;
     }
     if (pointInRect(p, it)) return it;

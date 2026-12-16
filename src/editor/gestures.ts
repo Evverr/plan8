@@ -2,6 +2,7 @@ import { clampCardGrowth } from '../model/components';
 import { selectableComments } from '../labs/comments';
 import { lassoSelection } from '../labs/lasso';
 import { puffAt } from '../labs/tableMove';
+import { editOpinion, releaseOpinion, type OpinionDrag } from '../labs/opinion';
 import { todoLayout, todoHeight, todoBase, trackTodo, stopTodoPeek, releaseTodo, type TodoDrag } from '../labs/todo';
 import { cardEndpoint, draggedLink } from './cardLinks';
 import type { Item, Link, Side } from '../model/types';
@@ -70,8 +71,9 @@ export type Gesture =
   | { type: 'create'; id: string; origin: Point; last?: Point }
   | { type: 'tab'; id: string; side: Side; start: Point; expandOnly?: boolean }
   | { type: 'padTear'; id: string; start: Point; moved: boolean }
-  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
+  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
   /** «Канбан»: a stage's pill pressed (`i` where its column is now), dragged along the header. */
+  | OpinionDrag
   | TodoDrag
   | { type: 'stageDrag'; id: string; i: number; start: Point; moved: boolean }
   | { type: 'newCard'; id: string; column?: number }
@@ -347,7 +349,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       const frameTimeline = taskLikeFrame ? timelineOf(ed, it) : undefined;
       const foldedDuration = !!frameTimeline && labOn('tlDurations');
       const min = it.comp || (it.type === 'task' && labOn('tlDurations')) || foldedDuration ? 1 : it.type === 'frame' ? 80 : it.type === 'ink' ? 4 : it.type === 'audio' ? 32
-        : it.type === 'formula' || it.type === 'icon' || it.type === 'emoji' || it.type === 'image' ? 16 : (it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && !it.code && !it.form && !it.poll && !it.hd ? 8 : 40;
+        : it.type === 'formula' || it.type === 'icon' || it.type === 'emoji' || it.type === 'image' ? 16 : (it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && !it.code && !it.form && !it.poll && !it.opinion && !it.hd ? 8 : 40;
       // A turned item is stretched along its own sides.
       const frame = smartFrame(g.orig);
       const { w: w0, h: h0 } = frame, d = turn({ x: w.x - g.start.x, y: w.y - g.start.y }, { x: 0, y: 0 }, -angleOf(frame));
@@ -438,6 +440,10 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (it.kb && labOn('kanban')) tidyKanbans(board, new Set(), false);
       return;
     }
+    case 'opinionDrag':
+      g.at = w;
+      ed.requestRender();
+      return;
     case 'todoDrag': {
       const it = board.get(g.id);
       if (!it?.todo || isLocked(it)) return;
@@ -886,6 +892,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         // clicked in, or that alone.
         const inner = labOn('groups') && it ? levelIn(board.list(), ed.selection, it) : null;
         if (inner) { ed.setSelection(inner, false); return; }
+        if (it?.opinion && labOn('opinion') && !isLocked(it)) { editOpinion(ed, it, g.start); return; }
         // A Word document's page ("Документы Word"): the document opens whole.
         if (labOn('docx') && it?.doc) { openDoc(it.id); return; }
         // A path drawn with "Перо" (src/labs): its nodes to change.
@@ -932,6 +939,13 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       return;
     // A kanban's «Создать задачу» let go on (typed in once let go: pressed, the field would lose it).
     case 'newCard': { const f = board.get(g.id); if (f) ed.addKanbanTask(f, g.column); return; }
+    case 'opinionDrag': {
+      const it = board.get(g.id), p = ed.local(e), w = ed.toWorld(p.x, p.y);
+      if (it?.opinion && !isLocked(it) && e.type !== 'pointercancel') releaseOpinion(ed, it, g, w);
+      updateCursor(ed, w, false);
+      ed.requestRender();
+      return;
+    }
     case 'todoDrag': {
       stopTodoPeek(g);
       const it = board.get(g.id);
@@ -970,6 +984,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       // «Стопка стикеров» (src/labs): a pad of them there.
       if (g.tool === 'pad') { addPad(ed, g.at); return; }
       if (g.tool === 'form') { ed.addForm(g.at); return; }
+      if (g.tool === 'opinion') { ed.addOpinion(g.at); return; }
       if (g.tool === 'todo') { ed.addTodo(g.at); return; }
       if (g.tool === 'poll') { ed.addPoll(g.at); return; }
       if (g.tool === 'calendar') { ed.addCalendar(g.at); return; }
@@ -1185,6 +1200,7 @@ function finishSmartTurn(ed: Editor, id: string) {
 export function cancelGesture(ed: Editor): void {
   const g = ed.gesture;
   if (!g) return;
+  if (g.type === 'opinionDrag') ed.setCursor('default', true);
   if (g.type === 'todoDrag') {
     stopTodoPeek(g);
     if (ed.canvas) ed.canvas.style.cursor = '';

@@ -29,6 +29,8 @@ import { drawCode } from '../labs/codeBlock';
 import { drawForm } from '../labs/formObject';
 import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../labs/header';
 import { drawPoll } from '../labs/poll';
+import { opinionLayout } from '../labs/opinionLayout';
+import { drawOpinion, type OpinionDrag } from '../labs/opinion';
 import { drawTodo, type TodoDrag } from '../labs/todo';
 import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox } from '../labs/kanban';
 import { drawDocHint, needsDocHint, drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
@@ -83,6 +85,8 @@ export function readTheme(): Theme {
 }
 
 export interface Peer {
+  participantId?: string;
+  thumbnail?: string;
   reply?: { text: string; fading: boolean; color: string; at: Point };
   id: number;
   name: string;
@@ -144,6 +148,8 @@ export interface Scene {
   paramsPreview?: ReadonlySet<string>;
   /** The mind map node button under the pointer, drawn full size and strength; the others are smaller and faint. */
   hotPlus: string | null;
+  opinionMe?: Pick<Peer, 'name' | 'color' | 'thumbnail'>;
+  opinionDrag?: OpinionDrag;
   todoDrag?: TodoDrag;
   todoHeading?: boolean;
   /** How far the node buttons have faded in, 0…1: they come a moment after the node is picked. */
@@ -322,7 +328,10 @@ function hiddenUnder(ctx: CanvasRenderingContext2D, it: Item, s: Scene, view: Re
     ctx.beginPath();
     ctx.rect(view.x, view.y, view.w, view.h);
     if (o.type === 'ellipse') { ctx.moveTo(o.x + o.w, o.y + o.h / 2); ctx.ellipse(o.x + o.w / 2, o.y + o.h / 2, o.w / 2, o.h / 2, 0, 0, Math.PI * 2); }
-    else ctx.roundRect(o.x, o.y, o.w, o.h, corner(o));
+    else if (o.opinion) {
+      const { panel, tray, k } = opinionLayout(o);
+      for (const box of [panel, tray]) ctx.roundRect(box.x, box.y, box.w, box.h, 12 * k);
+    } else ctx.roundRect(o.x, o.y, o.w, o.h, corner(o));
     ctx.clip('evenodd');
   }
 }
@@ -732,6 +741,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         drawHeader(ctx, header, titleInk, (name, x, y, size) => { ctx.globalAlpha = name === MORE_ICON ? (s.hotPlus === `more:${it.id}` ? 1 : 0.3) : fillOpacity(it); drawIcon(ctx, name, x, y, size, name === MORE_ICON ? theme.ink : ink); ctx.globalAlpha = 1; }, editing ? s.editingCell : undefined);
         break;
       }
+      if (it.opinion) { drawOpinion(ctx, it, s); break; }
       if (it.todo) {
         drawTodo(ctx, it, theme, cam.z * s.dpr, editing ? s.editingCell : null, s.hotPlus, strokeOf(it, theme), s.todoDrag?.id === it.id ? s.todoDrag : undefined, s.todoHeading, s.live ? todoLight : undefined);
         const of = pagerCount(it);

@@ -700,7 +700,7 @@ export const checks = {
     await p.ev(`localStorage.setItem('planx-dock-panels', '1'); localStorage.setItem('planx-tools-top', '400');
       localStorage.setItem('planx-topbar-low', '1'); localStorage.setItem('planx-topbar-x', '56')`);
     await p.reload();
-    await sleep(400);
+    await p.waitForPanels();
     const rail0 = await p.rect('.tools'), top0 = await p.rect('.topbar');
     expect(top0.l - rail0.r, 'stuck: 12px between them').toBe(12);
     await p.ev(`document.querySelector('.dock-chevron').closest('button').click()`);

@@ -1,3 +1,4 @@
+import { observeOpinions } from '../labs/opinionProfile';
 import { interfaceText } from '../i18n/english';
 import { offlineApp } from '../offline';
 import * as Y from 'yjs';
@@ -58,6 +59,8 @@ export class Connection implements Presence {
   me: Me;
   status: Status = 'connecting';
   private listeners = new Set<() => void>();
+  private stopOpinions: () => void;
+  thumbnail?: string;
   private peerCache: Peer[] = [];
 
   constructor(readonly boardId: string, serverUrl = defaultServerUrl()) {
@@ -67,6 +70,10 @@ export class Connection implements Presence {
     if (offlineApp) this.status = 'offline';
     const aw = this.provider.awareness;
     aw.setLocalState({ user: this.me, cursor: null, selection: [] });
+    this.stopOpinions = observeOpinions(this.doc, profile => {
+      this.thumbnail = profile?.thumbnail;
+      aw.setLocalStateField('opinion', profile);
+    });
     this.provider.on('status', ({ status }: { status: string }) => {
       this.status = status === 'connected' ? 'online' : status === 'connecting' ? 'connecting' : 'offline';
       this.notify();
@@ -86,7 +93,7 @@ export class Connection implements Presence {
         const reply = typeof st.reply?.text === 'string' && st.reply.text && Number.isFinite(at?.x) && Number.isFinite(at?.y)
           ? { text: st.reply.text.slice(0, 280), fading: !!st.reply.fading, at,
               color: PEER_COLORS.includes(st.reply.color) ? st.reply.color : color } : undefined;
-        this.peerCache.push({ id, reply, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
+        this.peerCache.push({ id, reply, participantId: st.opinion?.participantId, thumbnail: st.opinion?.thumbnail, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
       });
       this.notify();
     });
@@ -136,6 +143,7 @@ export class Connection implements Presence {
   }
 
   destroy(): void {
+    this.stopOpinions();
     this.provider.destroy();
     this.local.destroy();
     this.doc.destroy();
