@@ -21,6 +21,65 @@ const dblClick = async (p, [x, y]) => {
 };
 
 export const checks = {
+  async 'box selection starts on a locked background and skips locked objects'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = {x:0,y:0,z:1}; e.camChanged();
+      b.add(e.newItem('rect',180,160,{id:'bg',w:760,h:460,z:1,color:'blue',lock:true}));
+      b.add(e.newItem('sticky',300,300,{id:'a',w:120,h:100,z:2}));
+      b.add(e.newItem('sticky',490,300,{id:'pinned',w:120,h:100,z:3,lock:true}));
+      b.add(e.newItem('sticky',680,300,{id:'b',w:120,h:100,z:4}));
+      e.setSelection([]);
+    `);
+    const selected = () => p.ev('[...planx.editor.selection].sort().join()');
+    await p.mouse('mousePressed',230,210);
+    await p.mouse('mouseMoved',850,490);
+    expect(await p.ev('planx.editor.gesture?.type'), 'box on the background').toBe('marquee');
+    expect(await selected(), 'live selection').toBe('a,b');
+    await p.mouse('mouseReleased',850,490);
+    expect(await p.ev('!!planx.editor.revealedLock'), 'drag never shows the badge').toBe(false);
+    await p.drag([845,520],[640,280],{modifiers:8});
+    expect(await selected(), 'Shift toggles only the second sticker').toBe('a');
+    await setLab(p,'lockIcon',false);
+    await p.drag([225,480],[845,250]);
+    expect(await selected(), 'badges hidden').toBe('a,b');
+    await p.drag([125,120],[440,440]);
+    expect(await selected(), 'start outside and end inside the locked background').toBe('a');
+    await p.drag([125,120],[980,660]);
+    expect(await selected(), 'even when the box fully covers the background').toBe('a,b');
+    await p.drag([250,520],[510,575]);
+    expect(await selected(), 'empty area clears selection').toBe('');
+    expect(await p.ev("(()=>{const i=planx.board.get('bg');return [i.x,i.y,i.lock].join()})()"), 'unchanged').toBe('180,160,true');
+    await setLab(p,'lockIcon',true);
+    await p.click([260,250]);
+    expect(await p.ev('planx.editor.revealedLock'), 'click still reveals the lock').toBe('bg');
+    await p.ev("planx.editor.setTool('lasso')");
+    await p.mouse('mousePressed',125,120);
+    for (const [x,y] of [[980,120],[980,660],[125,660],[125,120]]) await p.mouse('mouseMoved',x,y);
+    await p.mouse('mouseReleased',125,120);
+    expect(await selected(), 'lasso skips both locked objects too').toBe('a,b');
+  },
+
+  async 'opening a board: fit all items again after zooming and panning'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      b.add(e.newItem('rect', -1400, -250, { id: 'left', w: 220, h: 160 }));
+      b.add(e.newItem('rect', 1800, 800, { id: 'right', w: 160, h: 220 }));
+      e.cam = { x: 360, y: -250, z: 3 }; e.camChanged();
+      localStorage.setItem('planx-cam-' + planx.conn.boardId, JSON.stringify(e.cam));
+    `);
+    await sleep(250);
+    await p.reload();
+    await until(() => p.ev("!!planx.board.get('right')"), 'saved objects on the board');
+    await p.waitForPanels();
+    const opened = await p.ev('planx.editor.cam');
+    await p.click(await p.at('.zoom .fit'));
+    const fitted = await p.ev('planx.editor.cam');
+    for (const key of ['x','y','z']) expect(opened[key], 'same as Show all: '+key).toBeNear(fitted[key], 0.001);
+    await put(p, "e.zoomCenter(2); b.update('right', { x: 2100 })");
+    expect(await p.ev('planx.editor.cam.z'), 'does not refit during editing').toBeNear(fitted.z * 2, 0.001);
+  },
+
   async 'mixed text formatting: T edits only the chosen setting across text, shapes, cards and tables'(p) {
     await p.ev(`(async () => {
       const e = planx.editor, b = planx.board, {freshTable} = await import('/src/model/table.ts');
@@ -278,9 +337,8 @@ export const checks = {
     const digit = n => p.key(String(n), 'Digit'+n, 48+n);
     const values = () => p.ev(`(()=>{const b=planx.board, get=t=>b.list().find(i=>i.type===t);
       return [get('rect').fo??1,get('text').to??1,get('ellipse').so??1,get('ink').fo,b.getLink('test-line').lo??1].join()})()`);
-    for (const n of [4,5,6,7,8,9,0]) {
+    for (const [n,v] of [[4,.2],[5,.35],[6,.5],[7,.65],[8,.8],[9,.9],[0,1]]) {
       await digit(n);
-      const v = n === 4 ? .1 : n === 0 ? 1 : n/10;
       expect(await values(), 'opacity for '+n).toBe(Array(5).fill(v).join());
     }
     await p.ev('planx.editor.undo();true');
@@ -1044,9 +1102,21 @@ export const checks = {
     expect(await p.ev('planx.editor.hotLink'), 'connector over a selected table').toBe('above');
     await p.click([540,330]);
     expect(await p.ev('[...planx.editor.selection].join()'), 'click selects connector').toBe('above');
+    // Detach one end at the same coordinates. The invisible point must not lower the line.
+    await put(p, `
+      e.setSelection([]);
+      const to = e.addLineEnd({ x:440, y:270 });
+      b.relink('above', { from:'aboveR', to, fromSide:'left', toSide:'right' });
+    `);
+    await p.mouse('mouseMoved', 180, 150);
+    await sleep(250);
+    expect(await visible(330), 'loose connector stays above the same table').toBe(true);
+    await p.click([540,330]);
+    expect(await p.ev('[...planx.editor.selection].join()'), 'click selects loose connector').toBe('above');
     await p.ev(`(() => {
       const e = planx.editor;
       e.setSelection([]);
+      e.board.relink('above', { from:'aboveR', to:'aboveL', fromSide:'left', toSide:'right' });
       e.board.update('aboveL', { z:e.board.get('table').z - 1 });
     })()`);
     await sleep(250);
@@ -1493,6 +1563,33 @@ export const checks = {
     expect(await p.ev(`(async () => { const t = planx.board.list().find((i) => i.tl), m = await import('/src/canvas/timeline.ts'); return [t.tfs, t.h >= m.tlLeast(4)].join(); })()`), 'its writing 4x').toBe('4,true');
   },
 
+  async 'frame palette: separate fill and stroke, Shift together and opacity digits'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('frame', X,Y,{id:'f',w:440,h:260,members:[]})); e.setSelection(['f']);`);
+    await sleep(300);
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    const swatch = label => p.at('.palette-pop [aria-label="'+label+'"]');
+    const state = () => p.ev("(()=>{const i=planx.board.get('f');return [i.color,i.fo??1,i.sc,i.so].join()})()");
+    await p.click(await swatch('Обводка'));
+    await p.click(await swatch('Цвет обводки red'));
+    await p.key('5','Digit5',53);
+    expect(await state(), 'stroke only').toBe('gray,1,red,0.35');
+    await p.click(await swatch('Заливка'));
+    await p.click(await swatch('Контрастный фрейм blue'));
+    await p.key('7','Digit7',55);
+    expect(await state(), 'fill only').toBe('blue,0.65,red,0.35');
+    const point = await swatch('Обводка');
+    for (const type of ['mousePressed','mouseReleased']) await p.mouse(type,...point,8);
+    await p.click(await swatch('Светлый фрейм green'));
+    await p.key('6','Digit6',54);
+    expect(await state(), 'both targets').toBe('green,0.5,green,0.5');
+    await p.click(await swatch('Обводка'));
+    await p.click(await swatch('Без обводки'));
+    await p.click(await swatch('Заливка'));
+    await p.click(await swatch('Светлый фрейм red'));
+    expect(await state(), 'fill leaves the outline off').toBe('red,0.5,none,0.5');
+  },
+
   async 'a frame takes a fill and an outline colour as a rectangle does'(p) {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
       b.add(e.newItem('frame', 200, 200, { id: 'f', w: 300, h: 200, text: 'Фрейм', members: [] })); e.setSelection(['f']);
@@ -1507,6 +1604,10 @@ export const checks = {
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Параметры').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     await sleep(150);
     expect(await p.ev(`[...document.querySelectorAll('.params-pop .params-title, .params-pop .params-label')].map((e) => e.textContent).slice(0, 3).join(' | ')`), 'its parameters').toBe('Фрейм «Фрейм» | Заливка | Обводка');
+    await p.click(await p.at('.params-rounding .number-steps button:first-child'));
+    expect(await p.ev("planx.board.get('f').rad"), 'rounding from the original 8px').toBe(9);
+    await p.click(await p.at('.params-pop [aria-label="Заливка: green"]'));
+    expect(await p.ev("planx.board.get('f').sc"), 'new fill preserves red outline').toBe('red');
     // Any colour floats over the parameters, not pushing them down; a press elsewhere puts it away.
     const tall = await p.ev(`document.querySelector('.params-pop').scrollHeight`);
     await p.click(await p.at('.params-pop .sw.custom'));

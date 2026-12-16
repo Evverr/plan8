@@ -266,6 +266,14 @@ export function kanbanHot(items: Item[], w: Point, over?: Item | null): string |
   return prefix + ('addTask' in h.part ? 'task:' + h.part.addTask : 'stage:' + h.part.stage);
 }
 
+/** Entering the plus keeps the column's base opacity and fades in just the extra emphasis. */
+export function kanbanPlusTargets(hot: string | null): Set<string> | null {
+  const hit = hot?.match(/^kb:(.+):(stage|head|task):(\d+)$/);
+  if (!hit) return null;
+  const key = hit[1] + ':' + hit[3];
+  return new Set(hit[2] === 'task' ? [key, key + ':hot'] : [key]);
+}
+
 /** Show the shared palette in its usual order. Keep the established automatic sequence. */
 export const STAGE_COLORS = LIGHT_SWATCHES.map(([key]) => key);
 export const stageOrder = ['blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'teal', 'red'];
@@ -322,7 +330,7 @@ interface Look { dark?: boolean; surface: string; bg: string; line: string; ink:
 /** Draws it: the card, each stage's pill (its colour, its name) and how many are in it, a column under
  *  each (the cells), and the «+». */
 export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: string) => Item | undefined, look: Look, hot: string | null = null,
-  lit: (col: number) => number = () => 0): void {
+  lit: (col: number) => number = () => 0, plusLight: (key: string) => number = () => 0): void {
   ctx.save();
   ctx.beginPath();
   ctx.roundRect(f.x, f.y, f.w, f.h, KANBAN_RAD);
@@ -378,11 +386,12 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     ctx.font = font(PILL_FS, 500);
     ctx.fillStyle = look.muted;
     ctx.fillText(String(counts[i]), countX, py + 1);
-    const onPlus = hot === `task:${i}`;
-    if (!isLocked(f) && (onPlus || hot === `stage:${i}` || hot === `head:${i}`)) {
+    const key = f.id + ':' + i;
+    const opacity = 0.36 * plusLight(key) + 0.49 * plusLight(key + ':hot');
+    if (!isLocked(f) && opacity > 0) {
       ctx.save();
       ctx.strokeStyle = look.ink;
-      ctx.globalAlpha = onPlus ? 0.85 : 0.36;
+      ctx.globalAlpha = opacity;
       ctx.lineWidth = 1.5;
       ctx.lineCap = 'round';
       ctx.beginPath();

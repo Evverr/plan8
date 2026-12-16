@@ -90,15 +90,32 @@ export const frameColorPatch = (color: string, contrast = false): Partial<Item> 
 export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): number =>
   it.so ?? (it.sc !== undefined ? 1 : (it.color ?? 'gray') === 'gray' ? 0.25 : 0.3);
 
+type FramePaint = Pick<Item, 'color' | 'sc' | 'so'>;
+export const frameStrokeKey = (it: FramePaint) => it.sc ?? it.color ?? 'gray';
+
+/** Older frames derive their outline from the fill. Keep its current appearance
+ * when the user edits just the fill, including when removing it entirely. */
+export function frameFillPatch(it: FramePaint, color: string, contrast = false): Partial<Item> {
+  return {
+    color, frameContrast: contrast || undefined,
+    ...(it.sc === undefined && { sc: frameStrokeKey(it), so: frameStrokeOpacity(it) }),
+  };
+}
+
+export function frameStrokePatch(it: FramePaint, sc: string): Partial<Item> {
+  const show = sc !== 'none' && (frameStrokeKey(it) === 'none' || it.so === 0);
+  return { sc, so: show ? 1 : frameStrokeOpacity(it) };
+}
+
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so' | 'frameContrast'>, dark: boolean): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
-  const sc = it.sc ?? it.color ?? 'gray';
+export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'rad'>, dark: boolean): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+  const sc = frameStrokeKey(it);
   return {
     fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),
     opacity: frameStrokeOpacity(it),
-    radius: FRAME_RADIUS,
+    radius: Math.max(0, it.rad ?? FRAME_RADIUS),
   };
 }
 

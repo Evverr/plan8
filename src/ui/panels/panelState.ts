@@ -2,7 +2,7 @@ import { applyDrawing, captureDrawing, type DrawingSettings } from '../../editor
 import { darkThemeOn, setDarkTheme } from '../../labs/theme';
 import { darkPanelsOn, setDarkPanels } from '../../labs/darkPanels';
 import { zoomsWithKey, setZoomsWithKey } from '../../labs/wheelZoom';
-import { SETTINGS_LABS, labOn, setLabs } from '../../labs/labs';
+import { PRESET_LABS, labOn, setLabs } from '../../labs/labs';
 import { glassOn, setGlass } from '../../labs/glass';
 import { commentsHidden, setCommentsHidden } from '../../labs/commentVisibility';
 import { rightPanelOn, setRightPanel } from '../../labs/rightPanel';
@@ -95,14 +95,14 @@ const productionAdapters: PanelStateAdapters = {
     darkPanels: darkPanelsOn(),
     zoomWithKey: zoomsWithKey(),
     hideComments: commentsHidden(),
-    ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, labOn(id)])),
+    ...Object.fromEntries(PRESET_LABS.map(({ id }) => [id, labOn(id)])),
   }),
   setSettings(values, options) {
     if (typeof values.hideComments === 'boolean') setCommentsHidden(values.hideComments, options);
     if (typeof values.dark === 'boolean') setDarkTheme(values.dark, options);
     if (typeof values.darkPanels === 'boolean') setDarkPanels(values.darkPanels, options);
     if (typeof values.zoomWithKey === 'boolean') setZoomsWithKey(values.zoomWithKey, options);
-    setLabs(SETTINGS_LABS.filter(({ id }) => typeof values[id] === 'boolean')
+    setLabs(PRESET_LABS.filter(({ id }) => typeof values[id] === 'boolean')
       .map(({ id }) => [id, values[id]]), options);
   },
   numbers: panelNumbers,

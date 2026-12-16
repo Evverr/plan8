@@ -3,6 +3,7 @@ import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { taskPaint } from '../canvas/task';
 import { font, wrapText } from '../canvas/text';
+import { currentLocale, interfaceText } from '../i18n/english';
 import { myId } from './labs';
 import { BTN_H, drawButton } from './formObject';
 
@@ -20,6 +21,9 @@ import { BTN_H, drawButton } from './formObject';
 export const POLL_W = 360;
 const PAD = 20, TITLE_FS = 18, TITLE_LH = 24, ROW = 44, ROW_GAP = 10, ROW_RAD = 12, OPT_FS = 16;
 const TOTAL_H = 20, FOOT_H = 16, SMALL_FS = 13;
+// Reserve room for the longer Russian labels, so everyone sees the same board geometry.
+export const POLL_MIN_W = PAD * 2 + 180;
+const EDIT_W = 110, FOOT_ROW_W = 180 + EDIT_W;
 export const POLL_RAD = 16;
 /** Being set up: a field's height, the gaps, the «+» row's. */
 const FIELD = 40, FIELD_GAP = 8, ADD_H = 32;
@@ -73,7 +77,9 @@ export function pollLayout(it: Item) {
   for (let i = 0; i < n; i++) { rows.push({ x, y, w, h: ROW }); y += ROW + ROW_GAP; }
   const total = { x, y: y - ROW_GAP + 14, w, h: TOTAL_H };
   const foot = { x, y: total.y + TOTAL_H + 10, w, h: FOOT_H };
-  return { draft: false as const, lines, rows, total, foot, h: foot.y + FOOT_H + 16 - it.y };
+  const stacked = w < FOOT_ROW_W;
+  const edit = { x: x + (w - EDIT_W) * (stacked ? 0.5 : 1), y: foot.y + (stacked ? FOOT_H + 8 : 0), w: EDIT_W, h: FOOT_H };
+  return { draft: false as const, lines, rows, total, foot, edit, stacked, h: edit.y + FOOT_H + 16 - it.y };
 }
 
 /** What a point on it is on: an answer (its index), the «+» row, the start, «Редактировать». */
@@ -82,7 +88,7 @@ export function pollPartAt(it: Item, w: Point): { answer: number } | 'add' | 'st
   if (l.draft) return inBox(l.add, w) ? 'add' : inBox(l.start, w) ? 'start' : null;
   const i = l.rows.findIndex((r) => inBox(r, w));
   if (i >= 0) return { answer: i };
-  if (isAuthor(it) && w.y >= l.foot.y - 4 && w.y <= l.foot.y + l.foot.h + 4 && w.x >= l.foot.x + l.foot.w - 110 && w.x <= l.foot.x + l.foot.w) return 'edit';
+  if (isAuthor(it) && inBox({ ...l.edit, y: l.edit.y - 4, h: l.edit.h + 8 }, w)) return 'edit';
   return null;
 }
 
@@ -199,9 +205,12 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
       text(pct, r.x + r.w - 14 - sign, r.y + r.h / 2, 18, 500, look.ink, 'right');
     }
   });
-  text(`${voters} ${plural(voters, 'голос', 'голоса', 'голосов')}`, l.total.x + l.total.w / 2, l.total.y + l.total.h / 2, POLL_FS, 500, look.muted, 'center');
-  text('Можно выбрать несколько', l.foot.x, l.foot.y + l.foot.h / 2, SMALL_FS, 500, look.muted);
+  const unit = currentLocale() === 'en' ? (voters === 1 ? 'vote' : 'votes') : plural(voters, 'голос', 'голоса', 'голосов');
+  text(`${voters} ${unit}`, l.total.x + l.total.w / 2, l.total.y + l.total.h / 2, POLL_FS, 500, look.muted, 'center');
+  text(interfaceText('Можно выбрать несколько'), l.foot.x + (l.stacked ? l.foot.w / 2 : 0), l.foot.y + l.foot.h / 2,
+    SMALL_FS, 500, look.muted, l.stacked ? 'center' : 'left');
   if (isAuthor(it)) {
-    text('Редактировать', l.foot.x + l.foot.w, l.foot.y + l.foot.h / 2, SMALL_FS, 500, hot === 'edit' ? look.ink : look.muted, 'right');
+    text(interfaceText('Редактировать'), l.edit.x + l.edit.w * (l.stacked ? 0.5 : 1), l.edit.y + l.edit.h / 2,
+      SMALL_FS, 500, hot === 'edit' ? look.ink : look.muted, l.stacked ? 'center' : 'right');
   }
 }

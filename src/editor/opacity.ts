@@ -5,10 +5,13 @@ import { fillable, HAS_FONT, strokable } from '../model/types';
 export type Paint = 'fill' | 'stroke' | 'down' | 'text';
 type Key = Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'preventDefault'>;
 
+const opacitySteps = new Map([['4', .2], ['5', .35], ['6', .5], ['7', .65], ['8', .8], ['9', .9], ['0', 1]]);
+
 export function opacityKey(e: Key, apply: (value: number) => void) {
-  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[04-9]$/.test(e.key)) return false;
+  const value = opacitySteps.get(e.key);
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || value === undefined) return false;
   e.preventDefault();
-  apply(e.key === '4' ? .1 : e.key === '0' ? 1 : Number(e.key) / 10);
+  apply(value);
   return true;
 }
 
@@ -23,6 +26,8 @@ export function opacityPatch(it: Item, target: Exclude<Paint, 'down'> | 'mark' |
   if (target === 'fill' && fillable(it)) return { fo: it.type === 'mind' || it.type === 'frame' ? alpha : v };
   if (target === 'stroke' && it.type === 'mind' && get)
     return mindStrokeOpacityPatch(it, get, alpha);
+  if (target === 'stroke' && it.type === 'frame' && strokable(it))
+    return { so: alpha, ...((it.sc ?? it.color) === 'none' && alpha > 0 && { sc: 'gray' }) };
   if (target === 'stroke' && (strokable(it) || it.type === 'mind'))
-    return { so: it.type === 'frame' ? alpha : v, ...(it.sc === 'none' && alpha > 0 && { sc: undefined }) };
+    return { so: v, ...(it.sc === 'none' && alpha > 0 && { sc: undefined }) };
 }

@@ -218,7 +218,7 @@ export function tickAt(ed: Editor, w: Point): Item | null {
 export function offComponent(ed: Editor, w: Point, hit: Item | null): boolean {
   const c = ed.compHere ? ed.board.get(ed.compHere) : undefined;
   if (!c?.comp || c.stowed) return false;
-  if ((hit && ed.carried([c]).has(hit.id)) || pointInRect(toLocal(c, w), c)) return false;
+  if (pointInRect(w, instanceBounds(c, ed.board.list())) || (hit && ed.carried([c]).has(hit.id))) return false;
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   return !tickAt(ed, w) && frameButtonUnder(ed, w)?.id !== c.id
     && !(picked && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w)));
@@ -396,6 +396,11 @@ export function smartTarget(ed: Editor, w: Point, hit: Item | null) {
 }
 
 export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
+  // The text field owns the whole node. Crossing its edge shouldn't light up the board.
+  if (ed.editingId && ed.board.get(ed.editingId)?.type === 'mind') {
+    boardTip(null, ed.toScreen(w));
+    return;
+  }
   // A link in a text under the pointer: its hint, what it leads to («Ссылка на объект», src/labs).
   // (Over its line of text, however big it is: at the pointer across, at the line's top.)
   const tipHit = !ed.gesture ? hitItem(ed.shown(), w, ed.cam.z) : null, tipUrl = tipHit && ed.editingId !== tipHit.id ? linkPartAt(tipHit, w) : null;
@@ -445,7 +450,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   ed.setHotLine(ed.lineRest?.lit ? line : null);
   // A link the pointer is on (where no item is over it, as a press would find it) is faintly lit.
   const under = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
-  const link = ed.linkAt(w, under);
+  const link = (tab || dot) && labOn('multiLink') ? null : ed.linkAt(w, under);
   if ((link?.id ?? null) !== ed.hotLink) { ed.hotLink = link?.id ?? null; ed.requestRender(); }
   // A pad of stickers' holder, under the pointer off its top sticker: its line darker, for what a press
   // takes there is the pad, not a sticker («Стопка стикеров», src/labs).
@@ -481,6 +486,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     // (A checklist's box on a document's page, «Markdown в документе».)
     ?? (labOn('docPage') && ed.editingId !== over?.id ? ((b) => (b ? `box:${b.it.id}:${b.at}` : null))(docBoxAt(ed.board.list(), w)) : null);
   if (hot !== ed.hotPlus) {
+    ed.releasedOpinion = null;
     const todo = hot?.startsWith('todo:') || ed.hotPlus?.startsWith('todo:');
     ed.hotPlus = hot;
     if (todo) ed.emit();

@@ -2,6 +2,137 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'board previews fit wide and tall content with eight pixels of space on the limiting sides'(p) {
+    await p.waitForPanels();
+    const margins = await p.ev(`(async () => {
+      const { previewOf } = await import('/src/shelf/preview.ts');
+      const b = planx.board, e = planx.editor;
+      b.add(e.newItem('rect', -520, 340, { id:'box', color:'blue', w:1200, h:600 }));
+      const result = [];
+      for (const [w,h] of [[1200,600], [90,180]]) {
+        b.update('box', {w,h});
+        const img = new Image();
+        img.src = previewOf(b);
+        await img.decode();
+        const c = document.createElement('canvas'), ctx = c.getContext('2d');
+        c.width = 134; c.height = 103;
+        const scale = Math.min(c.width / img.width, c.height / img.height);
+        const W = img.width * scale, H = img.height * scale;
+        ctx.drawImage(img, (c.width - W)/2, (c.height - H)/2, W, H);
+        const pixels = ctx.getImageData(0, 0, c.width, c.height).data;
+        const row = Array.from({length:c.width}, (_, x) => pixels[(51*c.width+x)*4+3] > 120);
+        const col = Array.from({length:c.height}, (_, y) => pixels[(y*c.width+67)*4+3] > 120);
+        result.push([row.indexOf(true), row.reverse().indexOf(true), col.indexOf(true), col.reverse().indexOf(true)]);
+      }
+      return result;
+    })()`);
+    expect(margins[0].slice(0, 2).join(), 'wide board left and right margins').toBe('8,8');
+    expect(margins[1].slice(2).join(), 'tall board top and bottom margins').toBe('8,8');
+  },
+
+  async 'home replaces a cached square preview without reopening the board'(p) {
+    await p.waitForPanels();
+    const id = await p.ev(`(() => {
+      planx.board.add(planx.editor.newItem('rect', 10, 20, {w:600, h:300}));
+      return new URLSearchParams(location.search).get('board');
+    })()`);
+    await p.click(await p.at('.topbar .logo'));
+    const tile = `[data-shelf-item="board:${id}"] .page-thumbnail img`;
+    await until(() => p.rect(tile), 'saved preview');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeThumb('${id}', null);
+      const c = document.createElement('canvas');
+      c.width = c.height = 360;
+      localStorage.setItem('planx-thumb-light:${id}', c.toDataURL());
+      window.beforeReload = true;
+    })`);
+    await p.cdp('Page.reload');
+    await until(() => p.ev(`!window.beforeReload && document.querySelector('${tile}')?.naturalWidth === 360`), 'old preview remains visible during loading');
+    await until(() => p.ev(`(() => {
+      const img = document.querySelector('${tile}');
+      return img?.naturalWidth > 0 && img.naturalWidth * 103 === img.naturalHeight * 134 &&
+        !localStorage.getItem('planx-thumb-light:${id}');
+    })()`), 'rectangular preview replaces the old square');
+  },
+
+  async 'shelf previews follow the canvas theme and reuse both versions'(p) {
+    await p.waitForPanels();
+    const theme = dark => p.ev(`import('/src/labs/theme.ts').then(m => m.setDarkTheme(${dark}))`);
+    await theme(false);
+    const id = await p.ev(`(() => {
+      planx.board.add(planx.editor.newItem('text', 200, 200, { text: 'Plan', fs: 64, w: 180, h: 90 }));
+      return new URLSearchParams(location.search).get('board');
+    })()`);
+    await p.click(await p.at('.topbar .logo'));
+    const tile = `[data-shelf-item="board:${id}"] .page-thumbnail img`;
+    const pictures = () => p.ev(`[document.querySelector('${tile}'), ...document.querySelectorAll('.fd-sheet img')]
+      .map(img => img?.complete && img.naturalWidth ? img.src : '')`);
+    await until(async () => (await pictures()).filter(Boolean).length === 4, 'board and three templates');
+    const light = await pictures();
+    await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(true))");
+    expect((await pictures()).join() === light.join(), 'dark panels leave the canvas light').toBe(true);
+    await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(false))");
+    await theme(true);
+    await until(async () => {
+      const dark = await pictures();
+      return dark[0] && dark[0] !== light[0] && dark.slice(1).join() === light.slice(1).join();
+    }, 'dark board and unchanged folder sheets', 5000);
+    expect(await p.ev("getComputedStyle(document.querySelector('.fd-sheet')).backgroundColor"),
+      'folder paper stays white').toBe('rgb(255, 255, 255)');
+    const dark = await pictures();
+    await p.ev(`window.previewOpens = 0;
+      const openBoardDb = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (...args) => { window.previewOpens++; return openBoardDb(...args); };`);
+    await theme(false);
+    await until(async () => (await pictures()).join() === light.join(), 'saved light previews', 1000);
+    await theme(true);
+    await until(async () => (await pictures()).join() === dark.join(), 'saved dark previews', 1000);
+    await sleep(250);
+    expect(await p.ev('window.previewOpens'), 'cached toggles never open a board').toBe(0);
+    await p.click(await p.at(tile));
+    await until(() => p.rect('.topbar'), 'open the board in dark mode');
+    await p.waitForPanels();
+    await p.ev("planx.board.add(planx.editor.newItem('sticky', 460, 200, { text: 'New' }))");
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect(tile), 'return after editing');
+    // A board edited in dark mode may only have a dark picture when placed in a folder.
+    await p.ev(`import('/src/shelf/boards.ts').then(s => s.updateEntry('${id}', {folder: s.readFolders()[0].id}))`);
+    await until(() => p.ev(`import('/src/shelf/boards.ts').then(s => {
+      const folder = document.querySelector('[data-shelf-item="folder:' + s.readFolders()[0].id + '"] .fd-sheet img');
+      return folder?.src && folder.src === s.readThumb('${id}', false) && folder.src !== document.querySelector('${tile}').src;
+    })`), 'white folder sheet for a dark-mode edit', 5000);
+    await theme(false);
+    await until(async () => {
+      const [edited] = await pictures();
+      return edited && edited !== light[0] && edited !== dark[0] &&
+        await p.ev(`import('/src/shelf/boards.ts').then(s => s.readThumb('${id}', false) === document.querySelector('${tile}').src)`);
+    }, 'new light preview includes dark-mode edits', 5000);
+  },
+
+  async 'home reuses saved previews without opening those boards and restores missing previews'(p) {
+    await p.waitForPanels();
+    const id = await p.ev(`(() => {
+      planx.board.add(planx.editor.newItem('sticky', 200, 200, { text: 'Preview' }));
+      return new URLSearchParams(location.search).get('board');
+    })()`);
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'home');
+    const cached = 'cached' + id;
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeThumb('${cached}', document.createElement('canvas').toDataURL());
+      s.writeThumb('${id}', null);
+      s.writeShelf([s.newEntry('${cached}', {items: 5000}), s.newEntry('${id}', {items: 1})]);
+      window.beforeReload = true;
+    })`);
+    await p.cdp('Page.reload');
+    await until(() => p.ev(`!window.beforeReload && !!document.querySelector('[data-shelf-item="board:${cached}"] img')`), 'saved preview');
+    await until(() => p.ev(`!!document.querySelector('[data-shelf-item="board:${id}"] img')`), 'missing preview restored');
+    expect(await p.ev(`indexedDB.databases().then(dbs => dbs.some(db => db.name === 'planx-${cached}'))`),
+      'drawing a saved tile must not open an empty database for it').toBe(false);
+    await p.click(await p.at(`[data-shelf-item="board:${id}"]`));
+    await until(() => p.rect('.topbar'), 'board opens from its tile');
+  },
+
   async 'full reset is confirmed only from About and can be cancelled safely'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(() => p.rect('.home-menu-button'), 'home');
@@ -24,13 +155,13 @@ export const checks = {
     }
     await p.click(await p.at(trigger));
     await p.click(await p.at(dialog + ' .btn.danger'));
-    await until(() => p.rect('.shelf-recent .card-new'), 'fresh shelf after explicit reset');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'fresh shelf after explicit reset');
     expect(await p.ev("localStorage.getItem('planx-reset-test')"), 'cleared test data').toBe(null);
   },
 
   async 'Shift marquee toggles folders and boards on the home page'(p) {
     await p.click(await p.at('.topbar .logo'));
-    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'shelf ready');
     await p.ev(`(async () => {
       const s=await import('/src/shelf/boards.ts');
       s.writeFolders([]);
@@ -57,7 +188,7 @@ export const checks = {
 
   async 'folder sheets show one centred preview, two on the sides or the three last edited boards'(p) {
     await p.click(await p.at('.topbar .logo'));
-    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'shelf ready');
     await p.ev(`(async () => {
       const s = await import('/src/shelf/boards.ts');
       s.writeFolders([]);
@@ -163,7 +294,7 @@ export const checks = {
 
   async 'touch drags boards and folders on the shelf without opening them or blocking scroll'(p) {
     await p.click(await p.at('.topbar .logo'));
-    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'shelf ready');
     await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
     await p.ev(`(async () => {
       const s = await import('/src/shelf/boards.ts');
@@ -348,7 +479,7 @@ export const checks = {
     await p.click(await p.at('.home-menu-button'));
     expect(await firstLabel(), 'English home item').toBe('Home');
     await p.click(await p.at(first));
-    await until(() => p.rect('.shelf-recent .card-new'), 'back on the home shelf');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'back on the home shelf');
     expect(await p.ev("location.pathname === '/' && !location.search"), 'same destination as the logo').toBe(true);
     await open();
     expect(await checked(), 'English selected').toBe('en');
@@ -381,12 +512,12 @@ export const checks = {
       await p.ev(`document.querySelector('${last}').scrollIntoView({block:'center'})`);
       await tap(last);
       expect(!!await p.rect('dialog.boot[open] span'), 'last shortcut shows the loading screen').toBe(true);
-      expect(!!await p.rect('.shelf-recent .card-new'), 'home is already behind the preview').toBe(true);
+      expect(!!await p.rect('.shelf-all-boards .card-new'), 'home is already behind the preview').toBe(true);
       await tap('dialog.boot[open] span');
       const fading = () => p.ev("document.querySelector('dialog.boot[open]')?.getAnimations()[0]?.effect.getTiming().duration");
       expect(await fading(), 'tap starts the same fade as startup').toBe(800);
       await until(async () => !await p.rect('dialog.boot[open]'), 'preview fades away');
-      expect(await p.ev("location.search === '' && !!document.querySelector('.shelf-recent .card-new')"), 'tap reveals home').toBe(true);
+      expect(await p.ev("location.search === '' && !!document.querySelector('.shelf-all-boards .card-new')"), 'tap reveals home').toBe(true);
       await p.ev('history.back()');
       await until(() => p.rect(last), 'back to Help');
       const label = '.help-page section:last-child .keys-row:last-child button';
@@ -396,7 +527,7 @@ export const checks = {
       await p.escape();
       expect(await fading(), 'Escape fades a reopened preview').toBe(800);
       await until(async () => !await p.rect('dialog.boot[open]'), 'Escape closes the preview');
-      expect(!!await p.rect('.shelf-recent .card-new'), 'Escape reveals home').toBe(true);
+      expect(!!await p.rect('.shelf-all-boards .card-new'), 'Escape reveals home').toBe(true);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
     }
@@ -421,7 +552,50 @@ export const checks = {
     expect(!!await p.rect('.folder-placeholder'), 'can still create').toBe(true);
   },
 
-  async 'favorites include recent boards and update when the star is removed'(p) {
+  async 'single board list: recent first, with the new board at the right of row one'(p) {
+    await p.cdp('Page.navigate', { url: 'http://localhost:5199/' });
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'shelf ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeShelf(Array.from({length: 12}, (_, i) => s.newEntry('b' + i, {title: 'Доска ' + i, opened: i})));
+    })()`);
+    await until(() => p.ev("document.querySelectorAll('.cards a.card-cover').length === 12"), 'all boards visible once');
+    expect(await p.ev("document.querySelector('.shelf-sort-trigger').textContent.trim()"), 'default sort').toBe('Недавнее');
+    expect(await p.ev("[...document.querySelectorAll('.cards a.card-cover')].map(a=>a.dataset.shelfItem).join()"), 'opening order')
+      .toBe(Array.from({length:12}, (_,i) => 'board:b' + (11-i)).join());
+    for (const width of [1200, 760, 375]) {
+      await p.cdp('Emulation.setDeviceMetricsOverride', { width, height: 840, deviceScaleFactor: 1, mobile: false });
+      const correct = await p.ev(`(() => {
+        const list = document.querySelector('.shelf-all-boards .cards');
+        const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length;
+        const boxes = [...list.querySelectorAll('.card:not(.card-placeholder)')].map(c=>c.getBoundingClientRect());
+        const plus = list.querySelector('.card-placeholder').getBoundingClientRect();
+        return plus.y === boxes[0].y && plus.x > boxes[columns-2].x &&
+          boxes.every((b,i) => (i < columns-1) === (b.y === plus.y)) &&
+          boxes[columns-1].x === boxes[0].x;
+      })()`);
+      expect(correct, 'first row and wrapping at ' + width).toBe(true);
+    }
+  },
+
+  async 'single board list: Safari can blur the checked sort option before click'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    const trigger = '.shelf-sort-trigger', menu = '.shelf-sort-menu:not(.gone)';
+    const byTitle = menu + ' .menu-item:nth-child(4) button';
+    await until(() => p.rect(trigger), 'sort trigger');
+    await p.click(await p.at(trigger));
+    await until(() => p.ev("document.activeElement.matches('.shelf-sort-menu [aria-checked=true]')"), 'checked option focused');
+    await p.ev(`document.querySelector('${byTitle}').addEventListener('pointerdown', () => document.activeElement.blur(), {once:true})`);
+    await p.click(await p.at(byTitle));
+    await until(() => p.ev("localStorage.getItem('planx-shelf-sort') === 'title'"), 'sort applied after blur');
+    expect(await p.ev("document.querySelector('.shelf-sort-trigger').textContent.trim()"), 'sort title').toBe('По названию');
+    await p.click(await p.at(trigger));
+    await until(() => p.rect(menu), 'reopened menu');
+    await p.ev("document.querySelector('.home-menu-button').focus()");
+    await until(async () => !await p.rect(menu), 'keyboard focus left the menu');
+  },
+
+  async 'single board list: favorites include recent boards and update when the star is removed'(p) {
     await p.ev(`planx.board.add(planx.editor.newItem('sticky', 0, 0, { text: 'Проверка избранного' }))`);
     await p.click(await p.at('.topbar .logo'));
     await sleep(600);
@@ -435,7 +609,7 @@ export const checks = {
       expect(found, label).toBe(true);
       await sleep(100);
     };
-    const recent = '.shelf-recent .card .tile-more';
+    const recent = '.shelf-all-boards .card .tile-more';
     const clickStar = async (selector) => {
       await p.ev(`document.querySelector('${selector}').scrollIntoView({block:'center'})`);
       await p.mouse('mouseMoved', ...await p.at(selector));
@@ -445,7 +619,7 @@ export const checks = {
     };
     await until(() => p.rect(recent), 'recent board loaded');
     await p.mouse('mouseMoved', ...await p.at(recent));
-    expect(!!await p.rect('.shelf-recent .card button.card-star'), 'no star on hover').toBe(false);
+    expect(!!await p.rect('.shelf-all-boards .card button.card-star'), 'no star on hover').toBe(false);
     await p.click(await p.at(recent));
     await choose('В избранное');
     await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
@@ -454,10 +628,11 @@ export const checks = {
     expect(!!await p.rect(star), 'a recent favorite is also in the list').toBe(true);
     await clickStar(star);
     expect(!!await p.rect(star), 'removed from favorites').toBe(false);
-    expect(!!await p.rect(recent), 'still in recent boards').toBe(true);
+    expect(!!await p.rect(recent), 'no second copy below the empty favorites list').toBe(false);
     await p.ev(`document.querySelector('.shelf-sort-trigger').click()`);
     await choose('По названию');
-    expect(!!await p.rect('.shelf-all-boards .card'), 'back to all boards').toBe(true);
+    expect(!!await p.rect(recent), 'back to all boards').toBe(true);
+    expect(await p.ev("document.querySelector('.shelf-sort-trigger').textContent.trim()"), 'active sort').toBe('По названию');
   },
 
   async 'one page for all: the shelf from a board by its logo, a board from the shelf, back by the browser, never loaded again'(p) {

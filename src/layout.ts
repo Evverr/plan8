@@ -4,9 +4,13 @@ export const EDGE = 12;
 /** A box on screen. */
 export interface Box { left: number; top: number; width: number; height: number }
 
+/** Final positions measured before the board's rails slide in. */
+export const arrivingRails = new WeakMap<Element, DOMRect>();
+
 /** The boxes on screen of what matches the selector and is showing (but `except`). */
-export function shownRects(selector: string, except?: Element | null): DOMRect[] {
-  return [...document.querySelectorAll(selector)].filter((el) => el !== except && !el.classList.contains('gone')).map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.height);
+export function shownRects(selector: string, except?: Element | null, atRest = false): DOMRect[] {
+  return [...document.querySelectorAll(selector)].filter((el) => el !== except && !el.classList.contains('gone'))
+    .map(el => (atRest ? arrivingRails.get(el) : undefined) ?? el.getBoundingClientRect()).filter(r => r.width && r.height);
 }
 
 /** Whether a box comes within `gap` of another (or over it). */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { labOn, setLab } from '../src/labs/labs';
 import { around, boxOf, changeCornerCount, polyPoints, distToSegment, edgePoint, elbowRoute, linkShape, spreadElbows, hitItem, hitLink, inkPoints, linkCurve, nearestSide, nearInk, rectContains, resizedAt, sidePoint } from '../src/canvas/geometry';
 import { withList, wrapText } from '../src/canvas/text';
 import type { Item } from '../src/model/types';
@@ -7,6 +8,26 @@ const box = (type: Item['type'], extra: Partial<Item> = {}): Item =>
   ({ id: type, type, x: 0, y: 0, w: 100, h: 50, z: 0, ...extra });
 
 describe('geometry', () => {
+  it('connects both ends at the task midpoint unless header attachment is enabled', () => {
+    const a = box('task', { id: 'a', y: 20, h: 200, tv: 'desc' });
+    const b = box('task', { id: 'b', x: 420, y: 80, h: 320, tv: 'full' });
+    const get = (id: string) => id === 'a' ? a : b;
+    const link = { id: 'l', from: 'a', to: 'b', fromSide: 'right', toSide: 'left', toAt: 0.5 } as const;
+    const original = labOn('taskHeaderLink');
+    try {
+      for (const header of [false, true, false]) {
+        setLab('taskHeaderLink', header);
+        for (const style of [undefined, 'straight', 'arc', 'elbow'] as const) {
+          const { pts } = linkShape({ ...link, style }, get)!;
+          expect(pts[0]).toEqual({ x: 100, y: header ? 46 : 120 });
+          expect(pts[pts.length - 1]).toEqual({ x: 420, y: header ? 106 : 240 });
+        }
+        const manual = linkShape({ ...link, style: 'straight', fromAt: 0.75, toSide: 'top' }, get)!;
+        expect(manual.pts).toEqual([{ x: 100, y: 170 }, { x: 470, y: 80 }]);
+      }
+    } finally { setLab('taskHeaderLink', original); }
+  });
+
   it('fits the box to each regular figure without drifting as corners change', () => {
     for (const shape of ['triangle', 'pentagon', 'hexagon', 'star'] as const) {
       let figure = box('polygon', { shape, x: 20, y: 30, rot: 0.3, rad: 0 });

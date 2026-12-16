@@ -1,10 +1,11 @@
+import { nickname, nicknameColor, nicknameOnly, PEER_COLORS, saveNickname } from '../labs/nicknameProfile';
 import { observeOpinions } from '../labs/opinionProfile';
 import { interfaceText } from '../i18n/english';
 import { offlineApp } from '../offline';
 import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { STRONG_SWATCHES, STRONG_COLORS } from '../model/types';
+import { STRONG_COLORS } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import type { Peer } from '../canvas/renderer';
 import type { Presence } from '../editor/editor';
@@ -14,7 +15,7 @@ export type Status = 'connecting' | 'online' | 'offline';
 
 export interface Me { name: string; color: string }
 
-export const PEER_COLORS = STRONG_SWATCHES.filter(([key]) => key !== 'gray' && key !== 'graphite').map(([, color]) => color);
+export { PEER_COLORS };
 const legacy: Record<string, string> = {
   '#E5484D': 'red', '#F76B15': 'orange', '#2F9E44': 'green', '#1C7ED6': 'blue',
   '#7048E8': 'purple', '#D6409F': 'pink', '#0C8599': 'teal', '#AD7F00': 'yellow',
@@ -36,6 +37,10 @@ export function newBoardId(): string {
 }
 
 function loadMe(): Me {
+  if (nicknameOnly) {
+    const name = nickname();
+    return { name, color: nicknameColor(name) };
+  }
   const saved = readJSON<Partial<Me> & { defaultName?: boolean }>('planx-me');
   const customName = !saved?.defaultName && saved?.name;
   const me = {
@@ -93,7 +98,7 @@ export class Connection implements Presence {
         const reply = typeof st.reply?.text === 'string' && st.reply.text && Number.isFinite(at?.x) && Number.isFinite(at?.y)
           ? { text: st.reply.text.slice(0, 280), fading: !!st.reply.fading, at,
               color: PEER_COLORS.includes(st.reply.color) ? st.reply.color : color } : undefined;
-        this.peerCache.push({ id, reply, participantId: st.opinion?.participantId, thumbnail: st.opinion?.thumbnail, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
+        this.peerCache.push({ id, reply, participantId: st.opinion?.participantId, thumbnail: nicknameOnly ? undefined : st.opinion?.thumbnail, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
       });
       this.notify();
     });
@@ -136,8 +141,13 @@ export class Connection implements Presence {
   }
 
   rename(name: string): void {
-    this.me = { ...this.me, name: name.trim().slice(0, 24) || this.me.name };
-    writeJSON('planx-me', this.me);
+    if (nicknameOnly) {
+      saveNickname(name);
+      this.me = loadMe();
+    } else {
+      this.me = { ...this.me, name: name.trim().slice(0, 24) || this.me.name };
+      writeJSON('planx-me', this.me);
+    }
     this.provider.awareness.setLocalStateField('user', this.me);
     this.notify();
   }

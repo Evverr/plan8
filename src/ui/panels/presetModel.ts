@@ -1,5 +1,5 @@
 import { normalizeDrawing, type DrawingSettings } from '../../editor/drawingSettings';
-import { SETTINGS_LABS, defaultLabOn } from '../../labs/labs';
+import { PRESET_LABS, defaultLabOn } from '../../labs/labs';
 import { defaultDarkTheme } from '../../labs/theme';
 import type { PanelSize } from './size';
 import {
@@ -131,7 +131,7 @@ const settings = {
   darkPanels: false,
   zoomWithKey: false,
   hideComments: false,
-  ...Object.fromEntries(SETTINGS_LABS.map(({ id }) => [id, defaultLabOn(id)])),
+  ...Object.fromEntries(PRESET_LABS.map(({ id }) => [id, defaultLabOn(id)])),
 };
 const advancedSnapshot = normalizePanelSnapshot({ settings });
 

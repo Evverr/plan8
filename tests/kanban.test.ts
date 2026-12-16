@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/model/board';
 import type { Item } from '../src/model/types';
-import { addStage, columns, stageHeader, headerAt, newCardBox, deleteStage, kanbanSize, moveStage, tidyKanbans } from '../src/labs/kanban';
+import { addStage, columns, stageHeader, headerAt, newCardBox, deleteStage, kanbanSize, moveStage, tidyKanbans, kanbanPlusTargets } from '../src/labs/kanban';
+
+it('keeps the add-task plus visible between the column name, header and plus', () => {
+  expect(kanbanPlusTargets('kb:k:stage:0')).toEqual(new Set(['k:0']));
+  expect(kanbanPlusTargets('kb:k:head:0')).toEqual(new Set(['k:0']));
+  expect(kanbanPlusTargets('kb:k:task:0')).toEqual(new Set(['k:0', 'k:0:hot']));
+  expect(kanbanPlusTargets('kb:k:add')).toBeNull();
+  expect(kanbanPlusTargets(null)).toBeNull();
+});
 
 // Three stages (a new one has four, FIRST_STAGES).
 const STAGES = [{ n: 'Не начато', c: 'gray' }, { n: 'В работе', c: 'blue' }, { n: 'Готово', c: 'green' }];

@@ -328,7 +328,7 @@ export interface Item {
   po?: string[];
   pd?: boolean;
   pa?: string;
-  /** «Мнение». Each participant's position is a separate field, so concurrent drops merge. */
+  /** «Мнение». Each shared circle has its own position field so concurrent drops merge. */
   opinion?: boolean;
   opinionAvatars?: boolean;
   opinionQuestion?: string;
@@ -429,8 +429,15 @@ export function textInsets(it: Item) {
       // Keep at least 20 px of writing space when a rectangle is very small.
       return insets(Math.min(19, Math.max(0, (it.w - 20) / 2)),
         Math.min(15, Math.max(0, (it.h - 20) / 2)));
-    case 'ellipse': return insets(it.w * .12, it.h * .14);
-    case 'polygon': return polygonTextInsets(it);
+    case 'ellipse':
+    case 'polygon': {
+      // Move the entire text box up without changing its available height.
+      const pad = it.type === 'ellipse' ? insets(it.w * 12 / 100, it.h * 14 / 100) : polygonTextInsets(it);
+      const lift = it.h * 2 / 100;
+      pad.top -= lift;
+      pad.bottom += lift;
+      return pad;
+    }
     case 'sticky': {
       // Reserve the byline on first input, preserving old notes with no author.
       const byline = it.stickyAuthor || !it.text?.trim();
@@ -471,7 +478,7 @@ export const todoSwatches = (swatches: Array<[string, string]>): Array<[string, 
   swatches.map(pair => pair[0] === 'graphite' ? ['#ffffff', '#ffffff'] : pair);
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
-const STICKY_GRAY = '#f9f9f9';
+const STICKY_GRAY = '#fdfdfd';
 export const CARD_EMOJIS = new Map<string, string>([
   ['#ffffff', 'emoji-63'], ['#eaeaea', 'emoji-28'], ['red', 'emoji-79'],
   ['orange', 'emoji-24'], ['yellow', 'emoji-23'], ['green', 'emoji-65'],

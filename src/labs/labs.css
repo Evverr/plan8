@@ -131,7 +131,9 @@
 /* The menu level with the switches. */
 
 /* Замена двойным кликом: the neighbours under the item, the one it is now picked out. */
-.swap-pop { width: var(--e316); max-width: calc(100vw - 16px); padding: var(--s12); box-sizing: border-box; }
+.swap-pop { display: flex; flex-direction: column; width: var(--e316); padding: var(--s12); box-sizing: border-box; }
+.swap-pop > :is(.icon-grid, .icon-scroll) { min-height: 0; overscroll-behavior: contain; }
+.swap-pop > input { flex: none; }
 .swap-pop.shape { width: auto; }
 .swap-pop .hide-emoji-ring { box-sizing: border-box; border: 2px solid #cdd0d5; border-radius: 50%; }
 .swap-pop input { width: 100%; box-sizing: border-box; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: var(--s8); padding: var(--s8) var(--s10); font: inherit; margin-bottom: var(--s10); }
@@ -552,7 +554,7 @@ canvas.placing-comment { cursor: none !important; }
 
 /* «Перестроение панели» (see overKey in App): the panel over what's picked by what's picked next at once,
    what comes on it there (not what it had: that's there already) fading in. */
-:root[data-panel-glide] .panel-over > * { animation: fade-in .16s ease-out; }
+:root[data-panel-glide] .panel-over > * { animation: fade-in var(--panel-in-time) ease-out; }
 
 /* «Кнопка T» (textButton.ts): a panel turning into another shows only what's on it, over a body like
    theirs that takes the one's width and then the other's; the other comes in unseen, its coming in
@@ -586,7 +588,7 @@ canvas.placing-comment { cursor: none !important; }
 .discussion { position: fixed; z-index: 30; right: calc(12px + env(safe-area-inset-right, 0px)); width: 360px; max-width: calc(100% - 24px);
   top: calc(12px + var(--e30) + 12px + env(safe-area-inset-top, 0px)); bottom: calc(12px + var(--bar) + 12px + env(safe-area-inset-bottom, 0px));
   display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border-radius: var(--panel-radius); box-shadow: var(--shadow);
-  --in-x: var(--slide); --in-y: 0px; animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
+  --in-x: var(--slide); --in-y: 0px; animation: fade-in var(--panel-in-time) ease-out, come-in var(--panel-in-time) ease-out; animation-composition: replace, add; }
 .discussion-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px 18px; }
 .discussion .wishlist { max-width: none; margin: 0; }
 .discussion .wishlist:has(> .wish-empty) { display: flex; flex-direction: column; min-height: 100%; }

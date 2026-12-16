@@ -5,7 +5,7 @@ import { fullPictureBox, setCropPreview } from '../canvas/pictures';
 import { isLocked } from './labs';
 
 /** Crop handles move relative to the current visible edges. Negative offsets restore hidden
- * pixels. Only committing changes the shared item, so Escape discards the entire preview. */
+ * pixels. Enter, Escape or a click outside commit the preview in one undo step. */
 
 /** The smallest a picture can be cut to, on the board. */
 const MIN = 16;
@@ -58,7 +58,7 @@ export function toggleCrop(ed: Editor): void {
     if (e.key !== 'Enter' && e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === 'Enter') finishCrop(ed); else cancelCrop(ed);
+    finishCrop(ed);
   };
   window.addEventListener('keydown', keys, true);
   changed(ed);
@@ -82,13 +82,7 @@ export function finishCrop(ed: Editor): void {
     } else if (rad !== it.rad) ed.board.update(it.id, { rad });
   }
   leave();
-  changed(ed);
-}
-
-/** Esc: all as it was. */
-export function cancelCrop(ed: Editor): void {
-  if (!crop) return;
-  leave();
+  ed.setCursor('', true);
   changed(ed);
 }
 
@@ -113,6 +107,7 @@ export function pressCrop(ed: Editor, sp: Point): boolean {
   if (!c || !it) return false;
   const part = partAt(ed, it, c, sp), p = toLocal(it, ed.toWorld(sp.x, sp.y));
   if (part) {
+    ed.setCursor(cropCursor(part), true);
     held = part.ball
       ? { part, dx: ballAt(it, c, p) - Math.min(c.rad, Math.min(kept(it, c).w, kept(it, c).h) / 2), dy: 0 }
       : { part, dx: part.x ? edgeAt(it, p, part.x) - c[part.x] : 0, dy: part.y ? edgeAt(it, p, part.y) - c[part.y] : 0 };
@@ -128,6 +123,7 @@ export function moveCrop(ed: Editor, sp: Point): void {
   const c = crop, it = c && ed.board.get(c.id);
   if (!c || !it || !held) return;
   const p = toLocal(it, ed.toWorld(sp.x, sp.y)), { part, dx, dy } = held;
+  ed.setCursor(cropCursor(part), true);
   if (part.ball) {
     const b = kept(it, c);
     c.rad = Math.round(Math.max(0, Math.min(ballAt(it, c, p) - dx, Math.min(b.w, b.h) / 2)));
@@ -140,15 +136,18 @@ export function moveCrop(ed: Editor, sp: Point): void {
   ed.requestRender();
 }
 
-export function endCropDrag(): void {
+export function endCropDrag(ed: Editor, sp: Point): void {
   held = null;
+  hoverCrop(ed, sp);
 }
 
-/** The pointer over it, while cutting; none where it does nothing special. */
-export function cropCursor(ed: Editor, sp: Point): string | null {
+/** Cancel the canvas's pending cursor change even if the crop cursor is already visible. */
+export function hoverCrop(ed: Editor, sp: Point): void {
   const it = crop && ed.board.get(crop.id);
-  if (!crop || !it) return null;
-  const part = partAt(ed, it, crop, sp);
+  if (crop && it) ed.setCursor(cropCursor(partAt(ed, it, crop, sp)), true);
+}
+
+function cropCursor(part: Part | null): string {
   if (!part) return 'default';
   if (part.ball) return 'nesw-resize';
   if (part.x && part.y) return (part.x === 'l') === (part.y === 't') ? 'nwse-resize' : 'nesw-resize';

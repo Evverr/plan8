@@ -116,6 +116,11 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
     ed.requestRender();
     return;
   }
+  if (e.key === 'Escape' && !ed.gesture && ed.finishComponent('local')) {
+    e.preventDefault();
+    ed.setTool('select');
+    return;
+  }
   if (e.key === 'Escape' && ed.cells.length) { e.preventDefault(); ed.cells = []; ed.emit(); ed.requestRender(); return; }
   // A table's cell picked, a letter (or any character) pressed: typed into it, at the end of its text, not a
   // tool's key (F framing the table, say). (The key goes into the field it opens.)

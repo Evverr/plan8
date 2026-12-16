@@ -32,8 +32,8 @@ describe('accepted interface features', () => {
     const switches = new Set(SETTINGS_LABS.map(lab => lab.id));
     expect(switches.has('headerMore')).toBe(false);
     expect(labOn('headerMore')).toBe(false);
-    const enabled = ['tableLook', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy'] as const;
-    const disabled = ['panelGlide', 'quickCreate'] as const;
+    const enabled = ['tableLook', 'mindRingDrag', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy', 'multiLink'] as const;
+    const disabled = ['panelGlide', 'quickCreate', 'taskHeaderLink'] as const;
     for (const id of [...enabled, ...disabled]) expect(switches.has(id)).toBe(true);
     for (const id of enabled) expect(labOn(id)).toBe(true);
     for (const id of disabled) expect(labOn(id)).toBe(false);

@@ -13,6 +13,7 @@ import { colsOf, rowsOf } from '../model/table';
 import { linkedTexts } from '../labs/textPush';
 import { addSub, closeTask, setView } from '../model/task';
 import { taskOpen } from '../labs/taskFull';
+import { ordinaryText, showInline, styleInline, takeInlineSelection, textSelection, typedRuns } from '../labs/inlineText';
 import { labOn } from '../labs/labs';
 import { useDarkTheme } from '../labs/theme';
 import { CODE_BOTTOM, CODE_FS, CODE_LEFT, CODE_LINE, CODE_PAD, CODE_TOP, codeScroll, setLiveCode, setLiveScroll } from '../labs/codeBlock';
@@ -49,18 +50,23 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const [draft, setDraft] = useState<string>();
   const freeLabel = source.type === 'text' && source.host && source.autoWidth && !source.tb;
   const item = freeLabel && draft !== undefined
-    ? { ...source, ...instanceTextBox(source, naturalTextSize(source, draft)) }
+    ? { ...source, ...instanceTextBox(source, naturalTextSize({ ...source, ...editor.textRanges(source, draft), text: draft })) }
     : source;
   const ref = useRef<HTMLTextAreaElement>(null);
+  const rich = useRef<HTMLDivElement>(null);
+  const plainText = ordinaryText(editor, item);
+  // Keep the same editing surface after the last style is removed, until editing finishes.
+  const [started, setStarted] = useState(false);
+  const inline = plainText && (started || !!item.rs?.length);
   const dark = useDarkTheme();
   const done = useRef(false);
   const id = item.id;
 
   const commit = () => {
-    if (done.current || !ref.current) return;
+    if (done.current || (!ref.current && !rich.current)) return;
     done.current = true;
     if (code) setLiveCode(null);
-    const value = ref.current.value;
+    const value = rich.current?.textContent ?? ref.current?.value ?? '';
     const cell = editor.editingCell;
     const unchanged = item.hd && value === headerFieldText(item, cell);
     editor.commitText(id, unchanged ? (cell === 0 ? item.desc : item.text) ?? '' : value);
@@ -68,7 +74,13 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
 
   // Filled in before the overlay is sized below, so it opens as tall as its text.
   useLayoutEffect(() => {
-    const el = ref.current!;
+    const onCommit = () => commit();
+    window.addEventListener('planx:commit-edit', onCommit);
+    const el = ref.current;
+    if (!el) return () => {
+      window.removeEventListener('planx:commit-edit', onCommit);
+      commit();
+    };
     // A task's part: its description, a subtask, or its title.
     const cell = editor.editingCell;
     el.value = (item.hd ? headerFieldText(item, cell) : item.type === 'task' && cell === 0 ? item.desc
@@ -77,8 +89,6 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     el.focus();
     if (editor.editCaret === 'end') el.setSelectionRange(el.value.length, el.value.length);
     else el.select();
-    const onCommit = () => commit();
-    window.addEventListener('planx:commit-edit', onCommit);
     // A block of code bigger than it is scrolls: from where it was, after the caret, and by the wheel
     // (Shift: across), the code drawn under it with it.
     const onScroll = () => { setLiveScroll(id, el.scrollLeft, el.scrollTop); editor.requestRender(); };
@@ -105,6 +115,18 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Only rebuild the spans for an explicit formatting change. Native typing keeps its caret and IME.
+  const runKey = inline && JSON.stringify(item.rs);
+  useLayoutEffect(() => {
+    const el = rich.current;
+    if (!el) return;
+    const range = el.hasChildNodes() ? textSelection() : takeInlineSelection(editor);
+    const text = range?.text ?? item.text ?? '';
+    showInline(el, text, editor.textRanges(item, text).rs,
+      range?.s ?? (editor.editCaret === 'end' ? text.length : 0), range?.e ?? text.length, dark);
+    setStarted(true);
+  }, [inline, runKey, dark]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const z = editor.cam.z;
   const isFrame = item.type === 'frame';
@@ -134,13 +156,30 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const width = field ? field.w : folded ? Math.max(160, item.w - FOLD_PAD - FOLD_TITLE_GAP - FOLD_ICON - FOLD_RIGHT)
     : titleBox ? titleBox.w : isFrame ? Math.max(160, item.w * 0.6) : item.w - pad - padR;
   const top = field ? field.y : folded ? item.y + (item.h - 26) / 2 : named ? named.y - 3 - 24 : titleBox ? titleBox.y : item.y + padY;
-  const p = editor.toScreen({ x: field ? field.x : named ? named.x + 17 : titleBox ? titleBox.x : item.x + (folded ? FOLD_PAD : isFrame ? 0 : pad), y: top });
+  const mind = item.type === 'mind';
+  const p = editor.toScreen(mind ? item : { x: field ? field.x : named ? named.x + 17 : titleBox ? titleBox.x : item.x + (folded ? FOLD_PAD : isFrame ? 0 : pad), y: top });
 
   /** A field as tall as what's typed in it takes (a task's title wrapping, «Заголовок задачи в три строки»:
    *  three lines at most). */
   const fieldHeight = (v: string): number => {
     const tall = textBlockHeight(v, width, fs, { weight: field?.weight, family: desc?.family ?? field?.family ?? TASK_FONT, italic: desc?.italic });
     return sub ? Math.min(tall, fs * LINE_HEIGHT * 3) : tall;
+  };
+
+  // Keep the text in the same place, but let the entire mind node accept a native text selection.
+  const sizeBoxEditor = (el: HTMLTextAreaElement): number => {
+    const textRoomH = item.h - padY - padB;
+    const size = boxed ? fittedSize(withList(el.value, item.ls), width, textRoomH, fs, fontOf(item)) : fs;
+    el.style.fontSize = `${size}px`;
+    const content = Math.min(textBlockHeight(el.value, width, size, fontOf(item)), textRoomH);
+    const offset = item.va === 'top' ? 0 : (textRoomH - content) / (item.va === 'bottom' ? 1 : 2);
+    if (mind) {
+      el.style.paddingTop = `${padY + offset}px`;
+      return 0;
+    }
+    el.style.height = `${content}px`;
+    el.style.marginTop = `${offset * z}px`;
+    return offset * z;
   };
 
   // Centre the text vertically in stickers and shapes, like the canvas does; and turn it with a
@@ -152,20 +191,95 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     if (plainFrame) fitFrameTitle(el, frameTitleMaxWidth(item, z), titlePad);
     if (code) el.style.height = `${Math.max(0, item.h - CODE_TOP - CODE_BOTTOM)}px`;
     else if (field) el.style.height = `${sub && oneLineTitle(item) ? field.h : fieldHeight(el.value)}px`;
-    else if (item.type !== 'text' && !isFrame) {
-      // As tall as the canvas lays the lines out (exactly, not rounded), so they land where it drew them;
-      // in a sticker or a shape, at the size it comes out at there (smaller as it fills it).
-      const textRoomH = item.h - padY - padB;
-      const size = boxed ? fittedSize(withList(el.value, item.ls), width, textRoomH, fs, fontOf(item)) : fs;
-      el.style.fontSize = `${size}px`;
-      const content = Math.min(textBlockHeight(el.value, width, size, fontOf(item)), textRoomH);
-      el.style.height = `${content}px`;
-      top = item.va === 'top' ? 0 : ((textRoomH - content) / (item.va === 'bottom' ? 1 : 2)) * z;
-      el.style.marginTop = `${top}px`;
-    }
+    else if (item.type !== 'text' && !isFrame) top = sizeBoxEditor(el);
     const c = editor.toScreen(center(item)), dx = c.x - p.x, dy = c.y - p.y - top;
     el.style.transform = item.rot ? `translate(${dx}px, ${dy}px) rotate(${item.rot}deg) translate(${-dx}px, ${-dy}px) scale(${z})` : `scale(${z})`;
   });
+
+  const style: React.CSSProperties = {
+    left: p.x, top: p.y, width,
+    height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
+    // Like the selected box on the canvas, show large words beyond the fixed height while editing.
+    ...(inline && item.tb && { overflow: 'visible' }),
+    transform: `scale(${z})`,
+    fontSize: fs,
+    lineHeight: plainFrame ? `${FRAME_TITLE_H * titleScale}px` : isFrame ? '26px' : code ? CODE_LINE : LINE_HEIGHT,
+    fontWeight: isFrame || code ? 500 : fontOf(item).weight,
+    ...(named && { color: COMPONENT_COLOR }),
+    ...(plainFrame && titleColor && {
+      color: lightTitle?.text ?? (isDark(titleColor) ? '#FFFFFF' : TEXT_COLORS.graphite),
+      background: lightTitle?.background ?? titleColor,
+      ...(lightTitle && { boxShadow: 'inset 0 0 0 1px ' + lightTitle.border }),
+      boxSizing: 'border-box',
+      // Transparent sides keep the inset even when a long title scrolls to the caret.
+      borderInline: `${titlePad}px solid transparent`,
+      whiteSpace: 'pre',
+      overflowWrap: 'normal',
+    }),
+    ...(!isFrame && {
+      fontFamily: item.ff ? FONTS[item.ff]?.css : undefined,
+      fontStyle: item.fi ? 'italic' : undefined,
+      textAlign: alignOf(item),
+      textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
+      color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
+    }),
+    padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
+    ...(mind && { width: item.w, height: item.h, boxSizing: 'border-box', paddingLeft: pad, paddingRight: padR, paddingBottom: padB, cursor: 'text' }),
+    ...((item.autoWidth || item.lineLabel) && { whiteSpace: 'pre', overflowWrap: 'normal' }),
+    ...(code && { color: 'transparent', caretColor: '#E6E7EC', whiteSpace: 'pre', overflowWrap: 'normal', tabSize: 2 }),
+    ...(field && { fontFamily: FONTS[field.family ?? TASK_FONT].css, fontWeight: field.weight, fontStyle: undefined, textAlign: 'left', textDecoration: undefined, color: 'var(--ink)',
+      // (Its title on one line, or wrapping as drawn, «Заголовок задачи в три строки».)
+      ...(sub && oneLineTitle(item) && { whiteSpace: 'pre', overflowWrap: 'normal' }) }),
+    // Its description as the text panel sets it (see descLook).
+    ...(desc && { fontFamily: FONTS[desc.family]?.css, fontStyle: desc.italic ? 'italic' : undefined, textAlign: desc.align,
+      textDecoration: [desc.under && 'underline', desc.strike && 'line-through'].filter(Boolean).join(' ') || undefined, color: desc.color ?? 'var(--ink)' }),
+  };
+  const textKey = (e: React.KeyboardEvent) => {
+    if (item.type !== 'text' || e.nativeEvent.isComposing) return false;
+    if (e.key === 'Tab') {
+      const group = linkedTexts(editor.board.get(id) ?? item, editor.board.list());
+      if (group.length < 2) return false;
+      e.preventDefault();
+      const i = group.findIndex(t => t.id === id);
+      const next = group[(i + (e.shiftKey ? -1 : 1) + group.length) % group.length];
+      commit();
+      editor.setSelection([next.id]);
+      editor.startEditing(next.id, null, 'end');
+      return true;
+    }
+    if (!plainText || !labOn('inlineText') || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return false;
+    const key = e.code === 'KeyB' ? 'b' : e.code === 'KeyI' ? 'i' : e.code === 'KeyU' ? 'u' : null;
+    if (!key) return false;
+    e.preventDefault();
+    if (!styleInline(editor, item, key)) {
+      if (key === 'b') editor.setTextStyle({ fw: fontOf(item).weight === 700 ? 500 : 700 });
+      else if (key === 'i') editor.setTextStyle({ fi: item.fi ? undefined : true });
+      else editor.setTextStyle({ fu: item.fu ? undefined : true });
+    }
+    return true;
+  };
+
+  if (inline) {
+    const c = editor.toScreen(center(item)), dx = c.x - p.x, dy = c.y - p.y;
+    if (item.rot) style.transform = `translate(${dx}px, ${dy}px) rotate(${item.rot}deg) translate(${-dx}px, ${-dy}px) scale(${z})`;
+    return <div ref={rich} className="text-edit text" role="textbox" aria-label="Текст" aria-multiline
+      spellCheck={false} contentEditable="plaintext-only" style={style} onBlur={commit}
+      onInput={e => {
+        const text = e.currentTarget.textContent ?? '';
+        if (freeLabel) setDraft(text);
+        editor.previewText(id, text, typedRuns(e.currentTarget));
+      }}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing || textKey(e)) return;
+        if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+          e.preventDefault();
+          commit();
+          if (e.key === 'Escape') editor.finishComponent('local');
+          else if (!editor.finishComponent()) editor.setSelection([]);
+        }
+      }} />;
+  }
 
   return (
     <textarea
@@ -174,53 +288,8 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
       aria-label="Текст"
       spellCheck={false}
       wrap={code || sub || plainFrame || item.autoWidth || item.lineLabel ? 'off' : undefined}
-      style={{
-        left: p.x, top: p.y, width,
-        height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
-        transform: `scale(${z})`,
-        fontSize: fs,
-        lineHeight: plainFrame ? `${FRAME_TITLE_H * titleScale}px` : isFrame ? '26px' : code ? CODE_LINE : LINE_HEIGHT,
-        fontWeight: isFrame || code ? 500 : fontOf(item).weight,
-        ...(named && { color: COMPONENT_COLOR }),
-        ...(plainFrame && titleColor && {
-          color: lightTitle?.text ?? (isDark(titleColor) ? '#FFFFFF' : TEXT_COLORS.graphite),
-          background: lightTitle?.background ?? titleColor,
-          ...(lightTitle && { boxShadow: 'inset 0 0 0 1px ' + lightTitle.border }),
-          boxSizing: 'border-box',
-          // Transparent sides keep the inset even when a long title scrolls to the caret.
-          borderInline: `${titlePad}px solid transparent`,
-          whiteSpace: 'pre',
-          overflowWrap: 'normal',
-        }),
-        ...(!isFrame && {
-          fontFamily: item.ff ? FONTS[item.ff]?.css : undefined,
-          fontStyle: item.fi ? 'italic' : undefined,
-          textAlign: alignOf(item),
-          textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
-          color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
-        }),
-        padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
-        ...((item.autoWidth || item.lineLabel) && { whiteSpace: 'pre', overflowWrap: 'normal' }),
-        ...(code && { color: 'transparent', caretColor: '#E6E7EC', whiteSpace: 'pre', overflowWrap: 'normal', tabSize: 2 }),
-        ...(field && { fontFamily: FONTS[field.family ?? TASK_FONT].css, fontWeight: field.weight, fontStyle: undefined, textAlign: 'left', textDecoration: undefined, color: 'var(--ink)',
-          // (Its title on one line, or wrapping as drawn, «Заголовок задачи в три строки».)
-          ...(sub && oneLineTitle(item) && { whiteSpace: 'pre', overflowWrap: 'normal' }) }),
-        // Its description as the text panel sets it (see descLook).
-        ...(desc && { fontFamily: FONTS[desc.family]?.css, fontStyle: desc.italic ? 'italic' : undefined, textAlign: desc.align,
-          textDecoration: [desc.under && 'underline', desc.strike && 'line-through'].filter(Boolean).join(' ') || undefined, color: desc.color ?? 'var(--ink)' }),
-      }}
-      // A mind map node dragged by its text moves, as it would anywhere else on it.
-      onPointerDown={item.type === 'mind' ? (e) => {
-        const from = { x: e.clientX, y: e.clientY }, id0 = e.pointerId;
-        const move = (ev: PointerEvent) => {
-          if (ev.pointerId !== id0 || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 4) return;
-          stop();
-          editor.dragFromText(id, from, ev);
-        };
-        const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', stop);
-      } : code ? (e) => {
+      style={style}
+      onPointerDown={code ? (e) => {
         // A block of code ("Код", src/labs) pressed off its text (under its last line, or past a line's end):
         // done typing, the block picked.
         const el = e.currentTarget, cs = getComputedStyle(el), r = el.getBoundingClientRect();
@@ -241,18 +310,12 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
         if (item.type === 'sticky' || item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
         if (field) {
           if (!sub || !oneLineTitle(item)) e.currentTarget.style.height = `${fieldHeight(e.currentTarget.value)}px`;
-        } else if (item.type !== 'text' && !isFrame) {
-          const el = e.currentTarget, textRoomH = item.h - padY - padB;
-          const size = boxed ? fittedSize(withList(el.value, item.ls), width, textRoomH, fs, fontOf(item)) : fs;
-          el.style.fontSize = `${size}px`;
-          const content = Math.min(textBlockHeight(el.value, width, size, fontOf(item)), textRoomH);
-          el.style.height = `${content}px`;
-          if (item.va !== 'top') el.style.marginTop = `${((textRoomH - content) / (item.va === 'bottom' ? 1 : 2)) * z}px`;
-        }
+        } else if (item.type !== 'text' && !isFrame) sizeBoxEditor(e.currentTarget);
       }}
       onBlur={commit}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (textKey(e)) return;
         if (item.hd && !item.tie && editor.editingCell === null && e.key === 'Tab' && !e.shiftKey) {
           // A header's title done with on Tab: its description typed in next (Enter a new line in it, the
           // description pushed down).
@@ -265,6 +328,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
           e.preventDefault();
           commit();
           closeTask(editor.board, id);
+          if (e.key === 'Escape') editor.finishComponent('local');
         } else if (item.type === 'mind' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           // In a mind map node, Cmd+Enter (Ctrl+Enter) a new line, as Shift+Enter (Enter making one beside it).
           e.preventDefault();
@@ -295,6 +359,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
           // (A header tied to a kanban or timeline: a line of title, Enter done with it.)
           e.preventDefault();
           commit();
+          if (e.key === 'Escape') editor.finishComponent('local');
         } else if (item.type === 'mind' && item.parent && (e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === 'KeyZ' && !e.currentTarget.value) {
           // Nothing typed in a new branch yet: Ctrl+Z takes it away, as the step that added it.
           e.preventDefault();
@@ -326,15 +391,6 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
           if (next < 0 || next >= colsOf(t).length * rowsOf(t).length) return;
           commit();
           editor.startEditing(id, next);
-        } else if (item.type === 'text' && e.key === 'Tab' && linkedTexts(item, editor.board.list()).length > 1) {
-          // Text going together with other text ("Текст не слипается", src/labs): Tab goes on typing in
-          // the next of them down (Shift+Tab, up), round to the top past the last.
-          e.preventDefault();
-          const group = linkedTexts(editor.board.get(id) ?? item, editor.board.list()), i = group.findIndex((t) => t.id === id);
-          const next = group[(i + (e.shiftKey ? -1 : 1) + group.length) % group.length];
-          commit();
-          editor.setSelection([next.id]);
-          editor.startEditing(next.id, null, 'end');
         } else if (item.type === 'mind' && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
           // In a mind map, Tab goes on typing in a new branch of it (a child), Shift+Tab back in its parent
           // (typed in, at its end); Enter in a new one beside it (a central topic's: a branch of it), typed in at once, and

@@ -22,6 +22,11 @@
 
 /* Profile: the character and name on top, then the fields two by two. */
 .profile-top { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
+.nickname-badge { display: grid; place-items: center; border-radius: 50%; color: #171717; font: var(--weight-medium) var(--panel-type-menu)/1 var(--ui); }
+.avatar .nickname-badge { width: 100%; height: 100%; pointer-events: none; }
+.nickname-profile .nickname-badge { flex: 0 0 64px; height: 64px; font-size: 30px; }
+.nickname-profile .profile-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nickname-profile .form-grid { grid-template-columns: minmax(0, 1fr); }
 .profile-avatar-button { position: relative; display: block; width: 88px; height: 88px; border: 0; padding: 0; border-radius: 50%; background: #343942; cursor: pointer; }
 .profile-avatar-button span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / 20%); opacity: 0; transition: opacity .15s; }
 .profile-avatar-button span::before { content: ""; width: 24px; height: 24px; background: white; mask: url('../ui/panel-icons/pen.svg') center / contain no-repeat; }

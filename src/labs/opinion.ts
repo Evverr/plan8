@@ -4,20 +4,37 @@ import type { Peer, Scene } from '../canvas/renderer';
 import { font } from '../canvas/text';
 import type { Editor } from '../editor/editor';
 import { interfaceText } from '../i18n/english';
-import { STRONG_SWATCHES, STRONG_COLORS, type Item } from '../model/types';
+import { STRONG_SWATCHES, STRONG_COLORS, uid, type Item } from '../model/types';
+import { nicknameInitial, nicknameOnly } from './nicknameProfile';
 import { isLocked, myId } from './labs';
-import { OPINION_SIZE, opinionLayout, opinionPoint, opinionPosition, traySlot } from './opinionLayout';
+import { OPINION_SIZE, opinionCircleAt, opinionCircles, opinionLayout, opinionPosition, type OpinionPlacement } from './opinionLayout';
 import type { OpinionProfile } from './opinionProfile';
 
 export const newOpinion = () => ({ ...OPINION_SIZE, opinion: true, text: '', color: 'none', rad: 12, shadow: false });
-export interface OpinionDrag { type: 'opinionDrag'; id: string; at: Point; offset: Point; start: Point }
-type Vote = Point & { color: string; initials: string };
+export interface OpinionDrag { type: 'opinionDrag'; id: string; circleId: string; at: Point; offset: Point; start: Point }
 type Marker = Point & { id: string; r: number; color: string; initials: string; thumbnail?: string };
 const colors = STRONG_SWATCHES.filter(([key]) => key !== 'graphite' && key !== 'gray').map(([, hex]) => hex);
 const labels = ['Очень плохо', 'Плохо', 'Нормально', 'Хорошо', 'Отлично'];
 const labelKeys = ['opinionLabel0', 'opinionLabel1', 'opinionLabel2', 'opinionLabel3', 'opinionLabel4'] as const;
 const labelX = [21, 253, 484.5, 704.5, 946];
 const VOTE = 'opinion:';
+const REFILL_MS = 350;
+// A refill is a local animation, independent for each tray slot, never a board change.
+const refills = new WeakMap<Editor, Map<string, number>>();
+const markerKey = (it: Item, id: string) => VOTE + it.id + ':' + id;
+
+export function opinionRefillFrame(ed: Editor, now: number) {
+  const starts = refills.get(ed);
+  if (!starts?.size) return;
+  const opacity = new Map<string, number>();
+  for (const [key, start] of starts) {
+    const t = Math.max(0, (now - start) / REFILL_MS);
+    if (t >= 1) starts.delete(key);
+    else opacity.set(key, t * t * (3 - 2 * t));
+  }
+  if (opacity.size) ed.requestRender();
+  return opacity;
+}
 
 function title(it: Item) {
   return it.opinionQuestion || interfaceText('Ваше мнение. Расположите кружок');
@@ -42,55 +59,32 @@ export function editOpinion(ed: Editor, it: Item, w: Point) {
 }
 
 function initials(name: string) {
+  if (nicknameOnly) return nicknameInitial(name);
   return name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase() || '?';
 }
 
-/** Votes outlive the connection. Only participants still here and without a vote appear in the tray. */
-export function opinionMarkers(it: Item, me: OpinionProfile, peers: Peer[]) {
-  const { band, tray, k } = opinionLayout(it), r = k * 15;
-  const online = new Map<string, Pick<Peer, 'color' | 'name' | 'thumbnail'>>();
+// Unclaimed circles show the local profile. A drop credits the participant who moved that circle.
+export function opinionMarkers(it: Item, me: OpinionProfile, peers: Peer[]): Marker[] {
+  const online = new Map<string, Pick<Peer, 'name' | 'thumbnail'>>();
   for (const peer of peers) if (peer.participantId) online.set(peer.participantId, peer);
   online.set(me.participantId, me);
-  const markers: Marker[] = [];
-  const used = new Set<string>();
-  for (const [key, value] of Object.entries(it)) {
-    if (!key.startsWith(VOTE)) continue;
-    const vote = value as Vote;
-    if (!vote || !(vote.x >= 0 && vote.x <= 1 && vote.y >= 0 && vote.y <= 1)) continue;
-    const id = key.slice(VOTE.length), person = online.get(id);
-    const color = colors.includes(vote.color) ? vote.color : colors[0];
-    markers.push({ ...opinionPoint(band, r, vote), r, id, color, thumbnail: person?.thumbnail,
-      initials: person ? initials(person.name) : vote.initials || '?' });
-    online.delete(id);
-    used.add(color);
-  }
-  const waiting = [...online.keys()].sort();
-  waiting.forEach((id, i) => {
-    const person = online.get(id)!;
-    const color = colors.includes(person.color) && !used.has(person.color) ? person.color
-      : colors.find(c => !used.has(c)) ?? colors[i % colors.length];
-    used.add(color);
-    markers.push({ ...traySlot(tray, i, waiting.length), id, color, initials: initials(person.name), thumbnail: person.thumbnail });
+  return opinionCircles(it).map(({ x, y, r, id, swatch, placement }) => {
+    const person = placement ? online.get(placement.participantId ?? id.slice(VOTE.length)) : me;
+    const color = placement && colors.includes(placement.color) ? placement.color : STRONG_COLORS[swatch];
+    return { x, y, r, id, color, thumbnail: person?.thumbnail, initials: person ? initials(person.name) : placement?.initials || '?' };
   });
-  return markers;
 }
 
-function ownCircle(ed: Editor, it: Item) {
-  const participantId = myId();
-  return opinionMarkers(it, { name: '', color: colors[0], ...ed.presence?.me, participantId }, ed.presence?.peers() ?? [])
-    .find(m => m.id === participantId)!;
-}
-function contains(m: Marker, p: Point) {
-  return Math.hypot(m.x - p.x, m.y - p.y) <= m.r;
-}
-export function opinionHot(ed: Editor, it: Item, w: Point) {
-  return contains(ownCircle(ed, it), toLocal(it, w)) ? VOTE + it.id : null;
+export function opinionHot(_ed: Editor, it: Item, w: Point) {
+  const m = opinionCircleAt(it, toLocal(it, w));
+  return m ? markerKey(it, m.id) : null;
 }
 export function pressOpinion(ed: Editor, it: Item, w: Point) {
-  const p = toLocal(it, w), m = ownCircle(ed, it);
-  if (!contains(m, p)) return false;
+  const p = toLocal(it, w), m = opinionCircleAt(it, p);
+  if (!m) return false;
+  refills.get(ed)?.delete(markerKey(it, m.id));
   ed.setSelection([]);
-  ed.gesture = { type: 'opinionDrag', id: it.id, start: w, at: w, offset: { x: m.x - p.x, y: m.y - p.y } };
+  ed.gesture = { type: 'opinionDrag', id: it.id, circleId: m.id, start: w, at: w, offset: { x: m.x - p.x, y: m.y - p.y } };
   ed.setCursor('grabbing', true);
   return true;
 }
@@ -100,11 +94,27 @@ function dragPoint(it: Item, g: OpinionDrag, at: Point) {
 }
 export function releaseOpinion(ed: Editor, it: Item, g: OpinionDrag, w: Point) {
   if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z < 2) return;
-  const p = dragPoint(it, g, w), { band, tray, k } = opinionLayout(it);
-  const { color, initials, id } = ownCircle(ed, it);
-  if (!pointInRect(p, band) && !pointInRect(p, tray)) return;
-  const vote = pointInRect(p, tray) ? undefined : { ...opinionPosition(band, 15 * k, p), color, initials };
-  ed.board.update(it.id, { [VOTE + id]: vote });
+  const circles = opinionCircles(it), m = circles.find(c => c.id === g.circleId);
+  if (!m) return;
+  const position = opinionPosition(it, dragPoint(it, g, w));
+  if (position.space === 'tray') {
+    if (m.placement) ed.board.update(it.id, { [m.id]: undefined });
+    return;
+  }
+  const placement: OpinionPlacement = {
+    ...position,
+    participantId: myId(), initials: initials(ed.presence?.me?.name ?? ''),
+    color: m.placement?.color ?? STRONG_COLORS[m.swatch],
+    order: (circles.at(-1)?.placement?.order ?? 0) + 1,
+  };
+  // Tray circles are reusable sources. Only the dropped copy is shared.
+  if (!m.placement && !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    const starts = refills.get(ed) ?? new Map<string, number>();
+    starts.set(markerKey(it, m.id), performance.now());
+    refills.set(ed, starts);
+  }
+  const key = m.placement ? m.id : VOTE + uid();
+  ed.board.update(it.id, { [key]: placement });
 }
 
 const pictures = new Map<string, HTMLImageElement>();
@@ -120,9 +130,10 @@ function picture(src?: string) {
   return img.complete && img.naturalWidth ? img : undefined;
 }
 
-function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, avatars: boolean, z: number) {
+function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, avatars: boolean, z: number, opacity = 1) {
   const { x, y, r } = m;
   ctx.save();
+  if (opacity < 1) ctx.globalAlpha *= opacity;
   ctx.fillStyle = '#fff';
   ctx.shadowColor = 'rgba(0,0,0,.16)';
   ctx.shadowOffsetY = z * r * 2 / 15;
@@ -185,13 +196,18 @@ export function drawOpinion(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
     ctx.textAlign = !i ? 'left' : i === 4 ? 'right' : 'center';
     ctx.fillText(label(it, i), it.x + it.w * x / OPINION_SIZE.w, panel.y + panel.h - 22.5 * k, it.w * (!i || i === 4 ? .125 : .19));
   });
-  const participantId = myId();
-  const markers = opinionMarkers(it, { name: '', color: colors[0], ...s.opinionMe, participantId }, s.peers);
-  const own = markers.find(m => m.id === participantId)!;
-  for (const m of markers) if (m !== own) drawMarker(ctx, m, !!it.opinionAvatars, z);
-  const drag = s.opinionDrag;
-  if (drag?.id === it.id) Object.assign(own, dragPoint(it, drag, drag.at), { r: k * 15 });
-  else if (s.hotPlus === VOTE + it.id) own.r *= 1.1;
-  drawMarker(ctx, own, !!it.opinionAvatars, z);
+  const me = { name: '', color: colors[0], ...s.opinionMe, participantId: myId() };
+  const markers = opinionMarkers(it, me, s.peers);
+  const drag = s.opinionDrag?.id === it.id ? s.opinionDrag : undefined;
+  const active = markers.find(m => drag ? m.id === drag.circleId : s.hotPlus === markerKey(it, m.id));
+  const draw = (m: Marker) => drawMarker(ctx, m, !!it.opinionAvatars, z, s.opinionRefills?.get(markerKey(it, m.id)));
+  for (const m of markers) if (m !== active) draw(m);
+  if (active) {
+    if (drag) {
+      Object.assign(active, dragPoint(it, drag, drag.at), { thumbnail: me.thumbnail, initials: initials(me.name) });
+    }
+    active.r *= 1.1;
+    draw(active);
+  }
   ctx.restore();
 }

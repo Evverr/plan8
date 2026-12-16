@@ -1,7 +1,7 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 const item = 'planx.board.list().find(i => i.opinion)';
-const vote = p => p.ev(`(${item})['opinion:' + localStorage.getItem('planx-labs-id')]`);
+const vote = (p, i = 0) => p.ev(`Object.entries(${item}).filter(([key]) => key.startsWith('opinion:'))[${i}]?.[1]`);
 const origin = p => p.ev('planx.editor.cam = {x:0,y:0,z:1}; planx.editor.camChanged()');
 async function params(p, label) {
   for (const type of ['mousePressed', 'mouseReleased']) {
@@ -56,7 +56,7 @@ export const checks = {
     await p.drag([660,463],[400,340]);
     expect(await vote(p), 'placed scale is interactive').toBeTruthy();
   },
-  async 'Objects opens two thirds below its icon, place a circle, move it, cancel off-scale and return it'(p) {
+  async 'Objects opens two thirds below its icon, place several circles freely and return one'(p) {
     await p.waitForPanels();
     await origin(p);
     const button = await p.at('.tools [data-key="objects"]');
@@ -68,18 +68,46 @@ export const checks = {
     expect(await p.ev('planx.editor.tool'), 'selected').toBe('opinion');
     await p.click([600,400]);
     expect(await p.ev(`[${item}.w,${item}.h].join()`), 'scale size').toBe('969,308');
-    await p.drag([601,498],[270,314]);
+    await p.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    // Red channel at the blue circle's centre rises to white when its slot is empty.
+    const slot = () => p.ev(`(() => {
+      const c = planx.editor.canvas, d = c.width / c.clientWidth;
+      return c.getContext('2d').getImageData(601*d,498*d,1,1).data[0];
+    })()`);
+    await p.mouse('mouseMoved', 601, 498);
+    const full = await slot();
+    await p.mouse('mousePressed', 601, 498);
+    await p.mouse('mouseMoved', 270, 314);
+    await sleep(800);
+    const empty = await slot();
+    expect(empty > full + 60, 'slot stays empty throughout drag').toBe(true);
+    await p.mouse('mouseReleased', 270, 314);
+    await until(async () => {
+      const red = await slot();
+      return red > full + 5 && red < empty - 5;
+    }, 'replacement fades in after release', 1500);
+    await until(async () => (await slot()) === full, 'replacement reaches full color', 2000);
+    expect(await p.ev('!!planx.editor.releasedOpinion'), 'small on release').toBe(true);
+    await p.mouse('mouseMoved', 601, 498);
+    expect(await p.ev('planx.editor.hotPlus?.endsWith("tray-0")'), 'replacement ready').toBe(true);
     const first = await vote(p);
-    expect(first?.x, 'horizontal answer').toBeNear(.138, .003);
-    expect(first?.y, 'vertical answer near top').toBe(0);
-    await p.drag([270,316],[898,349]);
-    const moved = await vote(p);
-    expect(moved?.x, 'right').toBeNear(.826, .003);
-    expect(moved?.y, 'near bottom').toBeNear(.916, .03);
-    await p.drag([898,349],[810,490]);
-    expect((await vote(p))?.x, 'bad drop keeps last answer').toBe(moved.x);
+    expect(first?.x, 'horizontal answer').toBeNear((269.5 - 116) / 969, .001);
+    expect(first?.y, 'no inset at the edge of the scale').toBeNear((313.5 - 246) / 308, .001);
+    await p.drag([601,498],[898,349]);
+    const second = await vote(p, 1);
+    expect(second?.color, 'same source color twice').toBe(first.color);
+    expect(second?.x, 'second answer').toBeNear((898 - 116) / 969, .001);
+    expect((await vote(p)).x, 'first stays put').toBe(first.x);
+    await p.drag([270,314],[810,610]);
+    expect((await vote(p)).y, 'free drop outside the object').toBeNear((609.5 - 246) / 308, .001);
+    await p.drag([810,610],[590,535]);
+    expect((await vote(p)).x, 'only the second remains').toBe(second.x);
+    expect(await vote(p, 1), 'returned copy removed').toBeFalsy();
     await p.drag([898,349],[601,498]);
-    expect(await vote(p), 'back in tray').toBeFalsy();
+    expect(await vote(p), 'return onto a source also removes the copy').toBeFalsy();
+    await p.drag([601,498],[527,476]);
+    expect(await vote(p), 'a drag within the tray adds nothing').toBeFalsy();
+    expect(await p.ev(`import('/src/labs/opinionLayout.ts').then(m => m.opinionCircles(${item}).length)`), 'seven in tray').toBe(7);
     expect(await p.ev(`${item}.x`), 'object stayed put').toBe(116);
   },
   async 'right-click toggles profile pictures, double-click edits question and scale, settings survive reload'(p) {
@@ -91,6 +119,9 @@ export const checks = {
     await p.click(await p.row('Юзерпики'));
     expect(await p.ev(`!!${item}.opinionAvatars`), 'avatars enabled').toBe(true);
     await p.escape();
+    await p.drag([601,498],[340,330]);
+    await p.drag([527,476],[420,330]);
+    for (const i of [0, 1]) expect((await vote(p, i))?.participantId, 'two circles, same profile').toBe(await p.ev("localStorage.getItem('planx-labs-id')"));
     for (const [y, text] of [[274, 'Как прошла встреча?'], [379, 'Средне']]) {
       await p.click([600,y]);
       await p.click([600,y]);
@@ -105,6 +136,7 @@ export const checks = {
     await origin(p);
     expect(await p.ev(`${item}.opinionQuestion`), 'question').toBe('Как прошла встреча?');
     expect(await p.ev(`${item}.opinionLabel2`), 'middle label').toBe('Средне');
+    expect((await vote(p, 1)).x, 'position survives reload').toBeNear((420 - 116) / 969, .001);
     await params(p, 'Settings');
     await p.click(await p.row('Profile pictures'));
     expect(await p.ev(`!!${item}.opinionAvatars`), 'back to colors').toBe(false);

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { trackDevice } from './device';
+import { localShelfAvailable } from './labs/labs';
 import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
 import { boardIdFromUrl } from './collab/connection';
@@ -111,6 +112,10 @@ async function start(): Promise<void> {
 
   // No StrictMode: its double-mounted effects would open and close the sync connection twice.
   const stopTracking = trackDevice();
+  if (localShelfAvailable) {
+    const { startSharedShelf } = await import('./labs/sharedShelf');
+    await startSharedShelf();
+  }
   if (import.meta.hot) import.meta.hot.dispose(stopTracking);
   keepMenusOnScreen();
   fadeOutPopups();

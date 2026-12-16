@@ -4,9 +4,14 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebsocketProvider } from 'y-websocket';
 import { Board } from '../model/board';
 import { defaultServerUrl } from '../collab/connection';
-import { newEntry, readShelf, writeShelf, writeThumb, type BoardEntry } from './boards';
+import { currentThumb, newEntry, readShelf, readThumb, writeShelf, writeThumb, type BoardEntry } from './boards';
 import { previewOf } from './preview';
-import { addTemplates } from './templates';
+import { addTemplates, pendingPreview, type Template } from './templates';
+import { sharedShelfOn } from '../labs/labs';
+import { readJSON, writeText } from '../storage';
+import { darkThemeOn } from '../labs/theme';
+import { lightTheme } from '../labs/exportPng';
+import { readTheme, type Theme } from '../canvas/renderer';
 
 /** Resolves when `ready` does, or after `ms` at the latest (the server may be away). */
 const within = (ready: Promise<unknown>, ms: number) => Promise.race([ready, new Promise((r) => setTimeout(r, ms))]);
@@ -38,15 +43,34 @@ export async function renameBoard(id: string, title: string): Promise<void> {
 }
 
 /** Opens this browser's copy of a board for a moment, to read it. */
-async function readLocal<T>(id: string, read: (board: Board) => T): Promise<T> {
+async function readLocal<T>(id: string, read: (board: Board) => T, sync = false): Promise<T> {
   const doc = new Y.Doc(), local = new IndexeddbPersistence(`planx-${id}`, doc);
+  const remote = sync ? new WebsocketProvider(defaultServerUrl(), id, doc, { disableBc: true }) : null;
+  remote?.awareness.setLocalState(null);
   try {
-    await within(local.whenSynced, 1500);
+    if (remote) {
+      await within(Promise.all([local.whenSynced, new Promise(resolve => remote.once('sync', resolve))]), 2500);
+      if (!remote.synced || !local.synced) throw new Error('Board unavailable');
+    } else await within(local.whenSynced, 1500);
     return read(new Board(doc));
   } finally {
+    remote?.destroy();
     await local.destroy();
     doc.destroy();
   }
+}
+
+/** Unopened examples used to exist only as a pending copy in one browser.
+ * Seed the actual board once before advertising its ID to a second browser. */
+export async function publishPendingBoard(id: string): Promise<void> {
+  const key = 'planx-copy:' + id;
+  await readLocal(id, board => {
+    const copy = readJSON<Template>(key);
+    if (!copy) return;
+    if (!board.title && !board.list().length && !board.linkList().length)
+      board.replaceAll(copy.items, copy.links, copy.title);
+    writeText(key, null);
+  }, true);
 }
 
 /**
@@ -68,17 +92,53 @@ export async function findEarlierBoards(): Promise<BoardEntry[]> {
   return found;
 }
 
-/**
- * Draws the tiles' pictures afresh from this browser's copies of the boards (someone may have changed
- * a board since it was last open here), calling back after each so the page shows it.
- */
-export async function refreshPreviews(ids: string[], done: (id: string) => void): Promise<void> {
-  for (const id of ids) {
-    try {
-      const url = await readLocal(id, (board) => (board.list().length ? previewOf(board) : null));
-      if (url) { writeThumb(id, url); done(id); }
-    } catch { /* keeps the picture it had */ }
+/** Only replay documents for visible tiles missing this theme. Cards and folders can share
+ * a board, so use a single idle queue and abandon it on navigation or a theme change. */
+export function watchPreviews(root: HTMLElement, darkCanvas: boolean, done: () => void, delay: number) {
+  const queue = new Map<string, { id: string; dark: boolean }>();
+  let paper: Theme | undefined;
+  let stopped = false, running = false;
+  const stale = () => stopped || darkThemeOn() !== darkCanvas;
+  async function drain() {
+    if (running) return;
+    running = true;
+    for (const [key, { id, dark }] of queue) {
+      queue.delete(key);
+      if (stale()) return;
+      if (currentThumb(id, dark)) continue;
+      await new Promise<void>(resolve => {
+        if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: 1500 });
+        else setTimeout(resolve, 50);
+      });
+      if (stale()) return;
+      try {
+        const previous = readThumb(id, !dark);
+        const theme = dark ? readTheme() : (paper ??= lightTheme());
+        const url = pendingPreview(id, theme) ?? await readLocal(id, board => !stale() && board.list().length ? previewOf(board, theme) : null, sharedShelfOn());
+        if (url && !stale() && !currentThumb(id, dark) && previous === readThumb(id, !dark)) {
+          writeThumb(id, url, { dark, alternate: true });
+          done();
+        }
+      } catch { /* leave the previous picture if the local copy is unavailable */ }
+    }
+    running = false;
   }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      observer.unobserve(entry.target);
+      // Folder sheets are always printed on white paper, even beside a dark card.
+      const dark = darkCanvas && entry.target.classList.contains('card-cover');
+      for (const id of entry.target.getAttribute('data-preview-ids')?.split(' ') ?? []) {
+        queue.set(`${dark}:${id}`, { id, dark });
+      }
+    }
+    void drain();
+  }, { root });
+  const timer = window.setTimeout(() => {
+    root.querySelectorAll('[data-preview-ids]').forEach(el => observer.observe(el));
+  }, delay);
+  return () => { stopped = true; clearTimeout(timer); observer.disconnect(); };
 }
 
 /** The shelf, filled from earlier boards on its first ever opening, with the templates' folder. */

@@ -653,8 +653,8 @@ export const checks = {
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(28);
-    for (const id of ['mindLineStyle', 'textOverview', 'opinion']) {
+    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(32);
+    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText']) {
       expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
     }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
@@ -1117,7 +1117,7 @@ export const checks = {
     await p.escape();
   },
 
-  async '"Кроп картинки": edges reopen without losing pixels, the ball rounds it, Esc drops it all, a press off it finishes'(p) {
+  async '"Кроп картинки": stable cursors, Esc and Enter apply, hidden pixels reopen, the ball rounds it'(p) {
     await p.ev(`(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 200; const x = c.getContext('2d'); x.fillStyle = '#c33'; x.fillRect(0, 0, 400, 200);
       const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); planx.board.add(e.newItem('image', 400, 200, { id: 'pic', w: 400, h: 200, src: c.toDataURL('image/png') })); e.setSelection(['pic']); })()`);
     await sleep(300);
@@ -1126,13 +1126,29 @@ export const checks = {
     const pixels = () => p.ev(`new Promise((ok) => { const m = new Image(); m.onload = () => ok(m.naturalWidth + 'x' + m.naturalHeight); m.src = planx.board.get('pic').src; })`);
     await scissors();
     expect(await p.ev(`document.querySelector('button[aria-label="Кроп"]').classList.contains('on')`), 'lit').toBe(true);
-    // Left edge in by 100; nothing on the board yet; Esc: as it was.
-    await p.drag([400, 300], [500, 300]);
+    const cursor = () => p.ev('planx.editor.canvas.style.cursor');
+    // Wait past the regular canvas cursor delay on every handle.
+    for (const [x,y,shape] of [[400,250,'ew-resize'], [800,300,'ew-resize'], [600,200,'ns-resize'],
+      [600,400,'ns-resize'], [800,400,'nwse-resize'], [800,200,'nesw-resize'], [400,400,'nesw-resize'],
+      [600,300,'default'], [400,300,'ew-resize']]) {
+      await p.mouse('mouseMoved', x, y);
+      await sleep(110);
+      expect(await cursor(), 'stable crop cursor at ' + [x,y]).toBe(shape);
+    }
+    await p.mouse('mousePressed', 400, 300);
+    await p.mouse('mouseMoved', 500, 200);
+    await sleep(110);
+    expect(await cursor(), 'dragging the left edge across a corner').toBe('ew-resize');
+    await p.mouse('mouseReleased', 500, 200);
+    expect(await cursor(), 'corner after release').toBe('nwse-resize');
     expect(await pic(), 'nothing changed yet').toBe('400,200,400,200,0');
     await p.escape();
     await sleep(100);
-    expect(await pic(), 'dropped').toBe('400,200,400,200,0');
+    expect(await pic(), 'Esc applies crop').toBe('500,200,300,200,0');
+    expect(await cursor(), 'crop cursor cleared').toBe('');
     expect(await p.ev(`[...planx.editor.selection].join()`), 'still picked').toBe('pic');
+    await p.ev('planx.editor.undo()');
+    expect(await pic(), 'undo restores the full picture').toBe('400,200,400,200,0');
     // In again: the left edge and the bottom one, the press inside not moving it; Enter.
     await scissors();
     await p.drag([600, 300], [650, 330]);
@@ -2094,7 +2110,7 @@ export const checks = {
     expect(await p.ev("document.querySelector('.frame-format-toggle').textContent"),'collapsed label').toBe('Формат');
     expect(await p.rect('.doc-formats'),'initially collapsed').toBe(null);
     await p.click(await p.at(toggle));
-    expect(await p.ev("Array.from(document.querySelectorAll('.params-item .params-label'),el=>el.textContent).join()"),'after colours').toBe('Заливка,Обводка,Формат бумаги, мм,Соотношение сторон');
+    expect(await p.ev("Array.from(document.querySelectorAll('.params-item .params-label'),el=>el.textContent).join()"),'after colours and rounding').toBe('Заливка,Обводка,Скругление,Формат бумаги, мм,Соотношение сторон');
     expect(await p.ev("document.querySelector('.doc-formats [data-format=A6]').disabled"),'too small for content').toBe(true);
     const grip = () => p.at('.params-pop > .params-grip');
     const initial = await grip();
@@ -3557,6 +3573,27 @@ export const checks = {
     await p.waitForPanels();
     await lock((await stickers(p)).a);
     expect(await p.rect(hint), 'remembered after reload').toBeFalsy();
+  },
+
+  async 'lock badge: fades both ways and stops receiving clicks immediately'(p) {
+    await p.waitForPanels();
+    const result = await p.ev(`import('/src/labs/overlays.ts').then(({drawMarks,lockAt})=>{
+      const e=planx.editor, ctx=document.createElement('canvas').getContext('2d');
+      e.cam={x:450,y:290,z:1}; e.camChanged();
+      planx.board.add(e.newItem('rect',0,0,{id:'locked',lock:true,w:150,h:100}));
+      let now=0, alpha=0;
+      ctx.fill=()=>{alpha=ctx.globalAlpha};
+      const sample=t=>{now=t;alpha=0;drawMarks(ctx,e);return alpha};
+      performance.now=()=>now;
+      try {
+        e.revealLock('locked');
+        const start=sample(0), rising=sample(80), full=sample(200);
+        e.setSelection([]);
+        const leaving=sample(201), falling=sample(281), hit=lockAt(e,{x:602,y:288});
+        return start===0 && rising>0 && rising<full && leaving>falling && falling>0 && !hit && sample(401)===0;
+      } finally {delete performance.now}
+    })`);
+    expect(result).toBe(true);
   },
 
   async 'lock badge: fixed screen size and click target at every zoom'(p) {

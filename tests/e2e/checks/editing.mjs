@@ -1,6 +1,6 @@
 // The basic things done on the board with the mouse and keys: moving, resizing, turning, picking
 // with a box, drawing and erasing, linking, mind map keys, undo.
-import { expect, sleep } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
 
 const put = (p, code) => p.ev(`(() => { const e = planx.editor, b = planx.board, { x: X, y: Y } = planx.editor.toWorld(300, 200); ${code} })()`);
 const item = (p, id) => p.ev(`planx.board.get('${id}')`);
@@ -9,6 +9,215 @@ const count = (p, type) => p.ev(`planx.board.list().filter((i) => i.type === '${
 const sticky = (p, dx = 0) => put(p, `const s = e.newItem('sticky', X + ${dx}, Y, { w: 160, h: 160 }); b.add(s); return s.id;`);
 
 export const checks = {
+  async 'inline text: format a word, edit both sides and reopen it'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('text', X, Y, { id:'word', text:'Это слово тут', autoWidth:true, fs:32, w:360, h:44 }));
+      e.setSelection(['word']); e.startEditing('word',null,'end');`);
+    await sleep(450);
+    const button = label => p.at('.tfmt button[aria-label="'+label+'"]');
+    await p.ev("document.querySelector('textarea.text-edit').setSelectionRange(4,9)");
+    await p.click(await button('Жирный'));
+    expect(await p.ev('getSelection().toString()'), 'word still selected').toBe('слово');
+    await p.key('i','KeyI',73,2);
+    await p.click(await button('Подчёркнутый'));
+    await p.click(await button('Зачёркнутый'));
+    await p.click(await button('Цвет текста'));
+    await sleep(300);
+    await p.click(await button('Цвет текста: red'));
+    const styled = await item(p, 'word'), run = styled.rs[0];
+    expect([styled.rs.length, run.s, run.e, run.b, run.i, run.u, run.x, run.c].join()).toBe('1,4,9,true,true,true,true,red');
+    expect(styled.tc || styled.fi || styled.fu || styled.fx || styled.fw === 700).toBeFalsy();
+    for (const [edge, text] of [['Start','До '],['End',' после']]) {
+      await p.ev(`getSelection().selectAllChildren(document.querySelector('.text-edit'));getSelection().collapseTo${edge}()`);
+      await p.cdp('Input.insertText',{text});
+    }
+    await p.escape();
+    const saved = await item(p, 'word');
+    expect(saved.text).toBe('До Это слово тут после');
+    expect(saved.text.slice(saved.rs[0].s, saved.rs[0].e)).toBe('слово');
+    await put(p, "e.startEditing('word',null,'end')");
+    await sleep(350);
+    expect(await p.ev("document.querySelector('.text-edit span').textContent")).toBe('слово');
+    await p.ev("getSelection().selectAllChildren(document.querySelector('.text-edit span'))");
+    await p.key('b','KeyB',66,4);
+    const toggled = (await item(p, 'word')).rs[0];
+    expect([!!toggled.b, toggled.i, toggled.c].join(), 'remove just bold').toBe('false,true,red');
+  },
+
+  async 'inline text: turn off inherited bold in a region and change the whole text with no selection'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('text', X, Y, { id:'box', text:'до слово после', fw:700, w:270, h:50 }));
+      e.setSelection(['box']); e.startEditing('box',null,'end');`);
+    await sleep(450);
+    await p.ev("document.querySelector('textarea.text-edit').setSelectionRange(3,8)");
+    await p.key('b','KeyB',66,2);
+    const box = await item(p, 'box');
+    expect(box.fw).toBe(500);
+    expect(box.rs.map(r => box.text.slice(r.s,r.e)).join('|')).toBe('до | после');
+    await p.ev("getSelection().collapseToEnd()");
+    await p.click(await p.at('.tfmt button[aria-label="Жирный"]'));
+    const all = await item(p, 'box');
+    expect(all.fw).toBe(700);
+    expect(all.rs).toBeFalsy();
+    expect(all.w).toBe(270);
+  },
+
+  async 'inline text: resize a word, preserve bold and fit two lines'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('text', X, Y, { id:'sized', text:'До слово тут\\nВторая строка', autoWidth:true, fs:20, w:280, h:52 }));
+      e.setSelection(['sized']); e.startEditing('sized',null,'end');`);
+    await sleep(450);
+    const resize = async n => {
+      await p.click(await p.at('.tfmt button[aria-label^="Размер:"]'));
+      await sleep(250);
+      await p.ev(`[...document.querySelectorAll('.tfmt .tf-item.num')].find(b => b.textContent === '${n}').click()`);
+      await sleep(250);
+    };
+    await p.ev("document.querySelector('textarea.text-edit').setSelectionRange(3,8)");
+    await resize(48);
+    expect(await p.ev('getSelection().toString()')).toBe('слово');
+    await p.key('b','KeyB',66,2);
+    const sized = await item(p, 'sized');
+    expect([sized.fs,sized.rs[0].s,sized.rs[0].e,sized.rs[0].fs,sized.rs[0].b].join()).toBe('20,3,8,48,true');
+    expect(sized.h > 80 && sized.h < 100, 'two different line heights').toBeTruthy();
+    await p.escape();
+    await put(p, "e.startEditing('sized',null,'end')");
+    await sleep(350);
+    expect(await p.ev("getComputedStyle(document.querySelector('.text-edit span')).fontSize")).toBe('48px');
+    await p.ev("getSelection().collapseToEnd()");
+    await resize(24);
+    const whole = await item(p, 'sized');
+    expect([whole.fs,whole.rs[0].fs,whole.rs[0].b].join()).toBe('24,,true');
+  },
+
+  async 'finished text hugs its longest line and keeps the anchor, unless drawn as a region'(p) {
+    await p.waitForPanels();
+    await put(p, `e.cam = {x:0,y:0,z:1}; e.camChanged();
+      e.setTool('text');`);
+    await p.click([380,320]);
+    await until(() => p.rect('textarea.text-edit'), 'free text editor');
+    await p.cdp('Input.insertText', {text:'Я   '});
+    await p.escape();
+    const width = id => p.ev(`(async () => {
+      const {font, fontOf, lineWidth} = await import('/src/canvas/text.ts');
+      const it = planx.board.get('${id}'), st = fontOf(it);
+      const c = document.createElement('canvas').getContext('2d');
+      c.font = font(it.fs, st.weight, st.family, st.italic);
+      return Math.ceil(lineWidth(c, it.text.split('\\n')[0], 0, it.fs, st));
+    })()`);
+    const single = await p.ev("planx.board.list().find(i=>i.type==='text')");
+    expect(single.w, 'one letter without the caret allowance').toBe(await width(single.id));
+    await put(p, `
+      b.add(e.newItem('text', 200, 400, {id:'pasted', text:'Старая строка', w:360, h:80, ta:'right'}));
+      b.add(e.newItem('text', 200, 500, {id:'rich', text:'Большой текст\\nЯ', w:360, h:100, ta:'center', autoWidth:true, rs:[{s:0,e:7,fs:32,b:true}]}));
+      b.add(e.newItem('text', 200, 610, {id:'region', text:'Рамка', w:360, h:110, tb:true}));
+    `);
+    for (const id of ['pasted','rich','region']) {
+      await p.ev(`planx.editor.startEditing('${id}')`);
+      await until(() => p.rect('.text-edit'), 'editing ' + id);
+      if (id !== 'rich') await p.cdp('Input.insertText', {text:'Коротко'});
+      await p.click([900,470]);
+      const t = await item(p, id);
+      if (id === 'region') expect([t.w,t.h].join(), 'region stays fixed').toBe('360,110');
+      else {
+        expect(t.w, id + ' measured width').toBe(await width(id));
+        expect(t.h, id + ' measured height').toBe(await p.ev(`import('/src/canvas/text.ts').then(m=>m.itemTextHeight(planx.board.get('${id}'),undefined,2000))`));
+        expect(id === 'rich' ? t.x+t.w/2 : t.x+t.w, 'alignment kept').toBe(id === 'rich' ? 380 : 560);
+      }
+    }
+  },
+
+  async 'alignment anchors survive font size, bold and italic changes'(p) {
+    await p.waitForPanels();
+    const sizes = await p.ev(`(async () => {
+      const { naturalTextSize, itemTextHeight } = await import('/src/canvas/text.ts');
+      const e = planx.editor, b = planx.board;
+      await Promise.all(['500', '700','italic 700'].map(face => document.fonts.load(face+' 32px Inter', 'Проверка')));
+      const results = [];
+      for (const [ta, f] of [['left',0],['center',.5],['right',1]]) {
+        const t = e.newItem('text',300,200,{text:'Проверка ширины',fs:20,autoWidth:true});
+        Object.assign(t,naturalTextSize(t));
+        b.add(t); e.setSelection([t.id]); e.setTextStyle({ta});
+        const anchor = t.x + t.w*f;
+        for (const patch of [{fs:36},{fw:700},{fi:true},{fs:18}]) {
+          e.setTextStyle(patch);
+          const now = b.get(t.id);
+          results.push(Math.abs(now.x + now.w*f - anchor) < .001 && now.h === itemTextHeight(now, now.text, 2000));
+        }
+      }
+      const t = e.newItem('text',300,200,{text:'Проверка ширины',fs:32,ta:'right',tb:true});
+      t.w = naturalTextSize(t).w - 6;
+      b.add(t); e.setSelection([t.id]); e.setTextStyle({fw:700});
+      const bold = b.get(t.id);
+      results.push(bold.w > t.w, bold.x + bold.w === t.x + t.w,
+        itemTextHeight(bold) === itemTextHeight(bold, bold.text, 2000));
+      return results.join();
+    })()`);
+    expect(sizes, 'position and line breaks').toBe(Array(15).fill(true).join());
+  },
+
+  async 'Shift constrains pen and marker preview and final endpoints to 45 degree steps'(p) {
+    await p.waitForPanels();
+    await put(p, 'e.cam = {x:0,y:0,z:1}; e.camChanged();');
+    for (const [tool, x, y, dx, dy] of [['pen',550,320,250,0],['marker',318,550,0,250],['pen',510,470,190,190],['marker',145,475,-165,165]]) {
+      await p.ev(`planx.editor.setTool('${tool}')`);
+      await p.mouse('mousePressed',300,300);
+      await p.mouse('mouseMoved',420,380);
+      await p.mouse('mouseMoved',x,y,8);
+      const line = await p.ev('planx.editor.gesture?.line');
+      expect(line?.[1]?.x, 'preview x').toBeNear(300+dx);
+      expect(line?.[1]?.y, 'preview y').toBeNear(300+dy);
+      await p.mouse('mouseReleased',x,y,8);
+      const pts = await p.ev("planx.board.list().filter(i=>i.type==='ink').at(-1)?.pts");
+      expect(pts.length, 'straight').toBe(4);
+      expect(pts[2]-pts[0], 'drawn x').toBeNear(dx);
+      expect(pts[3]-pts[1], 'drawn y').toBeNear(dy);
+    }
+  },
+
+  async 'frame and child split a connector gap at its midpoint'(p) {
+    await p.waitForPanels();
+    await put(p, `e.cam = {x:0,y:0,z:1}; e.camChanged();
+      b.add(e.newItem('sticky', 150, 300, {id:'src', w:120, h:120}));
+      b.add(e.newItem('frame', 500, 200, {id:'frame', w:450, h:350, members:['child']}));
+      b.add(e.newItem('sticky', 620, 300, {id:'child', w:120, h:120}));
+      e.setTool('link');`);
+    await p.mouse('mousePressed',210,360);
+    for (const [x, target] of [[502,'frame'],[559,'frame'],[560,'frame'],[561,'child'],[633,'child'],[520,'frame']]) {
+      await p.mouse('mouseMoved',x,360);
+      expect(await p.ev('planx.editor.gesture?.target'), 'target at '+x).toBe(target);
+    }
+    await p.mouse('mouseReleased',520,360);
+    expect(await p.ev('planx.board.linkList()[0]?.to'), 'committed frame').toBe('frame');
+  },
+
+  async 'layer arrows move one step or all the way with Command'(p) {
+    await p.waitForPanels();
+    await put(p, `for(let j=1;j<=5;j++) b.add(e.newItem('rect',X,Y,{id:'r'+j,w:120,h:100,z:j})); e.setSelection(['r3']);`);
+    await sleep(350);
+    for (const [side, mod, rank] of [['выше',0,3],['ниже',4,0],['выше',4,4],['ниже',0,3]]) {
+      const [x,y] = await p.at('.bar.panel [aria-label="На слой '+side+'"]');
+      await p.mouse('mousePressed',x,y,mod);
+      await p.mouse('mouseReleased',x,y,mod);
+      await sleep(100);
+      expect(await p.ev("planx.editor.shown().findIndex(i=>i.id==='r3')"), 'rank '+rank).toBe(rank);
+    }
+  },
+
+  async 'light gray sticky uses the same near-white swatch and canvas fill'(p) {
+    await p.waitForPanels();
+    await put(p, `e.cam={x:0,y:0,z:1}; e.camChanged(); b.add(e.newItem('sticky',500,250,{id:'s',w:180,h:180})); e.setSelection(['s']);`);
+    await sleep(300);
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    await p.click(await p.at('.palette-pop [aria-label="Цвет #fdfdfd"]'));
+    expect((await item(p,'s')).color, 'chosen color').toBe('#fdfdfd');
+    await p.escape();
+    await p.ev('planx.editor.setSelection([])');
+    await sleep(250);
+    expect(await p.ev(`(() => {const c=planx.editor.canvas, d=c.width/c.clientWidth;
+      return c.getContext('2d').getImageData(585*d,320*d,1,1).data.slice(0,3).join();})()`), 'canvas pixel').toBe('253,253,253');
+  },
+
   async 'Shift marquee toggles crossed mind nodes, links, grouped objects and comments'(p) {
     await p.waitForPanels();
     await p.ev(`(async () => {
@@ -354,6 +563,156 @@ export const checks = {
     expect(JSON.stringify(await ys()), 'Esc: no last move').toBe(JSON.stringify(typed));
   },
 
+  async 'mind branch ring matches the stem and covers the line in both themes'(p) {
+    await p.waitForPanels();
+    const ring = await p.ev(`(async () => {
+      const e = planx.editor, b = e.board, m = await import('/src/model/mind.ts');
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id, x, parent] of [['root', 130], ['node', 340, 'root'], ['leaf', 650, 'node']])
+        b.add(e.newItem('mind', x, 360, { id, parent, w: 120, h: 40, text: id }));
+      await new Promise(resolve => setTimeout(resolve, 350));
+      return m.branchBase(b.get('node'), 'right');
+    })()`);
+    const pixel = (dx, dy) => p.ev(`(() => {
+      const e = planx.editor, c = e.canvas, k = c.width / c.clientWidth;
+      e.render();
+      return [...c.getContext('2d').getImageData(Math.floor((${ring.x + dx})*k), Math.floor((${ring.y + dy})*k), 1, 1).data];
+    })()`);
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 22);
+    for (const mode of ['original', 'orange', 'dark', 'mixed']) {
+      await p.mouse('mouseMoved', 950, 560);
+      if (mode === 'orange') await p.ev("planx.board.updateLink('mind-branch:leaf', {color:'orange', lw:4})");
+      if (mode === 'dark') await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(true))");
+      if (mode === 'mixed') await put(p, `b.add(e.newItem('mind',650,250,{id:'other', parent:'node', text:'other', mindLineHex:'#4CAF50'}))`);
+      await sleep(200);
+      const stem = await pixel(32, 0);
+      await p.mouse('mouseMoved', ring.x, ring.y);
+      expect(await p.ev('planx.editor.hotPlus'), 'collapse control').toBe('ring:node:right');
+      expect(near(await pixel(0, 0), await pixel(0, -20)), mode + ' clear centre').toBe(true);
+      expect(near(await pixel(0, -7), stem), mode + ' rim uses the branch colour').toBe(true);
+    }
+    await p.click([ring.x, ring.y]);
+    expect(await p.ev("planx.editor.hidden().has('leaf')"), 'click still collapses').toBe(true);
+  },
+
+  async 'mind plus buttons disappear during editing and ignore clicks until editing ends'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('mind', 220, 300, {id:'root', text:'Центр'}));
+      b.add(e.newItem('mind', 510, 300, {id:'branch', parent:'root', text:'Ветка'}));
+      b.add(e.newItem('mind', 530, 520, {id:'alone', text:'Тема'}));
+    `);
+    for (const id of ['branch', 'alone']) {
+      await p.ev(`planx.editor.setSelection(['${id}'])`);
+      await sleep(400);
+      const at = await p.ev(`import('/src/model/mind.ts').then(m => {
+        const b = planx.board, node = b.get('${id}');
+        const plus = m.mindButtons(node, k => b.get(k), 1).find(b => b.kind === 'child');
+        return [plus.x, plus.y];
+      })`);
+      const visible = () => p.ev(`(() => {
+        const c = planx.editor.canvas, k = c.width / c.clientWidth;
+        const [r,,b] = c.getContext('2d').getImageData(Math.floor((${at[0]}+3)*k), Math.floor((${at[1]}+3)*k), 1, 1).data;
+        return b-r > 50;
+      })()`);
+      expect(await visible(), id + ' plus shown before editing').toBe(true);
+      await p.ev(`planx.editor.startEditing('${id}', null, 'end')`);
+      await sleep(250);
+      expect(await visible(), id + ' plus hidden while typing').toBe(false);
+      await p.click(at);
+      expect(await count(p, 'mind'), 'hidden button cannot create a branch').toBe(3);
+      await p.ev(`planx.editor.setSelection(['${id}'])`);
+      await sleep(350);
+      expect(await visible(), id + ' plus visible again').toBe(true);
+    }
+  },
+
+  async 'renaming a mind node allows dragging a text selection without moving the node'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('mind', 430, 300, { id:'topic', text:'Новый проект команды', w:320, h:60 }));
+      e.setSelection(['topic']);
+      e.startEditing('topic', null, 'end');
+    `);
+    await sleep(350);
+    const field = 'textarea.text-edit.mind';
+    const r = await p.rect(field), y = r.t + r.h / 2;
+    const position = () => p.ev("(() => { const {x,y} = planx.board.get('topic'); return [x,y].join(); })()");
+    const before = await position();
+    await p.drag([r.l + r.w * .3, y], [r.l + r.w * .65, y]);
+    expect(await position(), 'text selection keeps the topic in place').toBe(before);
+    expect(await p.ev('planx.editor.editingId'), 'still editing').toBe('topic');
+    expect(await p.ev(`(() => { const t = document.activeElement; return t.selectionEnd - t.selectionStart; })()`),
+      'a range is selected').toBeAtLeast(2);
+    const node = await item(p, 'topic');
+    await p.drag([node.x + 2, node.y + 2], [node.x + node.w - 2, node.y + node.h - 2]);
+    expect(await position(), 'dragging from the padding keeps the node in place').toBe(before);
+    expect(await p.ev('planx.editor.editingId'), 'padding belongs to the text editor').toBe('topic');
+    expect(await p.ev('document.activeElement.selectionEnd - document.activeElement.selectionStart'),
+      'can select the whole line from the edges').toBe(node.text.length);
+    await p.click([node.x, node.y - 90]);
+    expect(await p.ev('planx.editor.editingId'), 'click outside ends editing').toBe(null);
+    await p.drag([r.l + r.w / 2, y], [r.l + r.w / 2 + 100, y + 80]);
+    expect((await item(p, 'topic')).x, 'normal dragging resumes').toBeNear(node.x + 100);
+  },
+
+  async 'editing a mind topic suppresses hover on nearby lines and rings'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      for (const [id, x, parent] of [['root',150], ['node',450,'root'], ['leaf',780,'node']])
+        b.add(e.newItem('mind', x, 300, { id, parent, text:id, w:120, h:48 }));
+    `);
+    await sleep(350);
+    const ring = await p.ev("import('/src/model/mind.ts').then(m => m.branchBase(planx.board.get('node'), 'right'))");
+    const hover = async x => {
+      await p.mouse('mouseMoved', x, ring.y);
+      await sleep(100);
+      return p.ev("planx.editor.hotLink || planx.editor.hotPlus || null");
+    };
+    expect(await hover(690), 'line is active outside editing').toBe('mind-branch:leaf');
+    await p.ev("planx.editor.startEditing('root', null, 'end')");
+    await sleep(150);
+    expect(await p.ev('planx.editor.hotLink'), 'previous highlight cleared').toBe(null);
+    expect(await hover(680), 'nearby line is inactive').toBe(null);
+    expect(await hover(ring.x), 'nearby ring is inactive').toBe(null);
+    expect(await p.ev('planx.editor.editingId'), 'still editing the root').toBe('root');
+    await p.ev('planx.editor.stopEditing()');
+    expect(await hover(690), 'line active again').toBe('mind-branch:leaf');
+  },
+
+  async 'dragging the mind branch ring without Command moves its subtree to another parent'(p) {
+    await p.waitForPanels();
+    const from = await p.ev(`(async () => {
+      const e = planx.editor, b = planx.board, m = await import('/src/model/mind.ts');
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      for (const [id, x, y, parent] of [['root',140,320], ['a',360,200,'root'], ['b',360,440,'root'],
+        ['node',580,440,'b'], ['child',800,440,'node'], ['leaf',1020,440,'child']])
+        b.add(e.newItem('mind', x, y, { id, parent, text:id, w:120, h:48 }));
+      e.setSelection(['a']);
+      await new Promise(resolve => setTimeout(resolve, 350));
+      const pt = m.branchBase(b.get('node'), 'right');
+      return [pt.x, pt.y];
+    })()`);
+    await p.mouse('mouseMoved', ...from);
+    await sleep(150);
+    expect(await p.ev('planx.editor.hotPlus'), 'ring shown').toBe('ring:node:right');
+    await p.mouse('mousePressed', ...from);
+    await p.mouse('mouseMoved', from[0], from[1] - 2);
+    expect(await p.ev("planx.editor.hidden().has('child')"), 'press alone keeps the branch open').toBe(false);
+    for (let i = 1; i <= 10; i++) await p.mouse('mouseMoved', from[0], from[1] - 24*i);
+    expect(await p.ev('planx.editor.gesture?.mindTo'), 'new parent preview').toBe('a');
+    expect((await item(p, 'leaf')).y, 'descendants follow the ring').toBe(200);
+    await p.mouse('mouseReleased', from[0], from[1] - 240);
+    expect(await p.ev("['node','child','leaf'].map(id => planx.board.get(id).parent).join()"), 'subtree attached intact').toBe('a,node,child');
+    expect(await p.ev("planx.editor.hidden().has('leaf')"), 'drag did not fold the branch').toBe(false);
+    await p.ev('planx.editor.undo()');
+    expect((await item(p, 'node')).parent, 'undo restores the previous parent').toBe('b');
+    expect((await item(p, 'leaf')).y, 'undo restores the subtree').toBe(440);
+  },
+
   async 'touch reveals a mind branch ring before folding it'(p) {
     const point = await p.ev(`(async () => {
       const e = planx.editor, b = planx.board, m = await import('/src/model/mind.ts');
@@ -515,7 +874,11 @@ export const checks = {
     // A branch's own branches folded by the ring halfway along their straight start out of it, lit as the
     // pointer comes over it (the topic's own have none: they are the map).
     const left = await p.ev(`planx.board.list().find((i) => i.parent === '${root}' && i.x < planx.board.get('${root}').x).id`);
-    await p.ev(`planx.editor.addMindNode('${left}', 'child', true); planx.editor.stopEditing(); planx.editor.setSelection([])`);
+    await p.ev(`planx.editor.addMindNode('${left}', 'child', true)`);
+    // A plus opens the editor after the press ends. Finish typing before hovering over the ring.
+    await until(() => p.rect('textarea.text-edit.mind'), 'the new branch editor');
+    await p.escape();
+    await p.ev('planx.editor.setSelection([])');
     await sleep(200);
     const ring = await p.ev(`(async () => { const m = await import('/src/model/mind.ts'), e = planx.editor, c = e.canvas.getBoundingClientRect(), s = e.toScreen(m.branchBase(planx.board.get('${left}'), 'left')); return [s.x + c.left, s.y + c.top]; })()`);
     await p.mouse('mouseMoved', ...ring);
@@ -636,6 +999,103 @@ export const checks = {
     expect(!!kid && kid.x > (await p.ev(`planx.board.get('${root}').x`)), 'a branch on the right').toBe(true);
     expect(await p.ev('planx.editor.editingId'), 'typed in at once').toBe(kid.id);
     expect(await p.ev(`planx.board.get('${root}').text`), 'the topic kept its name').toBe('План');
+  },
+
+  async 'Safari trackpad pinch zooms around the pointer independently of wheel settings'(p) {
+    const run = async withKey => p.ev(`(async () => {
+      const {setZoomsWithKey} = await import('/src/labs/wheelZoom.ts');
+      setZoomsWithKey(${withKey});
+      const e = planx.editor;
+      e.cam = {x:47, y:-10, z:0.8};
+      e.camChanged();
+      const anchor = e.toWorld(350, 260);
+      const send = (type, scale, target = e.canvas) => {
+        const evt = new MouseEvent(type, {bubbles:true, cancelable:true, clientX:350, clientY:260});
+        Object.defineProperty(evt, 'scale', {value:scale});
+        target.dispatchEvent(evt);
+        return evt.defaultPrevented;
+      };
+      const started = send('gesturestart', 1);
+      send('gesturechange', 1.25);
+      const changed = send('gesturechange', 1.5), zoomIn = e.cam.z, at = e.toScreen(anchor);
+      send('gestureend', 1.5);
+      send('gesturechange', 2);
+      const ended = e.cam.z;
+      send('gesturestart', 1);
+      send('gesturechange', 0.5);
+      send('gestureend', 0.5);
+      const zoomOut = e.cam.z;
+      e.setZoomLocked(true);
+      send('gesturestart', 1);
+      send('gesturechange', 2);
+      send('gestureend', 2);
+      e.setZoomLocked(false);
+      return {started, changed, zoomIn, at, ended, zoomOut, locked:e.cam.z};
+    })()`);
+    for (const withKey of [true, false]) {
+      const s = await run(withKey);
+      expect(s.started && s.changed, 'page zoom suppressed').toBe(true);
+      expect(s.zoomIn, 'cumulative scale applied once').toBeNear(1.2, 1e-6);
+      expect(s.at.x).toBeNear(350, 1e-6);
+      expect(s.at.y).toBeNear(260, 1e-6);
+      expect(s.ended).toBe(s.zoomIn);
+      expect(s.zoomOut, 'next pinch starts afresh').toBeNear(.6, 1e-6);
+      expect(s.locked).toBe(s.zoomOut);
+    }
+  },
+
+  async 'Safari wheel and pinch with and without Command for both zoom preferences'(p) {
+    const result = await p.ev(`(async () => {
+      const {setZoomsWithKey, zoomsWithKey} = await import('/src/labs/wheelZoom.ts');
+      const ed = planx.editor, original = zoomsWithKey(), samples = [];
+      const reset = () => { ed.cam = {x:24, y:31, z:1}; ed.camChanged(); };
+      const send = (type, scale, metaKey) => {
+        const evt = new MouseEvent(type, {bubbles:true, cancelable:true, clientX:350, clientY:260, metaKey});
+        Object.defineProperty(evt, 'scale', {value:scale});
+        ed.canvas.dispatchEvent(evt);
+      };
+      const scroll = (cmd, deltaY) => {
+        const wheel = new WheelEvent('wheel', {bubbles:true, cancelable:true, clientX:350, clientY:260, metaKey:cmd, deltaY});
+        Object.defineProperty(wheel, 'wheelDeltaY', {value:-3 * deltaY});
+        Object.defineProperty(wheel, 'webkitDirectionInvertedFromDevice', {value:false});
+        ed.canvas.dispatchEvent(wheel);
+      };
+      for (const enabled of [false,true]) {
+        setZoomsWithKey(enabled);
+        for (const cmd of [false,true]) {
+          reset();
+          scroll(cmd, -40);
+          const wheelZoom = ed.cam.z, wheelPan = ed.cam.y - 31;
+          reset();
+          send('gesturestart',1,cmd);
+          scroll(cmd, -10);
+          send('gesturechange',1.25,cmd);
+          send('gestureend',1.25,cmd);
+          const pinch = ed.cam.z, anchor = ed.toScreen({x:326, y:229});
+          reset();
+          scroll(cmd, -10);
+          const swipeZoom = ed.cam.z, swipePan = ed.cam.y - 31;
+          await new Promise(resolve => setTimeout(resolve, 180));
+          reset();
+          scroll(cmd, -18);
+          samples.push({enabled,cmd,wheelZoom,wheelPan,pinch,anchor,swipeZoom,swipePan,smoothZoom:ed.cam.z,smoothPan:ed.cam.y - 31});
+        }
+      }
+      setZoomsWithKey(original);
+      return samples;
+    })()`);
+    for (const s of result) {
+      const zoom = s.enabled === s.cmd;
+      expect(s.wheelZoom, 'wheel zoom').toBeNear(zoom ? 1.03 : 1, 1e-6);
+      if (!zoom) expect(s.wheelPan, 'wheel pan').toBe(40);
+      expect(s.pinch, 'pinch always zooms').toBeNear(1.25,1e-6);
+      expect(s.anchor.x).toBeNear(350,1e-6);
+      expect(s.anchor.y).toBeNear(260,1e-6);
+      expect(s.swipeZoom, 'only Cmd + swipe zooms').toBeNear(s.cmd ? 1.003 : 1,1e-6);
+      if (!s.cmd) expect(s.swipePan, 'two fingers pan without Cmd').toBe(10);
+      expect(s.smoothZoom, 'smooth mouse after a pinch follows the switch').toBeNear(zoom ? 1.0054 : 1,1e-6);
+      if (!zoom) expect(s.smoothPan, 'smooth mouse pan after a pinch').toBe(18);
+    }
   },
 
   async 'the hand pans the board and the wheel zooms it'(p) {

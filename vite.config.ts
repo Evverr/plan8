@@ -1,14 +1,17 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vite';
 import { localAssistant } from './server/ai/local';
+import { localShelf } from './server/localShelf';
 import react from '@vitejs/plugin-react';
 
 const SYNC_PORT = Number(process.env.PLANX_PORT ?? 1234);
 
 export default defineConfig({
-  plugins: [react(), localAssistant()],
+  plugins: [react(), localAssistant(), localShelf()],
+  define: { 'import.meta.env.PLAN_RENDER': JSON.stringify(process.env.RENDER === 'true') },
   cacheDir: process.env.PLAN_VITE_CACHE_DIR,
   server: {
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.plan-local/**', '**/shelf-*.json*'] },
     ...(['1','codex','cowork','custom'].includes(process.env.PLAN_AI ?? '') ? {host:'127.0.0.1',cors:false as const} : {}),
     port: 5173,
     proxy: {

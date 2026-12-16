@@ -1,4 +1,5 @@
 import type { Point, Rect } from '../canvas/geometry';
+import type { Item } from '../model/types';
 
 export const OPINION_SIZE = { w: 969, h: 308 };
 
@@ -11,25 +12,44 @@ export function opinionLayout(it: Rect) {
   return { panel, band, tray, k };
 }
 
-/** A marker stores fractions of the usable band, including the extreme positions. */
-export function opinionPoint(band: Rect, radius: number, p: Point): Point {
-  return { x: band.x + radius + p.x * (band.w - 2 * radius), y: band.y + radius + p.y * (band.h - 2 * radius) };
+// Fixed scattered starting positions keep the tray identical for all viewers and during a drag.
+const slots = [
+  [106.5, 56.5, 'blue'], [33, 35, 'pink'], [76, 23, 'yellow'], [155, 28, 'green'],
+  [51, 82, 'purple'], [132, 88, 'red'], [181, 69, 'teal'],
+] as const;
+
+export type OpinionPlacement = Point & {
+  space?: 'tray' | 'board'; participantId?: string; initials: string; color: string; order?: number;
+};
+
+export function opinionPosition(it: Rect, p: Point) {
+  const { tray } = opinionLayout(it);
+  const inTray = p.x >= tray.x && p.x <= tray.x + tray.w && p.y >= tray.y && p.y <= tray.y + tray.h;
+  const box = inTray ? tray : it;
+  // Unbounded fractions preserve the exact drop, even beyond the two panels.
+  return { space: inTray ? 'tray' as const : 'board' as const, x: (p.x - box.x) / box.w, y: (p.y - box.y) / box.h };
 }
 
-const clamp = (n: number) => Math.max(0, Math.min(1, n));
-export function opinionPosition(band: Rect, radius: number, p: Point): Point {
-  return { x: clamp((p.x - band.x - radius) / (band.w - 2 * radius)), y: clamp((p.y - band.y - radius) / (band.h - 2 * radius)) };
-}
-
-// Scatter small groups as in the design. For a busy board use rows so each marker remains reachable.
-const slots = [[43,32], [110,31], [179,25], [46,78], [87,62], [122,90], [152,63], [76,22]];
-export function traySlot(tray: Rect, i: number, n: number) {
-  const k = tray.w / 213;
-  if (n <= slots.length) {
-    const [x, y] = n === 1 ? [106.5, 56.5] : slots[i];
-    return { x: tray.x + x * k, y: tray.y + y * k, r: 15 * k };
+export function opinionCircles(it: Item) {
+  const { tray, band, k } = opinionLayout(it), r = 15 * k;
+  const circles = slots.map(([x, y, swatch], i) => ({
+    id: 'tray-' + i, x: tray.x + x * k, y: tray.y + y * k, r, swatch,
+    placement: undefined as OpinionPlacement | undefined,
+  }));
+  for (const [id, value] of Object.entries(it)) {
+    if (!id.startsWith('opinion:')) continue;
+    const placement = value as OpinionPlacement;
+    // Older boards may still contain a returned copy. The tray has its own seven sources.
+    if (!Number.isFinite(placement?.x) || !Number.isFinite(placement.y) || placement.space === 'tray') continue;
+    // Original per-user answers were stored relative to the inset gradient.
+    const box = placement.space === 'board' ? it
+      : { x: band.x + r, y: band.y + r, w: band.w - 2 * r, h: band.h - 2 * r };
+    const x = box.x + placement.x * box.w, y = box.y + placement.y * box.h;
+    circles.push({ id, x, y, r, placement, swatch: 'blue' });
   }
-  const cols = Math.ceil(Math.sqrt(n * 2)), rows = Math.ceil(n / cols);
-  const dx = tray.w / cols, dy = tray.h / rows;
-  return { x: tray.x + (i % cols + .5) * dx, y: tray.y + (Math.floor(i / cols) + .5) * dy, r: Math.min(15 * k, dx * .46, dy * .46) };
+  return circles.sort((a, b) => (a.placement?.order ?? 0) - (b.placement?.order ?? 0));
+}
+
+export function opinionCircleAt(it: Item, p: Point) {
+  return opinionCircles(it).reverse().find(m => Math.hypot(m.x - p.x, m.y - p.y) <= m.r);
 }

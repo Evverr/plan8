@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebsocketProvider } from 'y-websocket';
 import { defaultServerUrl } from '../collab/connection';
-import { readJSON } from '../storage';
+import { authorName } from './nicknameProfile';
 import type { Board } from '../model/board';
 import { myId } from './labs';
 import { REACTIONS } from './overlays';
@@ -83,7 +83,7 @@ export class Wishes implements WishFeed {
       m.set('text', t);
       if (category) m.set(this.ownsDoc ? 'categoryV2' : 'category', category);
       m.set('at', Date.now());
-      m.set('by', readJSON<{ name: string }>('planx-me')?.name ?? '');
+      m.set('by', authorName() ?? '');
       m.set('likes', new Y.Map<boolean>());
     });
   }

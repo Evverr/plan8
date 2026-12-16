@@ -15,24 +15,42 @@ import { type SwapBatch, shapeOf, SWAP_EVENT, swapKind, swapPatch } from './swap
 /** How far under the item the popup comes. */
 const GAP = 12;
 
-/** Keep the picker on screen when launched from the selection toolbar. */
-export function usePickerPosition(anchor?: DOMRect) {
+type PickerAnchor = { left: number; top: number; bottom: number; width?: number };
+
+/** Align with the item's left edge or centre on the toolbar button. */
+export function usePickerPosition(anchor?: PickerAnchor) {
   const ref = useRef<HTMLDivElement>(null);
+  const { left, top, bottom, width } = anchor ?? {};
   useLayoutEffect(() => {
     const pop = ref.current;
-    if (!anchor || !pop) return;
+    if (!pop || left === undefined || top === undefined || bottom === undefined) return;
+    const viewport = window.visualViewport;
     const place = () => {
-      const a = anchor, below = a.bottom + GAP, above = a.top - GAP - pop.offsetHeight;
-      const y = below + pop.offsetHeight > innerHeight - 8 && above >= 8 ? above : below;
-      pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, a.left + (a.width - pop.offsetWidth) / 2)) + 'px';
-      pop.style.top = Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, y)) + 'px';
+      // The on-screen keyboard can leave the layout viewport unchanged.
+      const minX = (viewport?.offsetLeft ?? 0) + 8, minY = (viewport?.offsetTop ?? 0) + 8;
+      const w = (viewport?.width ?? innerWidth) - 16, h = (viewport?.height ?? innerHeight) - 16;
+      pop.style.maxWidth = w + 'px';
+      pop.style.maxHeight = h + 'px';
+      const { offsetWidth: pw, offsetHeight: ph } = pop;
+      const x = width === undefined ? left : left + (width - pw) / 2;
+      const below = bottom + GAP, above = top - GAP - ph;
+      const y = below + ph > minY + h && top - minY > minY + h - bottom ? above : below;
+      pop.style.left = Math.max(minX, Math.min(minX + w - pw, x)) + 'px';
+      pop.style.top = Math.max(minY, Math.min(minY + h - ph, y)) + 'px';
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(pop);
     window.addEventListener('resize', place);
-    return () => { observer.disconnect(); window.removeEventListener('resize', place); };
-  }, [anchor]);
+    viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', place);
+      viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
+    };
+  }, [left, top, bottom, width]);
   return ref;
 }
 
@@ -73,7 +91,6 @@ export function SwapPop({ editor }: { editor: Editor }) {
   useEscape(!!request, () => setRequest(null));
   const [q, setQ] = useState('');
   const batch = typeof request === 'object' ? request : null;
-  const ref = usePickerPosition(batch?.anchor);
   useSyncExternalStore(editor.subscribeUI, editor.getUI);
   useSyncExternalStore(editor.board.subscribe, editor.board.getVersion);
   useEffect(() => {
@@ -83,13 +100,6 @@ export function SwapPop({ editor }: { editor: Editor }) {
     window.addEventListener('planx:close-popovers', close);
     return () => { window.removeEventListener(SWAP_EVENT, open); window.removeEventListener('planx:close-popovers', close); };
   }, []);
-  useEffect(() => {
-    if (!request) return;
-    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setRequest(null); };
-    window.addEventListener('pointerdown', away, true);
-    return () => { window.removeEventListener('pointerdown', away, true); };
-  }, [request]);
-
   const ids = typeof request === 'string' ? [request] : request?.ids ?? [];
   const targets = ids.flatMap(id => {
     const item = editor.board.get(id);
@@ -100,11 +110,21 @@ export function SwapPop({ editor }: { editor: Editor }) {
     return [{ item, card }];
   });
   const it = targets[0]?.item, kind = swapKind(it);
+  let anchor: PickerAnchor | undefined = batch?.anchor;
+  if (!anchor && it && editor.canvas) {
+    const r = editor.canvas.getBoundingClientRect(), b = boxOf(it), p = editor.toScreen(b);
+    anchor = { left: r.left + p.x, top: r.top + p.y, bottom: r.top + p.y + b.h * editor.cam.z };
+  }
+  const ref = usePickerPosition(anchor);
+  useEffect(() => {
+    if (!request) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setRequest(null); };
+    window.addEventListener('pointerdown', away, true);
+    return () => { window.removeEventListener('pointerdown', away, true); };
+  }, [request]);
   useEffect(() => { if (request && !kind) setRequest(null); }, [request, kind]);
   if (!it || !kind || !editor.canvas) return null;
 
-  const r = editor.canvas.getBoundingClientRect(), b = boxOf(it);
-  const top = editor.toScreen({ x: b.x, y: b.y + b.h });
   const cardsOnly = targets.every(t => !!t.card);
   const hidden = cardsOnly && targets.every(t => t.card?.hideCardEmoji);
   const values = targets.map(({ item, card }) => card?.hideCardEmoji ? undefined
@@ -128,8 +148,7 @@ export function SwapPop({ editor }: { editor: Editor }) {
   const icons = kind === 'icon' ? pickerOrder('icon').filter((i) => found!.has(i)) : [];
 
   return (
-    <div ref={ref} className={`pop swap-pop ${kind}`} role="dialog" aria-label="Заменить на соседний"
-      style={batch ? undefined : { left: Math.max(8, Math.min(window.innerWidth - 340, r.left + top.x)), top: Math.min(window.innerHeight - 120, r.top + top.y + GAP) }}>
+    <div ref={ref} className={`pop swap-pop ${kind}`} role="dialog" aria-label="Заменить на соседний">
       {kind === 'emoji' && <EmojiGrid selected={id => id === now} pick={pick}>
         {cardsOnly && <button type="button" className={hidden ? 'on' : ''} aria-pressed={hidden}
           aria-label="Скрыть эмодзи" title="Скрыть эмодзи"

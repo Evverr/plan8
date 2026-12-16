@@ -1,4 +1,5 @@
 import { itemWeight, type Item, type ListKind } from '../model/types';
+import { drawnLinks, type TextRun } from '../model/textLinks';
 import { LINE_HEIGHT, MIND_PAD_Y } from './mindMetrics';
 import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
@@ -21,12 +22,33 @@ export const FONTS: Record<string, { label: string; css: string }> = {
   unbounded: { label: 'Unbounded', css: 'Unbounded, system-ui, sans-serif' },
 };
 
-export interface FontStyle { weight?: number; family?: string; italic?: boolean }
+export interface FontStyle { weight?: number; family?: string; italic?: boolean; runs?: TextRun[] }
 
 export const font = (size: number, weight = 500, family: string = DEFAULT_FONT, italic = false): string =>
   `${italic ? 'italic ' : ''}${weight} ${size}px ${FONTS[family]?.css ?? FONT_FAMILY}`;
 
-export const fontOf = (it: Item): FontStyle => ({ weight: itemWeight(it), family: it.ff, italic: it.fi });
+export const fontOf = (it: Item): FontStyle => ({
+  weight: itemWeight(it), family: it.ff, italic: it.fi,
+  ...(it.type === 'text' && it.rs?.length && { runs: drawnLinks(it.text ?? '', it.ls, it.rs) }),
+});
+
+/** Measure the same fragments as the canvas paints, including when a word straddles styles. */
+export function lineWidth(ctx: CanvasRenderingContext2D, line: string, start: number, size: number, style: FontStyle) {
+  if (!style.runs?.length) return ctx.measureText(line).width;
+  const base = ctx.font;
+  let w = 0, at = 0;
+  for (const run of style.runs) {
+    if (run.e <= start) continue;
+    if (run.s >= start + line.length) break;
+    const s = Math.max(0, run.s - start), e = Math.min(line.length, run.e - start);
+    if (at < s) w += ctx.measureText(line.slice(at, s)).width;
+    ctx.font = font(run.fs ?? size, run.b ? 700 : style.weight, style.family, run.i || style.italic);
+    w += ctx.measureText(line.slice(s, e)).width;
+    ctx.font = base;
+    at = e;
+  }
+  return w + ctx.measureText(line.slice(at)).width;
+}
 
 /** The text as drawn: in a list, each paragraph starts with a bullet or its number. */
 export function withList(text: string, list?: ListKind): string {
@@ -34,31 +56,41 @@ export function withList(text: string, list?: ListKind): string {
   return text.split('\n').map((p, i) => (list === 'bullet' ? '•  ' : `${i + 1}. `) + p).join('\n');
 }
 
-type Measure = (s: string) => number;
+type Measure = (s: string, start: number) => number;
 
 /** Breaks text into lines no wider than maxWidth, splitting words that do not fit on their own. */
 export function wrapText(text: string, maxWidth: number, measure: Measure): string[] {
   const lines: string[] = [];
+  let start = 0;
   for (const para of text.split('\n')) {
     let line = '';
     // Spaces are their own tokens; a hyphenated word may break after its hyphen.
     const tokens = para.split(/(\s+)/).flatMap((t) => (/^\s+$/.test(t) ? [t] : afterHyphens(t))).filter(Boolean);
     for (const tok of tokens) {
-      if (measure((line + tok).trimEnd()) <= maxWidth) { line += tok; continue; }
-      if (/^\s+$/.test(tok)) { lines.push(line.trimEnd()); line = ''; continue; }
+      if (measure((line + tok).trimEnd(), start) <= maxWidth) { line += tok; continue; }
+      start += line.length;
+      if (/^\s+$/.test(tok)) { lines.push(line.trimEnd()); line = ''; start += tok.length; continue; }
       if (line.trim()) lines.push(line.trimEnd());
       line = '';
       for (const ch of tok) {
-        if (line && measure(line + ch) > maxWidth) { lines.push(line); line = ''; }
+        if (line && measure(line + ch, start) > maxWidth) { lines.push(line); start += line.length; line = ''; }
         line += ch;
       }
     }
     lines.push(line.trimEnd());
+    start += line.length + 1;
   }
   return lines;
 }
 
-export interface TextLayout { lines: string[]; size: number; lineHeight: number }
+export interface TextLayout {
+  lines: string[]; size: number; lineHeight: number;
+  /** Only text with local font sizes needs separate metrics for each wrapped line. */
+  rows?: { size: number; height: number; width: number; baseline: number }[];
+}
+
+export const layoutHeight = (layout: TextLayout) =>
+  layout.rows?.reduce((sum, row) => sum + row.height, 0) ?? layout.lines.length * layout.lineHeight;
 
 /** A word split after each hyphen ("north-east" → "north-", "east"), so a line can break there.
  *  (Not a lookbehind in a regex: Safari before 16.4 can't read one, and the whole script fails.) */
@@ -74,8 +106,25 @@ export function layoutText(
   let s = size;
   for (;;) {
     ctx.font = font(s, style.weight, style.family, style.italic);
-    const lines = wrapText(text, maxWidth, (t) => ctx.measureText(t).width);
+    const lines = wrapText(text, maxWidth, (t, start) => lineWidth(ctx, t, start, s, style));
     const lh = s * LINE_HEIGHT;
+    const runs = style.runs;
+    if (maxHeight === Infinity && runs?.some(run => run.fs)) {
+      const base = ctx.font;
+      let from = 0;
+      const rows = lines.map(line => {
+        const at = text.indexOf(line, from);
+        from = at + line.length;
+        const largest = runs.reduce((n, r) => r.fs && r.s < from && r.e > at ? Math.max(n, r.fs) : n, s);
+        const height = largest * LINE_HEIGHT;
+        ctx.font = font(largest, style.weight, style.family, style.italic);
+        const fm = ctx.measureText('Hg');
+        const baseline = (height + fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2;
+        ctx.font = base;
+        return { size: largest, height, baseline, width: lineWidth(ctx, line, at, s, style) };
+      });
+      return { lines, size: s, lineHeight: lh, rows };
+    }
     // In a fixed box, shrink rather than split a word across lines.
     const wordTooWide = maxHeight !== Infinity &&
       text.split(/\s+/).flatMap(afterHyphens).some((w) => ctx.measureText(w).width > maxWidth);
@@ -103,8 +152,7 @@ export function textBlockHeight(text: string, width: number, size: number, style
   if (typeof document === 'undefined') return size * LINE_HEIGHT;
   measureCtx ??= document.createElement('canvas').getContext('2d');
   if (!measureCtx) return size * LINE_HEIGHT;
-  const { lines, lineHeight } = layoutText(measureCtx, text || ' ', width, Infinity, size, style);
-  return lines.length * lineHeight;
+  return layoutHeight(layoutText(measureCtx, text || ' ', width, Infinity, size, style));
 }
 
 /** Height a text item needs with its own font, size and list, optionally with other text or width. */
@@ -120,8 +168,46 @@ export function naturalTextSize(it: Item, text = it.text ?? '') {
   const st = fontOf(it);
   measureCtx.font = font(it.fs ?? 20, st.weight, st.family, st.italic);
   let w = FREE_TEXT.w;
-  for (const line of withList(text, it.ls).split('\n')) w = Math.max(w, Math.ceil(measureCtx.measureText(line).width) + 6);
+  let start = 0;
+  for (const line of withList(text, it.ls).split('\n')) {
+    w = Math.max(w, Math.ceil(lineWidth(measureCtx, line, start, it.fs ?? 20, st)) + 6);
+    start += line.length + 1;
+  }
   return { w, h: itemTextHeight(it, text, w) };
+}
+
+/** After editing, drop the caret space and keep the line breaks visible on the board. */
+export function textContentSize(it: Item) {
+  if (typeof document !== 'undefined') measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return { w: it.w, h: it.h };
+  const text = withList(it.text ?? '', it.ls), st = fontOf(it);
+  const layout = layoutText(measureCtx, text, it.autoWidth ? Infinity : it.w, Infinity, it.fs ?? 20, st);
+  let width = 1, from = 0;
+  for (const [i, line] of layout.lines.entries()) {
+    const at = text.indexOf(line, from);
+    width = Math.max(width, layout.rows?.[i].width ?? lineWidth(measureCtx, line, at, layout.size, st));
+    from = at + line.length;
+  }
+  return { w: Math.ceil(width), h: Math.ceil(layoutHeight(layout)) };
+}
+
+// For a manually sized text box, preserve the lines it already had when the face changes.
+export function widthForTextStyle(before: Item, after: Item, text = before.text ?? ''): number {
+  if (typeof document === 'undefined' || !text) return before.w;
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return before.w;
+  const listed = withList(text, before.ls);
+  const { lines } = layoutText(measureCtx, listed, before.w, Infinity, before.fs ?? 20, fontOf(before));
+  const st = fontOf(after);
+  measureCtx.font = font(after.fs ?? 20, st.weight, st.family, st.italic);
+  let w = before.w, from = 0;
+  for (const line of lines) {
+    const at = listed.indexOf(line, from);
+    const width = lineWidth(measureCtx, line, at, after.fs ?? 20, st);
+    from = at + line.length;
+    if (width > w) w = Math.ceil(width) + 1;
+  }
+  return w;
 }
 
 // Keep a line label centred as it grows in either direction.

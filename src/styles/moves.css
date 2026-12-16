@@ -46,9 +46,9 @@
 :root[data-rail="right"] .tools.docked ~ :is(.recorder, .icon-pick) { left: auto; right: calc(12px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
 
 /* How far a popup slides as it comes in (two thirds of the 8px it was). */
-:root { --slide: 5.33px; }
-/* «Панели без сдвига» (src/labs), for now: no slide, only the fade. */
-:root[data-pops="still"] { --slide: 0px; }
+:root { --slide: 5.33px; --panel-in-speed: 1; --panel-in-time: calc(160ms / var(--panel-in-speed)); }
+/* «Панели без сдвига»: fade in 30% faster, including the wait above a selected item. */
+:root[data-pops="still"] { --slide: 0px; --panel-in-speed: 1.3; }
 /* How every popup comes in (menus, the panels opening from others, popovers, notes, windows): out of
    nothing, --slide on the way there, from where it opens: falling from the top, rising from the bottom and
    in the middle of the screen, from the side beside a rail or a menu. (The slide is added to their own
@@ -56,7 +56,7 @@
 :is(.pop, .board-menu, .more-pop, .op-pop, .color-picker, .tf-menu, .tools-more, .draw-panel, .tfmt:not(.leaving), .comment-menu, .tile-menu,
   .minimap, .modal, .shelf-dialog, .peek, .comment-card, .labs-pill, .ink-style, .panel-over) {
   --in-x: 0px; --in-y: calc(-1 * var(--slide));
-  animation: fade-in .16s ease-out, come-in .16s ease-out; animation-composition: replace, add; }
+  animation: fade-in var(--panel-in-time) ease-out, come-in var(--panel-in-time) ease-out; animation-composition: replace, add; }
 @keyframes come-in { from { transform: translate(var(--in-x), var(--in-y)); } }
 /* Rising: from the bottom (or the bars there), and in the middle of the screen. */
 :is(.op-pop, .color-picker, .tfmt, .panel-over:not(.opens-down), .more-pop.above, .minimap, .help, .namepop, .toast.bottom, .shelf-toast, .modal, .shelf-dialog, .peek) { --in-y: var(--slide); }
@@ -71,11 +71,11 @@
 :root :is(.labs-pop, .discussion, .call-pop)[data-rail-side="left"] { --in-x: calc(-1 * var(--slide)); --in-y: 0px; }
 :root :is(.labs-pop, .discussion, .call-pop)[data-rail-side="right"] { --in-x: var(--slide); --in-y: 0px; }
 /* Dropdown menus only fade in. «Панели без сдвига» controls panels, not menus. */
-:is(.board-menu, .tf-menu, .comment-menu, .tile-menu) { --in-x: 0px !important; --in-y: 0px !important; }
+:root :is(.board-menu, .tf-menu, .comment-menu, .tile-menu) { --in-x: 0px !important; --in-y: 0px !important; animation-duration: 160ms; }
 /* The text panel, coming in where the other's going, waits till it's gone (see App); the selection panel
    over what's picked ("Панель над элементом", src/labs) comes a little after the click, always. */
 .tfmt:not(.leaving).after-gone { animation-delay: .08s; animation-fill-mode: backwards; }
-.panel-over:not(.gone) { animation-delay: .2s; animation-fill-mode: backwards; }
-/* And how it goes: a copy of it where it was fades out in half the time (see ui/leaving.ts). */
+.panel-over:not(.gone) { animation-delay: calc(200ms / var(--panel-in-speed)); animation-fill-mode: backwards; }
+/* The outgoing copy always fades out in 80ms (see ui/leaving.ts). */
 .gone { animation: fade-out .08s ease-out forwards !important; animation-composition: replace !important; pointer-events: none !important; }
 @media (prefers-reduced-motion: reduce) { * { --in-x: 0px !important; --in-y: 0px !important; } }

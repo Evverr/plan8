@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { minZoomFor, wheelMove } from '../src/editor/camera';
+import { minZoomFor, SafariTrackpad, wheelMove } from '../src/editor/camera';
 
 describe('how far out the board zooms', () => {
   it('8% as a rule, further (down to 4%) for a board too big to be seen whole at 8%', () => {
@@ -27,6 +27,50 @@ describe('what the wheel does', () => {
       expect(wheelMove(turn(safari), cam, true)).toEqual({ pan: [0, deltaY] });
       expect(wheelMove(turn({ ...safari, metaKey: true }), cam)).toEqual({ pan: [0, deltaY] });
       expect(wheelMove(turn({ ...safari, deltaX: 6 }), cam)).toEqual({ pan: [6, deltaY] });
+    }
+  });
+  it('keeps the original smooth mouse speed with either setting in Safari', () => {
+    const input = new SafariTrackpad();
+    for (const key of [true, false]) {
+      for (const z of [.08, .97, 1, 2]) {
+        for (const [deltaY, step] of [[-65, .03], [-40, .03], [-18, .0054], [18, -.0054], [40, -.03], [65, -.03]]) {
+          const event = turn({ deltaY, metaKey: key, wheelDeltaY: -3 * deltaY, webkitDirectionInvertedFromDevice: false });
+          const result = wheelMove(event, { ...cam, z }, input.zoomByKey(event, key));
+          expect('zoom' in result && z * (result.zoom - 1)).toBeCloseTo(step, 8);
+        }
+      }
+    }
+  });
+  it('keeps Safari trackpad swipes consistent through vertical samples and returns to mouse ticks', () => {
+    const input = new SafariTrackpad();
+    const move = (timeStamp: number, deltaX: number, deltaY: number, metaKey = false) => {
+      const event = turn({ timeStamp, deltaX, deltaY, metaKey, wheelDeltaY: -3 * deltaY, webkitDirectionInvertedFromDevice: true });
+      return wheelMove(event, cam, input.zoomByKey(event, false));
+    };
+    expect(move(0, 3, -10)).toEqual({ pan: [3, -10] });
+    expect(move(16, 0, -40)).toEqual({ pan: [0, -40] });
+    expect(move(32, 0, -10)).toEqual({ pan: [0, -10] });
+    // A long continuous swipe can still have a purely vertical tail.
+    for (let t = 48; t < 500; t += 16) expect(move(t, 0, -10)).toEqual({ pan: [0, -10] });
+    expect(move(500, 0, -10)).toEqual({ pan: [0, -10] });
+    expect(move(520, 0, -10, true)).toHaveProperty('zoom');
+    expect(move(920, 0, -40)).toEqual({ zoom: 1.03 });
+    expect(move(950, 0, -18)).toHaveProperty('zoom');
+    expect(move(980, 0, -18, true)).toEqual({ pan: [0, -18] });
+  });
+  it('releases a Safari swipe before a smooth wheel even without a full mouse notch', () => {
+    for (const setting of [false, true]) {
+      for (const cmd of [false, true]) {
+        const input = new SafariTrackpad();
+        const move = (timeStamp: number, deltaX: number, deltaY: number) => {
+          const event = turn({ timeStamp, deltaX, deltaY, metaKey: cmd, wheelDeltaY: -3 * deltaY, webkitDirectionInvertedFromDevice: false });
+          return wheelMove(event, cam, input.zoomByKey(event, setting));
+        };
+        move(0, 3, -9);
+        move(16, 0, -5);
+        expect(move(220, 0, -18)).toEqual(setting === cmd ? { zoom: 1.0054 } : { pan: [0, -18] });
+        expect(move(236, 0, 65)).toEqual(setting === cmd ? { zoom: .97 } : { pan: [0, 65] });
+      }
     }
   });
   it('switches Safari wheel ticks between plain zoom and Cmd zoom', () => {

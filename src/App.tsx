@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { Board } from './model/board';
 import { Editor } from './editor/editor';
 import { instanceBounds } from './canvas/geometry';
+import { nicknameInitial, nicknameOnly } from './labs/nicknameProfile';
 import { Connection } from './collab/connection';
 import { CursorReplies } from './collab/CursorReplies';
 import { FormulaHost } from './labs/formula/FormulaHost';
@@ -89,7 +90,7 @@ const Assistant = lazy(() => import('./ai/Assistant'));
 export function App({ boardId }: { boardId: string }) {
   const conn = useMemo(() => new Connection(boardId), [boardId]);
   const board = useMemo(() => new Board(conn.doc), [conn]);
-  const editor = useMemo(() => new Editor(board, { presence: conn, storageKey: `planx-cam-${boardId}` }), [board, conn, boardId]);
+  const editor = useMemo(() => new Editor(board, { presence: conn }), [board, conn]);
   useEffect(() => () => conn.destroy(), [conn]);
   // Handy in the browser console and for end-to-end checks.
   useEffect(() => { Object.assign(window, { planx: { board, editor, conn } }); }, [board, editor, conn]);
@@ -795,7 +796,9 @@ export function App({ boardId }: { boardId: string }) {
           <button key={p.id} className={`avatar follow ${following?.id === p.id ? 'following' : ''}`} style={{ borderColor: following?.id === p.id ? p.color : undefined }}
             title={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`} aria-label={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`}
             onClick={() => window.dispatchEvent(new CustomEvent('planx:follow', { detail: p.id }))}>
-            <img src={catFor(p.id)} alt="" draggable={false} />
+            {nicknameOnly
+              ? <span className="nickname-badge" style={{ backgroundColor: p.color }} translate="no">{nicknameInitial(p.name)}</span>
+              : <img src={catFor(p.id)} alt="" draggable={false} />}
           </button>
         ))}
         {!peersOpen && peers.length > 5 && (
@@ -983,7 +986,7 @@ function NamePopover({ name, onSave }: { name: string; onSave: (n: string) => vo
   return (
     <form className="pop namepop" onSubmit={(e) => { e.preventDefault(); onSave(v); }}>
       <p>{popupText('Как вас подписать для остальных?')}</p>
-      <input id="my-name" autoFocus value={v} maxLength={24} onChange={(e) => setV(e.target.value)} aria-label="Ваше имя" />
+      <input id="my-name" autoFocus value={v} maxLength={24} onChange={(e) => setV(e.target.value)} aria-label={nicknameOnly ? 'Никнейм' : 'Ваше имя'} />
       <div className="row"><button className="btn primary" type="submit">Сохранить</button></div>
     </form>
   );

@@ -1,5 +1,5 @@
 /** Text formatting panel over the selected text or sticker, built from the controls of the
- *  Figma mockup (Mol / Bar). Each setting applies to the item's whole text. */
+ *  Figma mockup (Mol / Bar). */
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
 import { swatchStyle, textSwatch } from './ColorChoices';
@@ -22,8 +22,9 @@ import { crowds, EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
+import { baseToggle, inlinePart, styleInline, textSelection } from '../labs/inlineText';
 import { openUrl } from '../labs/itemLink';
-import { headingAt, paraAt, remapLinks, runColor, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
+import { headingAt, paraAt, remapLinks, runColor, runSize, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -55,6 +56,10 @@ interface Part { s: number; e: number; text: string }
 function pickedPart(editor: Editor, item: Item): Part | null {
   if (editor.editingId !== item.id) return null;
   if (item.type === 'page' && richActive()) return richPickedPart(item.id);
+  if (item.type === 'text') {
+    const part = textSelection();
+    return part && part.s !== part.e ? part : null;
+  }
   const el = document.querySelector<HTMLTextAreaElement>('textarea.text-edit');
   if (!el) return null;
   // (A task's description, nothing picked in it: all of it, a task having no link of its own.)
@@ -219,7 +224,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   // (Shown again as what's picked in it changes, for its buttons to show what's on it.)
   const [, reselect] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
-    if (item.type !== 'page') return;
+    if (item.type !== 'page' && item.type !== 'text') return;
     document.addEventListener('selectionchange', reselect);
     return () => document.removeEventListener('selectionchange', reselect);
   }, [item.type]);
@@ -232,12 +237,12 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
   const mixedColor = rich?.mixedColor || mixed?.has('tc');
   const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
-  const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
-  const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
+  const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : inlinePart(editor, item);
+  const runsOf = (p: Part) => item.type === 'text' ? editor.textRanges(item, p.text).rs : remapLinks(item.text ?? '', p.text, item.rs);
   const textColor = textSwatch(mixedColor ? null : picked ? runColor(runsOf(picked), picked.s, picked.e, ink) : ink);
   type TextToggle = 'b' | 'i' | 'u' | 'x';
   const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
-    : !!picked && runsHave(runsOf(picked), picked.s, picked.e, key, value));
+    : !!picked && ((item.type === 'text' && baseToggle(item, key)) || runsHave(runsOf(picked), picked.s, picked.e, key, value)));
   /** Where the caret is in a document being typed in (or what's picked there). */
   const caretIn = (): Part | null => {
     const el = document.querySelector<HTMLTextAreaElement>('textarea.text-edit');
@@ -257,6 +262,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   /** Sets (or takes off) a style on the part picked (as it's picked now); false with none picked (the
    *  whole text's then). */
   const stylePart = (key: TextToggle | 'c', value?: string): boolean => {
+    if (styleInline(editor, item, key, value)) { setMenu(null); reselect(); return true; }
     if (rich && richStyle(key, value)) { setMenu(null); reselect(); return true; }
     const now = item.type === 'page' ? pickedPart(editor, item) : null;
     if (!now) return false;
@@ -265,9 +271,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     setMenu(null);
     return true;
   };
-  /** Gives the paragraphs the caret's in (or what's picked) their own size of text; false with no document
-   *  being typed in (the whole text's then). */
+  /** Size a selection in ordinary text or a document. Documents also support paragraph sizes. */
   const sizePart = (n: number): boolean => {
+    if (styleInline(editor, item, 'fs', n)) { setMenu(null); reselect(); return true; }
     if (rich && richSize(n)) { setMenu(null); reselect(); return true; }
     const now = caretIn();
     if (!now) return false;
@@ -275,8 +281,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     setMenu(null);
     return true;
   };
-  // (The caret's paragraph's own, in a document being typed in.)
-  const partSize = (rich ? rich.z : caret ? paraAt(caret.text, runsOf(caret), caret.s, 'z') : undefined) ?? fs;
+  // A mixed selection has no single size to show.
+  const partSize = picked && item.type === 'text' ? runSize(runsOf(picked), picked.s, picked.e, fs)
+    : (rich ? rich.z : caret ? paraAt(caret.text, runsOf(caret), caret.s, 'z') : undefined) ?? fs;
   /** Aligns the paragraphs the caret's in (or what's picked) on their own; false with no document being
    *  typed in (the whole text's then). The menu stays open. */
   const alignPart = (a: TextAlign): boolean => {

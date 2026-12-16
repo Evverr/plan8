@@ -196,6 +196,31 @@ export const checks = {
     expect((await p.ev(panelsSeen)).replace(/@\d+/g, '').split(' ').pop(), 'clicked once: its panel in the end').toBe('P');
   },
 
+  async 'panels without offset speed up only panel entrances'(p) {
+    await p.waitForPanels();
+    await p.ev(`(()=>{const e=planx.editor;
+      e.board.add(e.newItem('rect',350,300,{id:'panel-target',w:180,h:100}));
+      e.setSelection(['panel-target']);
+    })()`);
+    for (const still of [true, false]) {
+      await p.ev(`import('/src/labs/labs.ts').then(m=>m.setLab('stillPops', ${still}))`);
+      await sleep(100);
+      const times = await p.ev(`(() => {
+        const panel = getComputedStyle(document.querySelector('.panel-over:not(.gone)'));
+        const ms = value => parseFloat(value) * 1000;
+        const duration = name => {
+          const el = document.createElement('div'); el.className = name; document.body.appendChild(el);
+          const time = ms(getComputedStyle(el).animationDuration); el.remove(); return time;
+        };
+        return [ms(panel.animationDuration), ms(panel.animationDelay), duration('tfmt'), duration('discussion'),
+          duration('board-menu'), duration('pop gone')];
+      })()`);
+      const speed = still ? 1.3 : 1;
+      [160/speed, 200/speed, 160/speed, 160/speed, 160, 80].forEach((ms, i) =>
+        expect(times[i], 'still='+still+', timing '+i).toBeNear(ms, .1));
+    }
+  },
+
   async 'menus fade without shifting even when panel movement is enabled'(p) {
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('stillPops', false))()`);
     await sleep(100);

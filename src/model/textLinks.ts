@@ -73,6 +73,12 @@ export function runColor(runs: TextRun[] | undefined, s: number, e: number, base
   return colors.size > 1 ? null : colors.values().next().value ?? base;
 }
 
+/** Zero is the size picker's mixed-selection state. */
+export function runSize(runs: TextRun[] | undefined, s: number, e: number, base: number): number {
+  const sizes = new Set(stylesIn(runs, s, e).map(p => p.st.fs ?? base));
+  return sizes.size > 1 ? 0 : sizes.values().next().value ?? base;
+}
+
 /** Whether all of s…e has `key` set (to `value`, for a colour). */
 export function runsHave(runs: TextRun[] | undefined, s: number, e: number, key: keyof RunStyle, value?: string | number): boolean {
   return e > s && stylesIn(runs, s, e).every((p) => (value === undefined ? !!p.st[key] : p.st[key] === value));

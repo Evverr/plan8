@@ -39,7 +39,7 @@ import { drawEraser, eraserStyle, subscribeEraser } from './eraseArea';
 import { drawGroup, endGroupScale, groupScaling, moveGroupScale, onGroupHandle, startGroupScale } from './multi';
 import { subscribeGrid } from './boardGrid';
 import { useRightPanel } from './rightPanel';
-import { cropCursor, cropDragging, croppingId, drawCrop, endCropDrag, moveCrop, pressCrop } from './imageCrop';
+import { cropDragging, croppingId, drawCrop, endCropDrag, hoverCrop, moveCrop, pressCrop } from './imageCrop';
 import { afterUp as afterJoinUp, beforeUp as beforeJoinUp, drawJoint, notePress as noteJoinPress } from './linkJoint';
 import { toggleDots, useDotsOn } from './linkTool';
 import { drawPuffs, drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pressPlus, releasedForGrips, setHotGrip, setHotPlus, startGrip, tablePlusAt, tablePointer } from './tableMove';
@@ -273,10 +273,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       // Over the board or the text being typed: which column and row of a table it's in.
       if (labOn('tableMove')) tablePointer(editor, e.target === canvas() || (e.target as Element | null)?.closest?.('.text-edit') ? local(e) : null);
       if (cropDragging()) { moveCrop(editor, local(e)); return; }
-      if (e.target === canvas() && !e.buttons && croppingId()) {
-        const cur = cropCursor(editor, local(e));
-        if (cur) { canvas()!.style.cursor = cur; return; }
-      }
+      if (e.target === canvas() && !e.buttons && croppingId()) { hoverCrop(editor, local(e)); return; }
       if (marginDragging()) { moveMargin(editor, local(e)); return; }
       if (e.target === canvas() && !e.buttons && labOn('docMargins')) {
         // (Its cursor the editor's, with the rest: see updateCursor.)
@@ -321,7 +318,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       }
     };
     const onUp = (e: PointerEvent) => {
-      if (cropDragging()) endCropDrag();
+      if (cropDragging()) endCropDrag(editor, local(e));
       if (marginDragging()) endMargin(editor);
       if (gripDragging()) endGrip(editor);
       if (labOn('tableMove')) releasedForGrips(editor, { x: e.clientX, y: e.clientY });
@@ -334,7 +331,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     // "Узел на линии": whether what's let go goes into the line is seen before the editor lets go, and done after.
     const onUpFirst = () => { if (labOn('linkJoint')) beforeJoinUp(editor); };
     const onUpLast = () => { if (labOn('linkJoint')) afterJoinUp(editor); };
-    const onWheel = (e: WheelEvent) => { if (e.target === canvas() && presence.followingId !== null) { presence.stopFollowing(); stopFlight(); } };
+    const onZoom = (e: Event) => { if (e.target === canvas() && presence.followingId !== null) { presence.stopFollowing(); stopFlight(); } };
     const onScaleKey = (e: KeyboardEvent) => {
       if (e.key === 'Shift' && !e.repeat && groupScaling()) moveGroupScale(editor, e.shiftKey);
     };
@@ -346,7 +343,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     window.addEventListener('pointerup', onUpFirst, true);
     window.addEventListener('pointerup', onUpLast);
     window.addEventListener('pointercancel', onUp);
-    window.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    window.addEventListener('wheel', onZoom, { capture: true, passive: true });
+    window.addEventListener('gesturestart', onZoom, { capture: true, passive: true });
     return () => {
       window.removeEventListener('keydown', onScaleKey);
       window.removeEventListener('keyup', onScaleKey);
@@ -356,7 +354,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       window.removeEventListener('pointerup', onUpFirst, true);
       window.removeEventListener('pointerup', onUpLast);
       window.removeEventListener('pointercancel', onUp);
-      window.removeEventListener('wheel', onWheel, true);
+      window.removeEventListener('wheel', onZoom, true);
+      window.removeEventListener('gesturestart', onZoom, true);
     };
   }, [editor, presence]);
 
