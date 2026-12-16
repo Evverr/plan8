@@ -1,4 +1,13 @@
 import { useState } from 'react';
+import { TEXT_COLORS } from '../model/types';
+
+/** The A and its palette use the same colour in both toolbars. A mixed selection has no active chip. */
+export function textSwatch(ink: string | null) {
+  if (!ink) return { color: 'transparent', key: null };
+  const key = ink === 'ink' || ink === 'black' ? 'graphite' : ink === 'white' ? '#FFFFFF' : ink;
+  const color = ink.startsWith('#') ? ink : TEXT_COLORS[ink] || 'var(--fmt-ink)';
+  return { color, key };
+}
 
 /** Keep white and near-white chips legible on a light panel, without changing their size. */
 export function swatchStyle(background: string) {
@@ -19,7 +28,7 @@ export function ColorChoices({ choices, value, onChange, label = 'Цвет' }: {
     ? picked : choices.findIndex((c) => c.color.toLowerCase() === value.toLowerCase());
   return <div className="color-choices" role="group" aria-label={label}>
     {choices.map((choice, index) => <button key={`${index}:${choice.color}`} type="button" className="color-choice"
-      title={choice.name} aria-label={choice.name} aria-pressed={index === selected}
+      aria-label={choice.name} aria-pressed={index === selected}
       onClick={() => { setPicked(index); onChange(choice.color); }}>
       <span style={swatchStyle(choice.color)} />
     </button>)}

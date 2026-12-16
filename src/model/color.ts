@@ -1,5 +1,6 @@
 import type { Item } from './types';
 import { FILLS } from './types';
+import { textContrast } from './boardColors';
 import { displayedMindFill, mindColorsVisible, mindRoot } from './mind';
 
 const shadeCache = new Map<string, string>();
@@ -32,7 +33,7 @@ export function luminance(color: string): number {
 }
 
 /** Below this relative luminance, automatic text switches to white. */
-export const WHITE_TEXT_LUMINANCE_THRESHOLD = 0.55;
+export const WHITE_TEXT_LUMINANCE_THRESHOLD = textContrast.object;
 
 /** Whether text on this colour is white: on all but light ones (mid tones too, where white reads
  *  as well as dark does). */
@@ -60,7 +61,9 @@ export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkIn
     }
   }
   const bg = fillUnder(it, get);
-  if (it.type === 'mind' && bg && bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it))
-    return isDark(bg) ? '#FFFFFF' : darkInk;
+  if (it.type === 'mind' && bg) {
+    if (luminance(bg) < textContrast.mind) return '#FFFFFF';
+    return bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it) ? darkInk : null;
+  }
   return bg && isDark(bg) ? '#FFFFFF' : null;
 }

@@ -72,11 +72,16 @@ export async function saveBoardFileAs(ed: Editor): Promise<boolean> {
 export async function openBoardFile(file: File): Promise<string | null> {
   const got = decodeBoardFile(new Uint8Array(await file.arrayBuffer()));
   if ('error' in got) return got.error;
+  return openNewBoard(board => Y.applyUpdate(board.doc, got.update));
+}
+
+/** Give every imported file its own local document and shelf entry before opening it. */
+export async function openNewBoard(populate: (board: Board) => void): Promise<string | null> {
   const id = newBoardId(), doc = new Y.Doc(), local = new IndexeddbPersistence(`planx-${id}`, doc);
   try {
     await local.whenSynced;
-    Y.applyUpdate(doc, got.update);
     const board = new Board(doc);
+    populate(board);
     if (!board.list().length && !board.title) return 'В файле пустая доска';
     updateEntry(id, { title: board.title, items: board.list().length });
     // A moment for it to be stored.

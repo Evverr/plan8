@@ -2,15 +2,17 @@
  *  Figma mockup (Mol / Bar). Each setting applies to the item's whole text. */
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
-import { swatchStyle } from './ColorChoices';
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { swatchStyle, textSwatch } from './ColorChoices';
+import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { Drop, FontSizeDrop } from './FormatDrop';
+import { interfaceText } from '../i18n/english';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, TEXT_COLORS, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
 import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
 import { DOT_GAP, DOT_R } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
-import { DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
+import { DEFAULT_FONT, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
 import { autoInk } from '../model/color';
 import { canAlignVertically, type TextPanelItem } from '../labs/multi';
@@ -20,7 +22,8 @@ import { crowds, EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
-import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
+import { openUrl } from '../labs/itemLink';
+import { headingAt, paraAt, remapLinks, runColor, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -31,7 +34,7 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
   return (
     <button className={`fb ${on ? 'on' : ''} ${swatch ? 'sw-btn' : ''}`} title={label} aria-label={label} aria-pressed={on} disabled={off} onClick={onClick}>
       <Icon name={icon} />
-      {swatch && <i className="swatch" style={swatchStyle(swatch)} />}
+      {swatch && <i className="swatch font-swatch" data-empty={icon === 'marker' && swatch === 'transparent' || undefined} style={swatchStyle(swatch)} />}
       {menu && <Icon name="drop" className="caret" />}
     </button>
   );
@@ -39,24 +42,9 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
 
 function Pick({ value, label, onClick }: { value: string; label: string; onClick?: () => void }) {
   return (
-    <button className="fpick" title={label} aria-label={`${label}: ${value}`} onClick={onClick}>
+    <button className="fpick" title={label} aria-label={`${interfaceText(label)}: ${interfaceText(value)}`} onClick={onClick}>
       {value}<Icon name="drop" className="caret" />
     </button>
-  );
-}
-
-/** A control with its menu dropped under it while open. */
-function Drop({ open, menu, grid, params, children }: { open: boolean; menu: ReactNode; grid?: boolean;
-  /** Holding a row of colours as in «Параметры» (src/labs/ContextMenu.tsx). */
-  params?: boolean; children: ReactNode }) {
-  const pop = useRef<HTMLDivElement>(null);
-  const drag = useTransientPanelDrag(pop, String(open));
-  return (
-    <div className="tf-drop">
-      {children}
-      {open && <div ref={pop} className={`tf-menu ${grid ? 'grid' : ''} ${params ? 'params-menu' : ''}`} role="menu" data-nosort data-transient-panel
-        onPointerDownCapture={drag.onPointerDownCapture} onClickCapture={drag.onClickCapture}>{params ? <div className="params-list">{menu}</div> : menu}</div>}
-    </div>
   );
 }
 
@@ -77,7 +65,7 @@ function pickedPart(editor: Editor, item: Item): Part | null {
 
 /** The link's menu: its address to type (Enter sets it), and to open it or take it off; for a part of
  *  the text, that part's. */
-function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet: (typed: string) => void }) {
+function LinkMenu({ item, part, onOpen, onSet }: { item: Item; onOpen: (url: string) => void; part: Part | null; onSet: (typed: string) => void }) {
   const links = part && remapLinks((item.type === 'task' ? item.desc : item.text) ?? '', part.text, item.links);
   const own = part ? links?.find((l) => l.s <= part.s && l.e >= part.e)?.url : item.url;
   const [typed, setTyped] = useState(own ?? '');
@@ -88,7 +76,7 @@ function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet:
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onSet(typed); }} />
       <div className="tf-link-row">
         <button className="tf-item" onClick={() => onSet(typed)}>Готово</button>
-        {own && <button className="tf-item" onClick={() => window.open(own, '_blank', 'noopener')}>Открыть</button>}
+        {own && <button className="tf-item" onClick={() => onOpen(own)}>Открыть</button>}
         {own && <button className="tf-item" onClick={() => onSet('')}>Убрать</button>}
       </div>
     </div>
@@ -244,10 +232,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
   const mixedColor = rich?.mixedColor || mixed?.has('tc');
   const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
-  const textColor = mixedColor ? 'transparent' : hex(ink, TEXT_COLORS) || 'var(--fmt-ink)';
-  const colorKey = mixedColor ? undefined : ink === 'ink' || ink === 'black' ? 'graphite' : ink === 'white' ? '#FFFFFF' : ink;
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : null;
   const runsOf = (p: Part) => remapLinks(item.text ?? '', p.text, item.rs);
+  const textColor = textSwatch(mixedColor ? null : picked ? runColor(runsOf(picked), picked.s, picked.e, ink) : ink);
   type TextToggle = 'b' | 'i' | 'u' | 'x';
   const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
     : !!picked && runsHave(runsOf(picked), picked.s, picked.e, key, value));
@@ -341,12 +328,10 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         gap2: <div className="fsep" />,
         // (In a document being typed in, the selected text: see sizePart.)
-        size: <span className="sort-wrap"><Drop open={menu === 'size'} menu={FONT_SIZES.map((s) => (
-          <button key={s} className={`tf-item num ${s === partSize ? 'on' : ''}`} onClick={() => sizePart(s) || set({ fs: s })}>{s}</button>
-        ))}>
+        size: <span className="sort-wrap"><FontSizeDrop open={menu === 'size'} value={partSize} onPick={s => sizePart(s) || set({ fs: s })}>
           {/* Several picked of different sizes (fs 0): none to show. */}
           <Pick value={partSize ? String(partSize) : '—'} label="Размер" onClick={() => toggle('size')} />
-        </Drop></span>,
+        </FontSizeDrop></span>,
         gap3: <div className="fsep" />,
         bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,
         italic: <span className="sort-wrap"><Btn icon="italic" label="Курсив" on={picked || rich ? partHas('i') : item.fi} onClick={() => stylePart('i') || set({ fi: item.fi ? undefined : true })} /></span>,
@@ -358,9 +343,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         // The text's colour and its highlight: the same row of colours and opacity as in «Параметры».
         color: <span className="sort-wrap"><Drop open={menu === 'color'} params menu={
           <ColorRow editor={editor} label="Цвет текста" colors={Object.fromEntries(STRONG_SWATCHES)}
-            current={colorKey} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
+            current={textColor.key ?? undefined} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
             onColor={(c) => stylePart('c', c) || set({ tc: c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
-          <Btn icon="color" label="Цвет текста" swatch={textColor} on={menu === 'color'} onClick={() => toggle('color')} />
+          <Btn icon="color" label="Цвет текста" swatch={textColor.color} on={menu === 'color'} onClick={() => toggle('color')} />
         </Drop></span>,
         mark: <span className="sort-wrap"><Drop open={menu === 'mark'} params menu={
           <ColorRow editor={editor} label="Выделение цветом" colors={MARK_COLORS} none current={mixed?.has('mk') ? undefined : item.mk ?? 'none'} opacity={item.mo ?? 0.45} mixedOpacity={mixed?.has('mo')}
@@ -396,7 +381,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         // "Ссылка в тексте" (src/labs): an address for the item, typed in its menu.
         // A part of the text picked while typing in it: just that part; else the whole item.
-        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onSet={(typed) => {
+        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onOpen={url => { setMenu(null); openUrl(editor, url, editor.board.get(item.id)); }} onSet={(typed) => {
           editor.beginChange();
           if (part) {
             const current = editor.board.get(item.id);

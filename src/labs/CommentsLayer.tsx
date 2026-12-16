@@ -299,7 +299,7 @@ function Entry({ note, solved, onSolved, onEdit, onDelete }: {
         )}
         {mine(note) && (
           <span className="comment-more-wrap">
-            <button className="comment-more" title="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Glyph id="more-l" /></button>
+            <button className="comment-more" aria-label="Ещё" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Glyph id="more-l" /></button>
             {menu && (
               <span className="board-menu plain comment-menu" role="menu">
                 <span className="menu-item">

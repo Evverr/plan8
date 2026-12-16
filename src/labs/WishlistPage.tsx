@@ -24,7 +24,7 @@ function WishMenu({ wishes, w }: { wishes: WishFeed; w: Wish }) {
   );
   return (
     <div ref={ref} className={`wish-more-wrap ${open ? 'open' : ''}`}>
-      <button className="wish-more" title="Ещё" aria-label="Ещё" aria-expanded={open} onClick={() => setOpen(!open)}><PanelIcon name="more-vertical" /></button>
+      <button className="wish-more" aria-label="Ещё" aria-expanded={open} onClick={() => setOpen(!open)}><PanelIcon name="more-vertical" /></button>
       {open && (
         <div className="board-menu wish-menu" role="menu" aria-label="Пожелание">
           {row('Удалить', () => wishes.remove(w.id))}

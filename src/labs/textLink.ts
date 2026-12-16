@@ -4,6 +4,7 @@ import { linkInTextAt } from '../canvas/renderer';
 import { remapLinks, setLink } from '../model/textLinks';
 import { labOn } from './labs';
 import { openUrl } from './itemLink';
+import { localDocFragment } from './docLinks';
 import type { Editor } from '../editor/editor';
 
 /**
@@ -14,16 +15,17 @@ import type { Editor } from '../editor/editor';
  */
 
 /** An address as typed, made one a browser opens: "example.com" -> "https://example.com". */
-export function normalUrl(typed: string): string {
+export function normalUrl(typed: string, inDocument = false): string {
   const t = typed.trim();
   if (!t) return '';
+  if (inDocument && t.startsWith('#')) return t;
   return /^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`;
 }
 
 /** What setting the link (or taking it off, for '') does to the item: blue text with it, the usual
  *  without (unless another colour was given). */
 export function linkPatch(it: Item, typed: string): Partial<Item> {
-  const url = normalUrl(typed);
+  const url = normalUrl(typed, it.type === 'page');
   if (url) return { url, tc: it.tc ?? 'blue' };
   return { url: undefined, ...(it.tc === 'blue' && { tc: undefined }) };
 }
@@ -35,13 +37,17 @@ export function openLink(ed: Editor, it: Item | null | undefined, w: Point): boo
   const url = linkInTextAt(w) ?? it?.url;
   if (!url) return false;
   // (To something on the board, «Ссылка на объект»: there.)
-  openUrl(ed, url);
+  openUrl(ed, url, it);
   return true;
 }
 
 /** The address of a link on a part of the item's text, at the board point, when the feature is on. */
 export const linkPartAt = (it: Item | null | undefined, w: Point): string | null =>
-  labOn('textLink') && it?.links?.length ? linkInTextAt(w) : null;
+  labOn('textLink') && it?.links?.length ? visibleLink(it, linkInTextAt(w)) : null;
+
+function visibleLink(it: Item, url: string | null): string | null {
+  return url && it.type === 'page' && !labOn('docLinks') && localDocFragment(it, url) !== null ? null : url;
+}
 
 /** What linking the typed text's s…e to an address (or unlinking it, for '') does: the text as typed
  *  so far goes in with it, the links there before moved along with it. */
@@ -50,7 +56,7 @@ export function linkPartPatch(it: Item, typedText: string, s: number, e: number,
     // The address field has committed the document. Apply only the link, keeping newer edits and other links.
     const [range] = remapLinks(typedText, it.text ?? '', [{ s, e }]) ?? [];
     if (!range || range.e <= range.s) return {};
-    const url = normalUrl(typed);
+    const url = normalUrl(typed, true);
     return { ...(url && it.url === url ? linkPatch(it, '') : {}), links: setLink(it.links, range.s, range.e, url) };
   }
   // (A task's links are on its description.)

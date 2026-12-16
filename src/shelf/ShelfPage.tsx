@@ -1,4 +1,5 @@
 import { useEscape } from '../ui/useEscape';
+import { truncatedTitle } from '../ui/truncatedTitle';
 import { offlineApp } from '../offline';
 import { currentLocale, interfaceText, subscribeLocale } from '../i18n/english';
 import { popupText } from '../ui/popupText';
@@ -14,6 +15,7 @@ import { HomeHeader } from './HomeHeader';
 import { PanelIcon } from '../ui/PanelIcon';
 import { ShelfSort } from './ShelfSort';
 import { HomePageView, PAGE_TITLES, type HomePage } from './Navigation';
+import { requestFullReset } from './fullReset';
 import arrowIcon from './assets/arrow-right.svg';
 import folderMoreIcon from './assets/folder-more.svg';
 import {
@@ -35,6 +37,7 @@ import './shelf.css';
 type Thing = { kind: 'board'; id: string } | { kind: 'folder'; id: string };
 
 type Dialog =
+  | { kind: 'full-reset' }
   | { kind: 'new-board' }
   | { kind: 'folder'; folder?: FolderEntry }
   | { kind: 'rename'; board: BoardEntry }
@@ -409,7 +412,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const reorderingFolders = dragKeys.size > 0 && canReorderFolders();
 
   const moreButton = (key: string) => (
-    <button className={`tile-more ${menu === key ? 'on' : ''}`} title="Действия" aria-label="Действия" aria-expanded={menu === key}
+    <button className={`tile-more ${menu === key ? 'on' : ''}`} aria-label="Действия" aria-expanded={menu === key}
       onClick={(e) => { e.preventDefault(); setMenu(menu === key ? null : key); }}>
       {key.startsWith('folder:') ? <img className="folder-more-icon" src={folderMoreIcon} alt="" /> : <span className="tile-more-icon" aria-hidden="true" />}
     </button>
@@ -427,7 +430,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       <div className={`book ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...destination('into', f.id)}>
         {reorderingFolders && reorderZone(f.id, 'before')}
         {reorderingFolders && index === shownFolders.length - 1 && reorderZone(null, 'after')}
-        <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={`Открыть папку «${nameOf(f, UNTITLED_FOLDER)}»: ${parts.join(", ") || "пустая"}`} {...dragFrom({ kind: 'folder', id: f.id })}
+        <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={parts.map(part => interfaceText(part)).join(', ') || interfaceText('пустая')} {...dragFrom({ kind: 'folder', id: f.id })}
           onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}
           onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}>
           <Folder color={f.color} sheets={sheets} title={nameOf(f, UNTITLED_FOLDER)} count={inner.own.length + inner.folders.length} />
@@ -462,10 +465,10 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     return (
       <div className={`card ${selection.selected.has(itemKey) ? 'selected' : ''} ${dragKeys.has(itemKey) ? 'is-dragging' : ''}`} key={key}>
         <a className="card-cover" data-shelf-item={itemKey} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
-          onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} title={`Открыть «${nameOf(b)}»`} {...dragFrom({ kind: 'board', id: b.id })}>
+          onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} {...dragFrom({ kind: 'board', id: b.id })}>
           <PagePreview color={b.color} thumb={thumb} />
           {trash && b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
-          <span className="book-name" title={nameOf(b)}>{nameOf(b)}</span>
+          <span className="book-name" onPointerOver={truncatedTitle}>{nameOf(b)}</span>
           <span className="book-meta">
             {searching ? pathText(where(b)) : <>
               {b.edited || b.created || b.opened ? `${cardDate.format(b.edited || b.created || b.opened)} · ` : ''}
@@ -523,7 +526,8 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>Отпустите, чтобы открыть доску</span></div>}
       <HomeHeader query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
-      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu} />
+      {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu}
+        onFullReset={() => setDialog({ kind: 'full-reset' })} />
         : wish ? <main className="shelf-main"><h1 className="home-page-title">Фидбек</h1><WishlistPage /></main>
         : <main className="shelf-main" aria-label="Мои доски">
           {searching ? <>
@@ -594,6 +598,16 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       {dialog?.kind === 'move' && <MoveDialog what={dialog.what} folders={folders}
         from={dialog.what.kind === 'board' ? where(all.find((b) => b.id === dialog.what.id)!) : parentOf(folders.find((f) => f.id === dialog.what.id)!)}
         onClose={() => setDialog(null)} onMove={(to) => { move(dialog.what, to); setDialog(null); }} />}
+      {dialog?.kind === 'full-reset' && (
+        <Modal label="Полный сброс" onClose={() => setDialog(null)}>
+          <h3>Полный сброс</h3>
+          <p>{popupText('Все файлы и папки будут удалены, а настройки вернутся к исходным значениям. Восстановить данные будет невозможно.')}</p>
+          <div className="row">
+            <button autoFocus className="btn" onClick={() => setDialog(null)}>Отмена</button>
+            <button className="btn primary danger" onClick={requestFullReset}>Удалить все</button>
+          </div>
+        </Modal>
+      )}
       {dialog?.kind === 'remove' && (
         <Modal label="Убрать доску с полки" onClose={() => setDialog(null)}>
           <h3>{popupText(`Убрать «${nameOf(dialog.board)}» с полки?`)}</h3>

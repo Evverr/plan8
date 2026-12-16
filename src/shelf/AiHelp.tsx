@@ -28,7 +28,7 @@ export function AiHelp() {
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <div className="modal-head">
         <h2>{title}</h2>
-        <button type="button" className="ib" title={tr('Закрыть')} aria-label={tr('Закрыть')}
+        <button type="button" className="ib" aria-label={tr('Закрыть')}
           onClick={() => dialog.current?.close()}><PanelIcon name="cross" /></button>
       </div>
       <div className="modal-body" tabIndex={0}>{blocks.map(paragraph)}</div>

@@ -59,18 +59,28 @@
 /* The picked one, as the folder colour control: a 32px rounded square, a 22px
    surface cut-out and the existing 18px colour circle. It is absolute so the
    neighbouring swatches keep their positions. */
-.sw.on::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: calc(32px * var(--k)); height: calc(32px * var(--k)); transform: translate(-50%, -50%); background: radial-gradient(circle at center, var(--surface) 0 calc(10.5px * var(--k)), var(--swatch-selection, rgb(224 227 230 / 50%)) calc(11.5px * var(--k))); border-radius: calc(9px * var(--k)); pointer-events: none; }
+.sw.on::before, .paint-target .ib::before {
+  content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: calc(32px * var(--k)); height: calc(32px * var(--k)); border-radius: calc(9px * var(--k)); pointer-events: none;
+}
+.sw.on::before { background: radial-gradient(circle at center, var(--surface) 0 calc(10.5px * var(--k)), var(--swatch-selection, rgb(224 227 230 / 50%)) calc(11.5px * var(--k))); }
 .sw.on { outline: 0; }
 .sw-group, .sort-wrap { display: flex; align-items: center; }
-/* A group picked («Группы», src/labs): how many in it, then its button. */
-.group-count { gap: var(--s2); font-size: var(--panel-type-body); color: var(--ink); white-space: nowrap; }
-.group-count span { padding: 0 var(--s4) 0 var(--s8); }
+/* The group count and icon share one ungroup button. */
+.ib.group-count { display: flex; align-items: center; width: max-content; gap: var(--s3); padding-left: var(--s8);
+  font-size: var(--panel-type-body); color: var(--ink); white-space: nowrap; }
+.group-count .pi { margin-inline: calc((var(--e40) - var(--e30)) / 2); }
 .sw.custom { position: relative; overflow: hidden; display: inline-block; background: conic-gradient(#FF5E5E, #FFD25E, #8CE35E, #5ED9E3, #5E8CFF, #C45EFF, #FF5E5E); }
 .sw.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .sw.none { background: linear-gradient(135deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%), var(--surface) !important; }
 /* (Its circle within the cut ring too, outlined: there's no colour to show it.) */
 .sw.none { background-clip: padding-box !important; box-shadow: inset 0 0 0 1px var(--line); }
 .paint-target { gap: var(--s2); }
+.paint-target .ib { isolation: isolate; background: transparent; }
+.paint-target .ib::before { width: calc(36px * var(--k)); height: calc(36px * var(--k)); transition: background-color .12s ease-out; }
+.paint-target .ib:hover::before { background: var(--fmt-hover); }
+.paint-target .ib.on::before { background: var(--fmt-on); }
+.paint-target .ib > :is(.pi, .swatch) { transform: translateY(calc(-1 * var(--s2))); }
 .op-wrap { position: relative; display: flex; }
 /* As tall as the panel under it, with its shadow. */
 .op-pop { position: absolute; bottom: calc(100% + var(--s18)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--s10); height: var(--e52); box-sizing: border-box; padding: 0 var(--s16); background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); white-space: nowrap; }
@@ -82,6 +92,7 @@
 :is(.op-pop, .tf-any, .ink-style, .drawing-settings, .params-row, .params-opacity) input[type="range"]::-moz-range-thumb { width: var(--e18); height: var(--e18); border: 0; border-radius: 50%; background: var(--fmt-on-ink); }
 /* The palette's popover: the fill/outline switch, the colours, the opacity slider, lines between. */
 .op-pop.palette-pop { gap: 0; padding: 0 var(--s12); }
+.op-pop.palette-pop:has(> .paint-target) { padding-left: calc(var(--s12) - 4px); padding-right: calc(var(--s12) + 3px); }
 .op-pop.palette-pop.ink-palette-pop { height: auto; min-height: calc(var(--e52) + var(--s24)); padding-top: var(--s8); padding-bottom: var(--s8); }
 .ink-palette-rows { display: grid; gap: var(--s4); }
 .ink-palette-row { display: flex; align-items: center; }
@@ -133,9 +144,6 @@
 .paint-fill, .paint-stroke { width: var(--e18); height: var(--e18); border-radius: 50%; box-sizing: border-box; }
 .paint-fill { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
 .paint-stroke { border: 2.5px solid; }
-/* The text's: as the text panel's colour (format.css), its icon over a bar in its colour. */
-/* (Its width by its sides alone: not the shelf's round swatches' 28, see shelf.css.) */
-.ib > .swatch { position: absolute; left: var(--s12); right: var(--s12); bottom: var(--s4); width: auto; height: var(--e4); padding: 0; border-radius: var(--s2); box-shadow: none; }
 .paint-fill.none { background: linear-gradient(135deg, transparent 44%, var(--danger) 44%, var(--danger) 56%, transparent 56%) !important; box-shadow: inset 0 0 0 1px var(--line); border: 0; }
 /* The logo reaches the separator and fills the bar's height. Preserve the grip in menu setup
    and leave space for other controls if the logo has been moved away from the left edge. */

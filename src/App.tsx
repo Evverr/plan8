@@ -46,11 +46,12 @@ import { FramePeek } from './ui/FramePeek';
 import { ClearFx } from './ui/ClearFx';
 import { BoardMenu } from './ui/BoardMenu';
 import { ProfileDialog, SettingsDialog } from './ui/Dialogs';
-import { openBoardFile, saveBoardFileAs } from './collab/boardFile';
+import { openBoardFile, openNewBoard, saveBoardFileAs } from './collab/boardFile';
 import { useBar } from './ui/panels/bar';
 import type { Item, Link } from './model/types';
 import { Labs } from './labs/LabsLayer';
 import { hiddenLock, labOn, useLabs } from './labs/labs';
+import { layoutCsv, readBoardCsv } from './labs/csvImport';
 import { morphFrom, morphPanel, selectionPanel } from './labs/textButton';
 import { FormFields } from './labs/FormFields';
 import { PollFields } from './labs/PollFields';
@@ -64,7 +65,6 @@ import { readJSON, writeText } from './storage';
 import { nameOf, readShelf, updateEntry } from './shelf/boards';
 import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
-import { requestFullReset } from './shelf/fullReset';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
 import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
 import { panelPresets } from './ui/panels/presets';
@@ -115,7 +115,7 @@ export function App({ boardId }: { boardId: string }) {
   useEffect(() => { void conn.local.whenSynced.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     // Opened by a link to something on it («Ссылка на объект», src/labs): there.
     const item = new URLSearchParams(location.search).get('item');
-    if (item && labOn('itemLinks')) goToItem(editor, item);
+    if (item && labOn('itemLinks')) goToItem(editor, item, location.hash);
   }))); }, [conn]); // eslint-disable-line react-hooks/exhaustive-deps
   const toShelf = () => {
     window.dispatchEvent(new Event('planx:leave'));
@@ -750,17 +750,7 @@ export function App({ boardId }: { boardId: string }) {
                   if (panelPresets.updateCurrent()) setToast('Пресет обновлён');
                   setMenuOpen(false);
                 }}
-                onDeletePreset={deletePanelPreset}
-                onFullReset={(anchor) => {
-                  setMenuOpen(false);
-                  window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-                    anchor, messageLayout: true,
-                    text: 'Все файлы и папки будут удалены, а настройки вернутся к исходным значениям. Восстановить данные будет невозможно.',
-                    action: 'Удалить все',
-                    danger: true,
-                    ok: requestFullReset,
-                  } }));
-                }} />}
+                onDeletePreset={deletePanelPreset} />}
             </div>
           ),
           sep3: <div className="sep" />,
@@ -872,7 +862,7 @@ export function App({ boardId }: { boardId: string }) {
         ? <TextEditor key={`${editing.id}:${ui.editingCell}`} editor={editor} item={cellItem(editing, ui.editingCell)} />
         // («Документ», src/labs: typed in as it looks.)
         : editing.type === 'page' && labs.docPage ? <RichEditor key={editing.id} editor={editor} item={editing} />
-        : <TextEditor key={editing.type === 'task' ? `${editing.id}:${ui.editingCell}` : editing.id} editor={editor} item={editing} />)}
+        : <TextEditor key={editing.type === 'task' || editing.hd ? `${editing.id}:${ui.editingCell}` : editing.id} editor={editor} item={editing} />)}
       {/* «Документ»: the page to go to typed in over its pager's number. */}
       {labs.docPage && <PageJump editor={editor} />}
       {/* A task's people and date, picked where its row was pressed. */}
@@ -951,16 +941,31 @@ export function App({ boardId }: { boardId: string }) {
         e.target.value = '';
         if (f) void openBoardFile(f).then((why) => { if (why) setToast(why); });
       }} />
-      <input ref={importFileInput} type="file" hidden onChange={(e) => {
+      {labs.csvImport && <input ref={importFileInput} type="file" accept=".csv,text/csv" hidden onChange={async (e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
-        if (f) window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-          text: 'Конвертер файлов доски в процессе создания, пока импортировать доски нельзя.',
-          action: 'Понятно',
-          only: true,
-          ok: () => {},
-        } }));
-      }} />
+        if (!f) return;
+        try {
+          const entries = await readBoardCsv(f);
+          const count = entries.length.toLocaleString(locale);
+          const title = f.name.replace(/\.csv$/i, '').trim().slice(0, 30) || 'CSV';
+          setAsk({
+            text: locale === 'en'
+              ? `Create a new board “${title}” from CSV? Objects (${count}) will be arranged in a grid. Only image captions will be imported.`
+              : `Создать из CSV новую доску «${title}»? Объекты (${count}) расположатся сеткой. От изображений останутся только подписи.`,
+            action: 'Импортировать',
+            ok: async () => {
+              const why = await openNewBoard(board => {
+                board.setTitle(title);
+                board.addImported(layoutCsv(entries));
+              });
+              if (why) setToast(why);
+            },
+          });
+        } catch (error) {
+          setToast(error instanceof Error && !(error instanceof DOMException) ? error.message : 'Не получилось прочитать файл');
+        }
+      }} />}
       {bare && (
         <button key={restoreTip} className={`cat-corner ${catCorner}`} title={restoreTip} aria-label={restoreTip}
           onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)}

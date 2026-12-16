@@ -8,6 +8,8 @@ import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, colorKey, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
 import { labOn } from './labs';
+import { localDocFragment } from './docLinks';
+import { openUrl } from './itemLink';
 import { placeMdTables } from './mdFull';
 
 /**
@@ -427,6 +429,11 @@ export function richState() {
   const h = Number(p?.dataset.h) || 0;
   // A browser command can report just the first word's state for a mixed selection.
   const typing = !range || range.collapsed;
+  // At a caret the browser keeps the next character's colour before it has created a styled span.
+  let color = first.color;
+  if (range?.collapsed && root.contains(range.startContainer)) {
+    try { color = document.queryCommandValue('foreColor') || color; } catch { /* Use the surrounding span. */ }
+  }
   const decorated = (line: string) => elements.every(el => {
     for (let node: Element | null = el; node && node !== root; node = node.parentElement) {
       if (getComputedStyle(node).textDecorationLine.includes(line)) return true;
@@ -443,7 +450,7 @@ export function richState() {
     l: paragraphs.every(el => el.dataset.l === p?.dataset.l) ? p?.dataset.l : undefined,
     a: styles.every(s => s.textAlign === first.textAlign) ? first.textAlign : 'mixed',
     k: p?.dataset.k, d: Number(p?.dataset.d) || 0, z, ff, mixedFont, mixedColor,
-    color: first.color === rootColor ? undefined : colorKey(first.color) };
+    color: color === rootColor ? undefined : colorKey(color) };
 }
 
 /** Markdown typed at a paragraph's start, before a space («Markdown в документе»): what it makes it. */
@@ -752,6 +759,17 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
       }}
       onBlur={commit}
+      onClick={e => {
+        if (e.button !== 0 || e.shiftKey || e.altKey || !getSelection()?.isCollapsed ||
+            !labOn('docLinks') || !labOn('textLink')) return;
+        const link = (e.target as Element).closest<HTMLElement>('[data-link]');
+        const url = link?.dataset.url || link?.dataset.link;
+        if (!url || localDocFragment(item, url) === null) return;
+        // Resolve after saving, so newly pasted headings and changed page breaks are included.
+        commit();
+        const doc = editor.board.get(id);
+        if (doc) openUrl(editor, url, doc);
+      }}
       onPaste={(e) => {
         // Pasted with what a document has of its styling (cleanPaste); Cmd+Shift+V (or nothing but text
         // copied) as plain text.
@@ -763,7 +781,9 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         // (Plain text written in Markdown, «Markdown в документе»: as what it marks, a heading, a list…)
         // («Markdown полностью»: its tables ours, put in it, its links kept as links.)
         let md = '';
-        if (!asIs && !html && labOn('docMd') && looksLikeMarkdown(plainText)) {
+        // Editors often also put a syntax-coloured HTML copy of the Markdown source on the clipboard.
+        const internalMd = labOn('docLinks') && /\[[^\]\n]+\]\(#[^)\n]*\)|\[\[#/.test(plainText);
+        if (!asIs && (!html || internalMd) && labOn('docMd') && looksLikeMarkdown(plainText)) {
           const parsed = fromMarkdown(plainText), doc = editor.board.get(id);
           const t = parsed.tables?.length && doc ? placeMdTables(editor, { ...doc, text: parsed.text, rs: parsed.rs, links: parsed.links }, parsed.tables) : parsed;
           md = toHtml({ id, text: t.text, rs: t.rs, links: t.links, fs } as Item, true);

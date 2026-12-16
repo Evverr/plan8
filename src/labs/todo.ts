@@ -7,6 +7,7 @@ import type { Editor } from '../editor/editor';
 import { interfaceText, currentLocale } from '../i18n/english';
 import { drawIcon, ICON_BY_ID } from '../icons/icons';
 import { luminance, shade } from '../model/color';
+import { boardTones, textContrast } from '../model/boardColors';
 import { frameFillColor } from '../model/frame';
 import { FILLS, uid, type Item } from '../model/types';
 import { GLIDE_MS, glideLeft } from './kanban';
@@ -16,13 +17,13 @@ import plus from './todo/plus.svg';
 
 type Rows = NonNullable<Item['todo']>;
 export const TODO_SIZE = { w: 376, h: 480 };
-export const newTodo = (): Partial<Item> => ({ ...TODO_SIZE, todo: [], text: '', color: '#ffffff', rad: 10, sc: 'green', so: .6, sw: 2, nt: false });
+export const newTodo = (): Partial<Item> => ({ ...TODO_SIZE, todo: [], text: '', color: '#ffffff', rad: 10, sc: 'green', so: .75, sw: 2, nt: false });
 export const TODO_STEP = 40;
 // Keep some room for the label even on a narrow card.
-export const todoIndent = (width: number, depth = 0) => Math.min(depth * 24, Math.max(0, width - 148));
+export const todoIndent = (width: number, depth = 0) => Math.min(depth * 27, Math.max(0, width - 148));
 const activeCircle = boardImage(circle), add = boardImage(plus);
-// The 20px asset already has 60% alpha. Scale that to 25% on the board and in the input.
-export const RING_ALPHA = .25 / .6;
+// The 20px asset already has 60% alpha. Scale that to 25%.
+const RING_ALPHA = .25 / .6;
 // The second contour is the tick cut out of the completed circle.
 const checked = ICON_BY_ID.get('circle-check-solid')!.paths[0].d;
 let tick: Path2D | undefined;
@@ -86,9 +87,12 @@ export function editTodo(rows: Rows, id: string | undefined, value: string, acti
   else next[i] = { ...rows[i], text };
   const end = afterBranch(next, i);
   if (action === 'delete' || !text) {
-    // Keep the children when just their parent is removed.
-    for (let j = i + 1; j < end; j++) next[j] = { ...next[j], depth: next[j].depth! - 1 };
-    next.splice(i, 1);
+    // Only an explicit deletion removes the branch. Clearing a label keeps its children.
+    if (action === 'delete') next.splice(i, end - i);
+    else {
+      for (let j = i + 1; j < end; j++) next[j] = { ...next[j], depth: next[j].depth! - 1 };
+      next.splice(i, 1);
+    }
     if (startsGroup(rows[i])) {
       if (next[i] && !startsGroup(next[i])) {
         next[i] = { ...next[i], heading: rows[i].heading, breakBefore: rows[i].breakBefore };
@@ -102,23 +106,35 @@ export function editTodo(rows: Rows, id: string | undefined, value: string, acti
   return next;
 }
 
-// A heading covers all rows until the next top-level heading, including folded branches.
+// A new section starts with just the chosen branch. Renaming keeps its existing members.
+// Use the same boundaries for the local draft and the saved list.
+function setHeading(rows: Rows, i: number, heading: string) {
+  const row = rows[i];
+  rows[i] = { ...row, heading };
+  delete rows[i].breakBefore;
+  if (row.heading) return;
+  const end = afterBranch(rows, i);
+  if (rows[end] && !startsGroup(rows[end])) rows[end] = { ...rows[end], breakBefore: true };
+}
+
 export function editTodoHeading(rows: Rows, i: number, value: string, action: 'save' | 'delete' | 'duplicate'): Rows {
   const row = rows[i], title = action === 'delete' ? '' : value.trim();
   if (!row || row.depth || (action !== 'duplicate' && title === (row.heading ?? ''))) return rows;
   const next = rows.slice();
-  next[i] = { ...row };
   if (!title) {
+    const end = groupEnd(rows, i);
+    const followsSection = i > 0 && !!rows.slice(0, i).reverse().find(startsGroup)?.heading;
+    // Without this heading the following standalone tasks no longer need a second gap.
+    if (rows[end]?.breakBefore && (!emptyGroup(row) || !followsSection)) next[end] = bareTask(rows[end]);
     if (emptyGroup(row)) next.splice(i, 1);
     else {
-      delete next[i].heading;
-      if (i && rows.slice(0, i).reverse().find(startsGroup)?.heading) next[i].breakBefore = true;
+      next[i] = bareTask(row);
+      if (followsSection) next[i].breakBefore = true;
     }
   } else {
-    delete next[i].breakBefore;
-    next[i].heading = title;
+    setHeading(next, i, title);
     if (action === 'duplicate') {
-      const end = groupEnd(rows, i);
+      const end = groupEnd(next, i);
       next.splice(end, 0, ...next.slice(i, end).map(r => ({ ...r, id: uid() })));
     }
   }
@@ -175,6 +191,10 @@ export function canAddTodoPage(rows: Rows) {
   return rows.filter(row => row.text.trim()).length >= 8;
 }
 
+export function hasTodoPageMenu(it: Item, rows: Rows) {
+  return pageShown(it) > 0 || canAddTodoPage(rows);
+}
+
 export function addTodoPage(editor: Editor, id: string) {
   const it = editor.board.get(id);
   if (!it?.todo || !canAddTodoPage(todoRows(it))) return;
@@ -185,13 +205,24 @@ export function addTodoPage(editor: Editor, id: string) {
   editor.startEditing(id, 0, 'end');
 }
 
+export function deleteTodoPage(editor: Editor, id: string, page: number) {
+  const it = editor.board.get(id);
+  if (!it?.todo || !it.todoPages || page < 1 || page !== pageShown(it)) return;
+  const todoPages = it.todoPages.filter((_, n) => n !== page - 1);
+  editor.board.update(id, fitTodoPages(it, { todoPages }));
+  showPage(id, page - 1);
+  editor.finishTodo();
+}
+
 // Share the local draft's position between painting, hover, and hit testing.
 export function todoView(ed: Editor, it: Item) {
   const i = ed.editingCell;
   if (!it.todo || ed.editingId !== it.id || i === null || ed.todoPart === 'pageMore') return it;
   const todo = todoRows(it).slice();
+  // The empty page already has a first line. Keep the plus on that same field until typing starts.
+  if (!todo.length && !ed.todoText) return it;
   if (ed.editingTodoHeading && todo[i])
-    todo[i] = { ...todo[i], heading: ed.todoText ?? todo[i].heading ?? '' };
+    setHeading(todo, i, ed.todoText ?? todo[i].heading ?? '');
   else if (ed.todoDraft || i >= todo.length)
     todo.splice(i, 0, { id: '', text: ed.todoText ?? '', done: false, depth: ed.todoDraft?.depth ?? 0 });
   else if (ed.todoText !== undefined) todo[i] = { ...todo[i], text: ed.todoText };
@@ -213,7 +244,10 @@ export function todoBase(it: Item) {
 
 export function todoPatch(it: Item, todo: Rows): Partial<Item> {
   const page = it.todoPages?.length ? pageShown(it) : 0;
-  const patch: Partial<Item> = page ? { todoPages: it.todoPages!.map((rows, n) => n === page - 1 ? todo : rows) } : { todo };
+  return fitTodoPages(it, page ? { todoPages: it.todoPages!.map((rows, n) => n === page - 1 ? todo : rows) } : { todo });
+}
+
+function fitTodoPages(it: Item, patch: Pick<Item, 'todo' | 'todoPages'>): Partial<Item> {
   const todoH = todoBase(it);
   const h = Math.max(todoH, todoHeight({ ...it, ...patch }));
   return h === it.h ? patch : { ...patch, todoH, h, ...resizedAt(it, it.w, h) };
@@ -224,6 +258,8 @@ export type TodoDrag = {
   type: 'todoDrag'; id: string; start: Point; row?: string; part: TodoHit['part'];
   reorder: boolean; resume: boolean; dy?: number; dx?: number; outside?: boolean;
   shifts?: Map<string, Shift>; until?: number; preview?: Preview;
+  opened?: Set<string>; peek?: { id: string; timer: ReturnType<typeof setTimeout> };
+  zoom?: number;
 };
 
 function partAt(it: Item, world: Point): TodoHit | undefined {
@@ -231,47 +267,56 @@ function partAt(it: Item, world: Point): TodoHit | undefined {
   const rows = todoRows(it), { lines, plusTop, lastEmpty } = todoLayout(rows, it.w);
   if (x < 0 || x > it.w) return;
   const addHit = (i: number): TodoHit => ({
-    i, part: x >= it.w - MENU && canAddTodoPage(rows) ? 'pageMore' : 'add',
+    i, part: x >= it.w - MENU && hasTodoPageMenu(it, rows) ? 'pageMore' : 'add',
   });
   if (!lastEmpty && Math.abs(y - plusTop - 16) <= 16) return addHit(rows.length);
   for (const {i, top, heading, count, parent, height, labels} of lines) {
     const indent = TODO_LEFT + todoIndent(it.w, rows[i]?.depth);
-    if (heading && y >= heading.top && y < heading.top + heading.height && x >= indent + HEADING_X - 7) {
-      if (x >= it.w - MENU) return rows[i].heading && y < heading.top + 35.2 ? { i, part: 'headingMore' } : undefined;
+    if (heading && y >= heading.top && y < heading.top + heading.height) {
+      if (x >= it.w - MENU && rows[i].heading && y < heading.top + 35.2) return { i, part: 'headingMore' };
       const n = Math.max(0, Math.min(heading.labels.length - 1, Math.floor((y - heading.top - 6) / HEADING_LINE)));
-      return { i, part: 'heading', onContent: x <= indent + HEADING_X + 4 + widthOf(heading.labels[n], 18, 400) };
+      const left = indent + HEADING_X;
+      return { i, part: 'heading', onContent: x >= left - 7 && x <= left + widthOf(heading.labels[n], 18, 400) + 4 };
     }
     // Keep the connector clickable through 3px below the bend, just above the first child’s ring.
     if (!count && rows[i + 1] && (rows[i + 1].depth ?? 0) > (rows[i].depth ?? 0)
       && y >= top + 32 && y < top + height - 32 + BRANCH_Y + 3 && x >= indent + BRANCH_X - 7
       && x < indent + (y < top + height ? 43 : COUNT_X)) return { i, part: 'fold' };
-    // The connector and the count form a single target below the row.
+    // The whole strip opens the branch, but only the count drags its children.
     if (count && y >= top + 32 && y < top + height + 28 && x >= indent + BRANCH_X - 7
-      && x < (y < top + height ? indent + 43 : it.w - 12)) return { i, part: 'expand' };
+      && x < (y < top + height ? indent + 43 : it.w - 12)) {
+      const labelX = x - indent - COUNT_X;
+      const onLabel = labelX >= -5 && labelX <= widthOf(todoCount(count), 12, 400) + 5;
+      return { i, part: 'expand', onContent: onLabel || undefined };
+    }
     if (y < top || y > top + height) continue;
     if (emptyGroup(rows[i])) return addHit(i);
     if (parent !== undefined && y < top + 32) {
       const chevron = chevronAt(it.w, rows, parent, top);
       if (!chevron.compact && x >= chevron.x - 12 && x < chevron.x + 11) return { i: parent, part: 'fold' };
     }
-    if (x < 43 + indent && (y >= top + 32 || x < indent + checkLeft(rows[i]?.done))) return;
-    if (x >= it.w - MENU) return rows[i]?.text && y < top + 35.2 ? { i, part: 'more' } : undefined;
-    if (x < 43 + indent) return { i, part: 'check', onContent: true };
+    if (x < 43 + indent) {
+      if (y < top + 32 && x >= indent + checkLeft(rows[i]?.done)) return { i, part: 'check', onContent: true };
+      return rows[i]?.text ? { i, part: 'text', onContent: false } : undefined;
+    }
+    if (x >= it.w - MENU && rows[i]?.text && y < top + 35.2) return { i, part: 'more' };
     const n = Math.max(0, Math.min(labels.length - 1, Math.floor((y - top - 7) / LINE)));
-    const onContent = !!rows[i]?.text && x <= indent + 50 + widthOf(labels[n], 14, 400) + 4;
+    const onContent = !rows[i]?.text || x <= indent + 50 + widthOf(labels[n], 14, 400) + 4;
     return { i, part: 'text', onContent };
   }
 }
 
 export function todoHot(it: Item, w: Point) {
   const hit = partAt(it, w);
+  // Keep the dots reachable across the gap without highlighting the label.
+  if (hit?.onContent === false) return `todo:${hit.part}Gap:${it.id}:${hit.i}`;
   return hit ? `todo:${hit.part}:${it.id}:${hit.i}` : null;
 }
 
 export function pressTodo(ed: Editor, it: Item, w: Point, before?: Item, resume = false) {
   const view = before?.id === it.id ? before : it;
   const hit = partAt(view, w);
-  if (!hit) return false;
+  if (!hit || hit.onContent === false) return false;
   // A press commits the previous field first. Its empty draft might just have vanished.
   const beforeRows = todoRows(view), id = beforeRows[hit.i]?.id;
   const adding = hit.part === 'add' || hit.part === 'pageMore';
@@ -291,7 +336,10 @@ function shiftAt(shift: Shift | undefined, now: number) {
 // A section starts at a heading, or where the first standalone task follows a heading.
 type Group = { start: number; end: number; heading?: string };
 type Destination = { to: number; inside?: number };
-type Drop = Destination & { from: number; end: number; top: number; height: number; section: boolean; outside: boolean };
+type Drop = Destination & {
+  from: number; end: number; top: number; height: number; section: boolean; outside: boolean;
+  depth: number; target?: number; owner?: number;
+};
 
 function groupsOf(rows: Rows) {
   const groups: Group[] = [];
@@ -335,20 +383,69 @@ function destination(rows: Rows, layout: Layout, width: number, x: number, y: nu
   return { to: rows.length };
 }
 
-export function todoDrop(it: Item, drag: TodoDrag, layout = todoLayout(todoRows(it), it.w)): Drop | undefined {
-  const rows = todoRows(it), from = rows.findIndex(r => r.id === drag.row);
+// Expanding a branch while hovering is local until a drop actually needs it open.
+function dragRows(it: Item, drag: TodoDrag) {
+  const rows = todoRows(it);
+  return drag.opened?.size ? rows.map(r => r.collapsed && drag.opened!.has(r.id) ? { ...r, collapsed: false } : r) : rows;
+}
+
+function sectionAt(rows: Rows, i: number) {
+  for (; i >= 0; i--) if (startsGroup(rows[i])) return rows[i].heading ? i : undefined;
+}
+
+export function todoDrop(it: Item, drag: TodoDrag, rows = dragRows(it, drag), layout = todoLayout(rows, it.w)): Drop | undefined {
+  const grabbed = rows.findIndex(r => r.id === drag.row);
   const visible = new Map(layout.lines.map(line => [line.i, line]));
-  const line = visible.get(from);
+  const line = visible.get(grabbed);
   if (!line || drag.dy === undefined) return;
   const section = drag.part === 'heading';
-  const end = section ? groupEnd(rows, from) : afterBranch(rows, from), depth = rows[from].depth ?? 0;
+  const owner = drag.part === 'expand' ? grabbed : undefined;
+  if (owner !== undefined && !line.count) return;
+  const from = owner === undefined ? grabbed : grabbed + 1;
+  const end = section ? groupEnd(rows, from) : afterBranch(rows, grabbed), depth = rows[from].depth ?? 0;
   const start = toLocal(it, drag.start);
   const y = start.y - it.y + drag.dy, x = start.x - it.x + (drag.dx ?? 0);
   const top = section ? line.blockTop : line.top;
   const height = (visible.get(end)?.blockTop ?? layout.plusTop) - top;
-  const base = { from, end, top, height, section, outside: !!drag.outside };
-  if (!depth && rows.some(startsGroup)) return { ...base, ...destination(rows, layout, it.w, x, y, section) };
-  // Nested tasks move between siblings, always carrying the entire branch.
+  const base = { from, end, top, height, section, depth, owner, outside: !!drag.outside };
+  if (drag.outside) return { ...base, to: from };
+  if (section) return { ...base, ...destination(rows, layout, it.w, x, y, true) };
+
+  // Keep the edges for insertion. The middle of another task accepts a last child.
+  const target = layout.lines.find(l => l.i !== owner && (l.i < from || l.i >= end) && rows[l.i].text &&
+    y >= l.top + 8 && y <= l.top + l.height - 8 &&
+    x >= TODO_LEFT + todoIndent(it.w, rows[l.i].depth) + 14 && x <= it.w - 12);
+  if (target) {
+    const i = target.i;
+    return { ...base, target: i, to: afterBranch(rows, i), inside: sectionAt(rows, i), depth: (rows[i].depth ?? 0) + 1 };
+  }
+
+  // A half-step starts changing levels. Measure from the grab point, not the title's left edge.
+  const dx = (drag.dx ?? 0) * (drag.zoom ?? 1);
+  const levels = Math.sign(dx) * Math.floor((Math.abs(dx) + 12) / 24);
+  if (owner !== undefined && !levels && y >= line.top && y < bottomOf(line) + 8)
+    return { ...base, to: from, inside: sectionAt(rows, from) };
+  if (!depth || levels || owner !== undefined) {
+    const root = destination(rows, layout, it.w, x, y, false);
+    // Between rows the bundle lands alongside its former parent by default.
+    const wanted = Math.max(0, depth + (levels || (owner !== undefined ? -1 : 0)));
+    if (wanted) {
+      // Use the closest preceding branch, skipping the entire moving subtree.
+      let prev: number | undefined;
+      for (const l of layout.lines) {
+        if (y < l.top + l.height / 2) break;
+        if (l.i < from || l.i >= end) prev = l.i;
+      }
+      if (prev !== undefined && !emptyGroup(rows[prev]) && sectionAt(rows, prev) === root.inside) {
+        while (prev > 0 && (rows[prev].depth ?? 0) > wanted) prev--;
+        const level = rows[prev].depth ?? 0;
+        const to = level >= wanted || rows[prev].collapsed ? afterBranch(rows, prev) : prev + 1;
+        return { ...base, to, inside: root.inside, depth: Math.min(level + 1, wanted) };
+      }
+    }
+    return { ...base, ...root, depth: 0 };
+  }
+  // Vertical movement alone preserves the original parent between sibling rows.
   let to = from;
   if (drag.dy > 0) {
     for (let i = end; i < rows.length && (rows[i].depth ?? 0) === depth; i = to) {
@@ -364,14 +461,38 @@ export function todoDrop(it: Item, drag: TodoDrag, layout = todoLayout(todoRows(
       to = i;
     }
   }
-  return { ...base, to };
+  return { ...base, to, inside: sectionAt(rows, from) };
 }
 
 export function moveTodo(rows: Rows, drop: Drop, placeholder = uid): Rows {
-  const { from, end, to, inside, section, outside } = drop;
-  const branch = rows.slice(from, end);
-  if (rows[from].depth || !rows.some(startsGroup)) {
-    if (!outside && (to === from || to === end)) return rows;
+  const { from, end, to, inside, section, outside, depth } = drop;
+  const delta = depth - (rows[from].depth ?? 0);
+  if (!outside && !delta && (to === from || to === end) && (section || inside === sectionAt(rows, from))) return rows;
+  if (drop.owner !== undefined) {
+    rows = rows.slice();
+    rows[drop.owner] = { ...rows[drop.owner], collapsed: false };
+  }
+  const branch = rows.slice(from, end).map(row => {
+    if (!delta) return row;
+    const next: Rows[number] = { ...bareTask(row), depth: (row.depth ?? 0) + delta };
+    if (!next.depth) delete next.depth;
+    return next;
+  });
+  // A moved count stays folded under its new parent. Open ancestors so the drop is visible.
+  if (!outside && depth) {
+    let level = depth;
+    for (let i = to - 1; i >= 0 && level; i--) {
+      if (i >= from && i < end) continue;
+      if ((rows[i].depth ?? 0) >= level) continue;
+      const collapsed = drop.owner !== undefined && level === depth;
+      level = rows[i].depth ?? 0;
+      if (!!rows[i].collapsed !== collapsed) {
+        rows = rows.slice();
+        rows[i] = { ...rows[i], collapsed };
+      }
+    }
+  }
+  if (!rows.some(startsGroup)) {
     const todo = rows.slice();
     todo.splice(from, branch.length);
     if (!outside) todo.splice(to > from ? to - branch.length : to, 0, ...branch);
@@ -380,7 +501,6 @@ export function moveTodo(rows: Rows, drop: Drop, placeholder = uid): Rows {
 
   const groups = groupsOf(rows);
   const source = groups.find(group => group.start <= from && from < group.end)!;
-  if (!outside && (to === from || to === end) && (section || inside === (source.heading ? source.start : undefined))) return rows;
   const result: Rows = [];
   let grouped = false;
   // Only the first row carries the section title. An empty category keeps its own plus.
@@ -420,21 +540,52 @@ export function moveTodo(rows: Rows, drop: Drop, placeholder = uid): Rows {
 
 type Preview = { drop: Drop; rows: Rows; layout: Layout; index: number; marker: number; bounds?: { top: number; bottom: number } };
 
+export function stopTodoPeek(g: TodoDrag) {
+  clearTimeout(g.peek?.timer);
+  g.peek = undefined;
+}
+
+function hoverBranch(ed: Editor, g: TodoDrag, id?: string) {
+  if (g.peek?.id === id) return;
+  stopTodoPeek(g);
+  if (!id) return;
+  g.peek = { id, timer: setTimeout(() => {
+    const it = ed.board.get(g.id);
+    if (ed.gesture !== g || !it?.todo || g.peek?.id !== id) return;
+    (g.opened ??= new Set()).add(id);
+    trackTodo(it, g, undefined, ed);
+    ed.requestRender();
+  }, 600) };
+}
+
 // Project the actual result locally. Only release writes to the shared board.
-export function trackTodo(it: Item, g: TodoDrag, world: Point) {
-  const p = toLocal(it, world), start = toLocal(it, g.start);
-  g.dx = p.x - start.x;
-  g.dy = p.y - start.y;
-  g.outside = p.x < it.x || p.x > it.x + it.w || p.y < it.y || p.y > it.y + it.h;
-  const current = todoRows(it), original = todoLayout(current, it.w), drop = todoDrop(it, g, original);
+export function trackTodo(it: Item, g: TodoDrag, world?: Point, ed?: Editor) {
+  const current = dragRows(it, g), original = todoLayout(current, it.w);
+  if (ed) g.zoom = ed.cam.z;
+  if (world) {
+    const p = toLocal(it, world), start = toLocal(it, g.start);
+    g.dx = p.x - start.x;
+    g.dy = p.y - start.y;
+    g.outside = p.x < it.x || p.x > it.x + it.w || p.y < it.y || p.y > it.y + Math.max(it.h, original.height);
+  }
+  const drop = todoDrop(it, g, current, original);
+  const target = drop?.target === undefined ? undefined : current[drop.target];
+  if (ed) hoverBranch(ed, g, target?.collapsed && original.lines.some(l => l.i === drop?.target && l.count) ? target.id : undefined);
   if (!drop) { g.preview = undefined; return; }
+  // Keep targets still. The count travels as one label without opening a gap for every child.
+  if (drop.target !== undefined || drop.owner !== undefined) {
+    const marker = (original.lines.find(l => l.i === drop.to)?.blockTop ?? original.plusTop) - 4;
+    g.preview = { drop, rows: current, layout: original, index: drop.from, marker };
+    g.shifts?.clear();
+    return;
+  }
   const rows = moveTodo(current, drop, () => '');
   const layout = todoLayout(rows, it.w);
   const index = rows.findIndex(row => row.id === g.row);
   const slot = layout.lines.find(line => line.i === index);
   const marker = slot ? (drop.section ? slot.blockTop : slot.top) - 4 : 0;
   g.preview = { drop, rows, layout, index, marker };
-  if (drop.inside !== undefined && index >= 0) {
+  if (drop.inside !== undefined && index >= 0 && !drop.depth) {
     const group = groupsOf(rows).find(s => s.start <= index && index < s.end)!;
     const lines = layout.lines.filter(l => l.i >= group.start && l.i < group.end);
     g.preview.bounds = { top: lines[0].heading!.top, bottom: bottomOf(lines[lines.length - 1]) };
@@ -471,22 +622,22 @@ export function releaseTodo(ed: Editor, it: Item, g: TodoDrag) {
 }
 
 // Palette colours use the light frame tint. White follows the board surface.
-function todoFill(color: Item['color'], dim: number) {
+function todoFill(color: Item['color'], dark: boolean) {
   if (!color || color === 'none' || color.toLowerCase() === '#ffffff') return null;
-  if (color.startsWith('#')) return shade(color, dim);
-  return FILLS[color] ? frameFillColor(color, dim) : null;
+  if (color.startsWith('#')) return shade(color, boardTones(dark).backgrounds);
+  return FILLS[color] ? frameFillColor(color, dark) : null;
 }
 
-export function todoDark(it: Item, darkBoard: boolean, fill = todoFill(it.color, darkBoard ? .75 : 1)) {
-  return !fill || (it.fo ?? 1) < .5 ? darkBoard : luminance(fill) < .2;
+export function todoDark(it: Item, darkBoard: boolean, fill = todoFill(it.color, darkBoard)) {
+  return !fill || (it.fo ?? 1) < .5 ? darkBoard : luminance(fill) < textContrast.todo;
 }
 
-export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, px: number, editing: number | null, hot: string | null, stripe: string | null, drag?: TodoDrag, editingHeading = false, tickLight?: (key: string) => number) {
+export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, px: number, editing: number | null, hot: string | null, stripe: string | null, drag?: TodoDrag, editingHeading = false, todoLight?: (key: string) => number) {
   const original = todoRows(it), originalLayout = todoLayout(original, it.w);
   const preview = drag?.preview, drop = preview?.drop;
   const rows = preview?.rows ?? original, layout = preview?.layout ?? originalLayout;
-  const fill = todoFill(it.color, theme.dim);
-  const dark = todoDark(it, theme.dim < 1, fill), h = Math.max(it.h, layout.height);
+  const fill = todoFill(it.color, theme.dark);
+  const dark = todoDark(it, theme.dark, fill), h = Math.max(it.h, layout.height);
   ctx.save();
   ctx.translate(it.x, it.y);
   ctx.beginPath();
@@ -523,9 +674,10 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
     ctx.restore();
   };
   const ink = dark ? '#fff' : '#000';
+  let targetFrame: Path2D | undefined;
   const plus = (top: number, i: number) => {
-    const over = hot === `todo:add:${it.id}:${i}` || hot === `todo:pageMore:${it.id}:${i}`;
-    icon(add, TODO_LEFT + 19, top + 4, !rows.length || editing !== null ? .12 : over ? .65 : .35);
+    const lit = todoLight?.(`todo:add:${it.id}:${i}`) ?? 0;
+    icon(add, TODO_LEFT + 19, top + 4, !rows.length ? .12 : .35 + .30 * lit);
   };
   const paint = ({i, top: y, heading, parent, count, labels, height}: Layout['lines'][number], ghost = false) => {
     const row = (ghost ? original : rows)[i], indent = TODO_LEFT + todoIndent(it.w, row?.depth);
@@ -533,26 +685,33 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
     if (heading && (ghost ? drop?.section : !(moving && drop?.section))) {
       ctx.save();
       const x = indent + HEADING_X;
-      if (!(editingHeading && i === editing)) {
-        ctx.font = font(18, 400, 'inter');
-        ctx.fillStyle = dark ? '#e7eaf0' : '#333';
-        heading.labels.forEach((label, n) => ctx.fillText(label, x, heading.top + 24 + n * HEADING_LINE));
-      }
+      ctx.font = font(18, 400, 'inter');
+      ctx.fillStyle = dark ? '#e7eaf0' : '#333';
+      heading.labels.forEach((label, n) => ctx.fillText(label, x, heading.top + 24 + n * HEADING_LINE));
       ctx.fillStyle = ink;
       ctx.globalAlpha *= .06;
       ctx.fillRect(x, y - AFTER_DIVIDER, it.w - x - 25, 1);
       ctx.restore();
     }
     if (moving) return;
-    if (emptyGroup(row) && (i !== editing || editingHeading)) { plus(y, i); return; }
-    if (parent !== undefined) {
+    if (!ghost && i === drop?.target) {
       ctx.save();
-      ctx.globalAlpha *= hot === `todo:fold:${it.id}:${parent}` ? .9 : .3;
+      targetFrame = new Path2D();
+      targetFrame.roundRect(indent + 14, y - 2, it.w - indent - 26, height + 4, 7);
+      ctx.fillStyle = theme.pick;
+      ctx.globalAlpha *= .07;
+      ctx.fill(targetFrame);
+      ctx.restore();
+    }
+    if (emptyGroup(row) && (i !== editing || editingHeading)) { plus(y, i); return; }
+    if (parent !== undefined && !(ghost && i === drop?.from)) {
+      ctx.save();
+      ctx.globalAlpha *= hot === `todo:fold:${it.id}:${parent}` ? .8 : .2;
       const chevron = chevronAt(it.w, ghost ? original : rows, parent, y);
       drawIcon(ctx, 'chevron-down-m', chevron.x - 10, chevron.y - 10, 20, ink);
       ctx.restore();
     }
-    if (count) {
+    if (count && i !== drop?.owner) {
       ctx.save();
       ctx.translate(indent, y);
       const radius = row.done ? 9 : 10;
@@ -572,7 +731,7 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
       ctx.fillText(todoCount(count), COUNT_X, 46 + height - 32);
       ctx.restore();
     }
-    const lit = row?.text && !row.done && tickLight?.(`todo:check:${it.id}:${i}`);
+    const lit = row?.text && !row.done && todoLight?.(`todo:check:${it.id}:${i}`);
     if (lit) {
       ctx.save();
       ctx.translate(indent + 17.5, y + 2.05);
@@ -583,12 +742,12 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
       ctx.fill(tick);
       ctx.restore();
     }
-    if (i === editing && !editingHeading) return;
     ctx.save();
     ctx.translate(indent, 0);
     if (row?.done) drawIcon(ctx, 'circle-check-solid', 17.5, y + 2.05, 27, theme.pick);
     else icon(activeCircle, 21, y + 5.55, RING_ALPHA);
     ctx.fillStyle = row?.done ? (dark ? '#ffffff99' : '#0008') : row ? (dark ? '#e7eaf0' : '#333') : dark ? '#ffffff55' : '#0003';
+    // todoView includes live typing. Keep the same glyphs at fractional zoom even on focus.
     labels.forEach((label, n) => ctx.fillText(label, 50, y + 21 + n * LINE));
     if (row?.done) {
       ctx.fillStyle = dark ? '#ffffff' : '#000000';
@@ -619,34 +778,77 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
   if (!layout.lastEmpty) plus(layout.plusTop, rows.length);
   ctx.restore();
   if (drop && drag && preview) {
-    const left = TODO_LEFT + todoIndent(it.w, original[drop.from].depth) + 14;
-    // Keep a section's title and the insertion marker clear while crossing its edge.
-    const atBoundary = preview.bounds || rows[preview.index]?.breakBefore || rows[preview.index + drop.end - drop.from]?.heading;
-    const dy = atBoundary && !drop.section && !original[drop.from].depth
-      ? preview.marker + 4 - drop.top
-      : Math.max(TODO_TOP - drop.top, Math.min(drag.dy!, Math.max(originalLayout.plusTop, layout.plusTop) - drop.top - drop.height));
+    // The drag image stays anchored to the original press even if a branch above it opens.
+    const source = originalLayout.lines.find(line => line.i === (drop.owner ?? drop.from));
+    if (!source) { ctx.restore(); return; }
+    const left = TODO_LEFT + todoIndent(it.w, original[source.i]?.depth) + 14;
+    const top = drop.section ? source.blockTop : source.top;
     ctx.save();
     ctx.font = font(14, 400, 'inter');
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.globalAlpha *= .5;
+    // Move only the preview below the pointer. Hit testing and the insertion line use the actual pointer.
+    const grabY = toLocal(it, drag.start).y - it.y;
+    const previewTop = drop.owner !== undefined ? source.top + source.height : top + 2;
+    const offsetY = drop.section ? 0 : grabY - previewTop + 16;
+    ctx.translate(!drop.section || drag.outside ? drag.dx ?? 0 : 0, drag.dy! + offsetY);
     if (drag.outside) {
-      ctx.translate(drag.dx ?? 0, drag.dy!);
-      const cx = it.w / 2, cy = drop.top + drop.height / 2;
+      const cx = it.w / 2, cy = top + drop.height / 2;
       ctx.translate(cx, cy);
       ctx.rotate(-.065);
       ctx.translate(-cx, -cy);
-    } else ctx.translate(0, dy);
-    ctx.beginPath();
-    ctx.roundRect(left, drop.top - 3, it.w - left - 12, drop.height - 2, 7);
-    ctx.fillStyle = surface;
-    ctx.fill();
-    for (const line of originalLayout.lines) if (line.i >= drop.from && line.i < drop.end) paint(line, true);
-    ctx.restore();
-    if (!drag.outside && (rows !== original || drop.to === 0)) {
-      ctx.fillStyle = theme.pick;
-      ctx.fillRect(left, preview.marker - 1, it.w - left - 12, 2);
     }
+    const backing = (x: number, y: number, w: number, h: number) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 6);
+      ctx.fillStyle = surface;
+      if (targetFrame) {
+        ctx.shadowColor = '#0002';
+        ctx.shadowBlur = px * 5;
+        ctx.shadowOffsetY = px;
+      } else ctx.globalAlpha *= .6;
+      ctx.fill();
+      ctx.restore();
+    };
+    if (drop.owner !== undefined) {
+      const label = todoCount(drop.end - drop.from);
+      const x = left - 14 + COUNT_X, y = source.top + source.height + 14;
+      ctx.font = font(12, 400, 'inter');
+      backing(x - 5, y - 14, ctx.measureText(label).width + 10, 20);
+      ctx.fillStyle = ink;
+      ctx.globalAlpha *= .7;
+      ctx.fillText(label, x, y);
+    } else {
+      const branch = originalLayout.lines.filter(l => l.i >= drop.from && l.i < drop.end);
+      let right = it.w - 12;
+      if (!drop.section) {
+        right = left;
+        for (const line of branch) {
+          const x = TODO_LEFT + todoIndent(it.w, original[line.i].depth) + 50;
+          for (const label of line.labels) right = Math.max(right, x + ctx.measureText(label).width + 8);
+          if (line.count) right = Math.max(right, x + widthOf(todoCount(line.count), 12, 400) + 8);
+        }
+      }
+      backing(left, top + 2, right - left, drop.height - 12);
+      ctx.globalAlpha *= targetFrame ? .75 : .5;
+      for (const line of branch) paint(line, true);
+    }
+    ctx.restore();
+  }
+  if (targetFrame) {
+    ctx.save();
+    ctx.strokeStyle = theme.pick;
+    ctx.globalAlpha *= .56;
+    ctx.lineWidth = 1;
+    ctx.stroke(targetFrame);
+    ctx.restore();
+  }
+  const movingChildren = drop?.owner !== undefined && (drop.to !== drop.from || drop.depth !== original[drop.from]?.depth);
+  if (drop && preview && !drop.outside && (drop.target !== undefined || movingChildren || rows !== original || drop.to === 0)) {
+    const left = TODO_LEFT + todoIndent(it.w, drop.depth) + 14;
+    ctx.fillStyle = theme.pick;
+    ctx.fillRect(left, preview.marker - 1, it.w - left - 12, 2);
   }
   ctx.restore();
 }

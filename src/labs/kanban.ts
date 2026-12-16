@@ -1,3 +1,4 @@
+import { interfaceText } from '../i18n/english';
 import type { Board } from '../model/board';
 import { LIGHT_COLORS, LIGHT_SWATCHES, KB, kanbanCol, kanbanLane, type Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
@@ -17,10 +18,14 @@ import { tlNewCardBox } from '../canvas/timeline';
  * frame as big as a task, a click on it a new task there, typed in; gone with the first card.
  */
 
-export interface Stage { n: string; c: string }
+export type Stage = NonNullable<Item['kb']>[number];
 
 /** Its stages when it's put on the board. */
 export const FIRST_STAGES: Stage[] = [{ n: 'Постановка', c: 'blue' }, { n: 'В работе', c: 'green' }, { n: 'Ревью', c: 'yellow' }, { n: 'Финал', c: 'purple' }];
+
+// Keep the shared names stable. Older boards store the built-in labels in Russian.
+const defaultNames = new Set([...FIRST_STAGES.map(s => s.n), 'Новая стадия']);
+export const stageName = (stage: Stage) => !stage.customName && defaultNames.has(stage.n) ? interfaceText(stage.n) : stage.n;
 
 /** In board units (KB in model/types.ts besides): between cards, how tall a column is at least. Its
  *  stages' pills: corners as a mind map node's. */
@@ -64,7 +69,7 @@ function stageCounts(f: Item, get: (id: string) => Item | undefined) {
 export function stageHeader(f: Item, i: number, count: number, col = columns(f)[i]) {
   const digits = pillW(String(count)) - 2 * PILL_PAD;
   const room = col.w - COUNT_GAP - digits - PLUS_GAP - PLUS_HIT;
-  const name = pillName(f.kb![i].n, room), pw = pillW(name), py = f.y + PILL_Y;
+  const name = pillName(stageName(f.kb![i]), room), pw = pillW(name), py = f.y + PILL_Y;
   const countX = col.x + pw + COUNT_GAP;
   return { name, pw, py, countX, plus: { x: countX + digits + PLUS_GAP, y: py } };
 }
@@ -198,6 +203,7 @@ export function drawNewCard(ctx: CanvasRenderingContext2D, b: { x: number; y: nu
   ctx.font = font(NEW_FS, 500);
   ctx.textBaseline = 'middle';
   // (Too narrow for its words, a narrow timeline's: its «+» alone.)
+  label = interfaceText(label);
   const tw = ctx.measureText(label).width, words = 12 + 8 + tw + 16 <= b.w, x0 = b.x + (b.w - (words ? 12 + 8 + tw : 12)) / 2, cy = b.y + b.h / 2;
   ctx.strokeStyle = ctx.fillStyle = look.muted;
   ctx.lineWidth = 1.5;
@@ -274,6 +280,7 @@ export function addStage(board: Board, f: Item): void {
 
 /** A stage's name or colour changed. */
 export function setStage(board: Board, f: Item, i: number, patch: Partial<Stage>): void {
+  if (patch.n !== undefined && patch.n !== f.kb?.[i]?.n) patch = { ...patch, customName: defaultNames.has(patch.n) };
   board.update(f.id, { kb: (f.kb ?? []).map((s, k) => (k === i ? { ...s, ...patch } : s)) });
 }
 
@@ -310,7 +317,7 @@ export function deleteStage(board: Board, f: Item, i: number): void {
 export const stageAt = (f: Item, i: number) => ({ x: columns(f)[i]?.x ?? f.x, y: f.y + PILL_Y + PILL_H / 2 });
 
 /** (`fill`: its own, as a frame's, none if null; `alpha`, how opaque.) */
-interface Look { dim?: number; surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
+interface Look { dark?: boolean; surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
 
 /** Draws it: the card, each stage's pill (its colour, its name) and how many are in it, a column under
  *  each (the cells), and the «+». */
@@ -359,7 +366,7 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     const { name, pw, py, countX, plus } = stageHeader(f, i, counts[i], c);
     ctx.beginPath();
     ctx.roundRect(c.x, py - PILL_H / 2, pw, PILL_H, PILL_H / 2);
-    const dark = (look.dim ?? 1) < 1;
+    const dark = look.dark;
     ctx.fillStyle = dark ? taskPaint(s.c, 'todo', true).tint : STAGE_TINTS[s.c] ?? STAGE_TINTS.gray;
     ctx.fill();
     // (Under the pointer, a shade darker: it's taken by it.)

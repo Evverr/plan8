@@ -3,7 +3,7 @@ import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { boxOf } from '../canvas/geometry';
 import { font } from '../canvas/text';
-import { drawEmoji } from '../emoji/emoji';
+import { drawEmoji, emojiUrl } from '../emoji/emoji';
 import { drawIcon } from '../icons/icons';
 import { labOn, myId } from './labs';
 import { readJSON } from '../storage';
@@ -14,7 +14,7 @@ import { zoomFade, zoomFading, zoomSize } from './zoomFade';
  * reactions under items, and the laser pointer's trails (yours and other people's).
  */
 
-/** The reactions on offer, as emoji of the board's own set: like, heart, fire, clapping, star, question. */
+/** The wishlist uses these six reactions. On the board they keep their original order. */
 export const REACTIONS = ['emoji-27', 'emoji-24', 'emoji-23', 'emoji-25', 'emoji-63', 'emoji-41'];
 
 const dark = () => document.documentElement.dataset.theme === 'dark';
@@ -75,7 +75,8 @@ function drawReactions(ctx: CanvasRenderingContext2D, ed: Editor, it: Item, k: n
   ctx.font = font(12, 500);
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  for (const emoji of REACTIONS) {
+  const extra = Object.keys(it.rx ?? {}).filter(id => !REACTIONS.includes(id) && emojiUrl(id));
+  for (const emoji of [...REACTIONS, ...extra]) {
     const who = it.rx?.[emoji];
     if (!who?.length) continue;
     const text = String(who.length), w = 8 + 16 + 5 + Math.ceil(ctx.measureText(text).width) + 9;

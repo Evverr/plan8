@@ -58,14 +58,20 @@ export function wheelMove(e: WheelEvent, cam: Camera, zoomByKey = false): { pan:
   // trackpad deltas at 3 legacy units per pixel, including fast vertical swipes.
   const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
   const precise = legacy !== undefined && Math.abs(legacy + 3 * e.deltaY) < 1;
+  // WebKit uses that ratio for all vertical scrolling, even accelerated mouse wheels.
+  // Only full 40px ticks get the fixed notch step. Other deltas can be fractional.
+  const webkitVertical = 'webkitDirectionInvertedFromDevice' in e && e.deltaX === 0 && e.deltaY !== 0;
+  const wheelTick = e.deltaX === 0 && e.deltaY !== 0 && e.deltaY % 40 === 0 && legacy === -3 * e.deltaY;
   const trackpad = e.deltaMode === 0 && (precise || e.deltaX !== 0);
   if (trackpad) {
     if (e.ctrlKey) return { zoom: Math.exp(-e.deltaY * 0.004) };
-    return { pan: [e.deltaX, e.deltaY] };
+    const cmdZoom = zoomByKey && e.metaKey && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX);
+    if (!webkitVertical && !wheelTick && !cmdZoom) return { pan: [e.deltaX, e.deltaY] };
   }
   // Mouse wheels can send small or accelerated deltas that aren't multiples of 120.
   // Keep the original fixed notch step and proportional smooth scrolling.
-  const notch = e.deltaMode !== 0 || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
+  const notch = e.deltaMode !== 0 || wheelTick
+    || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
   if (e.shiftKey) return { pan: [e.deltaX || e.deltaY, 0] };
   if (e.ctrlKey && (!zoomByKey || !notch)) return { zoom: Math.exp(-e.deltaY * 0.004) };
   if (zoomByKey ? !e.metaKey && !e.ctrlKey : e.metaKey) return { pan: [e.deltaX, e.deltaY] };

@@ -8,8 +8,8 @@ import { Glyph } from '../ui/glyphs';
 import { PanelIcon } from '../ui/PanelIcon';
 import { layerRoot } from './sideViewport';
 import { darkThemeOn } from './theme';
-import { addTodoPage, canAddTodoPage, todoRows, afterBranch, todoDark, editTodo, editTodoHeading, todoIndex, todoIndent, todoPatch, RING_ALPHA, TODO_LEFT, todoLayout, todoView } from './todo';
-import circle from './todo/circle.svg';
+import { pageShown } from './docPage';
+import { addTodoPage, canAddTodoPage, deleteTodoPage, hasTodoPageMenu, todoRows, afterBranch, todoDark, editTodo, editTodoHeading, todoIndex, todoIndent, todoPatch, TODO_LEFT, todoLayout, todoView } from './todo';
 import more from './todo/more.svg';
 import './todo/field.css';
 
@@ -17,38 +17,77 @@ function todoBox(editor: Editor, item: Item) {
   const z = editor.cam.z;
   const r = editor.canvas?.getBoundingClientRect();
   if (!r) return null;
+  // Keep the fractional camera offset in the transform, as on the canvas.
+  const x = r.left + editor.cam.x + (item.x + item.w / 2) * z;
+  const y = r.top + editor.cam.y + (item.y + item.h / 2) * z;
   return {
-    left: r.left + editor.cam.x + (item.x + item.w / 2) * z, top: r.top + editor.cam.y + (item.y + item.h / 2) * z,
-    color: todoDark(item, darkThemeOn()) ? '#e7eaf0' : '#333',
-    width: item.w, height: item.h, transform: `translate(-50%, -50%) scale(${z}) rotate(${item.rot ?? 0}deg)`,
+    left: 0, top: 0,
+    caretColor: todoDark(item, darkThemeOn()) ? '#e7eaf0' : '#333',
+    width: item.w, height: item.h, transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${z}) rotate(${item.rot ?? 0}deg)`,
   };
 }
 
+function previewWidth(labels: string[], heading: boolean) {
+  return Math.ceil(labels.reduce((w, label) => Math.max(w, widthOf(label, heading ? 18 : 14, 400)), 0)) + 14;
+}
+
 // Leave pointer handling to the board so hover never steals focus or blocks a drag.
-export function TodoHover({ editor }: { editor: Editor }) {
-  const hit = editor.hotPlus?.match(/^todo:(add|pageMore|text|more|heading|headingMore):(.+):(\d+)$/);
-  if (!hit || editor.byFinger || editor.tool !== 'select' || editor.gesture) return null;
+function todoPreview(editor: Editor) {
+  const hit = editor.hotPlus?.match(/^todo:(add|pageMore|check|text|textGap|more|heading|headingGap|headingMore):(.+):(\d+)$/);
+  const gesture = editor.gesture;
+  if (!hit || editor.byFinger || editor.tool !== 'select' ||
+    (gesture && (gesture.type !== 'todoDrag' || gesture.dy !== undefined))) return null;
   const [, part, id, pos] = hit;
   const item = editor.board.get(id);
   if (!item?.todo) return null;
   const index = Number(pos), adding = part === 'add' || part === 'pageMore';
-  const heading = part === 'heading' || part === 'headingMore';
-  if (id === editor.editingId && index === editor.editingCell && editor.editingTodoHeading === heading) return null;
-  const rows = todoRows(todoView(editor, item)), layout = todoLayout(rows, item.w);
-  const line = layout.lines.find(line => line.i === index);
-  const box = heading ? line?.heading : line;
+  const heading = part.startsWith('heading');
+  const rows = todoRows(todoView(editor, item));
+  // On an empty page the plus is below the first field, even though both have index 0.
+  const emptyPlus = adding && !rows.length;
+  if (id === editor.editingId && index === editor.editingCell && editor.editingTodoHeading === heading &&
+      (!emptyPlus || editor.todoPart === 'pageMore')) return null;
+  const menu = adding ? hasTodoPageMenu(item, rows) : !!rows[index];
+  if (!rows.length && (part === 'check' || (adding && !menu))) return null;
+  const layout = todoLayout(rows, item.w), line = layout.lines.find(line => line.i === index);
+  const box = emptyPlus ? undefined : heading ? line?.heading : line;
   const top = box?.top ?? (adding ? layout.plusTop : undefined);
-  const maxWidth = adding || !box ? undefined
-    : Math.ceil(box.labels.reduce((w, label) => Math.max(w, widthOf(label, heading ? 18 : 14, 400)), 0)) + 14;
+  const maxWidth = adding || !box || !rows.length ? undefined : previewWidth(box.labels, heading);
   const row = rows[index], style = todoBox(editor, item);
   if (!style || top === undefined) return null;
-  return createPortal(
-    <div className="todo-field todo-hover" data-dark={todoDark(item, darkThemeOn())} style={style} aria-hidden="true">
-      <div className={heading ? "todo-row todo-heading" : "todo-row"} style={{ top, height: box?.height, left: TODO_LEFT + todoIndent(item.w, row?.depth) }}>
-        <textarea rows={1} className="form-field" readOnly tabIndex={-1} style={{ maxWidth }} value={(heading ? row?.heading : row?.text) ?? ''} placeholder={adding ? interfaceText('Сделать') : ''} />
-        {(adding ? canAddTodoPage(rows) : row) && <span className={`todo-more ${part === 'more' || part === 'headingMore' || part === 'pageMore' ? 'hot' : ''}`}><img alt="" src={more} /></span>}
+  return {
+    key: `${id}:${index}:${heading}:${adding}`, id, index, heading, style, dark: todoDark(item, darkThemeOn()),
+    rowStyle: { top, height: box?.height, left: TODO_LEFT + todoIndent(item.w, row?.depth) },
+    maxWidth, highlight: (adding && !emptyPlus) || part === 'text' || part === 'heading', value: (heading ? row?.heading : row?.text) ?? '',
+    menu, hot: part === 'more' || part === 'headingMore' || part === 'pageMore',
+  };
+}
+
+export function TodoHover({ editor }: { editor: Editor }) {
+  const current = todoPreview(editor);
+  // Keep the preview mounted until both the field and the slower dots have faded.
+  const [recent, setRecent] = useState<NonNullable<typeof current>[]>([]);
+  useLayoutEffect(() => {
+    if (current) setRecent(rows => [...rows.filter(r => r.key !== current.key), current]);
+    if (!recent.length) return;
+    const timer = setTimeout(() => setRecent(rows => rows.filter(r => r.key === current?.key)), 200);
+    return () => clearTimeout(timer);
+  }, [current?.key]);
+
+  const rows = recent.filter(r => !(editor.gesture?.type === 'drag' && editor.gesture.orig.has(r.id)) &&
+    r.key !== current?.key && !(editor.editingId === r.id &&
+    editor.editingCell === r.index && editor.editingTodoHeading === r.heading));
+  if (current) rows.push(current);
+  if (!rows.length) return null;
+  return createPortal(rows.map(r => {
+    const active = r === current;
+    return <div key={r.key} className={active ? 'todo-field todo-hover' : 'todo-field todo-fading'} data-dark={r.dark} style={r.style} aria-hidden="true">
+      <div className={r.heading ? 'todo-row todo-heading' : 'todo-row'} style={r.rowStyle}>
+        <textarea rows={1} className="form-field" readOnly tabIndex={-1} style={{ maxWidth: r.maxWidth, opacity: r.highlight ? undefined : 0 }} value={r.value} />
+        {r.menu && <span className={`todo-more ${r.hot ? 'hot' : ''}`}><img alt="" src={more} /></span>}
       </div>
-    </div>, layerRoot());
+    </div>;
+  }), layerRoot());
 }
 
 export function TodoField({ editor, item, index }: { editor: Editor; item: Item; index: number }) {
@@ -56,7 +95,7 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
   const pageMenu = editor.todoPart === 'pageMore';
   const original = useRef(draft || pageMenu ? undefined : todoRows(item)[index]).current;
   const heading = editor.editingTodoHeading;
-  const menuLabel = pageMenu ? interfaceText('Добавить страницу') : heading ? interfaceText('Действия с заголовком') : interfaceText('Действия с пунктом');
+  const menuLabel = pageMenu ? interfaceText('Действия со страницей') : heading ? interfaceText('Действия с заголовком') : interfaceText('Действия с пунктом');
   const [value, setValue] = useState((heading ? original?.heading : original?.text) ?? '');
   const [open, setOpen] = useState(pageMenu || editor.todoPart === 'more' || editor.todoPart === 'headingMore');
   const input = useRef<HTMLTextAreaElement>(null), button = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
@@ -121,8 +160,16 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
 
   const style = todoBox(editor, item);
   const visibleRows = todoRows(todoView(editor, item));
+  const canAddPage = pageMenu && canAddTodoPage(visibleRows);
+  const page = pageMenu ? pageShown(item) : 0;
   const { lines, plusTop } = todoLayout(visibleRows, item.w);
   const line = lines.find(line => line.i === index);
+  // Expand only the outline. The textarea needs its full width even on the first keystroke.
+  const [fromWidth] = useState(() => {
+    const box = heading ? line?.heading : line;
+    if (!box || !value || editor.hotPlus !== `todo:${heading ? 'heading' : 'text'}:${item.id}:${index}`) return;
+    return previewWidth(box.labels, heading);
+  });
   const tabToTask = (back: boolean) => {
     // Find the destination before saving. An empty draft or a deleted task can shift its index.
     const step = back ? -1 : 1;
@@ -137,7 +184,7 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
       return;
     }
   };
-  const box = heading ? line?.heading : line ?? (pageMenu ? { top: plusTop, height: 32 } : undefined);
+  const box = pageMenu && (!line || !visibleRows.length) ? { top: plusTop, height: 32 } : heading ? line?.heading : line;
   if (!style || !box) return null;
   const label = heading ? 'Заголовок' : 'Сделать';
   return createPortal(
@@ -162,7 +209,8 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
         } else if (e.key === 'Enter' && e.target === input.current) {
           if (pageMenu) {
             e.preventDefault();
-            addTodoPage(editor, item.id);
+            if (canAddPage) addTodoPage(editor, item.id);
+            else menu.current?.querySelector('button')?.focus();
           } else if (e.metaKey || e.ctrlKey) {
             e.preventDefault();
             // Use native text insertion to preserve the selection and undo history.
@@ -173,7 +221,9 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
           }
         }
       }}>
-      <div className={heading ? "todo-row todo-heading" : "todo-row"} style={{ top: box.top, height: box.height, left: TODO_LEFT + todoIndent(item.w, draft?.depth ?? original?.depth) }}
+      <div className={heading ? "todo-row todo-heading" : "todo-row"} data-expand={fromWidth ? true : undefined}
+        style={{ top: box.top, height: box.height, left: TODO_LEFT + todoIndent(item.w, draft?.depth ?? original?.depth),
+          ...fromWidth && { '--todo-from': fromWidth + 'px' } }}
         onDragStart={e => e.preventDefault()}
         onPointerDown={e => {
           if (e.button || e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return;
@@ -192,9 +242,8 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
         }}
         onPointerUp={() => { press.current = undefined; }}
         onPointerCancel={() => { press.current = undefined; }}>
-        {!heading && !pageMenu && (original?.done ? <Glyph id="circle-check-solid" className="todo-done" />
-          : <img className="todo-ring" alt="" src={circle} style={{ opacity: RING_ALPHA }} />)}
-        <textarea rows={1} ref={input} className="form-field" value={value} placeholder={interfaceText(label)} aria-label={interfaceText(label)}
+        <textarea rows={1} ref={input} className="form-field" value={value} data-canvas-hint={!visibleRows.length || undefined}
+          placeholder={pageMenu ? undefined : interfaceText(label)} aria-label={interfaceText(label)}
           readOnly={pageMenu} onPointerDown={() => pageMenu ? editor.startEditing(item.id, index, 'end') : setOpen(false)}
           onChange={e => { editor.todoText = e.currentTarget.value; setValue(editor.todoText); setOpen(false); editor.requestRender(); }} />
         <button ref={button} className="todo-more" aria-label={menuLabel} aria-haspopup="menu" aria-expanded={open}
@@ -204,9 +253,14 @@ export function TodoField({ editor, item, index }: { editor: Editor; item: Item;
       </div>
       {open && createPortal(
         <div ref={menu} className="board-menu todo-menu" role="menu" aria-label={menuLabel} onPointerDown={e => e.preventDefault()}>
-          {pageMenu ? <button className="menu-row" role="menuitem" onClick={() => addTodoPage(editor, item.id)}>
-            <PanelIcon name="plus" className="menu-icon" />Добавить страницу
-          </button> : <>
+          {pageMenu ? <>
+            {canAddPage && <button className="menu-row" role="menuitem" onClick={() => addTodoPage(editor, item.id)}>
+              <PanelIcon name="plus" className="menu-icon" />Добавить страницу
+            </button>}
+            {page > 0 && <button className="menu-row" role="menuitem" onClick={() => deleteTodoPage(editor, item.id, page)}>
+              <Glyph id="trashcan" className="menu-icon" />Удалить страницу
+            </button>}
+          </> : <>
             {!heading && !(draft?.depth ?? original?.depth) && <button className="menu-row" role="menuitem" onClick={() => finish('heading')}><Glyph id="text" className="menu-icon" />Заголовок</button>}
             {!heading && <button className="menu-row" role="menuitem" onClick={() => finish('child')}><Glyph id="branch-network" className="menu-icon" />Подпункт</button>}
             {heading && <button className="menu-row" role="menuitem" onClick={() => finish('duplicate')}><PanelIcon name="duplicate" className="menu-icon" />Дублировать</button>}

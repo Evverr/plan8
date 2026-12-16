@@ -2,6 +2,32 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'full reset is confirmed only from About and can be cancelled safely'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.home-menu-button'), 'home');
+    await p.click(await p.at('.home-menu-button'));
+    await p.click(await p.row('О программе'));
+    const trigger = '.about-page .about-reset', dialog = '.shelf-dialog[aria-label="Полный сброс"]';
+    await until(() => p.rect(trigger), 'reset on About');
+    await p.ev("localStorage.setItem('planx-reset-test', 'keep')");
+    for (const cancel of ['button', 'escape', 'outside']) {
+      await p.click(await p.at(trigger));
+      await until(() => p.rect(dialog), 'reset confirmation');
+      expect(await p.ev("document.activeElement.textContent"), 'safe initial focus').toBe('Отмена');
+      expect(await p.ev("document.querySelector('.shelf-dialog p').textContent.includes('Восстановить данные')"), 'warning').toBe(true);
+      if (cancel === 'escape') await p.escape();
+      else if (cancel === 'outside') await p.click([10, 10]);
+      else await p.click(await p.at(dialog + ' .btn:not(.danger)'));
+      await until(async () => !await p.rect(dialog), 'cancelled');
+      expect(await p.ev("localStorage.getItem('planx-reset-test')"), 'kept data').toBe('keep');
+      expect(await p.ev("sessionStorage.getItem('planx-full-reset-pending')"), 'not scheduled').toBe(null);
+    }
+    await p.click(await p.at(trigger));
+    await p.click(await p.at(dialog + ' .btn.danger'));
+    await until(() => p.rect('.shelf-recent .card-new'), 'fresh shelf after explicit reset');
+    expect(await p.ev("localStorage.getItem('planx-reset-test')"), 'cleared test data').toBe(null);
+  },
+
   async 'Shift marquee toggles folders and boards on the home page'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
@@ -82,27 +108,36 @@ export const checks = {
     await until(async () => await opacity() === '0', 'count hidden after leaving its area within the folder');
   },
 
-  async 'the initial loading screen reveals the slogan only in the chosen language'(p) {
-    await p.cdp('Page.enable');
-    for (const [lang, title] of [['en','THE SPACE FOR IDEAS'], ['ru','ПРОСТРАНСТВО ДЛЯ ИДЕЙ']]) {
-      await p.ev(`localStorage.setItem('planx-locale','${lang}');window.__oldDocument=true`);
-      const {identifier} = await p.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`
-        const watcher = new MutationObserver(() => {
-          const line = document.querySelector('dialog.boot span');
-          if (!line || line.closest('[data-localized]')) return;
-          window.__initial = [getComputedStyle(line).visibility, line.offsetHeight];
-          watcher.disconnect();
-        });
-        watcher.observe(document,{childList:true,subtree:true});
-      `});
+  async 'the initial loading screen shows the correct logo, slogan and progress before the app loads'(p) {
+    for (const [lang, theme, title, ink] of [
+      ['en', 'dark', 'SPACE FOR IDEAS', 'rgb(255, 255, 255)'],
+      ['ru', 'light', 'ПРОСТРАНСТВО ДЛЯ ИДЕЙ', 'rgb(51, 51, 51)'],
+    ]) {
+      await p.ev(`localStorage.setItem('planx-locale','${lang}');localStorage.setItem('planx-theme','${theme}');window.__oldDocument=true`);
+      // Hold the app entry point so only the initial HTML is available.
+      await p.cdp('Fetch.enable', { patterns: [{ urlPattern: '*/src/main.tsx*' }] });
       try {
-        await p.cdp('Page.reload');
-        await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot[data-localized]')"), 'language resolved');
-        expect(await p.ev("window.__initial?.[0]"),'no early slogan').toBe('hidden');
-        expect(await p.ev("document.querySelector('dialog.boot span').textContent"),'localized first appearance').toBe(title);
-        expect(await p.ev("document.querySelector('dialog.boot span').offsetHeight===window.__initial[1]"),'reserved tagline height').toBe(true);
-        await until(() => p.ev("getComputedStyle(document.querySelector('dialog.boot span')).opacity === '0.3'"),'slogan revealed');
-      } finally { await p.cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier}); }
+        await p.cdp('Page.reload', { ignoreCache: true });
+        await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot[open] i')"), 'initial HTML');
+        const first = await p.ev(`(() => {
+          const boot = document.querySelector('dialog.boot'), svg = boot.querySelector('svg'), bar = boot.querySelector('i');
+          const lines = [...boot.querySelectorAll('span')].filter(el => el.offsetHeight && getComputedStyle(el).visibility === 'visible');
+          return {
+            waiting: !document.querySelector('#root').childElementCount && !boot.getAnimations().length,
+            logo: svg?.getBoundingClientRect().width === 144 && svg.getBBox().width > 0,
+            ink: svg && getComputedStyle(svg.querySelector('path[fill="currentColor"]')).fill,
+            slogan: lines.map(el => el.textContent).join(),
+            opacity: lines[0] && getComputedStyle(lines[0]).opacity,
+            progress: !!bar.offsetHeight && getComputedStyle(bar, '::after').animationName === 'boot',
+          };
+        })()`);
+        expect(first.waiting, 'app still loading').toBe(true);
+        expect(first.logo && first.progress, 'logo and progress together').toBe(true);
+        expect(first.ink, 'wordmark for the saved theme').toBe(ink);
+        expect(first.slogan, 'one slogan in the saved language').toBe(title);
+        expect(first.opacity, 'no delayed reveal').toBe('0.3');
+      } finally { await p.cdp('Fetch.disable'); }
+      await until(() => p.ev("!!document.querySelector('.topbar') && !document.querySelector('dialog.boot').open"), 'app ready');
     }
   },
 

@@ -1,4 +1,5 @@
 import { useEscape } from '../ui/useEscape';
+import { truncatedTitle } from '../ui/truncatedTitle';
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import { saveFile } from '../files';
@@ -46,9 +47,9 @@ export function DocViewer({ editor }: { editor: Editor }) {
     <div className="doc-view" onPointerDown={(e) => { if (e.target === e.currentTarget) setOpen(null); }}>
       <div className="doc-view-box">
         <header>
-          <span className="doc-view-name" title={open.name}>{open.name}</span>
+          <span className="doc-view-name" onPointerOver={truncatedTitle}>{open.name}</span>
           <button className="btn" onClick={() => void docBlob(open.src).then((b) => saveFile(b, open.name))}>Скачать</button>
-          <button className="doc-view-close" aria-label="Закрыть" title="Закрыть (Esc)" onClick={() => setOpen(null)}>×</button>
+          <button className="doc-view-close" aria-label="Закрыть" onClick={() => setOpen(null)}>×</button>
         </header>
         {state !== 'ready' && <p className="doc-view-note">{state === 'loading' ? 'Открываю документ…' : 'Не получилось открыть этот документ'}</p>}
         <div ref={pages} className="doc-view-pages" />

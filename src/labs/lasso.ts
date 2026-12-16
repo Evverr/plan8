@@ -120,7 +120,8 @@ function lassoHits(ed: Editor, points: Point[], closed = false): Set<string> {
   return picked;
 }
 
-/** Preview and commit toggle each touched selection target once for the whole stroke. */
-export function lassoSelection(ed: Editor, points: Point[], closed = false): Set<string> {
-  return toggleHits(ed.selection, lassoHits(ed, points, closed));
+/** Shift keeps the previous selection in both the open preview and the closed contour. */
+export function lassoSelection(ed: Editor, points: Point[], { closed = false, addOnly = false } = {}): Set<string> {
+  const hits = lassoHits(ed, points, closed);
+  return addOnly ? new Set([...ed.selection, ...hits]) : toggleHits(ed.selection, hits);
 }

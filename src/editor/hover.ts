@@ -254,6 +254,7 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
 
 /** The same, for any item (with the line tool, every item has its dots). */
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
+  if (it.calendar) return null;
   it = smartFrame(it.inst ? linkBox(it) : it);
   if (ed.linkDots === it.id && ed.hotDot && onOpenEdge(it, ed.hotDot, w, ed.cam.z)) return ed.hotDot;
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
@@ -269,7 +270,7 @@ export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
 function lineToolHover(ed: Editor, w: Point): void {
   const shown = ed.linkDots ? ed.board.get(ed.linkDots) : undefined, dot = shown ? anyDotAt(ed, shown, w) : null;
   const hit = dot ? shown : cardEndpoint(ed.board, hitItem(ed.shown(), w, ed.cam.z));
-  const id = hit && (!hit.inst || ed.cardParts(hit)) ? hit.id : null;
+  const id = hit && !hit.calendar && (!hit.inst || ed.cardParts(hit)) ? hit.id : null;
   if (id !== ed.linkDots || dot !== ed.hotDot) { ed.linkDots = id; ed.hotDot = dot; ed.requestRender(); }
   ed.canvas!.style.cursor = id ? 'crosshair' : '';
 }
@@ -402,7 +403,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const sp = ed.toScreen(w), pill = !tipUrl && !ed.gesture && labOn('reactions') ? pillAt(sp) : undefined;
   const lock = !ed.gesture && ed.tool === 'select' && !ed.byFinger ? lockAt(ed, sp) : undefined;
   if (ed.hotLock !== lock) { ed.hotLock = lock; ed.requestRender(); }
-  boardTip(tipUrl ? linkTip(ed, tipUrl) : pill ? reactionNames(ed, pill) || null : null, tipUrl ? ed.toScreen({ x: w.x, y: tipRect?.y ?? w.y }) : pill ? { x: pill.x + pill.w / 2, y: pill.y } : sp);
+  boardTip(tipUrl ? linkTip(ed, tipUrl, tipHit) : pill ? reactionNames(ed, pill) || null : null, tipUrl ? ed.toScreen({ x: w.x, y: tipRect?.y ?? w.y }) : pill ? { x: pill.x + pill.w / 2, y: pill.y } : sp);
   if (ed.canvas && !ed.gesture && ed.tool === 'smart') {
     const target = smartTarget(ed, w, tipHit);
     const hot = target?.kind === 'rotate' && !ed.byFinger ? target.it.id : undefined;
@@ -464,7 +465,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const tp = over?.type === 'task' && ed.editingId !== over.id ? taskButtonAt(over, w) : null;
   // The ring where a node's branches leave it, nearer than its "+" that way: lit, to fold them.
   const ring = ringAt(ed, w), ringFirst = ring && (!plus || ring.d < Math.hypot(w.x - plus.x, w.y - plus.y));
-  const hot = ringFirst ? `ring:${ring.id}:${ring.way}` : plus ? plusKey(plus) : tick ? `tick:${tick.id}` : glyph ?? (tp === 'arrow' || tp === 'more' || tp === 'menu' || tp === 'pin' ? `task:${over!.id}:${tp}` : typeof tp === 'object' && tp ? `task:${over!.id}:${tp.del ? 'del' : 'sub'}:${tp.sub}` : null)
+  const hot = ringFirst ? `ring:${ring.id}:${ring.way}` : plus ? plusKey(plus) : tick ? `tick:${tick.id}` : glyph ?? (tp === 'arrow' || tp === 'more' || tp === 'menu' ? `task:${over!.id}:${tp}` : typeof tp === 'object' && tp ? `task:${over!.id}:${tp.del ? 'del' : 'sub'}:${tp.sub}` : null)
     ?? (over?.code && ed.editingId !== over.id && onCodeCopy(over, w) ? `code:${over.id}` : null)
     ?? (over?.form && onFormButton(over, w) ? `form:${over.id}` : null)
     ?? (over?.todo && labOn('todoList') && !isLocked(over) ? todoHot(todoView(ed, over), w) : null)
@@ -484,7 +485,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ed.requestRender();
   }
   if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
-  else if (hot?.startsWith('todo:text:') || hot?.startsWith('todo:heading:')) cursor = 'default';
+  else if (hot && /^todo:(text|heading)(Gap)?:/.test(hot)) cursor = 'default';
   else if ((hot && !/^kb:.*:head:\d+$/.test(hot)) || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
   else if (linkHandleAt(ed, w)) cursor = 'move';
   else if (tab) cursor = 'pointer';

@@ -45,7 +45,7 @@ const SOLID: Partial<Record<PanelIconName, PanelIconName>> = {
 };
 
 /** Rail buttons that make something on the board when dragged off the rail, and their icons. */
-const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'landscape' };
+const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'star' };
 
 /** The "more" column at full size: its padding top and bottom, its buttons and the gap between them
  *  (scaled as the panels are, the way the styles round them). */
@@ -59,7 +59,7 @@ const SHAPE_KEY = 'planx-last-shape';
 function savedShape(): Tool {
   const t = readText(SHAPE_KEY) as Tool | null;
   if (t && SHAPE_TOOLS.includes(t)) return t;
-  return 'rect';
+  return 'star';
 }
 
 const DRAW_KEY = 'planx-last-draw';
@@ -96,7 +96,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     lastShape.current = tool;
     writeText(SHAPE_KEY, tool);
   }
-  const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'landscape';
+  const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'star';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);

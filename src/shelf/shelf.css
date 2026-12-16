@@ -429,6 +429,7 @@ a[data-shelf-item] { -webkit-touch-callout: none; -webkit-user-select: none; use
   border-radius: 12px; background: #4da3ff; color: #fff; text-align: center; font: var(--weight-medium) var(--type-small)/24px var(--ui); }
 
 .about-page > p { text-align: center; }
+.about-page .about-reset { display: flex; margin: 32px auto 0; color: var(--danger); }
 .wish-filters { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; }
 .wish-read-all {
   flex: none; padding: 4px 10px; border: 0; border-radius: 999px; background: transparent; cursor: pointer;

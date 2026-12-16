@@ -276,9 +276,30 @@ export class Board {
       });
       if (taken) item = { ...item, nm: top + 1 };
       if (item.type === 'ink' && item.sharp && item.born == null) item = { ...item, born: this.lineTime() };
-      const m = new Y.Map<unknown>();
-      for (const [k, v] of Object.entries(item)) if (k !== 'id' && v !== undefined) m.set(k, v);
-      this.items.set(item.id, m);
+      this.insertItem(item);
+    });
+  }
+
+  private insertItem(item: Item): void {
+    const m = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(item)) if (k !== 'id' && v !== undefined) m.set(k, v);
+    this.items.set(item.id, m);
+  }
+
+  /** Fresh imports have no name numbers. Allocate them once per kind, without scanning the board for every row. */
+  addImported(items: Item[]): void {
+    if (!items.length) return;
+    const next = new Map<string, number>();
+    for (const it of this.list()) {
+      if (it.tl || it.doodle) continue;
+      next.set(it.type, Math.max(next.get(it.type) ?? 0, (it.nm ?? 0) + 1));
+    }
+    this.transact(() => {
+      for (const it of items) {
+        const nm = next.get(it.type) ?? 0;
+        this.insertItem(nm ? { ...it, nm } : it);
+        next.set(it.type, nm + 1);
+      }
     });
   }
 

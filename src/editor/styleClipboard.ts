@@ -11,9 +11,11 @@ import type { Editor } from './editor';
 const KEY = 'planx-style-clipboard';
 type Paint = { color?: string; opacity?: number };
 const fontKeys = ['fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls'] as const;
+const imageKeys = ['sc', 'so', 'sw', 'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity'] as const;
 interface Style {
   fromMind?: boolean;
   fromCard?: boolean;
+  image?: Pick<Item, typeof imageKeys[number]>;
   font?: Pick<Item, typeof fontKeys[number]>;
   fromShape?: boolean;
   fill?: Paint;
@@ -32,6 +34,7 @@ interface Style {
 
 // A missing group leaves the destination alone. An unset field inside a group restores its default.
 const isLine = (i: Item) => i.type === 'ink' && !!i.sharp;
+const isPicture = (i: Item) => i.type === 'image' && !i.doodle;
 const rounded = (i: Item) => i.type === 'image' || i.type === 'polygon' || (i.type === 'rect' && !i.hd);
 const tinted = (i: Item) => i.type === 'formula' || i.type === 'icon' || i.type === 'ink' || i.hd;
 const textColors = (i: Item) => !i.hd && (HAS_FONT.includes(i.type) || i.type === 'task');
@@ -60,6 +63,7 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
     s.font.ta = alignOf(text);
     s.font.fs = text.fs ?? DEFAULTS[text.type].fs;
   }
+  if (isPicture(i)) s.image = Object.fromEntries(imageKeys.map(k => [k, i[k]]));
   if (i.type === 'image' || i.type === 'emoji') s.opacity = i.fo ?? 1;
   if (rounded(i)) s.radius = i.rad ?? (i.type === 'rect' ? 8 : i.shape === 'star' ? starRound(i) : 0);
   if (i.type === 'ink' || i.smartShape) s.width = penWidth(i);
@@ -87,6 +91,10 @@ function visiblePaint(s: Style) {
 
 function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   const p: Partial<Item> = {};
+  if (isPicture(i) && s.image) {
+    // Restore defaults omitted by JSON, including a picture with no outline or shadow.
+    for (const key of imageKeys) Object.assign(p, { [key]: s.image[key] });
+  }
   if (tinted(i)) {
     const paint = visiblePaint(s);
     if (paint) { p.color = paint.color; p.fo = paint.opacity ?? 1; }
@@ -130,7 +138,7 @@ export function styleActions(editor: Editor) {
   const items = editor.selectedItems().map(owner => {
     const card = editor.cardParts(owner);
     return { owner, i: card?.shape ?? owner, text: card?.text };
-  }).filter(({ i }) => isLine(i) || i.type === 'mind' || (extended ? supported(i) : isShape(i)));
+  }).filter(({ i }) => isLine(i) || i.type === 'mind' || isPicture(i) || (extended ? supported(i) : isShape(i)));
   const links = editor.selectedLinks();
   if (!items.length && !links.length) return null;
   const copy = editor.selection.size === 1 ? () => {
@@ -139,9 +147,12 @@ export function styleActions(editor: Editor) {
   const s = readJSON<Style>(KEY);
   if (!s) return { copy, paste: undefined };
 
-  const targets = items.filter(({ owner, i }) =>
-    (extended || s.fromShape || s.fromMind || isLine(i) || (s.line && isShape(i))) && !isLocked(owner)
-  ).flatMap(({ i, text }) => {
+  const targets = items.filter(({ owner, i }) => {
+    if (isLocked(owner)) return false;
+    if (extended) return true;
+    if (isPicture(i) || s.image) return isPicture(i) && !!s.image;
+    return s.fromShape || s.fromMind || isLine(i) || (s.line && isShape(i));
+  }).flatMap(({ i, text }) => {
     if (!isLine(i)) {
       const face = itemPatch(editor, i, text ? { ...s, text: undefined } : s);
       const label = text ? itemPatch(editor, text, { text: s.text }) : face;

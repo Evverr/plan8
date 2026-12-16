@@ -5,22 +5,9 @@ import { layerRoot } from './sideViewport';
  * what's on it fades out, then it takes the other's width, then what's on that fades in.
  */
 
-/** How long the panel takes to take the new size and the new buttons to fade in, in ms (the first in
- *  labs.css too; what's on it fades out in 70 there). They overlap: the panel starts to take the
- *  other's size as what's on it is down to 30% (SHIFT), and the new buttons start to fade in before
- *  it's done (REVEAL into it, three quarters of the way there as it eases). */
-const WIDEN = 200, IN = 120, SHIFT = 50, REVEAL = 120;
-
+// Match the outgoing fade and the shell transition in labs.css.
+const WIDEN = 200, IN = 180, SHIFT = 50;
 let busy = false;
-
-/** Where an element would stand with its animations done (its coming in, sliding up, not counted). */
-function settledRect(el: HTMLElement): DOMRect {
-  const anims = el.getAnimations(), was = anims.map((a) => a.currentTime);
-  anims.forEach((a) => { a.currentTime = Number(a.effect?.getComputedTiming().endTime ?? 0); });
-  const r = el.getBoundingClientRect();
-  anims.forEach((a, i) => { a.currentTime = was[i]; });
-  return r;
-}
 
 /** The selection panel as it's seen: the one over what's picked («Панель над элементом», src/labs) when it's
  *  out, the one at the bottom then not (it may still be there, not to be morphed from or to). */
@@ -76,13 +63,9 @@ function grow(a: HTMLElement | null, r: DOMRect, to: 'tfmt' | 'panel', swap: () 
       let b: HTMLElement = first;
       shell.style.boxShadow = getComputedStyle(b).boxShadow;
       b.dataset.morph = '';
-      // Its usual coming in (with a slide) is off for good: it only fades in, below.
-      b.getAnimations().forEach((a) => a.cancel());
+      b.dataset.morphed = '';
       // The body follows where it stands and its size each frame as it finds them (a panel measures what
-      // fits it, and may again as the other one goes), gliding there (labs.css); what's on it starts to
-      // fade in once that's held still most of the body's way there, and the body's done once it's
-      // there and that's in. (The text panel over what's picked, the selection panel at the bottom:
-      // the body glides from one to the other.)
+      // fits it, and may again as the other one goes), gliding there as the controls fade in.
       let last = '', since = performance.now(), shown = 0;
       const t0 = since;
       const follow = () => {
@@ -94,10 +77,15 @@ function grow(a: HTMLElement | null, r: DOMRect, to: 'tfmt' | 'panel', swap: () 
           if (!next) { done(); return; }
           b = next;
           b.dataset.morph = '';
-          b.getAnimations().forEach((a) => a.cancel());
+          b.dataset.morphed = '';
+          shown = 0;
         }
-        const q = settledRect(b);
-        if (q.width < 1) { requestAnimationFrame(follow); return; }
+        const q = b.getBoundingClientRect();
+        if (q.width < 1) {
+          if (performance.now() - t0 > 1000) finish();
+          else requestAnimationFrame(follow);
+          return;
+        }
         const now = `${Math.round(q.left)}|${Math.round(q.top)}|${Math.round(q.width)}|${Math.round(q.height)}`, t = performance.now();
         if (now !== last) {
           last = now;
@@ -105,11 +93,16 @@ function grow(a: HTMLElement | null, r: DOMRect, to: 'tfmt' | 'panel', swap: () 
           Object.assign(shell.style, { left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${q.height}px` });
         }
         const late = t - t0 > 1000;
-        if (!shown && (t - since >= REVEAL || late)) { shown = t; reveal(); }
+        // Reveal the controls while the shell grows. Only the part already inside it can paint.
+        const body = shell.getBoundingClientRect();
+        const inset = [body.top - q.top, q.right - body.right, q.bottom - body.bottom, body.left - q.left];
+        b.style.clipPath = inset.some(d => d > 0) ? `inset(${inset.map(d => Math.max(0, d) + 'px').join(' ')})` : '';
+        if (!shown) { shown = t; reveal(); }
         if (shown && ((t - since >= WIDEN && t - shown >= IN + 10) || late)) { finish(); return; }
         requestAnimationFrame(follow);
       };
       const finish = () => {
+        b.style.clipPath = '';
         b.style.transition = '';
         b.style.opacity = '';
         delete b.dataset.morph;
@@ -121,11 +114,10 @@ function grow(a: HTMLElement | null, r: DOMRect, to: 'tfmt' | 'panel', swap: () 
         // What's on it fades in; then it's itself again. (Its own coming in, a slide up, never played: off
         // for good on it, as it'd start again once it's no longer held back; its going away still plays,
         // see labs.css.)
-        b.dataset.morphed = '';
         b.style.opacity = '0';
         delete root.dataset.morphIn;
         void b.offsetWidth;
-        b.style.transition = `opacity ${IN}ms ease`;
+        b.style.transition = `opacity ${IN}ms ease-in-out`;
         b.style.opacity = '1';
       };
       follow();

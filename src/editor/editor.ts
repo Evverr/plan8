@@ -22,7 +22,7 @@ import { copiesOf } from './copies';
 import { canUnframe, canWrap, componentAbove, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
 import { draggedLink } from './cardLinks';
 import { componentLayout, contents, firstInstance, hasComponents, planInstanceSync } from '../model/components';
-import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerFit, headerHeight, headerLayout, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
+import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerDescription, headerFit, headerHeight, headerLayout, headerTitle, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
 import { remapLinks } from '../model/textLinks';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
 import { doodleSize } from '../canvas/doodles';
@@ -59,7 +59,7 @@ import { hiddenByLayers, layersVersion, newItemLayer } from '../labs/layers';
 import { clearDocLines, pagesTurned, setDocObjects } from '../labs/docPage';
 import { flipping } from '../labs/pageSwipe';
 import { docDropAt, inDocLimit, offPage, tidyDocObjects } from '../labs/docObjects';
-import { interfaceText } from '../i18n/english';
+import { interfaceText, subscribeLocale } from '../i18n/english';
 import { addPad, PAD_IN, PAD_TOP } from '../labs/stickyPad';
 import { zoomsWithKey } from '../labs/wheelZoom';
 import { codeFit, scrollCode, CODE_NEW, CODE_FS, CODE_LANG, CODE_RAD } from '../labs/codeBlock';
@@ -84,8 +84,6 @@ const CLIP_KEY = 'planx-clipboard';
 const stickyWriter = () => readJSON<{ name?: string }>('planx-me')?.name?.trim() || undefined;
 /** Whether "the instance differs from its component" isn't to be said any more. */
 const DIFFERS_KEY = 'planx-no-differs-note';
-/** «Правка главного компонента»: its note not to be shown again (see warnComponent). */
-const MAIN_COMP_KEY = 'planx-no-main-comp-note';
 
 /** What the editor needs from the collaboration layer. Optional, so the editor also runs alone. */
 export interface Presence {
@@ -232,6 +230,7 @@ export class Editor {
   related: { links: Set<string>; items: Set<string> } | null = null;
   /** Preview while the popup is open. Keep the result after an edit until the next selection. */
   linkParamsOpen = false;
+  readonly paramsPreview = new Set<string>();
   private styledLinks: Set<string> | null = null;
   get linksAsThey(): boolean {
     return this.linkParamsOpen || this.styledLinks === this.selection;
@@ -321,7 +320,13 @@ export class Editor {
     return this.placementItem(this.tool, this.toWorld(this.pointerAt.x, this.pointerAt.y));
   }
 
-  placementItem(t: Tool, at: Point): Item {
+  /** Keep the pointer eight screen pixels inside a ready-sized rectangle at any zoom. */
+  rectPlacementOrigin(at: Point, zoom = this.cam.z): Point {
+    const inset = 8 / zoom;
+    return { x: at.x - inset, y: at.y - inset };
+  }
+
+  placementItem(t: Tool, at: Point, zoom = this.cam.z): Item {
     const make = (type: ItemType, data: Partial<Item> = {}) => {
       const it = this.itemDraft(type, 0, 0, data, true);
       it.x = Math.round(at.x - it.w / 2);
@@ -372,6 +377,7 @@ export class Editor {
       it.x = Math.round(at.x - it.w / 2);
       it.y = Math.round(at.y - it.h / 2);
     }
+    if (t === 'rect') Object.assign(it, this.rectPlacementOrigin(at, zoom));
     return it;
   }
   hotLock?: string;
@@ -676,9 +682,16 @@ export class Editor {
     const flushLine = () => finishSmartLine(this);
     window.addEventListener('pagehide', flushLine);
     offs.push(() => window.removeEventListener('pagehide', flushLine));
-    on(window, 'keydown', (e) => { if (!this.gesture) finishSmartLine(this); this.setCmd(e.metaKey || e.ctrlKey); onKeyDown(this, e); });
+    const updateModifiers = (e: KeyboardEvent) => {
+      this.setCmd(e.metaKey || e.ctrlKey);
+      if (this.gesture?.type === 'lasso' && this.gesture.addOnly !== e.shiftKey) {
+        this.gesture.addOnly = e.shiftKey;
+        this.requestRender();
+      }
+    };
+    on(window, 'keydown', (e) => { if (!this.gesture) finishSmartLine(this); updateModifiers(e); onKeyDown(this, e); });
     on(window, 'paste', (e) => onPaste(this, e));
-    on(window, 'keyup', (e) => { this.setCmd(e.metaKey || e.ctrlKey); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
+    on(window, 'keyup', (e) => { updateModifiers(e); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
     on(window, 'blur', () => { this.setCmd(false); this.setSpace(false); holdZoomBox(false); });
     on(window, 'resize', () => this.resize());
     const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -699,12 +712,11 @@ export class Editor {
       if (tr.origin === LOCAL || tr.origin === this.board.undoManager) queueMicrotask(() => tidyTies(this.board));
       // A table put in a document's text where its room there is («Таблица в документе», src/labs), not while something's dragged.
       if ((tr.origin === LOCAL || tr.origin === this.board.undoManager) && !this.gesture) queueMicrotask(() => tidyDocObjects(this.board));
-      // A main component changed here as it is, not brought out to be changed: said so once («Правка главного компонента», src/labs).
-      if (tr.origin === LOCAL) queueMicrotask(() => this.warnComponent());
     };
     doc.on('afterTransaction', tidy);
     offs.push(() => doc.off('afterTransaction', tidy));
     offs.push(onEmojiLoad(() => this.requestRender()));
+    offs.push(subscribeLocale(() => this.requestRender()));
     // (Tasks as tall as their titles then come out, «Заголовок задачи в три строки».)
     // (What's in sight worked out anew, «Кучки» turned on or off.)
     offs.push(subscribeLabs(() => { this.sight = null; this.refitTasks(); this.requestRender(); }));
@@ -820,37 +832,6 @@ export class Editor {
       if (picked.some(id => held.has(id))) match = { component: c, held };
     }
     return match?.component;
-  }
-
-  /** «Правка главного компонента» (src/labs): a component picked (or something in it) on the board as it is,
-   *  not brought out to be changed in an instance's place, with instances of it: how it and all it holds
-   *  looked when picked (where they are against it, not on the board: moved, it's the same), to tell when
-   *  it's changed. */
-  private compSeen: { id: string; sig: string; said: boolean } | null = null;
-  private mainComponent(): Item | undefined {
-    if (!labOn('compWarn')) return undefined;
-    const c = this.pickedComponent(this.board.list().filter((i) => i.comp && !i.stowed));
-    return c && !c.standsIn && this.board.list().some((i) => i.inst === c.id) ? c : undefined;
-  }
-  private compSig(c: Item): string {
-    return JSON.stringify([...this.carried([c]).keys()].sort().map((id) => { const it = this.board.get(id); return it && { ...it, x: it.x - c.x, y: it.y - c.y, z: undefined }; }));
-  }
-  /** Picked: how it looks now. */
-  private noteComponent(): void {
-    const c = this.mainComponent();
-    this.compSeen = c ? { id: c.id, sig: this.compSig(c), said: false } : null;
-  }
-  /** Changed here, the first time since it was picked: said that all its instances change with it (as if it
-   *  were changed brought out in an instance's place). */
-  private warnComponent(): void {
-    const seen = this.compSeen, c = seen && !seen.said && !this.gesture ? this.mainComponent() : undefined;
-    if (!seen || !c || c.id !== seen.id || this.compSig(c) === seen.sig || readJSON<boolean>(MAIN_COMP_KEY)) return;
-    seen.said = true;
-    const n = this.board.list().filter((i) => i.inst === c.id).length;
-    window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-      text: `Это главный компонент: изменения затронут все его экземпляры (${n}).`, action: 'Понятно', only: true,
-      check: 'Больше не выводить это предупреждение', ok: (_: string, never: boolean) => { if (never) writeJSON(MAIN_COMP_KEY, true); },
-    } }));
   }
 
   /** A click off the component being changed here: done with it, as by its tick; what the click picked stays picked. */
@@ -1270,7 +1251,7 @@ export class Editor {
       editingId: this.editingId,
       nodesOf: nodeEditing() ?? croppingId(),
       marquee,
-      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points) } : undefined,
+      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points, { addOnly: g.addOnly }) } : undefined,
       linkPreview,
       // Other people's cursors, unless switched off ("Нововведения").
       peers: labOn('cursors') ? this.presence?.peers() ?? [] : (this.presence?.peers() ?? []).map((p) => ({ ...p, cursor: null })),
@@ -1285,6 +1266,7 @@ export class Editor {
       placement: this.placementPreview(),
       ghostTab: this.tool === 'smart' || this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
+      paramsPreview: this.paramsPreview,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
       linkTool: labOn('linkTool') && !dotsMode,
       // (Nothing under the pointer: those of the picked lines, kept till something else is picked.)
@@ -1619,8 +1601,6 @@ export class Editor {
       this.mindSpread = null;
       if (labOn('mindSpread') && this.board.get(spread.node)?.parent) this.glide(spreadCousins(spread.node, this.board.list(), labOn('mindOut')));
     }
-    // («Правка главного компонента»: a main component picked anew, how it looks now, see warnComponent.)
-    if (!was1 || this.compSeen?.id !== this.mainComponent()?.id) this.noteComponent();
     if (this.cells.length && (this.selection.size !== 1 || !this.selection.has(was[0]))) { this.cells = []; this.cellAnchor = null; }
     this.presence?.setSelection([...this.selection]);
     // An open task picked no more (a click elsewhere, Esc) closes, unless it's to stay open.
@@ -1971,7 +1951,7 @@ export class Editor {
     }
   }
 
-  /** Makes what a tool makes, at its usual size, centred on a screen point (a tool dragged off the
+  /** Makes what a tool makes, at its usual size, at a screen point (a tool dragged off the
    *  rail onto the board). Text, tasks and frames open for typing, as when made with the tool. */
   dropItem(tool: Tool, at: Point): void {
     if (tool === 'timeline') { this.addTimeline(this.toWorld(at.x, at.y)); return; }
@@ -1993,6 +1973,7 @@ export class Editor {
       d.w = d.h = Math.max(d.w, d.h);
       Object.assign(extra, { w: d.w, h: d.h });
     }
+    if (tool === 'rect') Object.assign(extra, this.rectPlacementOrigin(c));
     const it = this.newItem(type, c.x - d.w / 2, c.y - d.h / 2, extra);
     if (type === 'frame' && overlapsFrame(it, this.shown())) return;
     if (type === 'text') it.h = itemTextHeight(it);
@@ -2318,8 +2299,8 @@ export class Editor {
     for (const it of heads) {
       const l = headerLayout(it), at = (r: { x: number; y: number }) => ({ x: Math.round(it.x + r.x), y: Math.round(it.y + r.y) });
       freed.push(this.newItem('icon', at(l.icon).x, at(l.icon).y, { w: l.icon.w, h: l.icon.h, icon: it.icon ?? 'kanban', color: it.color ?? 'blue' }));
-      freed.push(this.newItem('text', at(l.title).x, at(l.title).y, { w: Math.round(l.title.w), h: Math.ceil(l.title.h), fs: 24, fw: 700, tb: true, text: it.text ?? '' }));
-      if (it.desc) freed.push(this.newItem('text', at(l.desc).x, at(l.desc).y, { w: Math.round(l.desc.w), h: Math.ceil(l.desc.h), fs: 20, tb: true, text: it.desc }));
+      freed.push(this.newItem('text', at(l.title).x, at(l.title).y, { w: Math.round(l.title.w), h: Math.ceil(l.title.h), fs: 24, fw: 700, tb: true, text: headerTitle(it) }));
+      if (it.desc) freed.push(this.newItem('text', at(l.desc).x, at(l.desc).y, { w: Math.round(l.desc.w), h: Math.ceil(l.desc.h), fs: 20, tb: true, text: headerDescription(it) }));
     }
     // One step to undo, the items put in the frames they lie in included.
     this.board.beginGesture();
@@ -2714,8 +2695,8 @@ export class Editor {
     if (it?.type === 'formula') { this.openFormula(id); return; }
     // (Nor a shape with no typing in it, «Без текста», nor a form: it's typed into by its fields.)
     if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || (it.todo && !labOn('todoList'))) return;
-    // Another part of a task typed in: what was typed in the one before kept first.
-    if (it.type === 'task' && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
+    // Commit the previous field before switching between title and description.
+    if ((it.type === 'task' || it.hd) && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
     this.todoText = undefined;
     this.todoDraft = undefined;
     this.todoPart = todoPart;
@@ -2790,7 +2771,7 @@ export class Editor {
         setHeaderTyping(null);
         if (it.tie) value = value.replace(/\s*\n\s*/g, ' ');
         const patch: Partial<Item> = cell === 0 ? { desc: value } : { text: value }, h = headerFit(it, patch);
-        if (value !== (cell === 0 ? it.desc ?? '' : it.text ?? '') || h !== it.h) this.board.update(id, { ...patch, h });
+        if (value !== (cell === 0 ? it.desc ?? '' : it.text ?? '') || (draft && h !== it.h)) this.board.update(id, { ...patch, h });
       } else if (it.type === 'task') {
         // Its title, its description or a subtask (see model/task.ts); as tall as it then takes.
         // (Refit even with nothing new: it may have grown for what was typed past the end, now dropped.)

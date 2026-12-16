@@ -153,7 +153,7 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
                   ))}
                   {/* Custom is the eleventh circle of the strong row. */}
                   <div className="cp-wrap">
-                    <button className={`sw custom ${set.presets[set.active].color.startsWith('#') || picking ? 'on' : ''}`} title="Свой цвет" aria-label="Свой цвет"
+                    <button className={`sw custom ${set.presets[set.active].color.startsWith('#') || picking ? 'on' : ''}`} aria-label="Свой цвет"
                       style={set.presets[set.active].color.startsWith('#') ? swatchStyle(set.presets[set.active].color) : undefined} onClick={() => setPicking(!picking)} />
                     {picking && <ColorPicker value={swatch(set.presets[set.active].color).startsWith('#') ? swatch(set.presets[set.active].color) : '#212121'}
                       onChange={(c) => editor.setPenStyle(pen, set.active, { color: c })} />}

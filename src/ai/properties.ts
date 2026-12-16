@@ -1,4 +1,5 @@
 import {changeCornerCount,cornerCount,MAX_CORNERS} from '../canvas/geometry';
+import {FONTS} from '../canvas/text';
 import {SHADOW_LIMIT,supportsShadow} from '../labs/shapeShadow';
 import {INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
 import {paintMindFill,paintMindStroke} from '../model/mind';
@@ -61,7 +62,7 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   color:v=>color(v,{...INK_COLORS,...FILLS}),sc:v=>color(v,{...STROKE_COLORS,none:''}),tc:v=>color(v,TEXT_COLORS),
   vc:v=>color(v,STROKE_COLORS),mk:v=>color(v,MARK_COLORS),fo:opacity,so:opacity,vo:opacity,to:opacity,mo:opacity,
   fs:font,dfs:font,fw:v=>{requireValue([400,500,700].includes(Number(v)));return Number(v);},
-  ff:v=>one(v,'inter onest montserrat serif mono hand'),fi:bool,fu:bool,fx:bool,
+  ff:v=>{const key=string(v);requireValue(Object.hasOwn(FONTS,key));return key;},fi:bool,fu:bool,fx:bool,
   ta:v=>one(v,'left center right'),va:v=>one(v,'top bottom'),ls:v=>one(v,'bullet number'),
   sw:v=>number(v,0,200),rad:v=>number(v,0,200),sharp:bool,frameContrast:bool,
   corners:v=>number(v,3,MAX_CORNERS,true),

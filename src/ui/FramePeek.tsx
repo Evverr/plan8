@@ -74,7 +74,7 @@ export function FramePeek({ editor, board }: { editor: Editor; board: Board }) {
             editor.setFolded(id, false);
             setId(null);
           }}>Развернуть</button>}
-          <button className="ib" title="Закрыть" aria-label="Закрыть" onClick={() => setId(null)}><PanelIcon name="cross" /></button>
+          <button className="ib" aria-label="Закрыть" onClick={() => setId(null)}><PanelIcon name="cross" /></button>
         </div>
         <canvas ref={canvas} style={{ width: w, height: h }} />
       </div>

@@ -9,8 +9,7 @@ import { isLocked, labOn } from './labs';
 
 /**
  * "Несколько сразу": two or more picked share the text panel (with what they have alike), and get one
- * handle at the corner of what they take up, which scales them all together, in proportion, from its
- * top left: where they are, how big, and their text with them.
+ * handle that scales them from the top left. Shift lets the axes move independently.
  */
 
 /** Only the toolbar carries mixed values. They never go into board data. */
@@ -126,7 +125,7 @@ export function onGroupHandle(ed: Editor, sp: Point): boolean {
 }
 
 /** A scaling under way: the box and everything it moves as it was at the start. */
-let scaling: { box: Rect; start: Point; orig: Item[] } | null = null;
+let scaling: { box: Rect; start: Point; last?: Point; orig: Item[] } | null = null;
 export const groupScaling = () => !!scaling;
 
 export function startGroupScale(ed: Editor, w: Point): void {
@@ -139,30 +138,34 @@ export function startGroupScale(ed: Editor, w: Point): void {
   ed.setMoving(true);
 }
 
-/** The scale for the pointer at `w`: the corner follows it, in proportion (the larger way), at least
- *  a tenth. */
-export const scaleFor = (box: Rect, start: Point, w: Point): number =>
-  Math.max(0.1, Math.max((box.w + w.x - start.x) / box.w, (box.h + w.y - start.y) / box.h));
+/** Without Shift the larger ratio drives both axes. Never flip the selection. */
+export function scaleFor(box: Rect, start: Point, w: Point, free = false): [number, number] {
+  const kx = Math.max(0.1, 1 + (w.x - start.x) / box.w);
+  const ky = Math.max(0.1, 1 + (w.y - start.y) / box.h);
+  const k = Math.max(kx, ky);
+  return free ? [kx, ky] : [k, k];
+}
 
-/** How an item changes, scaled by `k` from the point `o`: an instance only moves (its component sizes
- *  what's in it), a table's rows and columns with it, text's size along. */
-export function scaled(it: Item, o: Point, k: number): Partial<Item> {
+/** Instances only move. Text follows the smaller scale to keep its proportions. */
+export function scaled(it: Item, o: Point, kx: number, ky = kx): Partial<Item> {
   const r = (v: number) => Math.round(v * 10) / 10;
-  const p: Partial<Item> = { x: r(o.x + (it.x - o.x) * k), y: r(o.y + (it.y - o.y) * k) };
+  const p: Partial<Item> = { x: r(o.x + (it.x - o.x) * kx), y: r(o.y + (it.y - o.y) * ky) };
   if (it.inst) return p;
-  const w = Math.max(4, r(it.w * k)), h = Math.max(4, r(it.h * k));
+  const w = Math.max(4, r(it.w * kx)), h = Math.max(4, r(it.h * ky));
   Object.assign(p, it.type === 'table' ? withScale(it, w, h) : { w, h });
   if (HAS_FONT.includes(it.type)) {
     const fs = it.fs ?? DEFAULTS[it.type].fs;
-    if (fs) p.fs = r(fs * k);
+    if (fs) p.fs = r(fs * Math.min(kx, ky));
   }
   return p;
 }
 
-export function moveGroupScale(ed: Editor, w: Point): void {
-  if (!scaling) return;
-  const k = scaleFor(scaling.box, scaling.start, w), o = { x: scaling.box.x, y: scaling.box.y };
-  ed.board.transact(() => scaling!.orig.forEach((it) => ed.board.update(it.id, scaled(it, o, k))));
+export function moveGroupScale(ed: Editor, free: boolean, w = scaling?.last): void {
+  if (!scaling || !w) return;
+  scaling.last = w;
+  const { box, start, orig } = scaling;
+  const [kx, ky] = scaleFor(box, start, w, free);
+  ed.board.transact(() => orig.forEach((it) => ed.board.update(it.id, scaled(it, box, kx, ky))));
 }
 
 export function endGroupScale(ed: Editor): void {

@@ -40,7 +40,7 @@ export function inline(line: string, links: boolean): { t: string; marks: Mark[]
       if (url && links && t.length > s) found.push({ s, e: t.length, url });
     };
     if (x[3] !== undefined) nested(x[3] || x[4], undefined, x[4] || undefined);
-    else if (x[5] !== undefined) nested(x[6] ?? x[5]);
+    else if (x[5] !== undefined) nested(x[6] ?? x[5], undefined, x[5].startsWith('#') ? x[5] : undefined);
     else if (x[7] !== undefined) { t += x[7]; if (links) found.push({ s, e: t.length, url: x[7] }); }
     else if (x[8] !== undefined) nested(x[8], 'u');
     else if (x[9] !== undefined || x[10] !== undefined) nested(x[9] ?? x[10], 'b');

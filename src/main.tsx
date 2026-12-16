@@ -4,6 +4,7 @@ import { trackDevice } from './device';
 import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
 import { boardIdFromUrl } from './collab/connection';
+import './fonts.css';
 import './styles.css';
 import './i18n/english';
 import { keepMenusOnScreen } from './ui/onScreen';

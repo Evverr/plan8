@@ -11,6 +11,7 @@ type State =
   | { kind: 'starting' }
   | { kind: 'recording'; rec: Recording; paused: boolean }
   | { kind: 'saving'; elapsed: number }
+  | { kind: 'limit'; note: AudioNote }
   | { kind: 'recorded'; note: AudioNote }
   | { kind: 'error'; message: string };
 
@@ -26,7 +27,13 @@ const METER = 16;
 export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote) => void; onClose: () => void; at?: { x: number; y: number } | null }) {
   const [state, setState] = useState<State>({ kind: 'idle' });
   // Closing would discard a live or unsaved recording. Keep that an explicit action.
-  useEscape(true, () => { if (state.kind === 'idle' || state.kind === 'error') onClose(); });
+  const showPreview = () => {
+    if (state.kind === 'limit') setState({ kind: 'recorded', note: state.note });
+  };
+  useEscape(true, () => {
+    if (state.kind === 'limit') showPreview();
+    else if (state.kind === 'idle' || state.kind === 'error') onClose();
+  });
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const levels = useRef<number[]>(Array(METER).fill(0));
   const live = useRef(state);
@@ -51,13 +58,14 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
     else s.rec.pause();
     setState({ ...s, paused: !s.paused });
   };
-  const stop = async () => {
+  const stop = async (atLimit = false) => {
     const s = live.current;
     if (s.kind !== 'recording') return;
     live.current = { kind: 'saving', elapsed: s.rec.elapsed() };
     setState(live.current);
     try {
-      setState({ kind: 'recorded', note: await s.rec.stop() });
+      const note = await s.rec.stop();
+      setState({ kind: atLimit ? 'limit' : 'recorded', note });
     } catch {
       setState({ kind: 'error', message: 'Не получилось сохранить запись.' });
     }
@@ -73,7 +81,7 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    const limit = window.setTimeout(() => void stop(), Math.max(0, MAX_SECONDS - state.rec.elapsed()) * 1000);
+    const limit = window.setTimeout(() => void stop(true), Math.max(0, MAX_SECONDS - state.rec.elapsed()) * 1000);
     return () => { cancelAnimationFrame(raf); window.clearTimeout(limit); };
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -81,16 +89,23 @@ export function AudioRecorder({ onAdd, onClose, at }: { onAdd: (note: AudioNote)
   const recording = state.kind === 'recording' || state.kind === 'saving';
   const paused = state.kind === 'recording' && state.paused;
   const recorded = state.kind === 'recorded';
+  const limited = state.kind === 'limit';
   const meter = levels.current.map((level) => Math.max(3, Math.round(level * 19)));
   return (
-    <div className={`pop recorder${recording ? ' recording' : ''}${recorded ? ' recorded' : ''}`} role="dialog" aria-label="Аудиозаметка"
+    <div className={`pop recorder${recording ? ' recording' : ''}${recorded ? ' recorded' : ''}${limited ? ' message-pop' : ''}`}
+      role={limited ? 'alertdialog' : 'dialog'} aria-label="Аудиозаметка" aria-describedby={limited ? 'rec-limit' : undefined}
       style={at
         ? { left: Math.min(Math.max(at.x, 167), innerWidth - 167), top: Math.min(Math.max(at.y, 80), innerHeight - 80), right: 'auto', transform: 'translate(-50%, -50%)' }
         : { left: '50%', top: '50%', right: 'auto', transform: 'translate(-50%, -50%)' }}>
-      <PanelHeading title="Аудиозаметка" onClose={onClose} />
+      {limited ? (
+        <>
+          <p id="rec-limit">{popupText(`Запись остановлена автоматически. Аудиозаметка может длиться до ${MAX_SECONDS / 60}\u00a0минут.`)}</p>
+          <div><button className="btn primary" autoFocus onClick={showPreview}>Понятно</button></div>
+        </>
+      ) : <PanelHeading title="Аудиозаметка" onClose={onClose} />}
       {(state.kind === 'idle' || state.kind === 'starting') && (
         <>
-          <button className="rec-mic" aria-label="Начать запись" title={`До ${MAX_SECONDS / 60} минут`} disabled={state.kind === 'starting'} onClick={() => void start()}>
+          <button className="rec-mic" aria-label="Начать запись" disabled={state.kind === 'starting'} onClick={() => void start()}>
             <img src={micIcon} alt="" width={88} height={88} />
           </button>
           <button className="btn primary" disabled={state.kind === 'starting'} onClick={() => void start()}>Начать запись</button>

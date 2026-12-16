@@ -1,12 +1,11 @@
 /* The panels' sizes, all scaled by --k (1 as by default; less for the board menu's medium and
    small panels), each rounded to whole pixels: --sN is N px scaled, --eN the same to an even number
    (for what has an icon centred in it). The bars' height and the rail's width are made of them.
-   Menus, popovers and colour choices keep their own size whatever the panels' is: in them --k is 1 again
-   (but for the bars' height and the rail's width, which they stand by). What goes on from a panel as
-   a part of it (a row of buttons dropped from it: the text's alignment, its lists; either panel's
-   "more" buttons) scales with it. */
+   Standalone dialogs and list menus reset --k. Extensions of a toolbar (including palettes,
+   line controls, constraints and text formatting rows) inherit the toolbar's scale. */
 /* Keep :has() in a forgiving selector list. Older WebViews must still apply all root sizes. */
-:root, .board-menu, .menu-switch, .panel-heading, .pop, .op-pop:not(.align-pop), :is(.tf-menu:not(:has(> .tf-row))), .peek {
+:root, .board-menu, :is(.menu-switch:not(.op-pop *)), .panel-heading, .pop,
+:is(.tf-menu:not(.grid, .params-menu):not(:has(> .tf-row))), .peek {
   --k: 1;
   /* Scale text independently of spacing. Menus reset --k in this same scope. */
   --panel-type-meta: round(calc(var(--type-meta) * var(--k)), 1px);

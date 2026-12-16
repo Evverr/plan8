@@ -554,8 +554,12 @@ export const checks = {
       await p.submenu(...menu);
       const rows = await p.ev(`[...document.querySelectorAll('.check-menu[aria-label="Пресеты"] .menu-row')].map(b => b.textContent.trim())`);
       expect(rows.includes('Обновить текущий'), 'update visibility').toBe(visible);
+      expect(rows.includes('Полный сброс'), 'full reset stays off the board').toBe(false);
+      const italic = await p.ev(`[...document.querySelectorAll('.preset-menu-item .task-check > span')]
+        .filter(label => getComputedStyle(label).fontStyle === 'italic').map(label => label.textContent).join()`);
+      expect(italic, 'only the edited personal preset is italic').toBe(visible ? 'Личный' : '');
       if (visible) {
-        expect(rows.slice(-2).join(), 'update above reset').toBe('Обновить текущий,Полный сброс');
+        expect(rows.at(-1), 'update last').toBe('Обновить текущий');
         expect(await p.ev("document.querySelector('.preset-menu-item [aria-checked=true]')?.textContent"), 'target preset').toBe('Личный');
       }
     };
@@ -566,13 +570,17 @@ export const checks = {
     await p.menu(...menu, 'Компактный');
     await size('Средний');
     await check(false);
+    await size('Маленький');
     await p.menu(...menu, 'Сохранить пресет');
     await p.cdp('Input.insertText', { text:'Личный' });
     await p.click(await p.at('.confirm .btn.primary'));
     await check(false);
-    await size('Маленький');
-    await check(true);
     await size('Средний');
+    await check(true);
+    await size('Маленький');
+    await check(false);
+    await size('Средний');
+    await p.menu(...menu, 'Обновить текущий');
     await check(false);
     await p.escape();
     await p.ev("planx.editor.setDrawingScale(true)");
@@ -589,6 +597,29 @@ export const checks = {
     expect(await p.ev('planx.editor.pens.scaleWithZoom'), 'updated drawing setting').toBe(true);
     expect(await p.ev('document.documentElement.dataset.size'), 'other settings preserved').toBe('m');
     await check(false);
+  },
+
+  async 'board settings fade out without resetting the scroll position'(p) {
+    for (const action of ['close', 'escape', 'outside']) {
+      await p.menu('Настройки');
+      const result = await p.ev(`(() => {
+        const dialog = document.querySelector('.modal.settings');
+        const layer = dialog.parentElement, body = dialog.querySelector('.modal-body');
+        body.scrollTop = 240;
+        const before = body.scrollTop;
+        if ('${action}' === 'close') dialog.querySelector('.modal-head button').click();
+        else if ('${action}' === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
+        else layer.dispatchEvent(new PointerEvent('pointerdown', {bubbles:true}));
+        const fade = layer.getAnimations()[0];
+        if (!fade) return false;
+        fade.currentTime = fade.effect.getTiming().duration / 2;
+        const opacity = Number(getComputedStyle(layer).opacity);
+        return layer.inert && before > 0 && body.scrollTop === before && opacity > 0 && opacity < 1;
+      })()`);
+      expect(result, action + ' fades the scrolled dialog').toBe(true);
+      await sleep(250);
+      expect(await p.rect('.modal-dim'), 'dialog and backdrop removed').toBe(null);
+    }
   },
 
   async 'a saved preset restores settings switches and keeps its check clear of delete'(p) {

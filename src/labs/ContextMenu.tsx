@@ -16,8 +16,9 @@ import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { boxOf, hugsContents, instanceBounds, linkShape, center, hitItem, cornerCount, changeCornerCount, MAX_CORNERS, starRound } from '../canvas/geometry';
 import { linkInTextAt } from '../canvas/renderer';
-import { alignOf, isOrdinaryFrame, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
-import { naturalTextSize, fitHeight, DEFAULT_FONT, FONT_SIZES, FONTS } from '../canvas/text';
+import { alignOf, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
+import { naturalTextSize, fitHeight, DEFAULT_FONT, FONTS } from '../canvas/text';
+import { FontSizeDrop } from '../ui/FormatDrop';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill, mindRoot, mindWays } from '../model/mind';
 import { swatchStyle } from '../ui/ColorChoices';
@@ -25,7 +26,9 @@ import { todoSwatches, LIGHT_SWATCHES } from '../model/types';
 import { ColorPicker } from '../ui/ColorPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
 import { Switch } from '../ui/Switch';
-import { copyItemLink } from './itemLink';
+import { copyItemLink, openUrl } from './itemLink';
+import { richPickedPart } from './RichEditor';
+import { selectedTextAnchor } from './docLinks';
 import { insertLineText, moveMindInserts } from './linkJoint';
 import { isLocked, labOn } from './labs';
 import { shadowSettings, SHADOW_LIMIT, supportsShadow } from './shapeShadow';
@@ -39,7 +42,7 @@ import { setPageFormat } from './docObjects';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement }
+interface Open { x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
 
 /** Anchor parameters to the visible selection, regardless of which menu opened them. */
 function besideSelection(editor: Editor, el: HTMLElement, panel?: DOMRect): boolean {
@@ -115,7 +118,7 @@ type PopupPosition = { left: number; top: number } | null;
 /** Both parameter windows move by their top grip, independently of their anchors. */
 function ParamsGrip({ placed }: { placed: React.MutableRefObject<PopupPosition> }) {
   const offset = useRef({ x: 0, y: 0 });
-  return <div className="params-grip" title="Перетащить" aria-hidden="true"
+  return <div className="params-grip" aria-hidden="true"
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return;
       e.preventDefault();
@@ -211,7 +214,9 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const from = trigger.closest('.more-pop, .bar, .tfmt')?.getBoundingClientRect() ?? button;
       const w = it ? center(it) : editor.toWorld(from.x, from.y);
       placed.current = null;
-      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger });
+      const part = it?.type === 'page' && typing === it.id && labOn('docLinks') ? richPickedPart(it.id) : null;
+      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger,
+        textAnchor: part ? selectedTextAnchor(part) : undefined });
     };
     window.addEventListener('contextmenu', open);
     window.addEventListener('planx:item-menu', fromPanel);
@@ -322,10 +327,12 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
-          {insert ? row('Вставить текст', run(() => insertLineText(editor, link))) : paste || copyStyle || remove}
+          {insert ? <>
+            {row('Вставить текст', run(() => insertLineText(editor, link)))}
+            {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
+          </> : paste || copyStyle || remove}
           {ai}
           {insert && <>
-            {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
             {lasso}
             <div className="menu-line" />
             {paste}
@@ -387,7 +394,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       </> : <>
         {copyFirst && <>{copy}{ai}<div className="menu-line" /></>}
         {at.url && <>
-          {row('Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
+          {row('Перейти по ссылке', run(() => openUrl(editor, at.url!, one)))}
           {ai}
           <div className="menu-line" />
         </>}
@@ -408,7 +415,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         {one?.type === 'table' && !one.calendar && !one.inDoc && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Таблица'))))}
         {one?.code && labOn('codeBlock') && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Код'))))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
-        {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
+        {one && labOn('itemLinks') && row(at.textAnchor ? 'Ссылка на текст' : 'Ссылка на объект', run(() => void copyItemLink(one, at.textAnchor)))}
         {!ai && lasso}
         {!copyFirst && copy}
         {paste}
@@ -480,7 +487,7 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
   const { start, end } = tipsPreview;
   const heads = (s: boolean, e: boolean) => set({ heads: s && e ? 'both' : s ? 'start' : e ? undefined : 'none' });
   const btn = (icon: PanelIconName, label: string, on: boolean, fn: () => void) => (
-    <button className={`params-btn ${on ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
+    <button className={`params-btn ${on ? 'on' : ''}`} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
   );
   const styled = (style: LinkStyle | undefined) => edit(k => editor.board.setLinkStyle(k.id, style));
   const tips = labOn('lineTips');
@@ -527,7 +534,7 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
               const selected = links.every(k => hasTip(k, type, side));
               return (
                 <button key={icon} className={`params-btn ${selected ? 'on' : ''}`}
-                  title={label} aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
+                  aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
                   <PanelIcon name={icon} />
                 </button>
               );
@@ -617,6 +624,20 @@ function CalendarParams({ editor, it, set }: { editor: Editor; it: Item; set: (p
 /** Each item's parameters, one after another under its name, a line between. */
 function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
   const [, redraw] = useState(0);
+  // The list expands a card into editable parts, but the selection belongs to the whole card.
+  useLayoutEffect(() => {
+    const ids = editor.selectedItems().filter(it =>
+      (it.type === 'image' && !it.doodle) || isShape(it) || isOrdinaryFrame(it)
+      || it.type === 'sticky' || it.type === 'text' || editor.cardParts(it)
+    ).map(it => it.id);
+    if (!ids.length) return;
+    ids.forEach(id => editor.paramsPreview.add(id));
+    editor.requestRender();
+    return () => {
+      ids.forEach(id => editor.paramsPreview.delete(id));
+      editor.requestRender();
+    };
+  }, [editor, editor.selection]);
   return (
     <div className="params-list">
       {items.map((it, i) => {
@@ -710,17 +731,11 @@ function restyle(it: Item, patch: Partial<Item>): Partial<Item> {
   return { ...patch, ...(h && { h }), ...(h && it.host && !it.ovr?.includes('h') && { ovr: [...(it.ovr ?? []), 'h'] }) };
 }
 
-/** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
-export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, mixedOpacity, onColor, onOpacity }: {
-  editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
-  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
-}) {
+/** Float a picker outside the scrollable panel, above the button if it won't fit below. */
+function useFloatingPicker() {
   const [picking, setPicking] = useState(false);
   useEscape(picking, () => setPicking(false));
-  const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
-  // Any colour floats under its circle (over it when there's no room below), past the popup's edges
-  // if it must; a press elsewhere or the popup scrolled puts it away.
-  const swatch = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<{ x: number; y: number; above: boolean } | null>(null);
   useLayoutEffect(() => {
     if (!picking) { setSpot(null); return; }
@@ -730,16 +745,40 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
       picker.popover = 'manual';
       picker.showPopover();
     }
-    const b = swatch.current!.getBoundingClientRect(), f = picker.getBoundingClientRect(), gap = 8;
+    const b = anchor.current!.getBoundingClientRect(), f = picker.getBoundingClientRect(), gap = 8;
     const x = Math.max(gap, Math.min(innerWidth - f.width - gap, b.left + b.width / 2 - f.width / 2));
     const above = b.bottom + gap + f.height > innerHeight - gap && b.top - gap - f.height >= gap;
     const y = above ? b.top - gap - f.height : b.bottom + gap;
     setSpot({ x: Math.round(x), y: Math.round(Math.max(gap, Math.min(innerHeight - gap - f.height, y))), above });
-    const away = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !swatch.current?.contains(t)) setPicking(false); };
+    const away = (e: Event) => { const t = e.target as Node; if (!box.current?.contains(t) && !anchor.current?.contains(t)) setPicking(false); };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('scroll', away, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('scroll', away, true); };
   }, [picking]);
+  return { picking, setPicking, anchor, box, spot };
+}
+
+function ParamsFontSize({ size, onChange }: { size: number; onChange: (size: number) => void }) {
+  const { picking, setPicking, anchor, box, spot } = useFloatingPicker();
+  return (
+    <FontSizeDrop open={picking} value={size} floating={{ box, spot }} onPick={fs => {
+      onChange(fs);
+      setPicking(false);
+      anchor.current?.focus({ preventScroll: true });
+    }}>
+      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${size}`}
+        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{size}</button>
+    </FontSizeDrop>
+  );
+}
+
+/** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
+export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, mixedOpacity, onColor, onOpacity }: {
+  editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
+  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
+}) {
+  const { picking, setPicking, anchor: swatch, box, spot } = useFloatingPicker();
+  const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
   return (
     <div className="params-group">
       <div className="params-label">{label}</div>
@@ -749,7 +788,7 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
             aria-label={`${label}: ${k}`} onClick={() => onColor(k)} />
         ))}
         {none && <button className={`sw none ${current === 'none' ? 'on' : ''}`} aria-label={`${label}: нет`} onClick={() => onColor('none')} />}
-        <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} title="Свой цвет" aria-label={`${label}: свой цвет`}
+        <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} aria-label={`${label}: свой цвет`}
           onClick={() => setPicking(!picking)} />
       </div>
       {picking && <ColorPicker value={custom ?? (current && colors[current]?.startsWith('#') ? colors[current] : STRONG_COLORS.graphite)} onChange={onColor} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} at={spot} box={box} />}
@@ -988,6 +1027,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
   const corners = it.type === 'polygon' ? cornerCount(it) : undefined;
   const rounding = it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
   const shadow = labOn('shapeShadow') && supportsShadow(it);
+  const image = it.type === 'image' && !it.doodle;
   const countLabel = it.shape === 'star' ? 'Количество лучей' : 'Количество углов';
   const cardShape = it.host && editor.cardParts(editor.board.get(it.host))?.shape.id === it.id;
   const fills = it.todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES) : it.type === 'sticky' ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : it.type === 'mind' ? Object.fromEntries(MIND_FILLS) : FILLS;
@@ -1034,7 +1074,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
       {root && <MindTabs tab={tab} setTab={setTab} />}
       {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={it.type === 'mind'} current={fill} opacity={fillOpacity(it)}
         onColor={onFill} onOpacity={(v) => set({ fo: v ?? (it.type === 'mind' || it.type === 'frame' ? 1 : undefined) })} />}
-      {it.type === 'image' && !it.doodle && <ColorRow editor={editor} label="Обводка"
+      {image && <ColorRow editor={editor} label="Обводка"
         colors={STRONG_COLORS} none current={it.sc ?? 'none'} opacity={!it.sc || it.sc === 'none' ? 0 : it.so ?? 1}
         onColor={sc => set({ sc, ...(it.so === 0 && sc !== 'none' && { so: undefined }) })}
         onOpacity={so => set({ so, ...((!it.sc || it.sc === 'none') && so !== 0 && { sc: 'graphite' }) })}
@@ -1067,10 +1107,10 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
           })} />
       )}
       {!canFill && !own && !texted && (
-        <div className="params-group">
-          <div className="params-label">{it.type === 'image' && !it.doodle ? 'Непрозрачность картинки' : 'Непрозрачность'}</div>
+        <div className={image ? 'params-group params-image-opacity' : 'params-group'}>
+          <div className="params-label">{image ? 'Непрозрачность картинки' : 'Непрозрачность'}</div>
           <div className="params-opacity">
-            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label={it.type === 'image' && !it.doodle ? 'Непрозрачность картинки, %' : 'Непрозрачность, %'} style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
+            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label={image ? 'Непрозрачность картинки, %' : 'Непрозрачность, %'} style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
               onChange={(e) => set({ fo: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} />
             <i>{Math.round((it.fo ?? 1) * 100)}%</i>
           </div>
@@ -1083,10 +1123,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
             <span className="select-field"><select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
             </select></span>
-            <span className="select-field"><select aria-label="Размер" value={fs} onChange={(e) => text({ fs: Number(e.target.value) })}>
-              {!FONT_SIZES.includes(fs) && <option hidden disabled value={fs}>{fs}</option>}
-              {FONT_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select></span>
+            <ParamsFontSize size={fs} onChange={fs => text({ fs })} />
           </div>
           <div className="params-text">
             {toggle('bold', 'Жирный', bold, { fw: bold ? 500 : 700 })}

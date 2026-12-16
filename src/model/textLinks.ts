@@ -67,6 +67,12 @@ function stylesIn(runs: TextRun[] | undefined, s: number, e: number, extra: numb
   return out;
 }
 
+/** The selection may span several styles with the same colour. */
+export function runColor(runs: TextRun[] | undefined, s: number, e: number, base: string): string | null {
+  const colors = new Set(stylesIn(runs, s, e).map(p => p.st.c ?? base));
+  return colors.size > 1 ? null : colors.values().next().value ?? base;
+}
+
 /** Whether all of s…e has `key` set (to `value`, for a colour). */
 export function runsHave(runs: TextRun[] | undefined, s: number, e: number, key: keyof RunStyle, value?: string | number): boolean {
   return e > s && stylesIn(runs, s, e).every((p) => (value === undefined ? !!p.st[key] : p.st[key] === value));
