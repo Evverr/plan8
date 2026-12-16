@@ -43,7 +43,7 @@ import { useZoomLock } from './labs/zoomLock';
 import { useSortable } from './ui/sortable';
 import { Tooltips } from './ui/Tooltips';
 import { FramePeek } from './ui/FramePeek';
-import { ClearFx } from './ui/ClearFx';
+import { ClearFx, preloadClearFx } from './ui/ClearFx';
 import { BoardMenu } from './ui/BoardMenu';
 import { ProfileDialog, SettingsDialog } from './ui/Dialogs';
 import { openBoardFile, openNewBoard, saveBoardFileAs } from './collab/boardFile';
@@ -177,6 +177,7 @@ export function App({ boardId }: { boardId: string }) {
     const t = setTimeout(() => setNote(null), 5000);
     return () => clearTimeout(t);
   }, [note]);
+  useEffect(preloadClearFx, []);
   // The picture after the board's been cleared, while it plays (keyed by when, to play again).
   const [cleared, setCleared] = useState<number | null>(null);
   const endCleared = useCallback(() => setCleared(null), []);

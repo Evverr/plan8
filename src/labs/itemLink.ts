@@ -94,6 +94,7 @@ function whatItIs(it: Item, get: (id: string) => Item | undefined): string {
   if (it.type === 'task') return named('задачу');
   if (it.hd) return named('титул');
   if (it.code) return linkTo('блок кода');
+  if (it.opinion) return linkTo('мнение');
   if (it.poll) return linkTo('голосование');
   if (it.form) return linkTo('форму');
   if (it.type === 'polygon') return linkTo(SHAPES[it.shape ?? 'triangle'] ?? 'фигуру');

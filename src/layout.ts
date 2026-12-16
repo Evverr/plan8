@@ -72,7 +72,9 @@ export function fitPopover(pop: HTMLElement, panel: Element): void {
   const bad = () => {
     const r = pop.getBoundingClientRect(), b = panel.getBoundingClientRect(), bar = document.querySelector('.topbar')?.getBoundingClientRect();
     const top = (bar && bar.left < r.right && bar.right > r.left && bar.top < innerHeight / 2 ? bar.bottom : 0) + EDGE;
-    return (r.top < b.bottom && r.bottom > b.top) || r.top < top || r.bottom > innerHeight - EDGE;
+    // Leave a row of the edited object visible below a text palette near the bottom edge.
+    const reserve = r.top >= b.bottom && panel.matches('.tfmt') && pop.matches('.tf-menu.params-menu') ? b.height : 0;
+    return (r.top < b.bottom && r.bottom > b.top) || r.top < top || r.bottom > innerHeight - EDGE - reserve;
   };
   if (!bad()) return;
   const above = pop.getBoundingClientRect().top < panel.getBoundingClientRect().top;

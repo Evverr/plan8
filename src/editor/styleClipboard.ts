@@ -39,7 +39,7 @@ const rounded = (i: Item) => i.type === 'image' || i.type === 'polygon' || (i.ty
 const tinted = (i: Item) => i.type === 'formula' || i.type === 'icon' || i.type === 'ink' || i.hd;
 const textColors = (i: Item) => !i.hd && (HAS_FONT.includes(i.type) || i.type === 'task');
 const outline = (i: Item) => !i.hd && !i.kb && (strokable(i) || i.type === 'mind' || i.type === 'table');
-const supported = (i: Item) => !i.code && !i.form && !i.poll && !i.todo &&
+const supported = (i: Item) => !i.code && !i.form && !i.poll && !i.opinion && !i.todo &&
   (fillable(i) || HAS_FONT.includes(i.type) || tinted(i) || i.type === 'image' || i.type === 'emoji');
 
 function fromItem(editor: Editor, i: Item, text = i): Style {

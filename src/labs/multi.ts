@@ -61,7 +61,7 @@ export const canAlignVertically = (it: Item) =>
 export function multiTextItems(items: Item[], get?: Lookup): Item[] {
   const targets = new Map<string, Item>();
   const add = (it: Item) => {
-    if (it.hid || isLocked(it) || it.code || it.hd || it.nt || it.form || it.poll || it.pad) return;
+    if (it.hid || isLocked(it) || it.code || it.hd || it.nt || it.form || it.poll || it.opinion || it.pad) return;
     if (it.type === 'task' ? it.desc?.trim() : it.type === 'table'
       ? it.cells?.some(c => c?.trim()) : HAS_FONT.includes(it.type) && it.text?.trim()) targets.set(it.id, it);
   };

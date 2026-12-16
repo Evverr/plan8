@@ -14,7 +14,7 @@ import { labOn } from './labs';
 import { layerRoot } from './sideViewport';
 
 /** The objects there are ("Объекты"): their tool, icon and name. */
-export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел']];
+export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел'], ['opinion', 'quantity', 'Мнение']];
 
 /**
  * "Объекты": the menu its rail button opens, beside it, as the board menu looks. Picking one takes
@@ -31,12 +31,13 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
   const [, redraw] = useState(0);
   const mine = myObjects(), kept = new Set(mine.map((o) => o.id));
   const doc = editor.objects().filter((c) => !c.lib || !kept.has(c.lib));
-  // 12 over its button's top, 9 clear of the rail (on whichever side it stands).
+  // Keep two thirds of the menu below the button centre when there is room.
   useLayoutEffect(() => {
     const el = ref.current, button = document.querySelector('.tools [data-key="objects"]')?.getBoundingClientRect();
     const rail = document.querySelector('.tools')?.getBoundingClientRect();
     if (!el || !button || !rail) return;
-    el.style.top = `${Math.max(8, Math.min(button.top - 12, innerHeight - el.offsetHeight - 12))}px`;
+    const top = button.top + button.height / 2 - el.offsetHeight / 3;
+    el.style.top = `${Math.max(8, Math.min(top, innerHeight - el.offsetHeight - 8))}px`;
     el.style.left = rail.left < innerWidth / 2 ? `${rail.right + 9}px` : `${rail.left - 9 - el.offsetWidth}px`;
   });
   const leftward = (ref.current?.getBoundingClientRect().left ?? 0) > innerWidth / 2;
@@ -128,7 +129,7 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
   );
   return (
     <div ref={ref} className="board-menu objects-menu drill-menu" role="menu" aria-label="Объекты" {...rootEvents}>
-      {OBJECTS.filter(([t]) => (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'calendar' || labOn('calendar')) && (t !== 'header' || labOn('headerObject')) && (t !== 'todo' || labOn('todoList'))).map(([t, icon, label]) => (
+      {OBJECTS.filter(([t]) => (t !== 'opinion' || labOn('opinion')) && (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'calendar' || labOn('calendar')) && (t !== 'header' || labOn('headerObject')) && (t !== 'todo' || labOn('todoList'))).map(([t, icon, label]) => (
         <div key={t} className="menu-item" onPointerEnter={() => hover(null)}>
           <button className={`menu-row ${tool === t ? 'on' : ''}`} role="menuitem" title="Клик — выбрать, или перетащите на доску"
             onPointerDown={(e) => press((at) => (at ? editor.dropItem(t, at) : onPick(t)), e, canvas => paintToolPreview(canvas, editor, t, editor.cam.z))}>

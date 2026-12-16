@@ -1,5 +1,5 @@
 // Things on the board: frames folding by double click, table lines, the selection and text panels, clearing.
-import { expect, inFreshTab, sleep } from '../lib.mjs';
+import { expect, inFreshTab, sleep, until } from '../lib.mjs';
 
 /** Puts items on the board through the app's own handle (window.planx), and gives back their ids;
  *  (X, Y) in the code is a point on the board towards the screen's upper left, clear of the panels. */
@@ -1348,13 +1348,49 @@ export const checks = {
   },
 
   async 'clearing the board plays the picture, and it goes'(p) {
+    // The development server loads more modules than the default timing buffer can hold.
+    await p.cdp('Page.enable');
+    const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', {
+      source: 'performance.setResourceTimingBufferSize(5000)',
+    });
+    try { await p.reload(); }
+    finally { await p.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
     await p.make('sticky', [600, 380]);
+    const preloaded = await p.ev("performance.getEntriesByType('resource').filter(r => r.name.includes('plan.webp')).map(r => r.initiatorType)");
+    expect(preloaded.includes('img'), 'picture before menu: ' + preloaded.join()).toBe(true);
     await p.menu('Очистить доску');
     await p.click(await p.at('.confirm .btn.primary'));
-    expect(!!(await p.rect('.clear-fx')), 'the picture shows').toBeTruthy();
+    expect(await p.ev("document.querySelector('.clear-fx-pic')?.naturalWidth > 0"), 'the picture shows').toBe(true);
     expect(await p.ev('planx.board.list().length'), 'the board is empty').toBe(0);
     await sleep(2300);
     expect(!!(await p.rect('.clear-fx')), 'and goes').toBeFalsy();
+  },
+
+  async 'clearing the board waits for the picture only to start the animation'(p) {
+    await p.make('sticky', [600, 380]);
+    await p.menu('Очистить доску');
+    await p.ev(`(() => {
+      const decode = HTMLImageElement.prototype.decode;
+      const gate = new Promise(resolve => { window.releasePicture = resolve; });
+      HTMLImageElement.prototype.decode = function () {
+        const ready = decode.call(this);
+        return this.src.includes('/clear/plan.webp') ? ready.then(() => gate) : ready;
+      };
+      window.restoreDecode = () => { HTMLImageElement.prototype.decode = decode; };
+    })()`);
+    try {
+      await p.click(await p.at('.confirm .btn.primary'));
+      expect(await p.ev('planx.board.list().length'), 'cleared immediately').toBe(0);
+      await sleep(2000);
+      expect(!!await p.rect('.clear-fx-pic'), 'no playback before decoding').toBe(false);
+      await p.ev('window.releasePicture()');
+      await until(() => p.rect('.clear-fx-pic'), 'playback after slow decoding', 1200);
+      await sleep(650);
+      expect(await p.ev("getComputedStyle(document.querySelector('.clear-fx-pic')).opacity"), 'fully visible after the entrance').toBe('1');
+      await until(async () => !await p.rect('.clear-fx'), 'animation finished', 3000);
+    } finally {
+      await p.ev('window.restoreDecode?.(); window.releasePicture?.()');
+    }
   },
 
   async 'text typed onto three lines keeps them all in sight when made bold while typing'(p) {

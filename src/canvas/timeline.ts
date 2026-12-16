@@ -70,7 +70,7 @@ export const dayOf = (it: Item): number => DAY * (it.ts ?? 1);
 /** What lasts on a timeline («Длительности на таймлайне», src/labs): a task, a folded frame, or a plain
  *  rectangle (not a header, a form, a poll, a block of code or an unseen point); anything else marks a day. */
 export const lastsOnTimeline = (it: Item): boolean => it.type === 'task' || (it.type === 'frame' && !!it.fold)
-  || (it.type === 'rect' && !it.hd && !it.form && !it.poll && !it.code && !it.pt);
+  || (it.type === 'rect' && !it.hd && !it.form && !it.poll && !it.opinion && !it.code && !it.pt);
 
 const taskDates = {
   ru: new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }),

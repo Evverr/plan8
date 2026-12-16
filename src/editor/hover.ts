@@ -14,6 +14,7 @@ import { onCodeCopy, onCodeText } from '../labs/codeBlock';
 import { headerPartAt } from '../labs/header';
 import { onFormButton } from '../labs/formObject';
 import { todoHot, todoView } from '../labs/todo';
+import { opinionHot } from '../labs/opinion';
 import { pollHot } from '../labs/poll';
 import { kanbanHot } from '../labs/kanban';
 import { docBoxAt, pagerHot } from '../labs/docPage';
@@ -469,6 +470,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ?? (over?.code && ed.editingId !== over.id && onCodeCopy(over, w) ? `code:${over.id}` : null)
     ?? (over?.form && onFormButton(over, w) ? `form:${over.id}` : null)
     ?? (over?.todo && labOn('todoList') && !isLocked(over) ? todoHot(todoView(ed, over), w) : null)
+    ?? (over?.opinion && labOn('opinion') && !isLocked(over) ? opinionHot(ed, over, w) : null)
     ?? (over?.poll ? pollHot(over, w) : null)
     ?? kanbanHot(ed.board.list(), w, over)
     // (A folded frame's magnifier.)
@@ -485,6 +487,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ed.requestRender();
   }
   if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
+  else if (hot?.startsWith('opinion:')) cursor = 'grab';
   else if (hot && /^todo:(text|heading)(Gap)?:/.test(hot)) cursor = 'default';
   else if ((hot && !/^kb:.*:head:\d+$/.test(hot)) || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
   else if (linkHandleAt(ed, w)) cursor = 'move';

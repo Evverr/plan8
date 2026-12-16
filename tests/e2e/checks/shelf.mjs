@@ -338,7 +338,7 @@ export const checks = {
     const firstLabel = () => p.ev(`document.querySelector('${first} span')?.textContent`);
     await p.click(await p.at('.home-menu-button'));
     expect(await firstLabel(), 'first item').toBe('Домой');
-    expect(!!await p.rect(first + ' svg.menu-icon path'), 'house icon').toBe(true);
+    expect(await p.ev(`getComputedStyle(document.querySelector('${first} .pi.menu-icon')).maskImage.includes('/home.svg')`), 'house icon').toBe(true);
     expect(await p.ev("document.querySelector('.home-menu:not(.gone)').innerText.includes('Язык')"), 'language removed from main menu').toBe(false);
     await open();
     expect(await checked(), 'Russian selected').toBe('ru');
@@ -422,6 +422,7 @@ export const checks = {
   },
 
   async 'favorites include recent boards and update when the star is removed'(p) {
+    await p.ev(`planx.board.add(planx.editor.newItem('sticky', 0, 0, { text: 'Проверка избранного' }))`);
     await p.click(await p.at('.topbar .logo'));
     await sleep(600);
     const choose = async (label) => {
@@ -442,6 +443,7 @@ export const checks = {
       await p.click(await p.at(selector));
       await sleep(100);
     };
+    await until(() => p.rect(recent), 'recent board loaded');
     await p.mouse('mouseMoved', ...await p.at(recent));
     expect(!!await p.rect('.shelf-recent .card button.card-star'), 'no star on hover').toBe(false);
     await p.click(await p.at(recent));

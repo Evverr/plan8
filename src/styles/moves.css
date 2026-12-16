@@ -41,8 +41,9 @@
 /* From the left still (so it can slide across): as far as leaves 12px at the right. */
 :root[data-rail="right"] .tools:not(.labs-rail) { left: calc(100% - 12px - var(--rail-w) - env(safe-area-inset-right, 0px)); }
 :root[data-rail="right"] .tools.docked:not(.labs-rail) { left: calc(100% - var(--rail-w)); border-radius: var(--panel-radius) 0 0 var(--panel-radius); }
-:root[data-rail="right"] :is(.tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick) { left: auto; right: calc(24px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
-:root[data-rail="right"] .tools.docked ~ :is(.tools-more:not(.labs-more), .draw-panel, .recorder, .icon-pick) { left: auto; right: calc(12px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+:root[data-rail="right"] :is(.tools-more:not(.labs-more), .draw-panel) { left: auto; right: var(--tool-panel-offset); }
+:root[data-rail="right"] :is(.recorder, .icon-pick) { left: auto; right: calc(24px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
+:root[data-rail="right"] .tools.docked ~ :is(.recorder, .icon-pick) { left: auto; right: calc(12px + var(--rail-w) + env(safe-area-inset-right, 0px)); }
 
 /* How far a popup slides as it comes in (two thirds of the 8px it was). */
 :root { --slide: 5.33px; }

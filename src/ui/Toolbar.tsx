@@ -263,7 +263,8 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   // further buttons go into more columns.
   const railBottom = sort.ref.current?.getBoundingClientRect().bottom ?? innerHeight / 2;
   const col = moreCol(panelSize === 'l' ? 1 : panelScale());
-  const moreRows = Math.max(1, Math.min(hidden.length, Math.floor((railBottom - rail.clear - col.pad + col.gap) / (col.size + col.gap))));
+  const morePadding = col.pad - 2 * 4; // The tools overflow rail trims 4px at each end.
+  const moreRows = Math.max(1, Math.min(hidden.length, Math.floor((railBottom - rail.clear - morePadding + col.gap) / (col.size + col.gap))));
   // The selection panel keeps clear of what opens beside the rail.
   useEffect(() => { window.dispatchEvent(new Event('planx:side-panels')); }, [moreOpen, variants]);
   // The variants stand level with the button they open from (on the rail or in "more"), kept within

@@ -5,7 +5,8 @@
 }
 .plan-assistant::before {
   content: ""; position: absolute; pointer-events: none; z-index: -1;
-  width: 88%; aspect-ratio: 1; left: 80.5%; bottom: 99px;
+  /* Keep the star at its original scale with 48 extra SVG units on each side for the blur. */
+  width: calc(88% * 503.214 / 407.214); aspect-ratio: 1; left: 80.5%; bottom: 99px;
   background: url('./assistant-star.svg') center / contain no-repeat;
   translate: -50% 50%; transform-origin: center; transform: rotate(26.71deg);
   animation: assistant-star-turn 60s linear infinite, assistant-star-depth 14s ease-in-out infinite alternate;

@@ -127,11 +127,46 @@ export const checks = {
     }
   },
 
+  async 'secondary tool rails match the left rail at every panel size'(p) {
+    await p.open(1200, 1050);
+    // Show the standalone lines rail instead of the combined links tool.
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('linkTool', false))");
+    await p.waitForPanels();
+    for (const size of ['Маленькие', 'Средние', 'Большие']) {
+      await pickSize(p, size);
+      const { w: width, r: edge } = await p.rect('.tools:not(.labs-rail)');
+      await p.click(await p.at('.tools [data-key="objects"]'));
+      await sleep(240);
+      const gap = (await p.rect('.objects-menu')).l - edge;
+      expect(gap, size + ' objects gap').toBe(9);
+      for (const key of ['sticky', 'oval', 'draw', 'lines']) {
+        await p.click(await p.at(`.tools [data-key="${key}"]`));
+        await sleep(230);
+        const panel = '.draw-panel:not(.gone)';
+        const box = await p.rect(panel);
+        expect(box.w, size + ' ' + key).toBe(width);
+        expect(box.l - edge, size + ' ' + key + ' gap').toBe(gap);
+        const padding = await p.ev(`getComputedStyle(document.querySelector('${panel}')).paddingBlock`);
+        expect(padding, size + ' ' + key + ' padding').toBe({ Маленькие: '13px', Средние: '15px', Большие: '17px' }[size]);
+        const fits = await p.ev(`(() => {
+          const rail = document.querySelector('${panel}');
+          const buttons = [...rail.querySelectorAll('.fb, .ink-preset')];
+          return buttons.length > 0 && buttons.every(b => getComputedStyle(b, '::after').width === '${width}px')
+            && rail.scrollWidth === rail.clientWidth;
+        })()`);
+        expect(fits, size + ' ' + key + ' hit areas').toBe(true);
+      }
+    }
+  },
+
   async 'the rail\'s "more" column is as big as the rail at every size'(p) {
     await p.open(700, 420);
     for (const size of ['Маленькие', 'Средние', 'Большие']) {
       await pickSize(p, size);
       await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
+      await sleep(240);
+      const edge = (await p.rect('.tools:not(.labs-rail)')).r;
+      expect((await p.rect('.tools-more:not(.labs-more)')).l - edge, size + ' more gap').toBe(9);
       const [rail, more] = await p.ev(`[document.querySelector('.tools > [data-key] .pi'), document.querySelector('.tools-more [data-more-key] .pi')].map((e) => Math.round(e.getBoundingClientRect().width))`);
       expect(more, `${size}: its icons as the rail's`).toBe(rail);
       await p.click(await p.at('.tools > button[aria-label="Ещё"]'));
