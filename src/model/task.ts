@@ -121,7 +121,12 @@ export function addSub(board: Board, it: Item, after = (it.subs?.length ?? 0) - 
 export function taskTextPatch(it: Item, field: number | null, value: string): Partial<Item> | null {
   if (field === null) return value === (it.text ?? '') ? null : { text: value };
   // (Links on parts of its description moved along with what's typed.)
-  if (field === 0) return value === (it.desc ?? '') ? null : { desc: value || undefined, ...(it.links && { links: remapLinks(it.desc ?? '', value, it.links) }) };
+  if (field === 0) {
+    if (value === (it.desc ?? '')) return null;
+    // Pin on the first real description, respecting a later manual unpin on subsequent edits.
+    return { desc: value || undefined, ...(!it.desc?.trim() && value.trim() && { keep: true }),
+      ...(it.links && { links: remapLinks(it.desc ?? '', value, it.links) }) };
+  }
   const subs = [...(it.subs ?? [])], i = field - 1;
   if (!subs[i]) return null;
   if (!value.trim()) subs.splice(i, 1);

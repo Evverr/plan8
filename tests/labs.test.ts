@@ -15,11 +15,26 @@ describe('accepted interface features', () => {
   });
 
   it('keeps accepted document and object tools enabled without showing settings for them', () => {
-    const accepted = ['docMargins', 'docTable', 'docDrop', 'objects', 'imageCrop', 'codeBlock'] as const;
+    const accepted = [
+      'docMargins', 'docTable', 'docDrop', 'objects', 'imageCrop', 'codeBlock',
+      'boardGrid', 'zoomKeys', 'zoomLock', 'customize', 'contextMenu',
+      'lineTips', 'softEraser', 'frameAround', 'lasso', 'penScale', 'shapeShadow', 'formula', 'tidy',
+      'hideItem', 'taskLines', 'taskFull', 'mindLines', 'mindLeftAlignment', 'tlNewTask', 'docMd', 'docLinks',
+      'todoList', 'calendar', 'csvImport', 'reactions', 'discussion',
+    ] as const;
     for (const id of accepted) {
       expect(labOn(id)).toBe(true);
       expect(SETTINGS_LABS.some((lab) => lab.id === id)).toBe(false);
     }
+  });
+
+  it('keeps the eight workflow preferences configurable with their existing defaults', () => {
+    const switches = new Set(SETTINGS_LABS.map(lab => lab.id));
+    const enabled = ['tableLook', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy'] as const;
+    const disabled = ['panelGlide', 'headerMore', 'quickCreate'] as const;
+    for (const id of [...enabled, ...disabled]) expect(switches.has(id)).toBe(true);
+    for (const id of enabled) expect(labOn(id)).toBe(true);
+    for (const id of disabled) expect(labOn(id)).toBe(false);
   });
 });
 

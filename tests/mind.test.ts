@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addChild, alignMindLeft, balance, branchCurve, spreadCousins, branchBase, buttonKey, canMoveTo, childPlace, descendants, foldBadge, foldedAway, folding, insertBeside, makeRoom, nearestFamily, tidyBranches, mindButtons, mindDepth, moveBranch, siblingOf } from '../src/model/mind';
+import { addChild, alignMindLeft, balance, branchCurve, branchEdges, spreadCousins, branchBase, buttonKey, canMoveTo, childPlace, descendants, foldBadge, foldedAway, folding, insertBeside, makeRoom, nearestFamily, tidyBranches, mindButtons, mindDepth, moveBranch, siblingOf } from '../src/model/mind';
 import type { Item } from '../src/model/types';
 import { Board } from '../src/model/board';
 import { mindLinkId } from '../src/model/mindLinks';
@@ -74,6 +74,25 @@ describe('mind map', () => {
       }
     }
     expect(branchCurve({ ...root, mnb: true }, a)[0]).toEqual({ x: 100, y: 20 });
+  });
+
+  it('mirrors right-side curves all the way to staggered left nodes when aligned on the right', () => {
+    const left = node('left', -260, 0, { parent: root.id });
+    const near = node('near', -420, -60, { parent: left.id, w: 80 });
+    const far = node('far', -600, 80, { parent: left.id, w: 140 });
+    const right = node('right', 160, 0, { parent: root.id });
+    const mirror = node('mirror', 460, 80, { parent: right.id, w: far.w });
+    const board = new Board();
+    board.replaceAll([root, left, near, far, right, mirror], []);
+    const curve = () => branchCurve(left, far, branchEdges(board.list(), id => board.get(id)));
+    const mirrored = branchCurve(right, mirror).map(({ x, y }) => ({ x: -x, y }));
+    expect(curve()).toEqual(mirrored);
+    board.update(root.id, { mindLeftAlign: 'left' });
+    expect(curve()[3].x).toBe(near.x + near.w);
+    expect(board.getLink(mindLinkId(far.id))?.mindEdge).toBe(near.x + near.w);
+    board.update(root.id, { mindLeftAlign: 'right' });
+    expect(curve()).toEqual(mirrored);
+    expect(board.getLink(mindLinkId(far.id))?.mindEdge).toBeUndefined();
   });
 
   it('can align every left column either way without moving the root or changing heights', () => {

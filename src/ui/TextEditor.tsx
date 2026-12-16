@@ -6,7 +6,7 @@ import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_F
 import { center, instanceBounds } from '../canvas/geometry';
 import { COMPONENT_COLOR, instanceTextBox } from '../model/components';
 import { descLook, oneLineTitle, TASK_FONT, taskFieldBox } from '../canvas/task';
-import { headerFieldBox } from '../labs/header';
+import { headerFieldBox, headerFieldText } from '../labs/header';
 import { addChild } from '../model/mind';
 import { autoInk, isDark } from '../model/color';
 import { colsOf, rowsOf } from '../model/table';
@@ -14,6 +14,7 @@ import { linkedTexts } from '../labs/textPush';
 import { addSub, closeTask, setView } from '../model/task';
 import { taskOpen } from '../labs/taskFull';
 import { labOn } from '../labs/labs';
+import { useDarkTheme } from '../labs/theme';
 import { CODE_BOTTOM, CODE_FS, CODE_LEFT, CODE_LINE, CODE_PAD, CODE_TOP, codeScroll, setLiveCode, setLiveScroll } from '../labs/codeBlock';
 
 let frameMeasure: CanvasRenderingContext2D | null = null;
@@ -26,12 +27,12 @@ const frameTextWidth = (text: string): number => {
 };
 
 /** The colour an ordinary frame's title plaque shares with its visible outline. */
-const frameTitleColor = (item: Item): string => {
+const frameTitleColor = (item: Item, dark: boolean): string => {
   const css = getComputedStyle(document.documentElement), value = (name: string) => css.getPropertyValue(name).trim();
   const stroke = item.sc ?? item.color ?? 'gray';
   if (stroke === 'none') return value('--line');
   if (stroke === 'ink') return value('--ink');
-  return frameStrokeColor(stroke, parseFloat(value('--fill-dim')) || 1);
+  return frameStrokeColor(stroke, dark);
 };
 
 const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): void => {
@@ -51,6 +52,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     ? { ...source, ...instanceTextBox(source, naturalTextSize(source, draft)) }
     : source;
   const ref = useRef<HTMLTextAreaElement>(null);
+  const dark = useDarkTheme();
   const done = useRef(false);
   const id = item.id;
 
@@ -58,7 +60,10 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     if (done.current || !ref.current) return;
     done.current = true;
     if (code) setLiveCode(null);
-    editor.commitText(id, ref.current.value);
+    const value = ref.current.value;
+    const cell = editor.editingCell;
+    const unchanged = item.hd && value === headerFieldText(item, cell);
+    editor.commitText(id, unchanged ? (cell === 0 ? item.desc : item.text) ?? '' : value);
   };
 
   // Filled in before the overlay is sized below, so it opens as tall as its text.
@@ -66,7 +71,8 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     const el = ref.current!;
     // A task's part: its description, a subtask, or its title.
     const cell = editor.editingCell;
-    el.value = ((item.type === 'task' || item.hd) && cell === 0 ? item.desc : item.type === 'task' && cell ? item.subs?.[cell - 1]?.t : item.text) ?? '';
+    el.value = (item.hd ? headerFieldText(item, cell) : item.type === 'task' && cell === 0 ? item.desc
+      : item.type === 'task' && cell ? item.subs?.[cell - 1]?.t : item.text) ?? '';
     if (code) setLiveCode(id, el.value);
     el.focus();
     if (editor.editCaret === 'end') el.setSelectionRange(el.value.length, el.value.length);
@@ -110,8 +116,8 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const named = isFrame && !folded && (item.inst || item.comp) ? instanceBounds(item, editor.board.list()) : null;
   const plainFrame = isFrame && !folded && !named;
   const titleBox = plainFrame ? frameTitleBox(item, frameTextWidth(item.text ?? ''), z) : null;
-  const lightTitle = plainFrame ? lightFrameTitle(item, parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fill-dim')) || 1) : null;
-  const titleColor = plainFrame ? frameTitleColor(item) : null;
+  const lightTitle = plainFrame ? lightFrameTitle(item, dark) : null;
+  const titleColor = plainFrame ? frameTitleColor(item, dark) : null;
   const titleScale = plainFrame ? frameTitleScale(z) : 1, titlePad = FRAME_TITLE_PAD * titleScale;
   // A task: its title, description or a subtask, where the card has it (see canvas/task.ts).
   // A header («Титул в объектах», src/labs): its title or its description, so too.
@@ -247,7 +253,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
       onBlur={commit}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (item.hd && editor.editingCell === null && e.key === 'Tab' && !e.shiftKey) {
+        if (item.hd && !item.tie && editor.editingCell === null && e.key === 'Tab' && !e.shiftKey) {
           // A header's title done with on Tab: its description typed in next (Enter a new line in it, the
           // description pushed down).
           e.preventDefault();

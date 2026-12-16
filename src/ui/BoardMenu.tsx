@@ -59,7 +59,7 @@ export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDe
       {row(<PanelIcon name="file-with-check-2" className="menu-icon" />, 'Файл', { more: <FileMenu {...files} /> })}
       {row('template-task', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onUpdatePreset={onUpdatePreset} onDeletePreset={onDeletePreset} onFullReset={onFullReset} dark={dark} onDark={onDark} /> })}
       {row('service', 'Настройки', { onClick: onSettings })}
-      {row(<PanelIcon name="cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
+      {row(<PanelIcon name="circle-cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
     </div>
   );
 }
@@ -72,7 +72,7 @@ function FileMenu({ onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportP
       {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
       {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
       {row('clock-l', 'Недавнее', { more: <Recent /> })}
-      {row('import', 'Импорт', { onClick: onImport })}
+      {labs.csvImport && row('import', 'Импорт', { onClick: onImport })}
       {row('export', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} /> })}
     </div>
   );

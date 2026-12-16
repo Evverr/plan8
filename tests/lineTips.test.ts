@@ -17,7 +17,7 @@ describe('line endings', () => {
 
   it('keeps the default open arrow and the independent start arrow', () => {
     expect(labOn('lineTips')).toBe(true);
-    expect(SETTINGS_LABS.some(l => l.id === 'lineTips')).toBe(true);
+    expect(SETTINGS_LABS.some(l => l.id === 'lineTips')).toBe(false);
     expect(chooseTip({ ...link, heads: 'none' }, 'dot', 'end')).toEqual({ heads: undefined, endTip: 'dot' });
     expect(chooseTip({ ...link, heads: 'start' }, 'ring', 'end')).toEqual({ heads: 'both', endTip: 'ring' });
     expect(chooseTip({ ...link, heads: 'both' }, undefined, 'end')).toEqual({ heads: 'start', endTip: undefined });

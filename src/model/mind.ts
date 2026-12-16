@@ -1,4 +1,5 @@
 import type { Item } from './types';
+import { mindBranchMix } from './boardColors';
 import { LIGHT_SWATCHES, STRONG_COLORS, STRONG_SWATCHES } from './types';
 import type { Point } from '../canvas/geometry';
 
@@ -88,8 +89,8 @@ function mixColor(hex: string, background: string, amount: number): string {
 }
 
 // Opaque branches keep the same colour where several paths share a stem.
-export const branchLineColor = (base: string, theme: { dim: number; bg: string }) =>
-  mixColor(base, theme.dim < 1 ? theme.bg : '#ffffff', 0.5);
+export const branchLineColor = (base: string, theme: { dark: boolean; bg: string }) =>
+  mixColor(base, theme.dark ? theme.bg : '#ffffff', mindBranchMix);
 
 type Get = (id: string) => Item | undefined;
 
@@ -937,8 +938,7 @@ export function branchCurve(parent: Item, child: Item, edges?: Map<string, numbe
     const dy = (b.y - a.y) / 2;
     return [a, { x: a.x, y: a.y + dy }, { x: b.x, y: b.y - dy }, b];
   }
-  // To the left, the curve arrives at the shared edge of the row (see branchEdges).
-  // Old compressed maps can have a shared left-column edge beyond the parent.
+  // Clamp the optional shared edge on old compressed maps so it stays short of the parent.
   const edge = Math.min(edges?.get(child.id) ?? child.x + child.w, parent.x - mindLevelGap(parent));
   const b = { x: way === 'right' ? child.x : Math.max(child.x + child.w, edge), y: child.y + child.h / 2 };
   const dir = way === 'right' ? 1 : -1;
@@ -947,20 +947,23 @@ export function branchCurve(parent: Item, child: Item, edges?: Map<string, numbe
   return [a, { x: a.x + dx, y: a.y }, { x: b.x - dx, y: b.y }, b];
 }
 
-/** Each node beside its parent's unseen right edge: that of the widest of the row it stands in (its
- *  parent's branches that side), the left edges of the row being level. Branches curve from and to it,
- *  all alike, going on straight to the node's own edge short of it, so they keep together as a sheaf:
- *  on the left, in to it from the parent (on the right, they leave each node's own edge, see branchCurve). */
+/** Only left-aligned siblings on the left share a curve endpoint before the straight tail.
+ *  With right alignment the curve meets each node directly, even after a manual move. */
 export function branchEdges(items: Item[], get: Get): Map<string, number> {
   const rows = new Map<string, Item[]>();
   for (const it of items) {
     const up = it.type === 'mind' && it.parent ? get(it.parent) : undefined;
-    if (!up || it.down || it.up) continue;
-    const key = `${up.id}:${mindWay(it, up)}`;
-    rows.set(key, [...(rows.get(key) ?? []), it]);
+    if (!up || mindWay(it, up) !== 'left') continue;
+    const row = rows.get(up.id);
+    if (row) row.push(it);
+    else rows.set(up.id, [it]);
   }
   const out = new Map<string, number>();
-  for (const row of rows.values()) { const r = Math.max(...row.map((k) => k.x + k.w)); for (const k of row) out.set(k.id, r); }
+  for (const row of rows.values()) {
+    if (row.length < 2 || mindLeftEdge(mindRoot(row[0], get)) === 'right') continue;
+    const edge = Math.max(...row.map((it) => it.x + it.w));
+    for (const it of row) out.set(it.id, edge);
+  }
   return out;
 }
 

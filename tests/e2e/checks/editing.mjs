@@ -479,6 +479,10 @@ export const checks = {
       await click('.palette-pop [aria-label="Без обводки"]');
       expect(await stroke(),'removed').toBe('none,none,none,none,none');
       await p.escape();
+      await click('.bar.panel button[aria-label="Цвет"]');
+      const active = await p.ev(`[...document.querySelectorAll('.paint-target [aria-pressed="true"]')].map(b=>b.getAttribute('aria-label')).join()`);
+      expect(active, mode+' reopened mind palette').toBe(mode === 'dark' ? 'Обводка' : 'Заливка');
+      await p.escape();
     }
   },
 
@@ -668,9 +672,27 @@ export const checks = {
     expect(alone.y, 'alone: scrolled').toBe(100);
     expect((await turn(4)).z > 0, 'with Cmd: zoomed').toBe(true);
     expect((await turn(2)).z > 0, 'with Ctrl: zoomed').toBe(true);
+    const safariTurn = (metaKey, deltaY = -40) => put(p, `
+      const before = e.cam.z, point = e.toWorld(600, 400);
+      const wheel = new WheelEvent('wheel', { clientX: 600, clientY: 400, metaKey: ${metaKey}, deltaY: ${deltaY}, cancelable: true, bubbles: true });
+      Object.defineProperty(wheel, 'wheelDeltaY', { value: -3 * wheel.deltaY });
+      Object.defineProperty(wheel, 'webkitDirectionInvertedFromDevice', { value: false });
+      e.canvas.dispatchEvent(wheel);
+      return { step: e.cam.z - before, at: e.toScreen(point), prevented: wheel.defaultPrevented };
+    `);
+    const safari = await safariTurn(true);
+    expect(safari.step, 'Safari Cmd + wheel advances one notch').toBeNear(.03, 1e-6);
+    expect(safari.at.x, 'zoom keeps pointer x').toBeNear(600, 1e-6);
+    expect(safari.at.y, 'zoom keeps pointer y').toBeNear(400, 1e-6);
+    expect(safari.prevented, 'no page scroll').toBeTruthy();
+    expect((await safariTurn(false, -18)).step, 'on: smooth wheel alone scrolls').toBe(0);
     await p.reload();
     expect((await turn(0)).z, 'kept after a reload').toBe(0);
     await p.ev(`(async () => (await import('/src/labs/wheelZoom.ts')).setZoomsWithKey(false))()`);
     expect((await turn(0)).z > 0, 'off: the wheel zooms').toBe(true);
+    expect((await safariTurn(false)).step, 'off: Safari wheel alone zooms').toBeNear(.03, 1e-6);
+    expect((await safariTurn(false, -18)).step > 0, 'off: smooth Safari wheel zooms in').toBe(true);
+    expect((await safariTurn(false, 65)).step < 0, 'off: accelerated Safari wheel zooms out').toBe(true);
+    expect((await safariTurn(true)).step, 'off: Safari Cmd + wheel scrolls').toBe(0);
   },
 };

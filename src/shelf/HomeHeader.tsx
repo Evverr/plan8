@@ -33,7 +33,7 @@ function HeaderMenu({ language = false, children }: { language?: boolean; childr
   }, [open]);
   return <div className="home-menu-wrap" ref={wrap}>
     <button ref={trigger} className={language ? 'home-language-button' : 'home-menu-button'}
-      aria-label={label} title={label} aria-expanded={open} aria-haspopup="menu"
+      aria-label={label} title={language ? label : undefined} aria-expanded={open} aria-haspopup="menu"
       onClick={(e) => { focusOnOpen.current = e.detail === 0; setOpen(!open); }}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowDown') return;
@@ -76,8 +76,8 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
     <div className="shelf-head-inner">
       <div className="home-brand-group">
         <HeaderMenu>
-          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onHome}><Glyph id="home" className="menu-icon" /><span>Домой</span></button></div>
-          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><Glyph id="roles-library" className="menu-icon" /><span>Профиль</span></button></div>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onHome}><PanelIcon name="home" className="menu-icon" /><span>Домой</span></button></div>
+          <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><PanelIcon name="person" className="menu-icon" /><span>Профиль</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><Glyph id="service" className="menu-icon" /><span>Настройки</span></button></div>
           {!offlineApp && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>}
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
@@ -99,7 +99,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
       <div className="shelf-tools">
         <div className="shelf-search">
           <input ref={searchRef} type="search" aria-label="Найти доску или папку" value={query} onChange={(e) => onQuery(e.target.value)} />
-          {query && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+          {query && <button className="search-clear" type="button" aria-label="Очистить поиск"
             onClick={() => { onQuery(''); searchRef.current?.focus(); }}><PanelIcon name="cross" /></button>}
           <span className="search-lens" aria-hidden="true" />
         </div>

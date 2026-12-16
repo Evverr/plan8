@@ -1,3 +1,4 @@
+import { interfaceText } from '../i18n/english';
 import type { Item } from '../model/types';
 import type { Board } from '../model/board';
 import type { Point, Rect } from '../canvas/geometry';
@@ -34,18 +35,30 @@ export const HEADER_MIN_W = TEXT_X + 120;
 let typing: { id: string; cell: number | null; text: string } | null = null;
 export const setHeaderTyping = (id: string | null, cell: number | null = null, text = '') => { typing = id ? { id, cell, text } : null; };
 
-const titleOf = (it: Item) => (typing?.id === it.id && typing.cell === null ? typing.text : it.text ?? '');
-const descOf = (it: Item) => (typing?.id === it.id && typing.cell === 0 ? typing.text : it.desc ?? '');
+// Only the original defaults follow the UI language. A custom title and description are independent.
+export function headerTitle(it: Item): string {
+  const title = it.text ?? '';
+  const original = it.tie
+    ? (it.icon === 'kanban' && title === 'Канбан') || (it.icon === 'timeline' && title === 'Таймлайн')
+    : title === HEADER_NAME;
+  return original ? interfaceText(title) : title;
+}
+export const headerDescription = (it: Item) => !it.tie && it.desc === HEADER_DESC ? interfaceText(HEADER_DESC) : it.desc ?? '';
+export const headerFieldText = (it: Item, cell: number | null) => cell === 0 ? headerDescription(it) : headerTitle(it);
+const titleOf = (it: Item, shared = false) => (typing?.id === it.id && typing.cell === null ? typing.text : shared ? it.text : headerTitle(it));
+const descOf = (it: Item, shared: boolean) => (typing?.id === it.id && typing.cell === 0 ? typing.text : shared ? it.desc : headerDescription(it));
 
 /** Where its parts are, from its top left: its title as many lines as it takes, its description under it. */
-export function headerLayout(it: Item, patch: Partial<Item> = {}): { icon: Rect; title: Rect; desc: Rect; h: number; fs: number; weight: number } {
+export function headerLayout(it: Item, patch: Partial<Item> = {}, shared = false): { icon: Rect; title: Rect; desc: Rect; h: number; fs: number; weight: number } {
   const a = { ...it, ...patch }, s = sizes(a), w = Math.max(40, a.w - s.textX);
-  const th = textBlockHeight(titleOf(a) || ' ', w, s.fs, { weight: s.weight }), dy = TITLE_Y + th + DESC_GAP;
+  const th = textBlockHeight(titleOf(a, shared) || ' ', w, s.fs, { weight: s.weight }), dy = TITLE_Y + th + DESC_GAP;
   // (Tied to a kanban, timeline or table: no description.)
-  const dh = a.tie ? 0 : textBlockHeight(descOf(a) || ' ', w, DESC_FS);
+  const dh = a.tie ? 0 : textBlockHeight(descOf(a, shared) || ' ', w, DESC_FS);
   return { icon: { x: s.iconX, y: s.iconY, w: s.icon, h: s.icon }, title: { x: s.textX, y: TITLE_Y, w, h: th }, desc: { x: s.textX, y: dy, w, h: dh }, h: Math.ceil(Math.max(s.icon + s.iconY, a.tie ? TITLE_Y + th : dy + dh)), fs: s.fs, weight: s.weight };
 }
-export const headerHeight = (it: Item, patch: Partial<Item> = {}): number => headerLayout(it, patch).h;
+// The shared box reserves room for the longer Russian defaults, even when created in English.
+// Local text fields and detached labels use the actual displayed line breaks.
+export const headerHeight = (it: Item, patch: Partial<Item> = {}): number => headerLayout(it, patch, true).h;
 /** How tall it stands: as what's in it takes, or (stretched taller by hand, `hdH`) as it's set, but no shorter. */
 export const headerFit = (it: Item, patch: Partial<Item> = {}): number => Math.max(headerHeight(it, patch), it.hdH ? it.h : 0);
 
@@ -114,7 +127,7 @@ export function moreBox(it: Item): Rect | null {
   if (!measure) return null;
   const s = sizes(it);
   measure.font = font(s.fs, s.weight);
-  const tw = Math.min(measure.measureText(titleOf(it)).width, Math.max(40, it.w - s.textX - MORE - MORE_GAP)), lh = s.fs * LINE_HEIGHT;
+  const tw = Math.min(measure.measureText(titleOf(it) ?? '').width, Math.max(40, it.w - s.textX - MORE - MORE_GAP)), lh = s.fs * LINE_HEIGHT;
   return { x: s.textX + tw + MORE_GAP, y: TITLE_Y + (lh - MORE) / 2, w: MORE, h: MORE };
 }
 
@@ -158,8 +171,8 @@ export function drawHeader(ctx: CanvasRenderingContext2D, it: Item, ink: string,
     const lh = fs * LINE_HEIGHT;
     wrapText(text, r.w, (t) => ctx.measureText(t).width).forEach((line, i) => ctx.fillText(line, it.x + r.x, it.y + r.y + lh * i + lh / 2));
   };
-  if (cell !== null) lines(it.text ?? '', l.title, l.fs, l.weight);
-  if (cell !== 0 && !it.tie) lines(it.desc ?? '', l.desc, DESC_FS, 500);
+  if (cell !== null) lines(headerTitle(it), l.title, l.fs, l.weight);
+  if (cell !== 0 && !it.tie) lines(headerDescription(it), l.desc, DESC_FS, 500);
   // Its «…» («Троеточие у титула»), but while its title's typed in.
   const more = cell === null ? null : moreBox(it);
   if (more) icon(MORE_ICON, it.x + more.x, it.y + more.y, MORE);

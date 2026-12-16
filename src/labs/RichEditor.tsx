@@ -8,6 +8,8 @@ import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, colorKey, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
 import { labOn } from './labs';
+import { localDocFragment } from './docLinks';
+import { openUrl } from './itemLink';
 import { placeMdTables } from './mdFull';
 
 /**
@@ -752,6 +754,17 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
       }}
       onBlur={commit}
+      onClick={e => {
+        if (e.button !== 0 || e.shiftKey || e.altKey || !getSelection()?.isCollapsed ||
+            !labOn('docLinks') || !labOn('textLink')) return;
+        const link = (e.target as Element).closest<HTMLElement>('[data-link]');
+        const url = link?.dataset.url || link?.dataset.link;
+        if (!url || localDocFragment(item, url) === null) return;
+        // Resolve after saving, so newly pasted headings and changed page breaks are included.
+        commit();
+        const doc = editor.board.get(id);
+        if (doc) openUrl(editor, url, doc);
+      }}
       onPaste={(e) => {
         // Pasted with what a document has of its styling (cleanPaste); Cmd+Shift+V (or nothing but text
         // copied) as plain text.
@@ -763,7 +776,9 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         // (Plain text written in Markdown, «Markdown в документе»: as what it marks, a heading, a list…)
         // («Markdown полностью»: its tables ours, put in it, its links kept as links.)
         let md = '';
-        if (!asIs && !html && labOn('docMd') && looksLikeMarkdown(plainText)) {
+        // Editors often also put a syntax-coloured HTML copy of the Markdown source on the clipboard.
+        const internalMd = labOn('docLinks') && /\[[^\]\n]+\]\(#[^)\n]*\)|\[\[#/.test(plainText);
+        if (!asIs && (!html || internalMd) && labOn('docMd') && looksLikeMarkdown(plainText)) {
           const parsed = fromMarkdown(plainText), doc = editor.board.get(id);
           const t = parsed.tables?.length && doc ? placeMdTables(editor, { ...doc, text: parsed.text, rs: parsed.rs, links: parsed.links }, parsed.tables) : parsed;
           md = toHtml({ id, text: t.text, rs: t.rs, links: t.links, fs } as Item, true);

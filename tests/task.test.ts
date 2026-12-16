@@ -9,6 +9,15 @@ import type { Item } from '../src/model/types';
 const task = (extra: Partial<Item> = {}): Item => ({ id: 't', type: 'task', x: 0, y: 0, w: 293, h: 52, z: 0, text: 'Купить', ...extra });
 
 describe('tasks', () => {
+  it('shows the same configured blocks in both saved open states', () => {
+    const card = task({ desc: 'Список покупок', subs: [{ t: 'Хлеб' }], tpp: true, tdu: true });
+    const layout = taskCanvas.taskLayout({ ...card, tv: 'full' });
+    expect(layout.desc).toBeDefined();
+    expect(layout.subs).toBeDefined();
+    expect(layout.rows?.map(row => row.key)).toEqual(['boss', 'doer', 'due']);
+    expect(taskCanvas.taskLayout({ ...card, tv: 'desc' })).toEqual(layout);
+  });
+
   it('offers light grey instead of graphite in the task colour palette', () => {
     const swatches = (taskModel as typeof taskModel & { taskColorSwatches?: () => Array<[string, string]> }).taskColorSwatches;
 
@@ -116,7 +125,10 @@ describe('tasks', () => {
     const t = task({ subs: [{ t: 'Первая' }, { t: 'Вторая', done: true }] });
     expect(taskTextPatch(t, null, 'Купить')).toBe(null);
     expect(taskTextPatch(t, null, 'Продать')).toEqual({ text: 'Продать' });
-    expect(taskTextPatch(t, 0, 'Два литра')).toEqual({ desc: 'Два литра' });
+    expect(taskTextPatch(t, 0, 'Два литра')).toEqual({ desc: 'Два литра', keep: true });
+    expect(taskTextPatch(t, 0, '   ')).not.toHaveProperty('keep');
+    expect(taskTextPatch(task({ desc: 'Два литра' }), 0, 'Три литра')).toEqual({ desc: 'Три литра' });
+    expect(taskTextPatch(task({ desc: 'Два литра', keep: true }), 0, '')).toEqual({ desc: undefined });
     expect(taskTextPatch(t, 2, 'Вторая!')).toEqual({ subs: [{ t: 'Первая' }, { t: 'Вторая!', done: true }] });
     expect(taskTextPatch(t, 1, ' ')).toEqual({ subs: [{ t: 'Вторая', done: true }] });
     expect(taskTextPatch(task({ subs: [{ t: '' }] }), 1, '')).toEqual({ subs: undefined });

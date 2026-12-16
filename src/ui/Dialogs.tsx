@@ -124,9 +124,9 @@ export function Modal({ title, onClose, children, className = '', page, movable,
       <div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          {onMinimize && <button className="ai-minimize" aria-label="Свернуть" title="Свернуть" onClick={onMinimize} />}
+          {onMinimize && <button className="ai-minimize" aria-label="Свернуть" onClick={onMinimize} />}
           {iconClose
-            ? <button className="ib" title="Закрыть" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
+            ? <button className="ib" aria-label="Закрыть" onClick={onClose}><PanelIcon name="cross" /></button>
             : <button className="modal-close" aria-label="Закрыть" onClick={onClose}>×</button>}
         </div>
         <div className="modal-body">{children}</div>
@@ -305,30 +305,21 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
-        {rows('boardGrid',
-          'zoomKeys', 'zoomLock', 'instantTips', 'customize',
-          'stillPops', 'contextMenu', 'lockIcon')}
+        {rows('instantTips', 'stillPops', 'lockIcon')}
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {rows('lineEnd', 'lineTips', 'nearGuides', 'stylusOnly',
-          'quickCreate', 'softEraser', 'frameAround',
-          'lasso', 'penScale', 'shapeShadow',
-          'formula', 'tidy')}
+        {rows('lineEnd', 'nearGuides', 'stylusOnly', 'quickCreate')}
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
-        {rows('todoList', 'calendar',
-          'extendedStylePaste', 'hideItem', 'textPush',
-          'tlLinks', 'taskLines', 'taskFull',
-          'mindLines', 'mindLeftAlignment', 'multi',
-          'headerMore', 'finishWithSubtasks', 'tableLook',
-          'tlNewTask', 'mindOut', 'mindSpread',
-          'compWarn', 'suggestCopy', 'edgeControls', 'docMd')}
+        {rows('extendedStylePaste', 'textPush', 'tlLinks', 'multi',
+          'headerMore', 'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
+          'compWarn', 'suggestCopy', 'edgeControls')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
-        {rows('cursors', 'laser', 'reactions', 'discussion', 'follow')}
+        {rows('cursors', 'laser', 'follow')}
       </div>
     </Modal>
   );

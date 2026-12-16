@@ -1,6 +1,6 @@
 import { expect, sleep, until } from '../lib.mjs';
 
-const field = '.todo-field:not(.todo-hover) textarea';
+const field = '.todo-field:not([aria-hidden]) textarea';
 const rows = p => p.ev('planx.board.list().find(it => it.todo).todo');
 // The toolbar can mount before IndexedDB has restored the board.
 async function reloadList(p) {
@@ -43,6 +43,14 @@ export const checks = {
     await p.waitForPanels();
     await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
     await p.click(await p.at('.tools [data-key="objects"]'));
+    expect(await p.ev(`import('/src/icons/icons.ts').then(({ICON_BY_ID}) => {
+      const rows = [...document.querySelectorAll('.objects-menu [role=menuitem]')];
+      return [['Список дел','complete-task-list'],['Голосование','like']].every(([title,id]) => {
+        const row = rows.find(b => b.textContent.trim() === title);
+        return row && [...row.querySelectorAll('svg.menu-icon path')].map(p => p.getAttribute('d')).join() ===
+          ICON_BY_ID.get(id).paths.map(p => p.d).join();
+      });
+    })`), 'icons for a list and a poll').toBeTruthy();
     await p.click(await p.row('Список дел'));
     await p.click([600,400]);
     await until(() => p.ev('planx.board.list().some(it => it.todo)'), 'list placed');
@@ -54,12 +62,28 @@ export const checks = {
     expect([w,h].join(), 'default list size').toBe('376,480');
     const at = (dx,dy) => [x + dx*z, y + dy*z];
     expect(await p.rect(field), 'no input on placement').toBeFalsy();
+    for (const dx of [76,w-65]) {
+      await p.mouse('mouseMoved', ...at(dx,35));
+      await sleep(100);
+      const preview = await p.rect('.todo-hover textarea');
+      expect(preview?.w, 'full width over the first hint').toBeNear((w-88)*z);
+      expect(preview?.t, 'same first line').toBeNear(y+22*z);
+      expect(await p.ev("document.querySelector('.todo-hover textarea').placeholder"), 'canvas draws the hint only once').toBe('');
+    }
+    for (const dx of [w-65,39]) {
+      await p.mouse('mouseMoved', ...at(dx,75));
+      await sleep(100);
+      expect(await p.rect('.todo-hover'), 'empty plus row never previews the first field').toBeFalsy();
+    }
     await p.click(at(76,35));
     const input = await p.rect(field);
     expect(input?.w, 'input width').toBeNear((w-88)*z);
     expect(input?.t, 'input top').toBeNear(y+22*z);
     expect(await p.ev("document.activeElement.placeholder"), 'empty row').toBe('Сделать');
     expect(await p.ev("document.querySelector('.todo-more').disabled"), 'no actions yet').toBeTruthy();
+    await p.mouse('mouseMoved', ...at(39,75));
+    await sleep(100);
+    expect(await p.rect('.todo-hover'), 'no second blank field while the first is focused').toBeFalsy();
     await type(p,'К');
     await sleep(220);
     expect(await p.ev("getComputedStyle(document.querySelector('.todo-more')).opacity"), 'actions after first letter').toBe('1');
@@ -126,19 +150,66 @@ export const checks = {
     await hover(39,117);
     expect((await p.rect('.todo-hover textarea'))?.t,'plus hover').toBeNear(302);
     expect((await p.rect('.todo-hover textarea'))?.w,'full width over plus').toBe(194);
+    expect(await p.ev("document.querySelector('.todo-hover textarea').placeholder"), 'no hint next to the plus').toBe('');
     await hover(270,115);
     expect((await p.rect('.todo-hover textarea'))?.w,'full width over right margin').toBe(194);
     await hover(170,115);
     expect((await p.rect('.todo-hover textarea'))?.t,'blank space hover').toBeNear(302);
+    await p.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await p.ev(`(() => {
+      window.todoFades = [];
+      window.fieldFades = [];
+      document.addEventListener('transitionrun', function track(e) {
+        if (e.propertyName !== 'opacity') return;
+        const leaving = !!e.target.closest('.todo-fading');
+        if (e.target.matches('.todo-more img')) window.todoFades.push(leaving ? 'out' : e.target.closest('.hot') ? 'hot' : 'in');
+        if (e.target.matches('.todo-field textarea') && e.target.value === 'Один') window.fieldFades.push(leaving || e.target.style.opacity === '0' ? 'out' : 'in');
+        if (window.todoFades.length === 3 && window.fieldFades.length === 2) document.removeEventListener('transitionrun', track);
+      });
+    })()`);
     await hover(90,35);
     expect(await p.ev("document.querySelector('.todo-hover textarea')?.value"),'hover text').toBe('Один');
     expect(await p.rect('.todo-hover .todo-more'),'hover actions').toBeTruthy();
+    expect(await p.ev(`(() => {
+      const ctx = planx.editor.canvas.getContext('2d');
+      const pixel = y => Array.from(ctx.getImageData(570,y,1,1).data).join();
+      return pixel(235) === pixel(480);
+    })()`), 'hover leaves the row background unchanged').toBeTruthy();
+    expect(await p.ev(`(() => {
+      const duration = selector => parseFloat(getComputedStyle(document.querySelector('.todo-hover '+selector)).transitionDuration);
+      return duration('textarea') > 0 && duration('textarea') < duration('.todo-more img');
+    })()`),'field reacts faster than menu').toBeTruthy();
     const hoverBox = await p.rect('.todo-hover textarea');
     expect(hoverBox.w > 42 && hoverBox.w < 65, 'hover wraps one short word').toBeTruthy();
-    expect((await p.rect('.todo-hover .todo-more img')).r, 'menu stays on the right').toBe(667);
+    const icon = await p.rect('.todo-hover .todo-more img');
+    expect((icon.l + icon.r) / 2, 'short hover keeps the menu one pixel left of center').toBe(661);
+    const opacity = () => p.ev("getComputedStyle(document.querySelector('.todo-hover .todo-more img')).opacity");
+    await until(async () => await opacity() === '0.2', 'menu fades in on row hover', 2000);
+    const border = () => p.ev("getComputedStyle(document.querySelector('.todo-hover textarea')).opacity");
+    expect(await border(), 'outline around the label').toBe('1');
+    await hover(195,35);
+    await until(async () => await border() === '0', 'no outline right of the label', 2000);
+    expect(await opacity(), 'menu remains visible in the gap').toBe('0.2');
     await hover(35,38);
-    expect(await p.rect('.todo-hover'),'circle only previews completion').toBeFalsy();
-    await p.click([490,235]);
+    expect(await opacity(), 'menu remains visible over the checkbox').toBe('0.2');
+    expect(await border(), 'circle does not highlight the label').toBe('0');
+    await hover(261,35);
+    await until(async () => await opacity() === '1', 'menu darkens on icon hover', 2000);
+    await hover(195,58);
+    await until(() => p.ev("window.todoFades.join() === 'in,hot,out'"), 'menu fades in, darkens and fades out', 2000);
+    expect(await p.ev("window.fieldFades.join()"), 'field fades once each way').toBe('in,out');
+    expect(await p.rect('.todo-hover'),'outside the row').toBeFalsy();
+    await hover(90,35);
+    await p.ev(`document.addEventListener('transitionrun', function track(e) {
+      if (e.propertyName !== 'width' || !e.target.matches('.todo-row')) return;
+      window.todoExpansion = [e.pseudoElement, document.activeElement.offsetWidth];
+      document.removeEventListener('transitionrun', track);
+    })`);
+    await p.mouse('mousePressed',490,235);
+    expect((await p.rect('.todo-hover textarea'))?.w, 'preview stays compact until release').toBe(hoverBox.w);
+    await p.mouse('mouseReleased',490,235);
+    await until(() => p.ev("window.todoExpansion?.join() === '::before,194'"), 'outline expands over a full-width editor', 2000);
+    expect((await p.rect('button.todo-more img')).l, 'menu stays still during expansion').toBe(icon.l);
     await enter(p);
     expect(await active(),'next existing item').toBe('Два');
     await p.escape();
@@ -146,11 +217,11 @@ export const checks = {
     await p.click([667,234]);
     await p.click(await p.row('Подпункт'));
     expect(await active(),'blank child').toBe('');
-    expect((await p.rect(field))?.l,'indent').toBeNear(472);
+    expect((await p.rect(field))?.l,'indent').toBeNear(475);
     await type(p,'Внутри');
     await enter(p);
     expect(await active(),'sibling is blank even before an existing item').toBe('');
-    expect((await p.rect(field))?.l,'same level').toBeNear(472);
+    expect((await p.rect(field))?.l,'same level').toBeNear(475);
     await type(p,'Ещё');
     await enter(p);
     await p.escape();
@@ -167,7 +238,7 @@ export const checks = {
     await hover(100,75);
     await p.click([667,274]);
     await p.click(await p.row('Подпункт'));
-    expect((await p.rect(field))?.l,'second level').toBeNear(496);
+    expect((await p.rect(field))?.l,'second level').toBeNear(502);
     await type(p,'Глубже');
     await enter(p);
     await p.escape();
@@ -175,7 +246,7 @@ export const checks = {
     expect((await rows(p))[1].collapsed, 'collapse just the inner branch').toBeTruthy();
     await p.click([439,277]);
     expect((await rows(p))[0].collapsed, 'collapse the whole branch').toBeTruthy();
-    await hover(95,97);
+    await hover(70,97);
     expect(await p.ev("document.querySelector('.todo-hover textarea')?.value"), 'rows move up').toBe('Два');
     await p.click([480,263]);
     expect((await rows(p))[0].collapsed, 'expand by count').toBeFalsy();
@@ -191,6 +262,10 @@ export const checks = {
     expect(await p.ev("document.querySelector('.todo-hover textarea')?.value"), 'child back at its original position').toBe('Глубже');
     await reloadList(p);
     expect((await rows(p)).map(r => r.depth ?? 0).join(),'depth after reload').toBe('0,1,2,1,0');
+    await hover(90,35);
+    await p.click([667,234]);
+    await p.click(await p.row('Удалить'));
+    expect((await rows(p)).map(r => r.text).join(), 'delete includes all descendants').toBe('Два');
   },
 
   async 'todo Tab and Shift+Tab move through visible tasks only'(p) {
@@ -321,7 +396,8 @@ export const checks = {
     await p.mouse('mouseMoved',643,242);
     await sleep(120);
     expect(await p.rect('.todo-hover .todo-more.hot'), 'immediately after input').toBeTruthy();
-    expect((await p.rect('.todo-hover .todo-more img')).r,'menu inset from right edge').toBe(667);
+    const icon = await p.rect('.todo-hover .todo-more img');
+    expect((icon.l + icon.r) / 2, 'menu one pixel left of center').toBe((box.r + tall.x + tall.w) / 2 - 1);
     await p.click([680,242]);
     expect(await p.rect('.todo-menu'), 'outer edge opens menu').toBeTruthy();
     await p.escape();
@@ -352,8 +428,8 @@ export const checks = {
     };
     expect(await overCheck(423,238), '3px before circle').toBeTruthy();
     expect(await overCheck(422,238), '4px before circle').toBeFalsy();
-    expect(await overCheck(447,278), '3px before nested circle').toBeTruthy();
-    expect(await overCheck(446,278), '4px before nested circle').toBeFalsy();
+    expect(await overCheck(450,278), '3px before nested circle').toBeTruthy();
+    expect(await overCheck(449,278), '4px before nested circle').toBeFalsy();
     await p.drag([435,238],[435,369]);
     expect(await order(), 'circle moves the whole branch').toBe('dabc');
     expect((await rows(p))[1].done, 'drag does not toggle').toBeFalsy();
@@ -375,6 +451,104 @@ export const checks = {
     expect(await order(), 'margin drag keeps rows').toBe('dabc');
   },
 
+  async 'todo input keeps the list colour and plus while strengthening its outline'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      ${compactList}
+      planx.board.update(it.id, { color: 'blue', todo: [{id:'a', text:'Планы', done:false}] });
+      e.setSelection([]);
+    })()`);
+    // Read a copy, since repeated readbacks can switch the board to software rasterisation.
+    const plus = () => p.ev(`(() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(planx.editor.canvas,424,266,24,24,0,0,24,24);
+      return Math.min(...ctx.getImageData(0,0,24,24).data);
+    })()`);
+    await p.mouse('mouseMoved',472,238);
+    await sleep(250);
+    const idle = await plus();
+    const border = selector => p.ev(`getComputedStyle(document.querySelector('${selector}')).getPropertyValue('--todo-border')`);
+    const hover = await border('.todo-hover');
+    await p.click([472,238]);
+    await until(caretAtEnd.bind(null,p),'editing a list item');
+    await sleep(250);
+    expect(await plus(), 'editing does not dim the plus').toBe(idle);
+    expect(await border(field) !== hover, 'distinct focus outline').toBeTruthy();
+    expect(await p.ev(`getComputedStyle(document.activeElement).backgroundColor`), 'transparent textarea').toBe('rgba(0, 0, 0, 0)');
+    expect(await p.ev(`(() => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.canvas.height = 441;
+      ctx.drawImage(planx.editor.canvas,-580,0);
+      const pixel = y => ctx.getImageData(0,y,1,1).data.join();
+      return pixel(238) === pixel(440);
+    })()`), 'canvas keeps the list fill under the input').toBe(true);
+    await p.escape();
+    await p.mouse('mouseMoved',436,278);
+    await sleep(300);
+    expect(await plus() < idle, 'plus darkens on hover').toBe(true);
+    await p.mouse('mouseMoved',810,530);
+    await sleep(300);
+    expect(await plus(), 'normal plus restored').toBe(idle);
+  },
+
+  async 'todo row stays unshaded during hover, move and editing'(p) {
+    await p.waitForPanels();
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await p.ev(`(() => {
+      ${compactList}
+      planx.board.update(it.id, {todo:[{id:'a',text:'Планы',done:false},{id:'b',text:'Хлеб',done:false,depth:1}]});
+      e.setSelection([]);
+    })()`);
+    const pixel = (x,y) => p.ev(`planx.editor.canvas.getContext('2d').getImageData(${x},${y},1,1).data[0]`);
+    await p.mouse('mouseMoved',610,278);
+    await sleep(180);
+    expect(await pixel(610,278),'no highlight in gap').toBe(255);
+    await p.mouse('mousePressed',610,278);
+    await p.mouse('mouseMoved',690,350);
+    await sleep(250);
+    expect(await pixel(599,350),'no highlight during move').toBe(255);
+    expect(await pixel(610,278),'no stale hover').toBe(255);
+    await p.mouse('mouseReleased',690,350);
+    await p.click([573,350]);
+    await until(caretAtEnd.bind(null,p),'editing nested item');
+    await p.mouse('mouseMoved',820,510);
+    await sleep(220);
+    expect(await pixel(495,350),'no highlight at left').toBe(255);
+    expect(await pixel(690,350),'unchanged list surface under input').toBe(255);
+    expect(await pixel(749,350),'no highlight at right').toBe(255);
+  },
+
+  async 'todo heading and item glyphs stay still through focus, input and blur'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      ${compactList}
+      planx.board.update(it.id,{todo:[{id:'a',heading:'Выбрать день',text:'Выбрать подарок',done:false}]});
+      e.setSelection([]);
+      e.cam = {x:40.3,y:20.7,z:.9}; e.camChanged();
+    })()`);
+    for (const [x,y] of [[425,234],[449,276]]) {
+      // Compare the unchanged prefix only. Exclude the caret and the animated outline.
+      const prefix = async () => {
+        await sleep(150);
+        return (await p.cdp('Page.captureScreenshot',{format:'png',clip:{x,y:y-9,width:55,height:18,scale:1}})).data;
+      };
+      const before = await prefix();
+      await p.mouse('mouseMoved',595,y);
+      await sleep(230);
+      expect(await p.ev("getComputedStyle(document.querySelector('.todo-hover .todo-more img')).opacity"), 'gap shows dots').toBe('0.2');
+      expect(await p.ev("getComputedStyle(document.querySelector('.todo-hover textarea')).opacity"), 'gap hides outline').toBe('0');
+      await p.mouse('mouseMoved',x+15,y);
+      await p.click([x+15,y]);
+      expect(await caretAtEnd(p), 'editing the label').toBeTruthy();
+      expect(await prefix() === before, 'unchanged on focus').toBeTruthy();
+      await type(p, '!');
+      expect(await prefix() === before, 'unchanged while typing').toBeTruthy();
+      await p.click([810,250]);
+      expect(await prefix() === before, 'unchanged on blur').toBeTruthy();
+    }
+    expect((await rows(p))[0].text, 'saved task').toBe('Выбрать подарок!');
+  },
+
   async 'todo heading above top-level items only'(p) {
     await p.waitForPanels();
     await p.ev(`(() => {
@@ -393,6 +567,7 @@ export const checks = {
     await enter(p);
     expect((await p.rect(field)).t, '6 before divider and 8 after').toBe(268);
     expect(await p.ev('document.activeElement.value'), 'Enter edits the item below').toBe('Купить молоко');
+    expect((await rows(p))[2].breakBefore, 'the next task is outside the new section').toBeTruthy();
     await p.escape();
     await p.click([660,326]);
     expect(await p.ev("document.querySelector('.todo-menu')?.textContent.includes('Заголовок')"), 'no heading for subitems').toBe(false);
@@ -434,10 +609,10 @@ export const checks = {
     })()`);
     await hover(482,284);
     expect(await p.ev('planx.editor.canvas.style.cursor'),'task cursor').toBe('default');
-    expect((await tick()).join(), 'empty circle before hover').toBe('255,255,255');
+    (await tick()).forEach(channel => expect(channel, 'no shading behind empty circle').toBe(255));
     await hover(435,284);
     const preview = await tick();
-    preview.forEach(channel => expect(channel, 'neutral hover tick at 18%').toBeNear(209, 2));
+    preview.forEach(channel => expect(channel, '18% tick over white').toBeNear(209, 2));
     await hover(470,239);
     expect((await tick()).join(), 'empty circle after hover').toBe('255,255,255');
     expect(await p.ev('planx.editor.canvas.style.cursor'),'heading cursor').toBe('default');
@@ -454,6 +629,91 @@ export const checks = {
     const cleared = await rows(p);
     expect(cleared[0].heading, 'removed only first title').toBeFalsy();
     expect(cleared.map(r=>r.id).join(), 'all tasks kept').toBe(copied.map(r=>r.id).join());
+  },
+
+  async 'todo drag changes depth with mouse and touch, and opens a folded parent locally'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      ${compactList}
+      planx.board.update(it.id, {todo:[
+        {id:'a',text:'Покупки',done:false}, {id:'b',text:'Хлеб',done:false},
+        {id:'c',text:'Вечер',done:false,collapsed:true}, {id:'d',text:'Кино',depth:1,done:false}
+      ]}); e.setSelection([]);
+    })()`);
+    const depths = async () => (await rows(p)).map(r=>r.id+(r.depth ?? 0)).join();
+    await p.mouse('mousePressed',436,278);
+    await p.mouse('mouseMoved',447,278);
+    expect(await p.ev('planx.editor.gesture.preview.drop.depth'),'below threshold').toBe(0);
+    await p.mouse('mouseMoved',448,278);
+    await sleep(220);
+    expect(await p.ev('planx.editor.gesture.preview.drop.depth'),'at threshold').toBe(1);
+    const blue = x => p.ev(`(() => {const c=planx.editor.canvas.getContext('2d').getImageData(${x},258,1,1).data; return c[2]-c[0]>85})()`);
+    expect(await blue(425),'marker skips the old indentation').toBeFalsy();
+    expect(await blue(449),'marker starts at child indentation').toBeTruthy();
+    await p.mouse('mouseReleased',448,278);
+    expect(await depths(),'nested under first item').toBe('a0,b1,c0,d1');
+    await p.mouse('mousePressed',460,278);
+    await p.mouse('mouseMoved',470,318);
+    await sleep(250);
+    expect(await p.ev('planx.editor.gesture.preview.drop.target'),'over parent').toBe(2);
+    expect(await p.ev('planx.editor.gesture.preview.layout.lines.length'),'still closed').toBe(3);
+    await until(()=>p.ev('planx.editor.gesture.preview.layout.lines.length === 4'),'peek after 600ms',2000);
+    expect((await rows(p))[2].collapsed,'preview never writes to the board').toBeTruthy();
+    await p.mouse('mouseReleased',470,318);
+    expect(await depths(),'last child of new parent').toBe('a0,c0,d1,b1');
+    expect((await rows(p))[1].collapsed,'parent opened on drop').toBeFalsy();
+    await p.cdp('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:5});
+    try {
+      await p.cdp('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:460,y:358}]});
+      await p.cdp('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:436,y:358}]});
+      await p.cdp('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      expect(await depths(),'back to top level with a finger').toBe('a0,c0,d1,b0');
+    } finally {
+      await p.cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
+    }
+    await p.key('z','KeyZ',90,4);
+    expect(await depths(),'one undo restores the branch').toBe('a0,c0,d1,b1');
+  },
+
+  async 'todo drag follows the pointer over parents and moves only the hidden items by their count'(p) {
+    await p.waitForPanels();
+    await p.ev("import('/src/labs/theme.ts').then(m=>m.setDarkTheme(false))");
+    await p.ev(`(() => {
+      ${compactList}
+      planx.board.update(it.id,{todo:[
+        {id:'a',text:'Хлеб',done:false},{id:'b',text:'Дом',done:false,collapsed:true},
+        {id:'c',text:'Кофе',depth:1,done:false},{id:'d',text:'Чай',depth:1,done:true},
+        {id:'e',text:'Офис',done:false}
+      ]});e.setSelection([]);
+    })()`);
+    const hasInk = (x,y) => p.ev(`planx.editor.canvas.getContext('2d').getImageData(${x},${y},38,15).data.some((c,i)=>i%4===0 && c<170)`);
+    await p.mouse('mousePressed',436,238);
+    await p.mouse('mouseMoved',585,278);
+    await sleep(100);
+    expect(await p.ev('planx.editor.canvas.style.cursor'),'move task cursor').toBe('move');
+    expect(await hasInk(455,230),'old position is empty').toBeFalsy();
+    expect(await hasInk(604,270),'dragged label clears the target name').toBeFalsy();
+    expect(await hasInk(604,298),'label follows below the pointer').toBeTruthy();
+    await p.mouse('mouseReleased',436,238);
+    await p.mouse('mousePressed',475,304);
+    await p.mouse('mouseMoved',590,338);
+    await sleep(120);
+    expect(await p.ev('planx.editor.canvas.style.cursor'),'move hidden tasks cursor').toBe('move');
+    expect(await hasInk(455,294),'count leaves old position').toBeFalsy();
+    expect(await hasInk(570,330),'count clears the target name').toBeFalsy();
+    expect(await hasInk(570,356),'count follows below the pointer').toBeTruthy();
+    expect((await rows(p))[1].collapsed,'still a preview').toBeTruthy();
+    await p.mouse('mouseReleased',590,338);
+    const order = async () => (await rows(p)).map(r=>r.id+(r.depth ?? 0)).join();
+    expect(await order(),'keep original parent, move both children').toBe('a0,b0,e0,c1,d1');
+    expect((await rows(p))[2].collapsed,'new parent shows the folded count').toBeTruthy();
+    await p.key('z','KeyZ',90,4);
+    await p.drag([475,304],[450,304]);
+    expect(await order(),'promote all children').toBe('a0,b0,c0,d0,e0');
+    await p.key('z','KeyZ',90,4);
+    await p.click([475,304]);
+    expect((await rows(p))[1].collapsed,'click still expands').toBeFalsy();
+    expect(await order(),'click keeps hierarchy').toBe('a0,b0,c1,d1,e0');
   },
 
   async 'todo drag preview, return from outside, drop above first and remove branch'(p) {
@@ -522,7 +782,7 @@ export const checks = {
     expect((await rows(p))[1].breakBefore,'boundary restored').toBeTruthy();
   },
 
-  async 'todo add a page after eight tasks and use the document pager'(p) {
+  async 'todo pages: add a page after eight tasks and use the document pager'(p) {
     await p.waitForPanels();
     await p.ev(`(() => {
       ${compactList}
@@ -542,11 +802,19 @@ export const checks = {
     await hover(655,558);
     expect(await p.rect(menu+'.hot'),'hover menu').toBeTruthy();
     await p.click([655,558]);
+    expect(await p.ev("document.querySelector('.todo-field:not([aria-hidden]) textarea').placeholder"), 'no hint beside page menu').toBe('');
     expect(await p.ev("document.querySelector('.todo-menu')?.textContent"), 'only page action').toBe('Добавить страницу');
     await p.click(await p.row('Добавить страницу'));
     const next = () => p.ev("planx.board.list().find(it => it.todo).todoPages");
     expect((await next()).length,'second page added').toBe(1);
     expect(await p.ev('document.activeElement.value'),'first empty field').toBe('');
+    await hover(436,277);
+    expect((await p.rect(menu))?.t,'dots next to plus while first empty input is focused').toBeNear(262);
+    await p.click([655,277]);
+    expect((await p.rect('button.todo-more'))?.t,'page menu stays on the plus row').toBeNear(262);
+    expect(await p.ev("document.querySelector('.todo-menu')?.textContent"), 'empty page actions').toBe('Удалить страницу');
+    await p.escape();
+    await p.click([475,237]);
     await type(p,'Девятый');
     await p.click([562,702]);
     expect((await next())[0][0].text,'save on page turn').toBe('Девятый');
@@ -568,6 +836,39 @@ export const checks = {
     expect((await next())[0][0].text,'second page restored').toBe('Девятый');
   },
 
+  async 'todo pages: delete a middle page and an empty last page from the plus row'(p) {
+    await p.waitForPanels();
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(true))");
+    await p.ev(`(async () => {
+      ${compactList}
+      const middle = Array.from({length:8}, (_,i)=>({id:'r'+i,text:'Item '+i,done:false}));
+      planx.board.update(it.id,{h:480,todo:[{id:'a',text:'First',done:false}],todoPages:[middle,[]]});
+      (await import('/src/labs/docPage.ts')).showPage(it.id,1);
+      e.setSelection([]); e.requestRender();
+    })()`);
+    const current = () => p.ev("import('/src/labs/docPage.ts').then(m=>m.pageShown(planx.board.list().find(it=>it.todo)))");
+    const pages = () => p.ev("planx.board.list().find(it => it.todo).todoPages");
+    await p.mouse('mouseMoved',540,558);
+    await sleep(220);
+    expect(await p.rect('.todo-hover .todo-more'),'dots on long page').toBeTruthy();
+    await p.click([655,558]);
+    expect(await p.ev("document.querySelector('.todo-menu')?.textContent"), 'both actions').toBe('Add pageDelete page');
+    await p.click(await p.row('Delete page'));
+    expect(await current(), 'returns to first page').toBe(0);
+    expect(JSON.stringify(await pages()), 'only the last page remains after the first').toBe('[[]]');
+    await p.click([650,702]);
+    expect(await current(), 'empty page now second').toBe(1);
+    await p.click([655,277]);
+    expect(await p.ev("document.querySelector('.todo-menu')?.textContent"), 'only delete on short page').toBe('Delete page');
+    await p.click(await p.row('Delete page'));
+    expect((await pages()).length, 'last additional page deleted').toBe(0);
+    expect((await rows(p))[0].text, 'first page kept').toBe('First');
+    await p.mouse('mouseMoved',540,277);
+    await sleep(220);
+    expect(await p.rect('.todo-hover .todo-more'),'no page menu on short first page').toBeFalsy();
+  },
+
   async 'todo palette and clipped stripe on rounded corners'(p) {
     await p.waitForPanels();
     await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
@@ -576,7 +877,7 @@ export const checks = {
     })()`);
     const list = () => p.ev("planx.board.list().find(it => it.todo)");
     const defaults = await list();
-    expect([defaults.rad, defaults.sc, defaults.so].join(), 'initial corners and stripe').toBe('10,green,0.6');
+    expect([defaults.rad, defaults.sc, defaults.so].join(), 'initial corners and stripe').toBe('10,green,0.75');
     await p.click([508,420]);
     await until(() => p.rect('.bar.panel .item-menu'), 'list panel');
     await p.itemMenu('Параметры');
@@ -607,9 +908,9 @@ export const checks = {
       const ctx = planx.editor.canvas.getContext('2d');
       return [[401,265],[680,265],[401,201],[401,544],[560,201]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data).slice(0,3).join());
     })()`);
-    expect(it.so, 'changing color keeps stripe opacity').toBe(.6);
+    expect(it.so, 'changing color keeps stripe opacity').toBe(.75);
     const stripe = pixels[0].split(',').map(Number);
-    [236,153,127].forEach((value, i) => expect(stripe[i], 'red at 60% over yellow').toBeNear(value, 1));
+    [232,129,97].forEach((value, i) => expect(stripe[i], 'red at 75% over yellow').toBeNear(value, 1));
     expect(pixels[1], 'light yellow frame fill without right border').toBe('255,253,248');
     expect(pixels[2] !== pixels[0] && pixels[3] !== pixels[0], 'both ends clipped').toBeTruthy();
     expect(pixels[4], 'no top border').toBe('255,253,248');

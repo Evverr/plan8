@@ -1,5 +1,7 @@
 import type { Item, Person, TaskStatus } from '../model/types';
+import { darkTask } from '../model/boardColors';
 import { FILLS, itemWeight, MARK_COLORS, STRONG_COLORS, TEXT_COLORS } from '../model/types';
+import { interfaceText as tr } from '../i18n/english';
 import { drawIcon } from '../icons/icons';
 import { font, LINE_HEIGHT, textBlockHeight, withList, wrapText } from './text';
 import { drawnLinks } from '../model/textLinks';
@@ -72,7 +74,7 @@ export interface TaskLayout {
    *  subtasks' heading, each subtask's top (the last: the row adding one) and its text's height (its lines
    *  wrapped to its width), the buttons, and «Не
    *  сворачивать» left of them. */
-  lines?: number[]; rows?: Array<{ key: 'boss' | 'doer' | 'due'; y: number; under?: boolean }>; menu?: Rect; pin?: Rect; pinSpot?: Rect; subs?: number[]; subH?: number[]; cancel?: Rect; finish?: Rect; keep?: Rect;
+  lines?: number[]; rows?: Array<{ key: 'boss' | 'doer' | 'due'; y: number; under?: boolean }>; menu?: Rect; subs?: number[]; subH?: number[]; cancel?: Rect; finish?: Rect; keep?: Rect;
 }
 
 const lineH = (fs: number) => fs * LINE_HEIGHT;
@@ -110,14 +112,14 @@ export const compactTask = (it: Item, w = it.w): boolean => labOn('tlDurations')
 /** Room round its title in the bar. */
 const BAR_PAD = 8;
 /** Its title in its bar, cut off with "…": none, too narrow for a letter and that. */
-const barTitle = (it: Item, l: TaskLayout): string | null => { const t = titleLine(it.text || 'Название задачи', l.title.w); return t.startsWith('…') ? null : t; };
+const barTitle = (it: Item, l: TaskLayout): string | null => { const t = titleLine(it.text || tr('Название задачи'), l.title.w); return t.startsWith('…') ? null : t; };
 
 /** Its title on one line (ticked so in its menu, or «Заголовок задачи в три строки», src/labs, off; a bar). */
 export const oneLineTitle = (it: Item): boolean => !!it.t1 || !labOn('taskLines') || compactTask(it);
 
 /** Its title's lines: one, or up to three, the last cut off with "…" where there's more. */
 export function titleLines(it: Item, w: number): string[] {
-  const text = it.text || 'Название задачи';
+  const text = it.text || tr('Название задачи');
   if (oneLineTitle(it)) return [titleLine(text, w)];
   const lines = wrapText(text, w, (t) => widthOf(t, TITLE_FS, 500));
   return lines.length <= 3 ? lines : [...lines.slice(0, 2), titleLine(lines.slice(2).join(' '), w)];
@@ -150,7 +152,7 @@ export function taskLayout(it: Item, w = it.w): TaskLayout {
   // (Its description short of its menu, at the top right of what's under its header.)
   const descW = Math.max(80, w - (LEFT + ko) - 44), dy = head + 16;
   // (Its description in a list, as drawn: each paragraph after its bullet or number.)
-  const dl = descLook(it), dh = textBlockHeight(it.desc ? withList(it.desc, it.ls) : DESC_HINT, descW, dl.fs, { weight: dl.weight, family: dl.family, italic: dl.italic });
+  const dl = descLook(it), dh = textBlockHeight(it.desc ? withList(it.desc, it.ls) : tr(DESC_HINT), descW, dl.fs, { weight: dl.weight, family: dl.family, italic: dl.italic });
   if (!it.tv) return out;
   // (Its description not shown, «Описание» unticked in its menu: what's under its header starts with what
   // comes next, no line over it, as tall as its menu at least.)
@@ -172,7 +174,7 @@ export function taskLayout(it: Item, w = it.w): TaskLayout {
     // The subtasks (no heading: they're plain to see), the first 33 under the line, their boxes on the
     // title's line; each as tall as its lines (the row adding one, one), the next 36 on from its first line.
     const lh = lineH(TEXT_FS), subW = Math.max(40, w - (SUB_TEXT_X + ko) - PAD);
-    out.subH = [...(it.subs ?? []).map((sub) => textBlockHeight(sub.t || 'Подзадача', subW, TEXT_FS, { weight: 500, family: FAMILY })), lh];
+    out.subH = [...(it.subs ?? []).map((sub) => textBlockHeight(sub.t || tr('Подзадача'), subW, TEXT_FS, { weight: 500, family: FAMILY })), lh];
     out.subs = [];
     let sy = at + 33 - STATUS / 2;
     for (const h of out.subH) { out.subs.push(sy); sy += SUB + h - lh; }
@@ -189,20 +191,12 @@ export function taskLayout(it: Item, w = it.w): TaskLayout {
   // Its foot: «Отмена» and «Завершить» in the middle, shown by its menu («Показать кнопки»), after a line.
   if (full && it.tbtn) {
     line();
-    const by = at + 24, fw = buttonW('Завершить'), cw = buttonW('Отмена'), cx = Math.round((w - fw - 10 - cw) / 2);
+    const by = at + 24, fw = buttonW(tr('Завершить')), cw = buttonW(tr('Отмена')), cx = Math.round((w - fw - 10 - cw) / 2);
     out.cancel = { x: cx, y: by, w: cw, h: BUTTON_H };
     out.finish = { x: cx + cw + 10, y: by, w: fw, h: BUTTON_H };
     out.h = Math.ceil(by + BUTTON_H + 31);
   // (Subtasks or who's on it last: 10 more under them, clear of its edge.)
   } else out.h = Math.ceil(at !== start ? at + 2 : d + 22);
-  // Kept open («Закрепить подробности»): a pin at the right of its very bottom, whatever's over it, with
-  // room for it under the menu.
-  if (it.keep) {
-    out.h = Math.max(out.h, head + 12 + ARROW * 2 + 4 + 14);
-    out.pin = { x: w - 35, y: out.h - 14 - ARROW, w: ARROW, h: ARROW };
-  // Not kept open, where its pin would be (if there's room for it under the menu): seen faintly under the
-  // pointer, keeping it open on a click.
-  } else if (out.h - 14 - ARROW >= head + 12 + ARROW + 4) out.pinSpot = { x: w - 35, y: out.h - 14 - ARROW, w: ARROW, h: ARROW };
   return out;
 }
 
@@ -210,7 +204,7 @@ export function taskLayout(it: Item, w = it.w): TaskLayout {
 export const taskSize = (it: Item, w = it.w): { w: number; h: number } => ({ w, h: taskLayout(it, w).h });
 
 /** What a point on it (from its top left corner) is on. */
-export type TaskPart = 'status' | 'arrow' | 'more' | 'menu' | 'pin' | 'head' | 'title' | 'desc' | 'boss' | 'doer' | 'due' | 'add' | 'cancel' | 'finish' | 'keep'
+export type TaskPart = 'status' | 'arrow' | 'more' | 'menu' | 'head' | 'title' | 'desc' | 'boss' | 'doer' | 'due' | 'add' | 'cancel' | 'finish' | 'keep'
   | { sub: number; tick: boolean; del?: boolean };
 
 const inRect = (p: Point, r: Rect, pad = 0) => p.x >= r.x - pad && p.x <= r.x + r.w + pad && p.y >= r.y - pad && p.y <= r.y + r.h + pad;
@@ -232,9 +226,8 @@ export function taskPartAt(it: Item, p: Point): TaskPart | null {
     const wide = Math.max(...titleLines(it, l.title.w).map((t) => widthOf(t, TITLE_FS, 500)));
     return q.y >= l.title.y && q.y <= l.title.y + l.title.h && q.x >= l.title.x && q.x <= l.title.x + wide ? 'title' : 'head';
   }
-  // (Its menu and its pin first, whatever row they're level with.)
+  // (Its menu first, whatever row it's level with.)
   if (l.menu && inRect(q, l.menu, 4)) return 'menu';
-  if ((l.pin ?? l.pinSpot) && inRect(q, (l.pin ?? l.pinSpot)!, 2)) return 'pin';
   if (l.more && near(q, l.more.x + ARROW / 2, l.more.y + ARROW / 2, ARROW / 2 + 4)) return 'more';
   if (l.desc && inRect(q, l.desc)) return 'desc';
   if (l.rows) for (const r of l.rows) if (r.under ? Math.abs(q.y - r.y - UNDER) <= 14 && q.x >= (LEFT + ko) - 4 && q.x <= l.w - PAD : Math.abs(q.y - r.y) <= 14 && q.x >= (AVATAR_X + ko) - 14 && q.x <= l.w - PAD - 24) return r.key;
@@ -242,7 +235,7 @@ export function taskPartAt(it: Item, p: Point): TaskPart | null {
     for (let i = 0; i < l.subs.length; i++) {
       if (q.y < l.subs[i] - 6 || q.y > l.subs[i] + STATUS + (l.subH?.[i] ?? 0) - lineH(TEXT_FS) + 6) continue;
       // (The row adding one: its plus and its word, not past them.)
-      if (i === l.subs.length - 1) return q.x >= (SUB_X + ko) - 4 && q.x <= (SUB_TEXT_X + ko) - 3 + widthOf(SUB_HINT, TEXT_FS, 500) + 6 ? 'add' : null;
+      if (i === l.subs.length - 1) return q.x >= (SUB_X + ko) - 4 && q.x <= (SUB_TEXT_X + ko) - 3 + widthOf(tr(SUB_HINT), TEXT_FS, 500) + 6 ? 'add' : null;
       // Left of its box, the cross taking it away (shown as the pointer comes over it).
       if (q.x >= Math.max(0, (SUB_X + ko) - 22) && q.x < (SUB_X + ko) - 1) return { sub: i, tick: false, del: true };
       if (near(q, (SUB_X + ko) + STATUS / 2, l.subs[i] + STATUS / 2, STATUS / 2 + 4)) return { sub: i, tick: true };
@@ -286,11 +279,11 @@ const strongOf = (color: string | undefined) => (color?.startsWith('#') ? color 
  *  dark cards keep their former tint and edge. */
 export function taskPaint(color: string | undefined, _status: TaskStatus, dark: boolean): { strong: string; tint: string; edge: string } {
   const strong = strongOf(color);
-  const bg = dark ? '#26272C' : '#FFFFFF';
+  const bg = dark ? darkTask.surface : '#FFFFFF';
   return {
     strong,
-    tint: mix(strong, bg, dark ? 0.16 : 0.15),
-    edge: `rgba(${rgb(strong).join(',')}, ${dark ? 0.35 : 0.45})`,
+    tint: mix(strong, bg, dark ? darkTask.tint : 0.15),
+    edge: `rgba(${rgb(strong).join(',')}, ${dark ? darkTask.edge : 0.45})`,
   };
 }
 
@@ -485,7 +478,7 @@ export function drawTaskCard(ctx: CanvasRenderingContext2D, it: Item, look: Task
 function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typing: number | null | undefined, hot: string | null = null): void {
   const ko = off(it);
   const l = taskLayout(it), { x, y } = it, { strong, tint, edge } = taskPaint(it.color, statusOf(it), look.dark);
-  const bg = look.dark ? '#26272C' : '#FFFFFF';
+  const bg = look.dark ? darkTask.surface : '#FFFFFF';
   // A bar (see compactTask): its tint and edge, round as far as it can be; its title in it, cut off.
   if (compactTask(it)) {
     ctx.beginPath();
@@ -543,11 +536,11 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
   if (!it.ntag) {
     ctx.font = font(9, 500, FAMILY);
     ctx.letterSpacing = '0.5px';
-    const tag = 'ВАЖНОЕ', pw = ctx.measureText(tag).width + 12;
+    const tag = tr('ВАЖНОЕ'), pw = ctx.measureText(tag).width + 12;
     ctx.beginPath();
     ctx.roundRect(x + l.w - 16 - pw, y + 1 - 7, pw, 14, 7);
     // Flatten the edge colour so the header border cannot show through the pill.
-    ctx.fillStyle = mix(strong, bg, look.dark ? 0.35 : 0.45);
+    ctx.fillStyle = mix(strong, bg, look.dark ? darkTask.edge : 0.45);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.textAlign = 'center';
@@ -585,7 +578,7 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
   if (!it.tv) return;
   // (Its description not shown, «Описание» unticked in its menu: none.)
   if (!l.desc) { /* nothing */ }
-  else if (typing !== 0 && !it.desc) lines(DESC_HINT, l.desc, TEXT_FS, 500, look.muted);
+  else if (typing !== 0 && !it.desc) lines(tr(DESC_HINT), l.desc, TEXT_FS, 500, look.muted, .65);
   else if (typing !== 0) {
     // As the text panel set it, in a list as it's set, links on parts of it blue and underlined (see
     // model/textLinks.ts).
@@ -649,32 +642,27 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
     ctx.fillStyle = p ? look.ink : look.muted;
     ctx.globalAlpha = p ? 0.8 : 1;
     // (On one line, "…" past the card's edge.)
-    ctx.fillText(oneLine(p ? p.n : 'Не назначен', l.w - nx - PAD, TEXT_FS, 500), x + nx, y + row);
+    ctx.fillText(oneLine(p ? p.n : tr('Не назначен'), l.w - nx - PAD, TEXT_FS, 500), x + nx, y + row);
     ctx.globalAlpha = 1;
   };
   for (const { key, y: ry, under } of l.rows ?? []) {
     // (Under its label on a narrow card: from its left edge, a line down.)
     const vy = under ? ry + UNDER : ry, ax = under ? (LEFT + ko) + 12 : (AVATAR_X + ko), nx = under ? (LEFT + ko) + 30 : (NAME_X + ko);
-    if (key === 'boss') { label('Постановщик', ry); person(it.boss, vy, ax, nx); }
-    else if (key === 'doer') { label('Исполнитель', ry); person(it.doer, vy, ax, nx); }
+    if (key === 'boss') { label(tr('Постановщик'), ry); person(it.boss, vy, ax, nx); }
+    else if (key === 'doer') { label(tr('Исполнитель'), ry); person(it.doer, vy, ax, nx); }
     else {
-      label('Крайний срок', ry);
+      label(tr('Крайний срок'), ry);
       drawIcon(ctx, 'calendar', x + ax - 10, y + vy - 12, 24, BLUE);
       ctx.font = font(TEXT_FS, 500, FAMILY);
       ctx.fillStyle = it.due ? look.ink : look.muted;
       ctx.globalAlpha = it.due ? 0.8 : 1;
-      ctx.fillText(oneLine(it.due ? DATE(it.due) : 'Не задан', l.w - nx - PAD, TEXT_FS, 500), x + nx, y + vy);
+      ctx.fillText(oneLine(it.due ? DATE(it.due) : tr('Не задан'), l.w - nx - PAD, TEXT_FS, 500), x + nx, y + vy);
       ctx.globalAlpha = 1;
     }
   }
   // Its menu, three dots one over another, darker under the pointer.
   // (Lighter than the arrows, darker under the pointer.)
   if (l.menu) { const k = litNow(`${it.id}:menu`, hot === `task:${it.id}:menu`); drawIcon(ctx, 'more-vertical-l', x + l.menu.x, y + l.menu.y, ARROW, look.dark ? `rgba(255,255,255,${0.3 + 0.55 * k})` : `rgba(0,0,0,${0.2 + 0.55 * k})`); }
-  // Kept open («Закрепить подробности»): a pin over it, unpinning it on a click.
-  // (Lit as the menu is.)
-  if (l.pin) { const k = litNow(`${it.id}:pin`, hot === `task:${it.id}:pin`); drawIcon(ctx, 'pin', x + l.pin.x, y + l.pin.y, ARROW, look.dark ? `rgba(255,255,255,${0.3 + 0.55 * k})` : `rgba(0,0,0,${0.2 + 0.55 * k})`); }
-  // (Not kept open: barely seen where it'd be, under the pointer.)
-  else if (l.pinSpot) { const k = litNow(`${it.id}:pin`, hot === `task:${it.id}:pin`); if (k) drawIcon(ctx, 'pin', x + l.pinSpot.x, y + l.pinSpot.y, ARROW, look.dark ? `rgba(255,255,255,${0.15 * k})` : `rgba(0,0,0,${0.12 * k})`); }
   const subs = it.subs ?? [];
   // One being dragged to another place among them ("Перетаскивание подзадач", src/labs): it after the
   // pointer, the others where they'd go.
@@ -686,14 +674,14 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
       // (A little smaller than the boxes over it.)
       drawIcon(ctx, 'plus-s', x + (SUB_X + ko) + 2, y + sy + 2, 18, look.muted);
       // (Its word 3 nearer the plus than the subtasks' text to their boxes.)
-      lines(SUB_HINT, { ...box, x: box.x - 3 }, TEXT_FS, 500, look.muted);
+      lines(tr(SUB_HINT), { ...box, x: box.x - 3 }, TEXT_FS, 500, look.muted);
       return;
     }
     const sub = subs[i];
     // A box as the usual ones (as «Не сворачивать»'s), ticked in a softer blue.
     drawBox(ctx, x + (SUB_X + ko) + STATUS / 2 - KEEP_BOX / 2, y + mid - KEEP_BOX / 2, !!sub.done, SOFT_BLUE, look);
     // Its lines wrapped to its width; done, grey (not struck through).
-    if (typing !== i + 1) lines(sub.t || 'Подзадача', box, TEXT_FS, 500, sub.t && !sub.done ? look.ink : look.muted);
+    if (typing !== i + 1) lines(sub.t || tr('Подзадача'), box, TEXT_FS, 500, sub.t && !sub.done ? look.ink : look.muted);
     // The pointer on it: left of its box a cross taking it away, darker on it, both easing in and out (the
     // cross after 300, slowly, in 480; the pointer on the cross itself, there at once).
     const onCross = !drag && hot === `task:${it.id}:del:${i}`;
@@ -734,8 +722,8 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
     ctx.fillText(text, x + r.x + r.w / 2, y + r.y + r.h / 2);
     ctx.textAlign = 'left';
   };
-  if (l.cancel) button(l.cancel, 'Отмена', false);
-  if (l.finish) button(l.finish, 'Завершить', true);
+  if (l.cancel) button(l.cancel, tr('Отмена'), false);
+  if (l.finish) button(l.finish, tr('Завершить'), true);
   // «Не сворачивать»: a box, ticked in blue when it's to stay open.
   if (l.keep) {
     const bx = x + l.keep.x, by = y + l.keep.y + (BUTTON_H - KEEP_BOX) / 2;
@@ -743,7 +731,7 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
     ctx.font = font(TEXT_FS, 500, FAMILY);
     ctx.fillStyle = look.ink;
     ctx.globalAlpha = 0.6;
-    ctx.fillText(KEEP_LABEL, bx + KEEP_BOX + KEEP_GAP, y + l.keep.y + BUTTON_H / 2);
+    ctx.fillText(tr(KEEP_LABEL), bx + KEEP_BOX + KEEP_GAP, y + l.keep.y + BUTTON_H / 2);
     ctx.globalAlpha = 1;
   }
 }

@@ -19,7 +19,7 @@ export function ColorChoices({ choices, value, onChange, label = 'Цвет' }: {
     ? picked : choices.findIndex((c) => c.color.toLowerCase() === value.toLowerCase());
   return <div className="color-choices" role="group" aria-label={label}>
     {choices.map((choice, index) => <button key={`${index}:${choice.color}`} type="button" className="color-choice"
-      title={choice.name} aria-label={choice.name} aria-pressed={index === selected}
+      aria-label={choice.name} aria-pressed={index === selected}
       onClick={() => { setPicked(index); onChange(choice.color); }}>
       <span style={swatchStyle(choice.color)} />
     </button>)}

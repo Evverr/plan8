@@ -20,6 +20,7 @@ import { crowds, EDGE, fitPopovers } from '../layout';
 import { useLabs } from '../labs/labs';
 import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
+import { openUrl } from '../labs/itemLink';
 import { headingAt, paraAt, remapLinks, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
@@ -31,7 +32,7 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
   return (
     <button className={`fb ${on ? 'on' : ''} ${swatch ? 'sw-btn' : ''}`} title={label} aria-label={label} aria-pressed={on} disabled={off} onClick={onClick}>
       <Icon name={icon} />
-      {swatch && <i className="swatch" style={swatchStyle(swatch)} />}
+      {swatch && <i className="swatch font-swatch" data-empty={icon === 'marker' && swatch === 'transparent' || undefined} style={swatchStyle(swatch)} />}
       {menu && <Icon name="drop" className="caret" />}
     </button>
   );
@@ -77,7 +78,7 @@ function pickedPart(editor: Editor, item: Item): Part | null {
 
 /** The link's menu: its address to type (Enter sets it), and to open it or take it off; for a part of
  *  the text, that part's. */
-function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet: (typed: string) => void }) {
+function LinkMenu({ item, part, onOpen, onSet }: { item: Item; onOpen: (url: string) => void; part: Part | null; onSet: (typed: string) => void }) {
   const links = part && remapLinks((item.type === 'task' ? item.desc : item.text) ?? '', part.text, item.links);
   const own = part ? links?.find((l) => l.s <= part.s && l.e >= part.e)?.url : item.url;
   const [typed, setTyped] = useState(own ?? '');
@@ -88,7 +89,7 @@ function LinkMenu({ item, part, onSet }: { item: Item; part: Part | null; onSet:
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onSet(typed); }} />
       <div className="tf-link-row">
         <button className="tf-item" onClick={() => onSet(typed)}>Готово</button>
-        {own && <button className="tf-item" onClick={() => window.open(own, '_blank', 'noopener')}>Открыть</button>}
+        {own && <button className="tf-item" onClick={() => onOpen(own)}>Открыть</button>}
         {own && <button className="tf-item" onClick={() => onSet('')}>Убрать</button>}
       </div>
     </div>
@@ -396,7 +397,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         // "Ссылка в тексте" (src/labs): an address for the item, typed in its menu.
         // A part of the text picked while typing in it: just that part; else the whole item.
-        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onSet={(typed) => {
+        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onOpen={url => { setMenu(null); openUrl(editor, url, editor.board.get(item.id)); }} onSet={(typed) => {
           editor.beginChange();
           if (part) {
             const current = editor.board.get(item.id);

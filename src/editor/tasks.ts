@@ -2,7 +2,7 @@ import type { Editor } from './editor';
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { nextStatus, progressOf, statusOf, taskLayout, taskPartAt, type TaskPart } from '../canvas/task';
-import { addSub, fitTask, nextView, removeSub, setStatus, setView, toggleSub } from '../model/task';
+import { addSub, nextView, removeSub, setStatus, setView, toggleSub } from '../model/task';
 import { isLocked, labOn } from '../labs/labs';
 import { taskOpen } from '../labs/taskFull';
 
@@ -43,8 +43,6 @@ export function pressTask(ed: Editor, it: Item, w: Point, sp: Point): boolean {
   if (part === 'status') { if (pr === null) setStatus(board, it.id, nextStatus(statusOf(it))); else toggleSub(board, it, it.subs!.length - 1); }
   else if (part === 'arrow') nextView(board, it, taskOpen());
   else if (part === 'more') setView(board, it, 'full');
-  // Its pin: kept open no more; where it'd be, kept open.
-  else if (part === 'pin') board.update(it.id, { keep: it.keep ? undefined : true, h: fitTask(it, { keep: it.keep ? undefined : true }) });
   else if (part === 'menu') {
     // Right of its three dots, its first row level with them.
     const l = taskLayout(it), r = ed.canvas?.getBoundingClientRect(), m = l.menu!;

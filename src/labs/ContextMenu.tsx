@@ -25,7 +25,9 @@ import { todoSwatches, LIGHT_SWATCHES } from '../model/types';
 import { ColorPicker } from '../ui/ColorPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
 import { Switch } from '../ui/Switch';
-import { copyItemLink } from './itemLink';
+import { copyItemLink, openUrl } from './itemLink';
+import { richPickedPart } from './RichEditor';
+import { selectedTextAnchor } from './docLinks';
 import { insertLineText, moveMindInserts } from './linkJoint';
 import { isLocked, labOn } from './labs';
 import { shadowSettings, SHADOW_LIMIT, supportsShadow } from './shapeShadow';
@@ -39,7 +41,7 @@ import { setPageFormat } from './docObjects';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement }
+interface Open { x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
 
 /** Anchor parameters to the visible selection, regardless of which menu opened them. */
 function besideSelection(editor: Editor, el: HTMLElement, panel?: DOMRect): boolean {
@@ -115,7 +117,7 @@ type PopupPosition = { left: number; top: number } | null;
 /** Both parameter windows move by their top grip, independently of their anchors. */
 function ParamsGrip({ placed }: { placed: React.MutableRefObject<PopupPosition> }) {
   const offset = useRef({ x: 0, y: 0 });
-  return <div className="params-grip" title="Перетащить" aria-hidden="true"
+  return <div className="params-grip" aria-hidden="true"
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return;
       e.preventDefault();
@@ -211,7 +213,9 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const from = trigger.closest('.more-pop, .bar, .tfmt')?.getBoundingClientRect() ?? button;
       const w = it ? center(it) : editor.toWorld(from.x, from.y);
       placed.current = null;
-      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger });
+      const part = it?.type === 'page' && typing === it.id && labOn('docLinks') ? richPickedPart(it.id) : null;
+      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger,
+        textAnchor: part ? selectedTextAnchor(part) : undefined });
     };
     window.addEventListener('contextmenu', open);
     window.addEventListener('planx:item-menu', fromPanel);
@@ -322,10 +326,12 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
-          {insert ? row('Вставить текст', run(() => insertLineText(editor, link))) : paste || copyStyle || remove}
+          {insert ? <>
+            {row('Вставить текст', run(() => insertLineText(editor, link)))}
+            {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
+          </> : paste || copyStyle || remove}
           {ai}
           {insert && <>
-            {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
             {lasso}
             <div className="menu-line" />
             {paste}
@@ -387,7 +393,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       </> : <>
         {copyFirst && <>{copy}{ai}<div className="menu-line" /></>}
         {at.url && <>
-          {row('Перейти по ссылке', run(() => window.open(at.url!, '_blank', 'noopener')))}
+          {row('Перейти по ссылке', run(() => openUrl(editor, at.url!, one)))}
           {ai}
           <div className="menu-line" />
         </>}
@@ -408,7 +414,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         {one?.type === 'table' && !one.calendar && !one.inDoc && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Таблица'))))}
         {one?.code && labOn('codeBlock') && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Код'))))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
-        {one && labOn('itemLinks') && row('Ссылка на объект', run(() => void copyItemLink(one.id)))}
+        {one && labOn('itemLinks') && row(at.textAnchor ? 'Ссылка на текст' : 'Ссылка на объект', run(() => void copyItemLink(one, at.textAnchor)))}
         {!ai && lasso}
         {!copyFirst && copy}
         {paste}
@@ -480,7 +486,7 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
   const { start, end } = tipsPreview;
   const heads = (s: boolean, e: boolean) => set({ heads: s && e ? 'both' : s ? 'start' : e ? undefined : 'none' });
   const btn = (icon: PanelIconName, label: string, on: boolean, fn: () => void) => (
-    <button className={`params-btn ${on ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
+    <button className={`params-btn ${on ? 'on' : ''}`} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
   );
   const styled = (style: LinkStyle | undefined) => edit(k => editor.board.setLinkStyle(k.id, style));
   const tips = labOn('lineTips');
@@ -527,7 +533,7 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
               const selected = links.every(k => hasTip(k, type, side));
               return (
                 <button key={icon} className={`params-btn ${selected ? 'on' : ''}`}
-                  title={label} aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
+                  aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
                   <PanelIcon name={icon} />
                 </button>
               );
@@ -749,7 +755,7 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
             aria-label={`${label}: ${k}`} onClick={() => onColor(k)} />
         ))}
         {none && <button className={`sw none ${current === 'none' ? 'on' : ''}`} aria-label={`${label}: нет`} onClick={() => onColor('none')} />}
-        <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} title="Свой цвет" aria-label={`${label}: свой цвет`}
+        <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} aria-label={`${label}: свой цвет`}
           onClick={() => setPicking(!picking)} />
       </div>
       {picking && <ColorPicker value={custom ?? (current && colors[current]?.startsWith('#') ? colors[current] : STRONG_COLORS.graphite)} onChange={onColor} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} at={spot} box={box} />}
@@ -988,6 +994,16 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
   const corners = it.type === 'polygon' ? cornerCount(it) : undefined;
   const rounding = it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
   const shadow = labOn('shapeShadow') && supportsShadow(it);
+  const image = it.type === 'image' && !it.doodle;
+  useLayoutEffect(() => {
+    if (!image) return;
+    editor.imageParams.add(it.id);
+    editor.requestRender();
+    return () => {
+      editor.imageParams.delete(it.id);
+      editor.requestRender();
+    };
+  }, [editor, image, it.id]);
   const countLabel = it.shape === 'star' ? 'Количество лучей' : 'Количество углов';
   const cardShape = it.host && editor.cardParts(editor.board.get(it.host))?.shape.id === it.id;
   const fills = it.todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES) : it.type === 'sticky' ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : it.type === 'mind' ? Object.fromEntries(MIND_FILLS) : FILLS;
@@ -1034,7 +1050,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
       {root && <MindTabs tab={tab} setTab={setTab} />}
       {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={it.type === 'mind'} current={fill} opacity={fillOpacity(it)}
         onColor={onFill} onOpacity={(v) => set({ fo: v ?? (it.type === 'mind' || it.type === 'frame' ? 1 : undefined) })} />}
-      {it.type === 'image' && !it.doodle && <ColorRow editor={editor} label="Обводка"
+      {image && <ColorRow editor={editor} label="Обводка"
         colors={STRONG_COLORS} none current={it.sc ?? 'none'} opacity={!it.sc || it.sc === 'none' ? 0 : it.so ?? 1}
         onColor={sc => set({ sc, ...(it.so === 0 && sc !== 'none' && { so: undefined }) })}
         onOpacity={so => set({ so, ...((!it.sc || it.sc === 'none') && so !== 0 && { sc: 'graphite' }) })}
@@ -1067,10 +1083,10 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
           })} />
       )}
       {!canFill && !own && !texted && (
-        <div className="params-group">
-          <div className="params-label">{it.type === 'image' && !it.doodle ? 'Непрозрачность картинки' : 'Непрозрачность'}</div>
+        <div className={image ? 'params-group params-image-opacity' : 'params-group'}>
+          <div className="params-label">{image ? 'Непрозрачность картинки' : 'Непрозрачность'}</div>
           <div className="params-opacity">
-            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label={it.type === 'image' && !it.doodle ? 'Непрозрачность картинки, %' : 'Непрозрачность, %'} style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
+            <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label={image ? 'Непрозрачность картинки, %' : 'Непрозрачность, %'} style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
               onChange={(e) => set({ fo: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} />
             <i>{Math.round((it.fo ?? 1) * 100)}%</i>
           </div>

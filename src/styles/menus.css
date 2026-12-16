@@ -112,7 +112,7 @@
 /* Each menu row is isolated. Raise the row itself while its hint is visible. */
 .menu-row.has-hint:has(.hint-pop) { z-index: 4; }
 .menu-setting-hint .hint-pop p { white-space: pre-line; }
-.menu-setting-hint .hint-pop { width: min(380px, 100vw - 16px); margin-left: 0; translate: -50% 0; }
+.menu-setting-hint .hint-pop { width: min(380px, 100vw - 16px); margin-left: 0; translate: calc(-50% - 16px) 0; }
 .hint-pop { position: absolute; z-index: 20; left: 50%; bottom: calc(100% + var(--s8)); width: 230px; margin-left: -115px; box-sizing: border-box; padding: var(--s16); color: var(--menu-ink); }
 .hint-pop.below { top: calc(100% + var(--s8)); bottom: auto; }
 .hint-pop p { margin: 0; font: var(--weight-medium) var(--panel-type-menu)/1.45 var(--ui); white-space: normal; overflow-wrap: anywhere; }

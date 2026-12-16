@@ -381,7 +381,7 @@ export function press(ed: Editor, e: PointerEvent): void {
 
   switch (ed.tool) {
     case 'lasso':
-      ed.gesture = { type: 'lasso', points: [w] };
+      ed.gesture = { type: 'lasso', points: [w], addOnly: e.shiftKey };
       return;
     case 'sticky':
     case 'pad':
@@ -429,7 +429,7 @@ export function press(ed: Editor, e: PointerEvent): void {
       // From the dot pressed of the item showing them (see lineToolHover), or from the item pressed.
       const shown = ed.linkDots ? board.get(ed.linkDots) : undefined, side = shown ? anyDotAt(ed, shown, w) : null;
       if (shown && side) ed.gesture = { type: 'link', from: shown.id, fromSide: side, to: w, target: null };
-      else if (hit) ed.gesture = { type: 'link', from: hit.id, fromSide: null, to: w, target: null };
+      else if (hit && !hit.calendar) ed.gesture = { type: 'link', from: hit.id, fromSide: null, to: w, target: null };
       return;
     }
     case 'smart':

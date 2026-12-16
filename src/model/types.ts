@@ -4,7 +4,15 @@ export const MARKER_OPACITY = 0.45;
 
 export const CLOUD_SIZE = { w: 135, h: 102 } as const;
 const CROSS_SIZE = { w: 160, h: 160 } as const;
-export const specialShapeSize = (shape?: string) => shape === 'cloud' ? CLOUD_SIZE : shape === 'cross' ? CROSS_SIZE : undefined;
+const RHOMBUS_SIZE = { w: 150, h: 160 } as const;
+export function specialShapeSize(shape?: string) {
+  switch (shape) {
+    case 'cloud': return CLOUD_SIZE;
+    case 'cross': return CROSS_SIZE;
+    case 'rhombus': return RHOMBUS_SIZE;
+    default: return undefined;
+  }
+}
 export type PolyShape = 'cloud' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
 
 export interface Item {
@@ -19,6 +27,8 @@ export interface Item {
   text?: string;
   /** Name saved with the first text on a sticky. Older boards may have no attribution. */
   stickyAuthor?: string;
+  /** Creation date as provided by a board CSV, including its original time zone if present. */
+  csvCreatedAt?: string;
   color?: string;
   /** Font size in board units. */
   fs?: number;
@@ -303,7 +313,7 @@ export interface Item {
   fd?: boolean;
   /** A frame that's a kanban («Канбан», src/labs/kanban.ts): its stages, left to right, each its name and
    *  colour (a key of FILLS). */
-  kb?: Array<{ n: string; c: string }>;
+  kb?: Array<{ n: string; c: string; customName?: boolean }>;
   /** Its height stretched by hand, kept so (else it's as tall as its cards need), till its cards need more. */
   kbH?: boolean;
   /** «Список дел». A heading with empty text holds an empty section. breakBefore ends a section before an ungrouped row. */

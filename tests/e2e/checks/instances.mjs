@@ -1,4 +1,4 @@
-import { expect, plain, sleep } from '../lib.mjs';
+import { expect, openTab, plain, sleep, until } from '../lib.mjs';
 
 // The component stays off screen; its instance has 40 units of padding around two visible items.
 const fixture = (p) => p.ev(`(() => {
@@ -25,6 +25,49 @@ const glyph = (p, at) => p.ev(`(() => { const e = planx.editor; e.render(); cons
 const twoStickers = `(() => { const e = planx.editor, b = planx.board; const a = e.newItem('sticky', 100, 100, { w: 160, h: 160, color: 'yellow', text: 'A' }), c = e.newItem('sticky', 300, 100, { w: 160, h: 160, color: 'yellow', text: 'B' }); b.add(a); b.add(c); return [a.id, c.id]; })()`;
 
 export const checks = {
+  async 'peer selection follows the visible card, component, instance and ordinary frame'(p) {
+    await p.ev('planx.editor.cam = {x:0,y:0,z:1}; planx.editor.camChanged()');
+    await fixture(p);
+    await p.ev('planx.editor.addCard({ x: 660, y: 540 })');
+    await until(() => p.ev('!!planx.editor.cardParts(planx.editor.selectedItems()[0])'), 'card parts');
+    const { id, boxes } = await p.ev(`(() => {
+      const { editor: e, board: b } = planx;
+      const card = e.selectedItems()[0], shape = e.cardParts(card).shape;
+      e.setSelection([]);
+      const frame = e.newItem('frame', 820, 150, { id: 'plain', w: 190, h: 140 });
+      b.add(frame);
+      const a = b.get('a'), inst = b.get('instance');
+      return { id: card.id, boxes: [[shape.x, shape.y, shape.w, shape.h],
+        [a.x, a.y, 250, 80], [inst.x + 40, inst.y + 40, 250, 80], [frame.x, frame.y, frame.w, frame.h]] };
+    })()`);
+    const other = await openTab(await p.ev('location.href'));
+    try {
+      await until(() => other.ev(`!!window.planx?.board.get('${id}')`), 'card in the other tab');
+      await other.ev(`planx.editor.setSelection(['${id}', 'source', 'instance', 'plain'])`);
+      await until(() => p.ev(`planx.editor.presence.peers().some(p => p.selection.includes('${id}'))`), 'peer selection');
+      for (const z of [1, 1.5]) {
+        const outlines = await p.ev(`(() => {
+          const e = planx.editor, ctx = e.canvas.getContext('2d'), rect = ctx.roundRect, result = [];
+          e.cam = { x: 600 - 660 * ${z}, y: 450 - 540 * ${z}, z: ${z} };
+          e.camChanged();
+          ctx.roundRect = function(x, y, w, h, ...rest) {
+            if (this.getLineDash().length) result.push([x, y, w, h]);
+            rect.call(this, x, y, w, h, ...rest);
+          };
+          try { e.render(); } finally { ctx.roundRect = rect; }
+          return result;
+        })()`);
+        const gap = 3 / z;
+        expect(outlines.length, 'one outline per object').toBe(boxes.length);
+        for (const [x,y,w,h] of boxes) {
+          const target = [x-gap, y-gap, w+2*gap, h+2*gap];
+          expect(outlines.some(r => r.every((n,i) => Math.abs(n - target[i]) < .01)),
+            'outline ' + target + ' at zoom ' + z + ', got ' + JSON.stringify(outlines)).toBe(true);
+        }
+      }
+    } finally { await other.close(); }
+  },
+
   async 'component sync: repeated geometry changes yield to input and the next edit still propagates'(p) {
     await fixture(p);
     await p.waitForPanels();

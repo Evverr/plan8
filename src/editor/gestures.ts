@@ -2,7 +2,7 @@ import { clampCardGrowth } from '../model/components';
 import { selectableComments } from '../labs/comments';
 import { lassoSelection } from '../labs/lasso';
 import { puffAt } from '../labs/tableMove';
-import { todoLayout, todoHeight, todoBase, trackTodo, releaseTodo, type TodoDrag } from '../labs/todo';
+import { todoLayout, todoHeight, todoBase, trackTodo, stopTodoPeek, releaseTodo, type TodoDrag } from '../labs/todo';
 import { cardEndpoint, draggedLink } from './cardLinks';
 import type { Item, Link, Side } from '../model/types';
 import { specialShapeSize, DEFAULTS, kanbanOf, ROTATABLE, uid } from '../model/types';
@@ -83,7 +83,7 @@ export type Gesture =
   | { type: 'linkNode'; id: string; node: number; via: Point[]; add?: boolean }
   | { type: 'linkStretch'; id: string; k: number; pts: Point[]; start: Point; moved?: boolean }
   | { type: 'mindMove'; id: string; from: Point; to: Point; target: string | null }
-  | { type: 'lasso'; points: Point[] }
+  | { type: 'lasso'; points: Point[]; addOnly: boolean }
   | { type: 'marquee'; start: Point; base: Set<string>; basePins?: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number;
       component?: string; within?: ReadonlySet<string> }
   | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point }
@@ -116,21 +116,24 @@ function timelineSides(ed: Editor, moved: string[]): void {
   }
 }
 
-/** The timeline an item is on: the one holding it, else one its middle is over. */
-/** A line led over a timeline, kanban or frame (`t`, under point `w`): what's on it near the pointer (within
+/** A line led over a timeline, kanban, calendar or frame (`t`, under point `w`): what's on it near the pointer (within
  *  40 px on the screen, the nearest) rather than it, its edge maybe far off; not `from`, the line's other end. */
 function heldNear(ed: Editor, t: Item | null | undefined, w: Point, from?: string): Item | null | undefined {
   t = cardEndpoint(ed.board, t);
-  if (!t || t.type !== 'frame' || !t.members?.length) return t;
-  const shown = new Map(ed.shown().map((i) => [i.id, i])), reach = 40 / ed.cam.z;
+  if (!t || (!t.calendar && (t.type !== 'frame' || !t.members?.length))) return t;
+  const items = ed.shown(), reach = 40 / ed.cam.z;
+  // Calendars have no member list. Only consider objects above the grid, never the grid itself.
+  const shown = t.calendar ? null : new Map(items.map(i => [i.id, i]));
+  const candidates = shown ? t.members!.map(id => shown.get(id)) : items.slice(items.findIndex(o => o.id === t.id) + 1).reverse();
   let best: Item | undefined, bd = reach;
-  for (const id of t.members) {
-    const o = shown.get(id);
-    if (!o || o.id === from || o.host) continue;
-    const b = boxOf(o), dx = Math.max(b.x - w.x, 0, w.x - b.x - b.w), dy = Math.max(b.y - w.y, 0, w.y - b.y - b.h), d = Math.hypot(dx, dy);
+  for (const o of candidates) {
+    if (!o || o.id === from || o.host || o.calendar) continue;
+    const b = boxOf(o);
+    if (t.calendar && (o.tie || o.pt || !rectsIntersect(t, b))) continue;
+    const dx = Math.max(b.x - w.x, 0, w.x - b.x - b.w), dy = Math.max(b.y - w.y, 0, w.y - b.y - b.h), d = Math.hypot(dx, dy);
     if (d < bd) { bd = d; best = o; }
   }
-  return best ?? t;
+  return best ?? (t.calendar ? null : t);
 }
 
 /** What holds the item `id`: a kanban («Канбан», src/labs) it's a card of, a timeline it's on, a frame it's
@@ -447,11 +450,10 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       }
       if (g.dy === undefined) {
         ed.hotPlus = null;
-        if (ed.canvas) ed.canvas.style.cursor = 'grabbing';
         ed.emit();
       }
-      trackTodo(it, g, w);
-      if (ed.canvas) ed.canvas.style.cursor = g.outside ? 'not-allowed' : 'grabbing';
+      trackTodo(it, g, w, ed);
+      if (ed.canvas) ed.canvas.style.cursor = g.outside ? 'not-allowed' : 'move';
       ed.requestRender();
       return;
     }
@@ -629,6 +631,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       // Dragged off its half circle: a link from that side, as from a link dot.
       if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z > ed.touch.dragThreshold) {
         ed.touch.expanded = null;
+        if (board.get(g.id)?.calendar) { ed.gesture = null; ed.requestRender(); return; }
         ed.gesture = { type: 'link', from: g.id, fromSide: g.side, to: w, target: null };
         moveGesture(ed, ed.gesture, e, sp, w);
       }
@@ -639,8 +642,10 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     case 'lasso': {
       const last = g.points[g.points.length - 1];
-      if (Math.hypot(w.x - last.x, w.y - last.y) * ed.cam.z >= 2) {
-        g.points.push(w);
+      const moved = Math.hypot(w.x - last.x, w.y - last.y) * ed.cam.z >= 2;
+      if (moved) g.points.push(w);
+      if (moved || g.addOnly !== e.shiftKey) {
+        g.addOnly = e.shiftKey;
         ed.requestRender();
       }
       return;
@@ -852,9 +857,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         // A cancelled press or a release outside the margin must not change the page.
         if (e.type !== 'pointercancel' && it && marginSide(ed, it, ed.toWorld(sp.x, sp.y)) === g.pageMargin) marginClick(ed, it, g.pageMargin);
       } else if (g.url) {
-        // A link on a part of its text, clicked ("Ссылка в тексте", src/labs): opened in a new tab (to something
-        // on the board, «Ссылка на объект»: there).
-        openUrl(ed, g.url);
+        const source = board.get(g.id);
+        if (source && e.type !== 'pointercancel') openUrl(ed, g.url, source);
       } else if (g.tap) {
         // A task's button, clicked (`tap`: where on screen, for a popup): what it does.
         // (A subtask's text clicked twice: its tick as it was, it typed in.)
@@ -929,6 +933,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     // A kanban's «Создать задачу» let go on (typed in once let go: pressed, the field would lose it).
     case 'newCard': { const f = board.get(g.id); if (f) ed.addKanbanTask(f, g.column); return; }
     case 'todoDrag': {
+      stopTodoPeek(g);
       const it = board.get(g.id);
       if (it?.todo && !isLocked(it) && e.type !== 'pointercancel') {
         const p = ed.local(e), w = ed.toWorld(p.x, p.y);
@@ -1124,7 +1129,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     case 'lasso': {
       if (e.type !== 'pointercancel') {
         const p = ed.local(e);
-        const selected = lassoSelection(ed, [...g.points, ed.toWorld(p.x, p.y)], true);
+        const selected = lassoSelection(ed, [...g.points, ed.toWorld(p.x, p.y)], { closed: true, addOnly: e.shiftKey });
         ed.setSelection(selected, false, false, ed.selectedComments);
         ed.setTool('select');
       }
@@ -1177,7 +1182,10 @@ function finishSmartTurn(ed: Editor, id: string) {
 export function cancelGesture(ed: Editor): void {
   const g = ed.gesture;
   if (!g) return;
-  if (g.type === 'todoDrag' && ed.canvas) ed.canvas.style.cursor = '';
+  if (g.type === 'todoDrag') {
+    stopTodoPeek(g);
+    if (ed.canvas) ed.canvas.style.cursor = '';
+  }
   if (g.type === 'rotate' && g.smart) finishSmartTurn(ed, g.id);
   if (g.type === 'draw' && g.head) finishSmartLine(ed);
   if (g.type === 'create') { ed.board.remove([g.id]); ed.board.endGesture(); }

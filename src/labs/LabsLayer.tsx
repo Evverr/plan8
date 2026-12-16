@@ -369,7 +369,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     call: { icon: 'phone-up', title: phone.title, on: phone.on || phone.shown, onClick: anchor => { setPop(null); phone.press(anchor); } },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
     links: { icon: dots ? 'path-solid' : 'path', title: 'Связи', on: dots, onClick: () => { setPop(null); toggleDots(editor); } },
-    discussion: { icon: 'comment', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
+    discussion: { icon: 'messenger', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview editor={editor} tool="code" zoom={editor.cam.z} /> },
   };
@@ -522,7 +522,7 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
       <div className="search-field">
         <input ref={input} id="labs-search" type="search" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
           onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} />
-        {q && <button className="search-clear" type="button" aria-label="Очистить поиск" title="Очистить поиск"
+        {q && <button className="search-clear" type="button" aria-label="Очистить поиск"
           onClick={() => { setQ(''); setActive(0); input.current?.focus(); }}><PanelIcon name="cross" /></button>}
         <span className="search-lens" aria-hidden="true" />
       </div>
@@ -631,10 +631,10 @@ function TimerPill({ editor }: { editor: Editor }) {
       <span className="timer-clock">{ended ? 'Время вышло' : clockText(left)}</span>
       <span className="timer-track"><i style={{ width: `${(timer.total ? left / timer.total : 0) * 100}%` }} /></span>
       {!ended && (running
-        ? <button className="pill-btn" title="Пауза" aria-label="Пауза" onClick={() => pauseTimer(doc)}><Glyph id="pause-l" /></button>
-        : <button className="pill-btn" title="Продолжить" aria-label="Продолжить" onClick={() => resumeTimer(doc)}><Glyph id="play-l" /></button>)}
-      <button className="pill-btn text" title="Ещё минута" aria-label="Ещё минута" onClick={() => addMinute(doc)}>+1</button>
-      <button className="pill-btn timer-close" title="Убрать таймер" aria-label="Убрать таймер" onClick={() => stopTimer(doc)}><PanelIcon name="cross" /></button>
+        ? <button className="pill-btn" aria-label="Пауза" onClick={() => pauseTimer(doc)}><Glyph id="pause-l" /></button>
+        : <button className="pill-btn" aria-label="Продолжить" onClick={() => resumeTimer(doc)}><Glyph id="play-l" /></button>)}
+      <button className="pill-btn text" aria-label="Ещё минута" onClick={() => addMinute(doc)}>+1</button>
+      <button className="pill-btn timer-close" aria-label="Убрать таймер" onClick={() => stopTimer(doc)}><PanelIcon name="cross" /></button>
     </div>
   );
 }

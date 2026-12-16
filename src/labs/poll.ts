@@ -115,7 +115,7 @@ function refit(board: Board, next: Item, patch: Partial<Item>): void {
   board.update(next.id, { ...patch, h: Math.round(pollLayout(next).h) });
 }
 
-interface Look { dim: number; surface: string; bg: string; line: string; ink: string; muted: string }
+interface Look { dark: boolean; surface: string; bg: string; line: string; ink: string; muted: string }
 
 /** Draws it, `hot` the part under the pointer; `k` the zoom times the pixel ratio, for the shadow. */
 export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k: number, hot: string | null): void {
@@ -162,7 +162,7 @@ export function drawPoll(ctx: CanvasRenderingContext2D, it: Item, look: Look, k:
   }
   l.lines.forEach((line, i) => text(line, l.rows[0]?.x ?? it.x + PAD, it.y + PAD + i * TITLE_LH + TITLE_LH / 2, TITLE_FS, 500, look.ink));
   const votes = votesOf(it), voters = votes.size, picked = mine(it), seen = picked.length > 0;
-  const { tint, edge } = taskPaint('blue', 'todo', look.dim < 1);
+  const { tint, edge } = taskPaint('blue', 'todo', look.dark);
   const counts = answersOf(it).map((_, i) => [...votes.values()].filter((v) => v.includes(i)).length);
   answersOf(it).forEach((a, i) => {
     const r = l.rows[i], share = voters ? counts[i] / voters : 0;

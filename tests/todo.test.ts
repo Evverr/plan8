@@ -35,8 +35,24 @@ describe('Список дел', () => {
     const copy = editTodo(withChild, 'a', 'Хлеб', 'duplicate');
     expect(copy.map(r => r.depth ?? 0)).toEqual([0, 1, 0, 1, 0]);
     expect(new Set(copy.map(r => r.id)).size).toBe(5);
-    const promoted = editTodo(withChild, 'a', '', 'delete');
+    expect(editTodo(withChild, 'a', '', 'delete')).toEqual([rows[1]]);
+    const promoted = editTodo(withChild, 'a', '', 'save');
     expect(promoted[0]).toMatchObject({ text: 'Булка', depth: 0 });
+  });
+
+  it('deletes hidden descendants up to the next sibling and keeps the section', () => {
+    const tree = [
+      { ...rows[0], heading: 'Дом' },
+      { id: 'c', text: 'Чай', done: false, depth: 1, collapsed: true },
+      { id: 'd', text: 'Зелёный', done: true, depth: 2 },
+      { id: 'e', text: 'Листовой', done: false, depth: 3 },
+      { id: 'f', text: 'Кофе', done: true, depth: 1 },
+      rows[1],
+    ];
+    expect(editTodo(tree, 'c', 'Чай', 'delete')).toEqual([tree[0], tree[4], rows[1]]);
+    expect(editTodo(tree, 'a', 'Хлеб', 'delete')).toEqual([{ ...rows[1], heading: 'Дом' }]);
+    expect(editTodo(tree.slice(0, -1), 'a', '', 'delete')).toEqual([{ ...rows[0], heading: 'Дом', text: '' }]);
+    expect(tree).toHaveLength(6);
   });
 
   it('counts the full branch and restores subgroups in their previous state', () => {
@@ -54,16 +70,17 @@ describe('Список дел', () => {
     expect(todoHot(list, {x:99, y:131})).toBe('todo:expand:list:0');
     expect(todoHot(list, {x:99, y:132})).toBe('todo:text:list:13');
     expect(todoHot(list, {x:43, y:88})).toBe('todo:check:list:0');
-    expect(todoHot(list, {x:42, y:88})).toBeNull();
+    expect(todoHot(list, {x:42, y:88})).toBe('todo:textGap:list:0');
     expect(todoHot(list, {x:44, y:148})).toBe('todo:check:list:13');
-    expect(todoHot(list, {x:43, y:148})).toBeNull();
+    expect(todoHot(list, {x:43, y:148})).toBe('todo:textGap:list:13');
     expect(todoCount(12)).toBe('12 подпунктов');
     expect(todoCount(21)).toBe('21 подпункт');
     expect(todoCount(22)).toBe('22 подпункта');
     tree[0].collapsed = false;
     expect(todoHot(list, {x:59, y:106})).toBe('todo:fold:list:0');
     expect(todoHot(list, {x:70, y:112})).toBe('todo:fold:list:0');
-    expect(todoHot(list, {x:67, y:128})).toBe('todo:check:list:1');
+    expect(todoHot(list, {x:70, y:128})).toBe('todo:check:list:1');
+    expect(todoHot(list, {x:69, y:128})).toBe('todo:textGap:list:1');
     expect(todoHot(list, {x:66, y:128})).toBe('todo:fold:list:0');
     expect(todoLayout(tree).lines.map(l => l.count)).toEqual([0,11,0]);
   });
@@ -83,7 +100,7 @@ describe('Список дел', () => {
     expect(list.h).toBe(179);
     expect(todoHot(list, {x:90, y:120})).toBe('todo:text:list:0');
     expect(todoHot(list, {x:list.x + list.w - 40, y:106})).toBe('todo:more:list:0');
-    expect(todoHot(list, {x:list.x + list.w - 40, y:120})).toBeNull();
+    expect(todoHot(list, {x:list.x + list.w - 40, y:120})).toBe('todo:textGap:list:0');
     expect(todoHot(list, {x:59, y:161})).toBe('todo:check:list:1');
     expect(todoPatch(list, rows).h).toBe(150);
     const long = [{ ...rows[0], text: 'Длинный пункт '.repeat(6).trim() }];
@@ -103,7 +120,30 @@ describe('Список дел', () => {
   });
 
   it('starts with rounded corners and a translucent green stripe', () => {
-    expect(newTodo()).toMatchObject({ w: 376, h: 480, rad: 10, sc: 'green', so: .6, sw: 2 });
+    expect(newTodo()).toMatchObject({ w: 376, h: 480, rad: 10, sc: 'green', so: .75, sw: 2 });
+  });
+
+  it('starts a section with one branch and leaves later tasks outside it', () => {
+    const original = [rows[0], {...rows[1], id:'child', depth:1}, rows[1], {...rows[0], id:'c', heading:'Вечер'}];
+    const section = editTodoHeading(original, 0, 'Утро', 'save');
+    expect(section).toEqual([{...original[0], heading:'Утро'}, original[1], {...rows[1], breakBefore:true}, original[3]]);
+    expect(editTodoHeading(section, 0, '', 'delete')).toEqual(original);
+    expect(editTodoHeading(section, 0, 'Утро', 'duplicate').map(r=>r.text))
+      .toEqual(['Хлеб','Молоко','Хлеб','Молоко','Молоко','Хлеб']);
+    expect(editTodoHeading(section, 2, 'День', 'save')[3]).toEqual(original[3]);
+    expect(editTodoHeading([{...rows[0], heading:'Дом'}, rows[1]], 0, 'Домой', 'save')[1]).toEqual(rows[1]);
+  });
+
+  it('only highlights the text under the pointer, with separate targets for the menu and gap', () => {
+    const list = {...card, todo:[{...rows[0], heading:'День', text:'Длинная строка\nЯ'}]};
+    const {heading, top} = todoLayout(list.todo).lines[0];
+    const hot = (x: number, y: number) => todoHot(list, {x:card.x+x, y:card.y+y})?.split(':')[1];
+    expect(hot(40, heading!.top+15)).toBe('heading');
+    expect(hot(190, heading!.top+15)).toBe('headingGap');
+    expect(hot(355, heading!.top+15)).toBe('headingMore');
+    expect(hot(95, top+14)).toBe('text');
+    expect(hot(95, top+31)).toBe('textGap');
+    expect(hot(355, top+14)).toBe('more');
   });
 
   it('duplicates the full section and removes only the heading when requested', () => {
@@ -130,6 +170,75 @@ describe('Список дел', () => {
     expect(move('c', 300)).toEqual(['a', 'e', 'c', 'd', 'b']);
     expect(move('e', -300)).toEqual(['a', 'e', 'c', 'd', 'b']);
     expect(move('b', -300)).toEqual(['b', 'a', 'c', 'd', 'e']);
+  });
+
+  const dragTask = (tree: NonNullable<Item['todo']>, id: string, dx: number, over = id, zoom = 1) => {
+    const { lines } = todoLayout(tree);
+    const center = (key: string) => card.y + lines.find(l => tree[l.i].id === key)!.top + 16;
+    const drag = { type:'todoDrag' as const, id:card.id, row:id, part:'text' as const, start:{x:140, y:center(id)},
+      dx, dy:center(over) - center(id), zoom, resume:false, reorder:true };
+    return moveTodo(tree, todoDrop({ ...card, todo:tree }, drag)!);
+  };
+
+  it('changes indentation at 12 screen pixels, carrying the whole hidden branch', () => {
+    const tree = [rows[0], {...rows[1], collapsed:true}, {...rows[0], id:'c', depth:1}];
+    expect(dragTask(tree,'b',11)).toBe(tree);
+    expect(dragTask(tree,'a',48)).toBe(tree);
+    const nested = dragTask(tree,'b',12);
+    expect(nested).toEqual([rows[0], {...tree[1],depth:1}, {...tree[2],depth:2}]);
+    expect(dragTask(nested,'b',-11)).toBe(nested);
+    expect(dragTask(nested,'b',-12)).toEqual(tree);
+    expect(dragTask(tree,'b',6,'b',2)).toEqual(nested);
+  });
+
+  it('promotes a branch without adopting its former siblings or breaking a section', () => {
+    const tree = [{...rows[0], heading:'Дом'}, {...rows[1],depth:1},
+      {...rows[1],id:'c',depth:2}, {...rows[0],id:'d',depth:3}, {...rows[0],id:'e',depth:2},
+      {...rows[1],id:'f',heading:'Офис'}];
+    const moved = dragTask(tree,'c',-36);
+    expect(moved.map(r=>[r.id,r.depth ?? 0])).toEqual([['a',0],['b',1],['e',2],['c',0],['d',1],['f',0]]);
+    expect(moved[0].heading).toBe('Дом');
+    expect(moved[5].heading).toBe('Офис');
+  });
+
+  it('appends to a different parent, retaining section titles and unfolding the destination', () => {
+    const tree: NonNullable<Item['todo']> = [{...rows[0],heading:'Дом'}, {...rows[1],depth:1}, {...rows[0],id:'c',depth:2},
+      {...rows[0],id:'d',heading:'Офис',collapsed:true}, {...rows[0],id:'e',depth:1}];
+    const moved = dragTask(tree,'b',0,'d');
+    expect(moved.map(r=>r.id)).toEqual(['a','d','e','b','c']);
+    expect(moved[1]).toMatchObject({heading:'Офис',collapsed:false});
+    expect(moved.slice(3)).toEqual(tree.slice(1,3));
+    expect(tree[3].collapsed).toBe(true);
+    const deeper = dragTask(moved,'b',0,'e');
+    expect(deeper.slice(3).map(r=>r.depth)).toEqual([2,3]);
+    expect(dragTask(deeper,'b',0,'c')).toBe(deeper);
+  });
+
+  it('moves the hidden tasks as a block while keeping the parent and the internal hierarchy', () => {
+    const tree: NonNullable<Item['todo']> = [
+      {...rows[0], heading:'Дом', collapsed:true}, {...rows[1], depth:1, collapsed:true},
+      {...rows[0], id:'c',depth:2}, {...rows[1], id:'d',depth:1}, {...rows[0], id:'e',heading:'Офис'},
+      {...rows[1], id:'f',depth:1},
+    ];
+    const layout = todoLayout(tree);
+    const y = card.y + layout.lines[0].top + 42;
+    const drag = { type:'todoDrag' as const, id:card.id, row:'a', part:'expand' as const,
+      start:{x:100,y}, dy:0, dx:0, resume:false, reorder:true };
+    const list = { ...card, todo:tree };
+    expect(moveTodo(tree,todoDrop(list,drag)!)).toBe(tree);
+    const promoted = moveTodo(tree,todoDrop(list,{...drag,dx:-20})!);
+    expect(promoted.map(r=>r.depth ?? 0)).toEqual([0,0,1,0,0,1]);
+    expect(promoted[0]).toMatchObject({id:'a',heading:'Дом',collapsed:false});
+    expect(promoted[1].collapsed).toBe(true);
+    expect(todoLayout(promoted).lines.map(l=>promoted[l.i].id)).toEqual(['a','b','d','e','f']);
+    const dy = card.y + layout.lines[1].top + 16 - y;
+    const moved = moveTodo(tree,todoDrop(list,{...drag,dy})!);
+    expect(moved.map(r=>r.id)).toEqual(['a','e','f','b','c','d']);
+    expect(moved[1].collapsed).toBe(true);
+    expect(todoLayout(moved).lines.map(l=>l.count)).toEqual([0,4]);
+    expect(moved.slice(3)).toEqual(tree.slice(1,4));
+    expect(tree[4].collapsed).toBeUndefined();
+    expect(tree[0].collapsed).toBe(true);
   });
 
   it('leaves an add button in an emptied section and accepts a whole branch back', () => {

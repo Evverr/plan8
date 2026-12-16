@@ -6,6 +6,7 @@ data
 .env.*
 .mcp.json
 .codex
+.plan-local
 .superpowers
 *.pem
 *.key

@@ -11,7 +11,7 @@ import type { Item } from '../model/types';
 import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS, TEXT_COLORS } from '../model/types';
 import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke } from '../model/mind';
 import { colsOf, rowsOf } from '../model/table';
-import { PanelIcon, type PanelIconName } from './PanelIcon';
+import { PanelIcon, preloadTextIcons, type PanelIconName } from './PanelIcon';
 import { openSwap, swapKind } from '../labs/swap';
 import { useSortable } from './sortable';
 import { PANEL_ORDER_DEFAULTS } from './panels/catalog';
@@ -169,10 +169,10 @@ function Swatches({ swatches, current, onPick, label, noneLabel, editor, showCus
     <>
       {swatches.map(([k, v]) => (
         <button key={k} className={`sw ${k === 'none' ? 'none' : ''} ${current === k ? 'on' : ''}`} style={swatchStyle(v)}
-          title={k === 'none' ? noneLabel : label} aria-label={k === 'none' ? noneLabel : `${label} ${k}`} onClick={() => onPick(k)} />
+          aria-label={k === 'none' ? noneLabel : `${label} ${k}`} onClick={() => onPick(k)} />
       ))}
       {showCustom && <div ref={wrap} className="cp-wrap">
-        <button className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} title="Свой цвет" aria-label="Свой цвет"
+        <button className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} aria-label="Свой цвет"
           aria-expanded={picking} onClick={() => setPicking(!picking)} />
         {picking && <ColorPicker value={custom ?? (selectedHex?.startsWith('#') ? selectedHex : STRONG_SWATCHES[0][1])} onChange={onPick} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} />}
       </div>}
@@ -272,6 +272,7 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   const allowNone = colorable.every((i) => i.type !== 'sticky' && !i.hd);
   // Tasks use the light grey swatch instead of graphite.
   const lists = colorable.length > 0 && colorable.every(i => i.todo);
+  const openingPaint = lists ? 'stroke' : mind && canFill ? 'fill' : undefined;
   const cards = colorable.length > 0 && colorable.every(i => i.host && editor.cardParts(get(i.host))?.shape.id === i.id);
   const stickers = colorable.length > 0 && colorable.every((i) => i.type === 'sticky');
   const tasks = colorable.some((i) => i.type === 'task');
@@ -306,7 +307,7 @@ function ItemColors({ editor, items }: { editor: Editor; items: Item[] }) {
   }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
-    <Palette label="Цвет" onOpen={lists ? () => pick('stroke', false) : undefined} className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
+    <Palette label="Цвет" onOpen={openingPaint ? () => pick(openingPaint, false) : undefined} className={mind || inks.length > 0 ? 'ink-palette-pop' : ''}>
       {colorable.length > 0 && <>
         {/* (Nothing but a fill to colour, a kanban's or a «Титул»'s icon: no switch, the colour picked shows it.) */}
         {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text : undefined} />}
@@ -475,6 +476,8 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   const body = sort.ref.current;
   useEffect(() => { const el = sort.ref.current; return el ? fitPopovers(el, '.op-pop') : undefined; }, [body]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => subscribeCrop(redraw), []);
+  const hasTextButton = !!onText;
+  useEffect(() => { if (hasTextButton) preloadTextIcons(); }, [hasTextButton]);
   if (over && items.length && !had.current) wait.current = !!after;
   had.current = items.length > 0;
   // It finds its place again when the window changes size, a panel opens or closes beside the rail,
@@ -700,10 +703,10 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         fold: frame ? btn(frame.fold ? 'arrow-right' : 'arrow-left', frame.fold ? 'Развернуть фрейм' : 'Свернуть фрейм',
           () => editor.setFolded(frame.id, !frame.fold)) : undefined,
         grouped: !labs.groups ? undefined : oneGroup ? (
-          <div className="sw-group group-count">
+          <button className="ib group-count" title="Разгруппировать (Ctrl+Shift+G)" aria-label="Разгруппировать (Ctrl+Shift+G)" onClick={() => editor.ungroup()}>
             <span>{objects(oneGroup.count)}</span>
-            {btn('ungroup', 'Разгруппировать (Ctrl+Shift+G)', () => editor.ungroup())}
-          </div>
+            <PanelIcon name="ungroup" />
+          </button>
         ) : items.filter((i) => !i.host).length > 1 ? btn('group', 'Сгруппировать (Ctrl+G)', () => editor.group()) : undefined,
         // (Shapes with no typing in them, «Без текста»: no text to set.)
         text: onText ? <button className="ib" title="Текст и шрифт" aria-label="Текст и шрифт" disabled={items.length === 1 && noText} onClick={onText}><PanelIcon name="text" /></button> : undefined,

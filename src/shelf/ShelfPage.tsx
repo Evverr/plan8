@@ -1,4 +1,5 @@
 import { useEscape } from '../ui/useEscape';
+import { truncatedTitle } from '../ui/truncatedTitle';
 import { offlineApp } from '../offline';
 import { currentLocale, interfaceText, subscribeLocale } from '../i18n/english';
 import { popupText } from '../ui/popupText';
@@ -409,7 +410,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const reorderingFolders = dragKeys.size > 0 && canReorderFolders();
 
   const moreButton = (key: string) => (
-    <button className={`tile-more ${menu === key ? 'on' : ''}`} title="Действия" aria-label="Действия" aria-expanded={menu === key}
+    <button className={`tile-more ${menu === key ? 'on' : ''}`} aria-label="Действия" aria-expanded={menu === key}
       onClick={(e) => { e.preventDefault(); setMenu(menu === key ? null : key); }}>
       {key.startsWith('folder:') ? <img className="folder-more-icon" src={folderMoreIcon} alt="" /> : <span className="tile-more-icon" aria-hidden="true" />}
     </button>
@@ -427,7 +428,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       <div className={`book ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...destination('into', f.id)}>
         {reorderingFolders && reorderZone(f.id, 'before')}
         {reorderingFolders && index === shownFolders.length - 1 && reorderZone(null, 'after')}
-        <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={`Открыть папку «${nameOf(f, UNTITLED_FOLDER)}»: ${parts.join(", ") || "пустая"}`} {...dragFrom({ kind: 'folder', id: f.id })}
+        <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={parts.map(part => interfaceText(part)).join(', ') || interfaceText('пустая')} {...dragFrom({ kind: 'folder', id: f.id })}
           onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}
           onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}>
           <Folder color={f.color} sheets={sheets} title={nameOf(f, UNTITLED_FOLDER)} count={inner.own.length + inner.folders.length} />
@@ -462,10 +463,10 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     return (
       <div className={`card ${selection.selected.has(itemKey) ? 'selected' : ''} ${dragKeys.has(itemKey) ? 'is-dragging' : ''}`} key={key}>
         <a className="card-cover" data-shelf-item={itemKey} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
-          onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} title={`Открыть «${nameOf(b)}»`} {...dragFrom({ kind: 'board', id: b.id })}>
+          onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} {...dragFrom({ kind: 'board', id: b.id })}>
           <PagePreview color={b.color} thumb={thumb} />
           {trash && b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
-          <span className="book-name" title={nameOf(b)}>{nameOf(b)}</span>
+          <span className="book-name" onPointerOver={truncatedTitle}>{nameOf(b)}</span>
           <span className="book-meta">
             {searching ? pathText(where(b)) : <>
               {b.edited || b.created || b.opened ? `${cardDate.format(b.edited || b.created || b.opened)} · ` : ''}

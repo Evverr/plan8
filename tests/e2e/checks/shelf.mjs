@@ -82,27 +82,36 @@ export const checks = {
     await until(async () => await opacity() === '0', 'count hidden after leaving its area within the folder');
   },
 
-  async 'the initial loading screen reveals the slogan only in the chosen language'(p) {
-    await p.cdp('Page.enable');
-    for (const [lang, title] of [['en','THE SPACE FOR IDEAS'], ['ru','ПРОСТРАНСТВО ДЛЯ ИДЕЙ']]) {
-      await p.ev(`localStorage.setItem('planx-locale','${lang}');window.__oldDocument=true`);
-      const {identifier} = await p.cdp('Page.addScriptToEvaluateOnNewDocument',{source:`
-        const watcher = new MutationObserver(() => {
-          const line = document.querySelector('dialog.boot span');
-          if (!line || line.closest('[data-localized]')) return;
-          window.__initial = [getComputedStyle(line).visibility, line.offsetHeight];
-          watcher.disconnect();
-        });
-        watcher.observe(document,{childList:true,subtree:true});
-      `});
+  async 'the initial loading screen shows the correct logo, slogan and progress before the app loads'(p) {
+    for (const [lang, theme, title, ink] of [
+      ['en', 'dark', 'SPACE FOR IDEAS', 'rgb(255, 255, 255)'],
+      ['ru', 'light', 'ПРОСТРАНСТВО ДЛЯ ИДЕЙ', 'rgb(51, 51, 51)'],
+    ]) {
+      await p.ev(`localStorage.setItem('planx-locale','${lang}');localStorage.setItem('planx-theme','${theme}');window.__oldDocument=true`);
+      // Hold the app entry point so only the initial HTML is available.
+      await p.cdp('Fetch.enable', { patterns: [{ urlPattern: '*/src/main.tsx*' }] });
       try {
-        await p.cdp('Page.reload');
-        await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot[data-localized]')"), 'language resolved');
-        expect(await p.ev("window.__initial?.[0]"),'no early slogan').toBe('hidden');
-        expect(await p.ev("document.querySelector('dialog.boot span').textContent"),'localized first appearance').toBe(title);
-        expect(await p.ev("document.querySelector('dialog.boot span').offsetHeight===window.__initial[1]"),'reserved tagline height').toBe(true);
-        await until(() => p.ev("getComputedStyle(document.querySelector('dialog.boot span')).opacity === '0.3'"),'slogan revealed');
-      } finally { await p.cdp('Page.removeScriptToEvaluateOnNewDocument',{identifier}); }
+        await p.cdp('Page.reload', { ignoreCache: true });
+        await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot[open] i')"), 'initial HTML');
+        const first = await p.ev(`(() => {
+          const boot = document.querySelector('dialog.boot'), svg = boot.querySelector('svg'), bar = boot.querySelector('i');
+          const lines = [...boot.querySelectorAll('span')].filter(el => el.offsetHeight && getComputedStyle(el).visibility === 'visible');
+          return {
+            waiting: !document.querySelector('#root').childElementCount && !boot.getAnimations().length,
+            logo: svg?.getBoundingClientRect().width === 144 && svg.getBBox().width > 0,
+            ink: svg && getComputedStyle(svg.querySelector('path[fill="currentColor"]')).fill,
+            slogan: lines.map(el => el.textContent).join(),
+            opacity: lines[0] && getComputedStyle(lines[0]).opacity,
+            progress: !!bar.offsetHeight && getComputedStyle(bar, '::after').animationName === 'boot',
+          };
+        })()`);
+        expect(first.waiting, 'app still loading').toBe(true);
+        expect(first.logo && first.progress, 'logo and progress together').toBe(true);
+        expect(first.ink, 'wordmark for the saved theme').toBe(ink);
+        expect(first.slogan, 'one slogan in the saved language').toBe(title);
+        expect(first.opacity, 'no delayed reveal').toBe('0.3');
+      } finally { await p.cdp('Fetch.disable'); }
+      await until(() => p.ev("!!document.querySelector('.topbar') && !document.querySelector('dialog.boot').open"), 'app ready');
     }
   },
 

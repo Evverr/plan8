@@ -37,7 +37,10 @@ function fromHtml(html: string): DocText {
   Object.assign(box.style, { position: 'fixed', left: '-100000px', top: '0', width: '600px', visibility: 'hidden' });
   box.innerHTML = cleanPaste(html, 16);
   document.body.append(box);
-  try { return fromDom(box, getComputedStyle(box).color); } finally { box.remove(); }
+  try {
+    const { text, rs, urls } = fromDom(box, getComputedStyle(box).color);
+    return { text, rs, ...(urls.length && { links: urls }) };
+  } finally { box.remove(); }
 }
 
 /** Rich text (RTF): its text by paragraphs, bold, italic, underlined and struck through on its parts; its

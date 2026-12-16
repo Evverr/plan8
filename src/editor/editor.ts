@@ -22,7 +22,7 @@ import { copiesOf } from './copies';
 import { canUnframe, canWrap, componentAbove, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
 import { draggedLink } from './cardLinks';
 import { componentLayout, contents, firstInstance, hasComponents, planInstanceSync } from '../model/components';
-import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerFit, headerHeight, headerLayout, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
+import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerDescription, headerFit, headerHeight, headerLayout, headerTitle, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
 import { remapLinks } from '../model/textLinks';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
 import { doodleSize } from '../canvas/doodles';
@@ -59,7 +59,7 @@ import { hiddenByLayers, layersVersion, newItemLayer } from '../labs/layers';
 import { clearDocLines, pagesTurned, setDocObjects } from '../labs/docPage';
 import { flipping } from '../labs/pageSwipe';
 import { docDropAt, inDocLimit, offPage, tidyDocObjects } from '../labs/docObjects';
-import { interfaceText } from '../i18n/english';
+import { interfaceText, subscribeLocale } from '../i18n/english';
 import { addPad, PAD_IN, PAD_TOP } from '../labs/stickyPad';
 import { zoomsWithKey } from '../labs/wheelZoom';
 import { codeFit, scrollCode, CODE_NEW, CODE_FS, CODE_LANG, CODE_RAD } from '../labs/codeBlock';
@@ -232,6 +232,7 @@ export class Editor {
   related: { links: Set<string>; items: Set<string> } | null = null;
   /** Preview while the popup is open. Keep the result after an edit until the next selection. */
   linkParamsOpen = false;
+  readonly imageParams = new Set<string>();
   private styledLinks: Set<string> | null = null;
   get linksAsThey(): boolean {
     return this.linkParamsOpen || this.styledLinks === this.selection;
@@ -676,9 +677,16 @@ export class Editor {
     const flushLine = () => finishSmartLine(this);
     window.addEventListener('pagehide', flushLine);
     offs.push(() => window.removeEventListener('pagehide', flushLine));
-    on(window, 'keydown', (e) => { if (!this.gesture) finishSmartLine(this); this.setCmd(e.metaKey || e.ctrlKey); onKeyDown(this, e); });
+    const updateModifiers = (e: KeyboardEvent) => {
+      this.setCmd(e.metaKey || e.ctrlKey);
+      if (this.gesture?.type === 'lasso' && this.gesture.addOnly !== e.shiftKey) {
+        this.gesture.addOnly = e.shiftKey;
+        this.requestRender();
+      }
+    };
+    on(window, 'keydown', (e) => { if (!this.gesture) finishSmartLine(this); updateModifiers(e); onKeyDown(this, e); });
     on(window, 'paste', (e) => onPaste(this, e));
-    on(window, 'keyup', (e) => { this.setCmd(e.metaKey || e.ctrlKey); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
+    on(window, 'keyup', (e) => { updateModifiers(e); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
     on(window, 'blur', () => { this.setCmd(false); this.setSpace(false); holdZoomBox(false); });
     on(window, 'resize', () => this.resize());
     const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -705,6 +713,7 @@ export class Editor {
     doc.on('afterTransaction', tidy);
     offs.push(() => doc.off('afterTransaction', tidy));
     offs.push(onEmojiLoad(() => this.requestRender()));
+    offs.push(subscribeLocale(() => this.requestRender()));
     // (Tasks as tall as their titles then come out, «Заголовок задачи в три строки».)
     // (What's in sight worked out anew, «Кучки» turned on or off.)
     offs.push(subscribeLabs(() => { this.sight = null; this.refitTasks(); this.requestRender(); }));
@@ -1270,7 +1279,7 @@ export class Editor {
       editingId: this.editingId,
       nodesOf: nodeEditing() ?? croppingId(),
       marquee,
-      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points) } : undefined,
+      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points, { addOnly: g.addOnly }) } : undefined,
       linkPreview,
       // Other people's cursors, unless switched off ("Нововведения").
       peers: labOn('cursors') ? this.presence?.peers() ?? [] : (this.presence?.peers() ?? []).map((p) => ({ ...p, cursor: null })),
@@ -1285,6 +1294,7 @@ export class Editor {
       placement: this.placementPreview(),
       ghostTab: this.tool === 'smart' || this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
+      imageParams: this.imageParams,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
       linkTool: labOn('linkTool') && !dotsMode,
       // (Nothing under the pointer: those of the picked lines, kept till something else is picked.)
@@ -2318,8 +2328,8 @@ export class Editor {
     for (const it of heads) {
       const l = headerLayout(it), at = (r: { x: number; y: number }) => ({ x: Math.round(it.x + r.x), y: Math.round(it.y + r.y) });
       freed.push(this.newItem('icon', at(l.icon).x, at(l.icon).y, { w: l.icon.w, h: l.icon.h, icon: it.icon ?? 'kanban', color: it.color ?? 'blue' }));
-      freed.push(this.newItem('text', at(l.title).x, at(l.title).y, { w: Math.round(l.title.w), h: Math.ceil(l.title.h), fs: 24, fw: 700, tb: true, text: it.text ?? '' }));
-      if (it.desc) freed.push(this.newItem('text', at(l.desc).x, at(l.desc).y, { w: Math.round(l.desc.w), h: Math.ceil(l.desc.h), fs: 20, tb: true, text: it.desc }));
+      freed.push(this.newItem('text', at(l.title).x, at(l.title).y, { w: Math.round(l.title.w), h: Math.ceil(l.title.h), fs: 24, fw: 700, tb: true, text: headerTitle(it) }));
+      if (it.desc) freed.push(this.newItem('text', at(l.desc).x, at(l.desc).y, { w: Math.round(l.desc.w), h: Math.ceil(l.desc.h), fs: 20, tb: true, text: headerDescription(it) }));
     }
     // One step to undo, the items put in the frames they lie in included.
     this.board.beginGesture();
@@ -2714,8 +2724,8 @@ export class Editor {
     if (it?.type === 'formula') { this.openFormula(id); return; }
     // (Nor a shape with no typing in it, «Без текста», nor a form: it's typed into by its fields.)
     if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || (it.todo && !labOn('todoList'))) return;
-    // Another part of a task typed in: what was typed in the one before kept first.
-    if (it.type === 'task' && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
+    // Commit the previous field before switching between title and description.
+    if ((it.type === 'task' || it.hd) && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
     this.todoText = undefined;
     this.todoDraft = undefined;
     this.todoPart = todoPart;
@@ -2790,7 +2800,7 @@ export class Editor {
         setHeaderTyping(null);
         if (it.tie) value = value.replace(/\s*\n\s*/g, ' ');
         const patch: Partial<Item> = cell === 0 ? { desc: value } : { text: value }, h = headerFit(it, patch);
-        if (value !== (cell === 0 ? it.desc ?? '' : it.text ?? '') || h !== it.h) this.board.update(id, { ...patch, h });
+        if (value !== (cell === 0 ? it.desc ?? '' : it.text ?? '') || (draft && h !== it.h)) this.board.update(id, { ...patch, h });
       } else if (it.type === 'task') {
         // Its title, its description or a subtask (see model/task.ts); as tall as it then takes.
         // (Refit even with nothing new: it may have grown for what was typed past the end, now dropped.)

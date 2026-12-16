@@ -1,5 +1,6 @@
 import { angleOf, center, frameMemberIds, toLocal } from '../canvas/geometry';
 import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
+import { boardTones, darkFrame } from './boardColors';
 
 /**
  * Folding frames: a double click folds a frame into a bar the size of a mind map's central topic, its
@@ -17,8 +18,6 @@ export const FRAME_TITLE_MIN_ZOOM = 0.1, FRAME_TITLE_INSIDE_ZOOM = 0.35;
 export { FRAME_DEFAULT_FILL };
 export const FRAME_DEFAULT_STROKE = '#647283';
 export const FRAME_RADIUS = 8;
-/** In the dark theme frame fills sit closer to the board: forty percent darker than their previous look. */
-const FRAME_DARK_FILL_SCALE = 0.6;
 
 const channels = (color: string): number[] => color.startsWith('#')
   ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
@@ -29,41 +28,43 @@ const rgb = (color: string, change: (channel: number) => number): string =>
 
 /** The light-grey swatch is the frame's special almost-white default. The dark-grey swatch keeps the
  * former default; the remaining colours still mix with 70% white or black. */
-export function frameFillColor(color: string, dim: number, contrast = false): string {
-  const dark = dim < 1;
+export function frameFillColor(color: string, dark: boolean, contrast = false): string {
+  const tone = boardTones(dark).backgrounds;
   if (!contrast && FILLS[color]) {
     const light = FILLS[color];
     if (dark) {
       const tint = channels(light);
-      return 'rgb(' + [21, 24, 29].map((base, i) => Math.round(base * 0.6 + tint[i] * dim * 0.072)).join(', ') + ')';
+      const strength = darkFrame.scale * darkFrame.tint;
+      return 'rgb(' + darkFrame.base.map((base, i) =>
+        Math.round(base * darkFrame.scale + tint[i] * tone * strength)).join(', ') + ')';
     }
     return rgb(color === 'gray' ? FRAME_DEFAULT_FILL : light, v => 255 * 0.88 + v * 0.12);
   }
-  if (color === 'gray') return dark ? '#1C2027' : FRAME_DEFAULT_FILL;
-  if (dark && color === 'graphite') return '#181C22';
+  if (color === 'gray') return dark ? darkFrame.gray : FRAME_DEFAULT_FILL;
+  if (dark && color === 'graphite') return darkFrame.graphite;
   const base = color === 'graphite' ? FILLS.gray
     : color.startsWith('#') ? color : FILLS[color] ?? color;
-  return rgb(base, (channel) => dark ? channel * dim * 0.3 * FRAME_DARK_FILL_SCALE : channel * 0.3 + 255 * 0.7);
+  return rgb(base, (channel) => dark ? channel * tone * darkFrame.contrastTint * darkFrame.scale : channel * 0.3 + 255 * 0.7);
 }
 
 /** The plaque and automatic outline share a strong partner. Grey is the special default pair;
  * graphite deliberately receives the former grey pair. */
-export function frameStrokeColor(color: string, dim: number): string {
+export function frameStrokeColor(color: string, dark: boolean): string {
   const base = color === 'gray' ? FRAME_DEFAULT_STROKE : color === 'graphite' ? STROKE_COLORS.gray
     : color.startsWith('#') ? color : STROKE_COLORS[color] ?? color;
-  return dim === 1 ? base : rgb(base, (channel) => channel * dim);
+  return dark ? rgb(base, channel => channel * boardTones(dark).accents) : base;
 }
 
 /** The upper row has a theme-aware, outlined title even while editing. */
-export function lightFrameTitle(it: Item, dim: number) {
+export function lightFrameTitle(it: Item, dark: boolean) {
   const key = it.color ?? 'gray';
   if (it.frameContrast || key === 'none' || !FILLS[key]) return null;
   const tint = key === 'gray' ? '#DCE2E9' : FILLS[key];
-  if (dim < 1) {
-    const base = channels(frameFillColor(key, dim));
-    const accent = channels(frameStrokeColor(key, 1));
+  if (dark) {
+    const base = channels(frameFillColor(key, dark));
+    const accent = channels(frameStrokeColor(key, false));
     return {
-      background: 'rgb(' + base.map((v, i) => Math.round(v * 0.82 + accent[i] * 0.18 + 8)).join(', ') + ')',
+      background: 'rgb(' + base.map((v, i) => Math.round(v * (1 - darkFrame.titleAccent) + accent[i] * darkFrame.titleAccent + darkFrame.titleLift)).join(', ') + ')',
       border: 'rgba(255, 255, 255, 0.15)',
       text: '#FFFFFF',
     };
@@ -91,11 +92,11 @@ export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): numbe
 
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so' | 'frameContrast'>, dim: number): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+export function frameAppearance(it: Pick<Item, 'color' | 'sc' | 'so' | 'frameContrast'>, dark: boolean): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = it.sc ?? it.color ?? 'gray';
   return {
-    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dim, it.frameContrast),
-    stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dim),
+    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
+    stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),
     opacity: frameStrokeOpacity(it),
     radius: FRAME_RADIUS,
   };

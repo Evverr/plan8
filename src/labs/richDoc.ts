@@ -7,6 +7,7 @@ import { codeTokens } from './codeColors';
 import { labOn } from './labs';
 import { htmlTableAt, tableAt, tableKey, type MdTable } from './mdFull';
 import { inline, type Mark } from './mdInline';
+import { docFragment, headingAnchor } from './docLinks';
 import type { TextLink } from '../model/textLinks';
 
 /**
@@ -17,6 +18,11 @@ import type { TextLink } from '../model/textLinks';
  */
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Existing links move with edits. Only pasted ones need a data-url to import when saved.
+const linkData = (url: string, pasted = true) => {
+  const safe = esc(url).replace(/"/g, '&quot;');
+  return pasted ? ` data-link="" data-url="${safe}"` : ` data-link="${safe}"`;
+};
 /** A colour of the text panel's as CSS ('#rrggbb' as it is). */
 export const cssColor = (c: string) => (c.startsWith('#') ? c : TEXT_COLORS[c] || '');
 
@@ -63,7 +69,7 @@ export function toHtml(it: Item, urls = false): string {
       const t = esc(para.slice(c, e)), code = r.m && k !== 'code';
       // (Code marked so as well as by its look: a document all in the monospaced font has it too.)
       // (A link with its address, for it to be kept as one when pasted.)
-      return css ? `<span${r.fs ? ' data-inline-size' : ''}${code ? ' data-code=""' : ''}${link ? ` data-link=""${urls ? ` data-url="${esc(link.url).replace(/"/g, '&quot;')}"` : ''}` : ''}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
+      return css ? `<span${r.fs ? ' data-inline-size' : ''}${code ? ' data-code=""' : ''}${link ? linkData(link.url, urls) : ''}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
     }).join('');
     return `<div data-h="${h}"${l ? ` data-l="${l}"` : ''}${z ? ` data-z="${z}"` : ''}${a ? ` data-a="${a}"` : ''}${k ? ` data-k="${k}"` : ''}${d ? ` data-d="${d}"` : ''}${g ? ` data-g="${esc(g)}"` : ''} style="${headingStyle(h, fs, n === 0, z, a)}">${inner || '<br>'}</div>`;
   }).join('');
@@ -75,21 +81,36 @@ export function toHtml(it: Item, urls = false): string {
  *  styles it comes with; the rest (fonts, sizes, backgrounds, tables, pictures) left out, their text kept. */
 export function cleanPaste(html: string, fs: number): string {
   const doc = new DOMParser().parseFromString(html, 'text/html'), out: string[] = [];
+  // HTML ids are discarded on paste. Use the document's own anchors for heading links.
+  const anchors = new Map<Element, string>(), used = new Set<string>();
+  const headings = 'h1,h2,h3,h4,h5,h6';
+  if (doc.querySelector('a[href^="#"]')) {
+    doc.querySelectorAll(headings).forEach(h => anchors.set(h, headingAnchor((h.textContent ?? '').replace(/\s+/g, ' '), used)));
+  }
   // (In a quote while `quote` is over 0: a <blockquote>, or a paragraph of ours one.)
   let line = '', level = 0, list = '', quote = 0, depth = 0;
   const flush = () => { out.push(`<div data-h="${level}"${list ? ` data-l="${list}"` : ''}${list && depth ? ` data-d="${depth}"` : ''}${quote ? ' data-k="quote"' : ''} style="${headingStyle(level, fs, !out.length)}">${line || '<br>'}</div>`); line = ''; level = 0; list = ''; depth = 0; };
   const BLOCK = /^(DIV|P|LI|H[1-6]|TR|BLOCKQUOTE|PRE|UL|OL|TABLE|SECTION|ARTICLE)$/;
-  const walk = (node: Node, st: { b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; m?: boolean }) => {
+  const walk = (node: Node, st: { b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; m?: boolean; url?: string }) => {
     if (node.nodeType === Node.TEXT_NODE) {
       const t = esc((node.textContent ?? '').replace(/\s+/g, ' '));
       if (!t.trim() && !line) return;
       const css = [st.b && 'font-weight:700', st.i && 'font-style:italic', (st.u || st.x) && `text-decoration:${[st.u && 'underline', st.x && 'line-through'].filter(Boolean).join(' ')}`,
-        st.c && `color:${st.c}`, st.m && CODE_CSS].filter(Boolean).join(';');
-      line += css ? `<span${st.m ? ' data-code=""' : ''} style="${css}">${t}</span>` : t;
+        st.url ? `color:${TEXT_COLORS.blue}` : st.c && `color:${st.c}`, st.m && CODE_CSS].filter(Boolean).join(';');
+      line += css ? `<span${st.m ? ' data-code=""' : ''}${st.url ? linkData(st.url) : ''} style="${css}">${t}</span>` : t;
       return;
     }
     if (!(node instanceof HTMLElement)) return;
     const tag = node.tagName, s = node.style, next = { ...st };
+    if (tag === 'A') {
+      const href = node.getAttribute('href')?.trim();
+      if (href?.startsWith('#')) {
+        const id = docFragment(href);
+        const heading = id && doc.getElementById(id)?.closest(headings);
+        const target = heading && anchors.get(heading);
+        next.url = target ? '#' + target : href;
+      }
+    }
     if (tag === 'BR') { flush(); return; }
     // A divider (<hr>, or one of ours): a paragraph of its own.
     if (tag === 'HR' || node.dataset.k === 'hr') { if (line) flush(); out.push(`<div data-h="0" data-k="hr"><br></div>`); return; }

@@ -1,4 +1,5 @@
 import { useEscape } from '../ui/useEscape';
+import { truncatedTitle } from '../ui/truncatedTitle';
 import { popupText } from '../ui/popupText';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -127,14 +128,14 @@ export function useCallButton(conn: Connection) {
           {call.notice && <p className="call-notice">{popupText(call.notice)}</p>}
           {on && (
             <ul className="call-people">
-              <li className={speaking('me') ? 'speaking' : ''}><i style={{ background: conn.me.color }} /><span className="call-name" title={conn.me.name}>{conn.me.name}</span>
+              <li className={speaking('me') ? 'speaking' : ''}><i style={{ background: conn.me.color }} /><span className="call-name" onPointerOver={truncatedTitle}>{conn.me.name}</span>
                 <button className="btn call-mute" title={micLabel} aria-label={micLabel} onClick={() => call.toggleMute()}>
                   <PanelIcon name={call.state.muted ? 'microphone-off' : 'microphone'} className={call.state.muted ? 'muted' : undefined} />
                 </button>
               </li>
               {members.map((m) => (
                 <li key={m.id} className={`${speaking(m.id) ? 'speaking' : ''} ${call.connected(m.id) ? '' : 'joining'}`}>
-                  <i style={{ background: m.color }} /><span className="call-name" title={m.name}>{m.name}</span>
+                  <i style={{ background: m.color }} /><span className="call-name" onPointerOver={truncatedTitle}>{m.name}</span>
                   {m.muted && <PanelIcon name="microphone-off" className="call-muted" />}
                 </li>
               ))}
@@ -142,7 +143,7 @@ export function useCallButton(conn: Connection) {
           )}
           {askers.map((m) => (
             <div key={m.id} className="call-ask">
-              <p><b className="call-name" title={m.name}>{m.name}</b> хочет присоединиться</p>
+              <p><b className="call-name" onPointerOver={truncatedTitle}>{m.name}</b> хочет присоединиться</p>
               <div className="row">
                 <button className="btn" onClick={() => call.refuse(m.id)}>Не сейчас</button>
                 <button className="btn" onClick={() => call.admit(m.id)}>Пустить</button>

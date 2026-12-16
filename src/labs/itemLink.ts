@@ -1,9 +1,14 @@
 import { interfaceText } from '../i18n/english';
+import { headerTitle } from './header';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { cameraFor, flyTo } from '../editor/camera';
 import { linkBox } from '../canvas/geometry';
 import { labOn } from './labs';
+import { docFragment, docLinkPage, localDocFragment } from './docLinks';
+import { pageCount, pageShown } from './docPage';
+import { slotOf } from './docObjects';
+import { jumpToPage } from './pageSwipe';
 
 /**
  * «Ссылка на объект»: an item's menu copies a link to it (this board's, `item=` its id), «Ссылка скопирована»
@@ -17,18 +22,37 @@ export function itemUrl(id: string): string {
   return `${location.origin}${location.pathname}?board=${encodeURIComponent(board)}&item=${encodeURIComponent(id)}`;
 }
 
-/** Copies the link to item `id`, saying so at the top (see App, "planx:say"). */
-export async function copyItemLink(id: string): Promise<void> {
-  const url = itemUrl(id);
+/** Keep the page that was visible when the document link was copied. */
+export async function copyItemLink(it: Item, textAnchor?: string): Promise<void> {
+  const count = it.type === 'page' && labOn('docLinks') ? pageCount(it) : 1;
+  const url = itemUrl(it.id) + (textAnchor || (count > 1 ? '#page=' + (pageShown(it, count) + 1) : ''));
   let said = 'Ссылка скопирована';
   try { await navigator.clipboard.writeText(url); } catch { said = url; }
   window.dispatchEvent(new CustomEvent('planx:say', { detail: { text: said } }));
 }
 
-/** The board flies to item `id`, and it's picked; whether it's there. */
-export function goToItem(ed: Editor, id: string): boolean {
+function followFragment(ed: Editor, doc: Item, fragment: string): void {
+  const page = docLinkPage(doc, fragment);
+  if (page === null) {
+    window.dispatchEvent(new CustomEvent('planx:toast', { detail: { bottom: true, text: interfaceText('Раздел или страница не найдены') } }));
+  } else jumpToPage(ed, doc, page);
+}
+
+/** Show the destination sheet before focusing an embedded object. Stay put for links within it. */
+export function goToItem(ed: Editor, id: string, hash = '', source?: Item | null): boolean {
   const it = ed.board.get(id);
   if (!it) return false;
+  if (labOn('docLinks')) {
+    const doc = it.inDoc ? ed.board.get(it.inDoc) : it;
+    if (doc?.type === 'page') {
+      const fragment = docFragment(hash);
+      if (it.inDoc) {
+        const slot = slotOf(doc, it.id);
+        if (slot) jumpToPage(ed, doc, slot.page);
+      } else if (fragment !== null) followFragment(ed, doc, fragment);
+      if (source?.id === doc.id || source?.inDoc === doc.id) return true;
+    }
+  }
   flyTo(ed, cameraFor(ed, linkBox(it), 0.6, 1));
   ed.setSelection([id]);
   return true;
@@ -36,13 +60,21 @@ export function goToItem(ed: Editor, id: string): boolean {
 
 /** A link in a text opened: to an item of this board, the board goes to it; to another board of PlanX,
  *  that board in this tab; anything else, a new tab. */
-export function openUrl(ed: Editor, url: string): void {
+export function openUrl(ed: Editor, url: string, source?: Item | null): void {
+  const fragment = source ? localDocFragment(source, url) : null;
+  if (source && fragment !== null) {
+    if (labOn('docLinks')) followFragment(ed, source, fragment);
+    return;
+  }
   if (labOn('itemLinks')) {
     try {
       const u = new URL(url, location.href), here = new URLSearchParams(location.search).get('board');
       if (u.origin === location.origin && u.pathname === location.pathname && u.searchParams.get('board')) {
         const id = u.searchParams.get('item');
-        if (u.searchParams.get('board') === here && id) { if (!goToItem(ed, id)) window.dispatchEvent(new CustomEvent('planx:say', { detail: { text: 'Этого объекта на доске уже нет' } })); return; }
+        if (u.searchParams.get('board') === here && id) {
+          if (!goToItem(ed, id, u.hash, source)) window.dispatchEvent(new CustomEvent('planx:say', { detail: { text: 'Этого объекта на доске уже нет' } }));
+          return;
+        }
         location.href = u.href;
         return;
       }
@@ -55,7 +87,7 @@ export function openUrl(ed: Editor, url: string): void {
 const SHAPES: Record<string, string> = { cloud: 'облако', triangle: 'треугольник', rhombus: 'ромб', star: 'звезду', pentagon: 'пятиугольник', hexagon: 'шестиугольник', parallelogram: 'параллелограмм', trapezoid: 'трапецию', arrow: 'стрелку', cross: 'крест' };
 const linkTo = (type: string) => interfaceText(`Ссылка на ${type}`);
 function whatItIs(it: Item, get: (id: string) => Item | undefined): string {
-  const named = (what: string) => { const t = (it.text ?? '').trim().replace(/\s+/g, ' '); return t ? `${linkTo(what)} «${t.length > 30 ? `${t.slice(0, 30).trimEnd()}…` : t}»` : linkTo(what); };
+  const named = (what: string) => { const t = (it.hd ? headerTitle(it) : it.text ?? '').trim().replace(/\s+/g, ' '); return t ? `${linkTo(what)} «${t.length > 30 ? `${t.slice(0, 30).trimEnd()}…` : t}»` : linkTo(what); };
   if (it.host) { const inst = get(it.host); return inst ? `${whatItIs({ ...it, host: undefined }, get)} ${interfaceText('в экземпляре')} «${inst.text ?? ''}»` : linkTo('часть экземпляра'); }
   if (it.type === 'frame') return it.tl ? named('таймлайн') : it.kb ? named('канбан') : it.comp ? named('компонент') : it.inst ? named('экземпляр компонента') : named('фрейм');
   if (it.type === 'mind') return it.parent ? named('ветку майнд-карты') : named('майнд-карту');
@@ -72,7 +104,10 @@ function whatItIs(it: Item, get: (id: string) => Item | undefined): string {
 
 /** The hint of a link in a text: what it leads to (something on this board, by what it is; another board;
  *  a site, by its address). */
-export function linkTip(ed: Editor, url: string): string {
+export function linkTip(ed: Editor, url: string, source?: Item | null): string {
+  const fragment = source ? localDocFragment(source, url) : null;
+  if (fragment?.startsWith('text=')) return interfaceText('Перейти к тексту документа');
+  if (fragment !== null) return interfaceText(!fragment || /^page=/i.test(fragment) ? 'Перейти к странице документа' : 'Перейти к разделу документа');
   try {
     const u = new URL(url, location.href), here = new URLSearchParams(location.search).get('board');
     if (labOn('itemLinks') && u.origin === location.origin && u.pathname === location.pathname && u.searchParams.get('board')) {

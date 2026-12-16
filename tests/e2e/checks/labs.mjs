@@ -69,17 +69,31 @@ export const checks = {
       e.setSelection(['img']);
     })()`);
     await p.waitForPanels();
+    const frameVisible = () => p.ev(`(() => {
+      const c = planx.editor.canvas, d = c.width / c.clientWidth;
+      const pixels = c.getContext('2d').getImageData(165 * d, 294 * d, 20 * d, 6 * d).data;
+      return pixels.some((v, i) => i % 4 === 2 && v > pixels[i - 2] + 45);
+    })()`);
+    expect(await frameVisible(), 'selected image has a blue frame').toBe(true);
     await p.itemMenu('Параметры');
+    await until(async () => !await frameVisible(), 'frame fades out on opening image parameters');
     await p.click(await p.at('.params-pop .shadow-toggle'));
     expect(await p.ev("planx.board.get('img').shadow"), 'switch works').toBe(true);
     await p.click(await p.at('.params-pop .shadow-link'));
     expect(!!await p.rect('.shadow-pop'), 'same shadow popup').toBe(true);
+    await until(async () => !await frameVisible(), 'image frame fades out while adjusting the shadow');
+    expect(await p.ev("planx.editor.selection.has('img')"), 'image stays selected').toBe(true);
     expect(await p.ev(`(async () => {
       const {drawPicture} = await import('/src/canvas/pictures.ts');
       const ctx = document.createElement('canvas').getContext('2d');
       drawPicture(ctx, {...planx.board.get('img'), x: 10, y: 10, shadowX: 25, shadowBlur: 0}, 'transparent');
       return ctx.getImageData(140, 50, 1, 1).data[3] > 0;
     })()`), 'visible shadow beyond the cropped edge').toBe(true);
+    await p.escape();
+    expect(!!await p.rect('.params-pop'), 'parameters still open').toBe(true);
+    expect(await frameVisible(), 'closing only the shadow popup keeps the frame hidden').toBe(false);
+    await p.escape();
+    await until(frameVisible, 'image frame returns after closing parameters');
   },
 
   async 'shape shadow: stacked popup leaves 28 px of the parent visible'(p) {
@@ -515,8 +529,8 @@ export const checks = {
   async '"Настройки" (the board menu) hide built-in features and keep switches for the remaining trials'(p) {
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the timer button at first').toBeTruthy();
     // ("Лазерная указка" is a trial that starts switched off, so it has no button yet.)
-    expect(!!(await p.rect('.labs-rail button[aria-label="Лазерная указка"]')), 'the laser trial off at first: no button').toBeFalsy();
-    await p.ev(`(() => { const off = JSON.parse(localStorage.getItem('planx-labs') ?? '[]'); localStorage.setItem('planx-labs', JSON.stringify([...new Set([...off, 'timer'])])); })()`);
+    expect(!!(await p.rect('.labs-rail button[aria-label^="Лазерная указка"]')), 'the laser trial off at first: no button').toBeFalsy();
+    await p.ev(`(() => { const off = JSON.parse(localStorage.getItem('planx-labs') ?? '[]'); localStorage.setItem('planx-labs', JSON.stringify([...new Set([...off, 'timer', 'discussion', 'todoList', 'calendar', 'csvImport', 'docLinks', 'taskFull', 'mindOut'])])); })()`);
     await p.reload();
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'an old saved off value no longer disables the built-in timer').toBeTruthy();
     const open = async (label) => {
@@ -539,14 +553,21 @@ export const checks = {
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    await p.click(await p.ev(`(() => { const e = [...document.querySelectorAll('.settings-row')].find((r) => r.textContent.includes('Обсуждение')); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
-    expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Обсуждение')).getAttribute('aria-checked')`), 'the remaining trial switched off').toBe('false');
-    expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'its button gone').toBeFalsy();
+    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(27);
+    expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
+      ['discussion', 'todoList', 'calendar', 'csvImport', 'docLinks', 'taskFull'].every(id => labOn(id)))`), 'previously disabled built-ins restored').toBe(true);
+    expect(await p.ev(`document.querySelector('[data-setting="mindOut"]').getAttribute('aria-checked')`), 'saved mind map preference preserved').toBe('false');
+    const laser = '.settings-row[data-setting="laser"]';
+    await p.ev(`document.querySelector('${laser}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(laser));
+    expect(await p.ev(`document.querySelector('${laser}').getAttribute('aria-checked')`), 'laser switched on').toBe('true');
+    expect(!!(await p.rect('.labs-rail button[aria-label^="Лазерная указка"]')), 'laser button appears').toBeTruthy();
     await p.escape();
     expect(await p.ev(`!!document.querySelector('.modal')`), 'Esc closes it').toBe(false);
     await p.reload();
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the built-in timer stays on after a reload').toBeTruthy();
-    expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'the remaining trial stays off after a reload').toBeFalsy();
+    expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'built-in discussion stays on after reload').toBeTruthy();
+    expect(!!(await p.rect('.labs-rail button[aria-label^="Лазерная указка"]')), 'laser stays on after reload').toBeTruthy();
   },
 
   async 'a menu level that would open past the bottom of the screen is moved up into it'(p) {
@@ -1131,6 +1152,47 @@ export const checks = {
     await drag('t1', k.x + 100, k.y + 900);
     expect((await at('t1')).y, 'free where let go').toBe(k.y + 900);
     expect((await at('t2')).y, 'the gap closed').toBe(k.y + 58 + 16);
+  },
+
+  async 'header defaults follow the language without translating board content'(p) {
+    const language = lang => p.ev(`import('/src/i18n/english.ts').then(m => m.setLocale('${lang}'))`);
+    const id = await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = {x:0, y:0, z:1}; e.camChanged();
+      return e.addHeader({x:550,y:330}).id;
+    })()`);
+    const contents = () => p.ev(`(async () => {
+      const h = await import('/src/labs/header.ts'), it = planx.board.get('${id}');
+      return [h.headerTitle(it), h.headerDescription(it)];
+    })()`);
+    const original = await contents();
+    const stored = () => p.ev(`JSON.stringify(planx.board.get('${id}'))`);
+    const before = await stored();
+    await language('en');
+    const desc = 'Add a description here. It can span two or more lines.';
+    expect((await contents()).join(), 'English defaults').toBe(['Heading',desc].join());
+    expect(await p.ev(`import('/src/labs/header.ts').then(m => {
+      const it = planx.editor.shown().find(i => i.id === '${id}');
+      return it.h === m.headerHeight(it);
+    })`), 'reading in English preserves the shared bounds').toBe(true);
+    expect(await p.ev(`import('/src/labs/search.ts').then(m => m.findOnBoard(planx.board.list(), 'description')[0]?.id)`), 'find displayed description').toBe(id);
+    await p.ev(`planx.editor.startEditing('${id}', null, 'all')`);
+    await until(() => p.ev("document.activeElement.value === 'Heading'"), 'localized heading in editor');
+    await p.key('Tab', 'Tab', 9);
+    await until(() => p.ev(`document.activeElement.value === '${desc}'`), 'localized description in editor');
+    await p.escape();
+    expect(await stored(), 'reading translated fields does not resize the shared object').toBe(before);
+    const enId = await p.ev("planx.editor.addHeader({x:550,y:530}).id");
+    await language('ru');
+    expect(await p.ev(`import('/src/labs/header.ts').then(m => {
+      const it = planx.board.get('${enId}');
+      return it.h >= m.headerLayout(it).h;
+    })`), 'a title created in English fits the Russian description').toBe(true);
+    expect((await contents()).join(), 'opening the fields preserved the shared defaults').toBe(original.join());
+    await p.ev(`planx.board.update('${id}', { text:'Задача', desc:'Мой проект' })`);
+    await language('en');
+    expect((await contents()).join(), 'authored Russian text').toBe('Задача,Мой проект');
+    await language('ru');
   },
 
   async '"Титул в объектах": an icon, a title and a description, one item; one over a new kanban, its title and icon; its icon double clicked, another to take; its title typed longer or it narrower, its description pushed down'(p) {
@@ -4520,8 +4582,8 @@ export const checks = {
       b.add(e.newItem('ellipse', 860, 240, { id: 'ellipse', w: 120, h: 120 }));
       e.setSelection([]);
     })()`);
-    const pointer = (type, [x, y], button, buttons) =>
-      p.cdp('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: 1 });
+    const pointer = (type, [x, y], button, buttons, modifiers = 0) =>
+      p.cdp('Input.dispatchMouseEvent', { type, x, y, button, buttons, modifiers, clickCount: 1 });
     const right = async (at) => {
       await pointer('mouseMoved', at, 'none', 0);
       await pointer('mousePressed', at, 'right', 2);
@@ -4577,6 +4639,24 @@ export const checks = {
         expect(await selected(), 'preview does not commit the selection before release').toBe('');
       });
       expect(await selected(), 'inside and partial, excluding both surrounding objects and the notch').toBe('partial,whole');
+      await p.ev("planx.editor.setSelection(['partial'])");
+      await arm([130, 480]);
+      await pointer('mousePressed', path[0], 'left', 1, 8);
+      for (const at of path.slice(1)) await pointer('mouseMoved', at, 'none', 1, 8);
+      await sleep(100);
+      const kept = (await pixels())[2].join();
+      const shift = down => p.cdp('Input.dispatchKeyEvent', {
+        type: down ? 'keyDown' : 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, modifiers: down ? 8 : 0,
+      });
+      await shift(false);
+      await sleep(100);
+      expect((await pixels())[2].join() !== kept, 'releasing Shift toggles the crossed item in the preview').toBe(true);
+      await shift(true);
+      await sleep(100);
+      expect((await pixels())[2].join(), 'Shift restores the preview without moving the pointer').toBe(kept);
+      await pointer('mouseReleased', path.at(-1), 'left', 0, 8);
+      await shift(false);
+      expect(await selected(), 'Shift adds the new sticker and keeps the crossed object').toBe('partial,whole');
     }
     expect(await p.ev('planx.editor.tool'), 'returns to the selection tool').toBe('select');
 

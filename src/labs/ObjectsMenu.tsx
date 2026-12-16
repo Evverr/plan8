@@ -14,7 +14,7 @@ import { labOn } from './labs';
 import { layerRoot } from './sideViewport';
 
 /** The objects there are ("Объекты"): their tool, icon and name. */
-export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'poll', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'check-list', 'Список дел']];
+export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел']];
 
 /**
  * "Объекты": the menu its rail button opens, beside it, as the board menu looks. Picking one takes
@@ -140,7 +140,7 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
       <div className="menu-item" onPointerEnter={() => hover(null)}>
         <button className="menu-row" role="menuitem" title="Клик — в середину экрана, или перетащите на доску"
           onPointerDown={e => press(at => editor.addCard(at), e, canvas => paintObjectPreview(canvas, editor.cam.z, cardLayout()))}>
-          <PanelIcon name="text-format-top" className="menu-icon" />
+          <PanelIcon name="topic" className="menu-icon" />
           <span>Карточка</span>
         </button>
       </div>

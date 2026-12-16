@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { shapePatch } from '../src/editor/shapeStyle';
+import { specialShapeSize } from '../src/model/types';
 
 describe('how shapes come out', () => {
+  it('starts a rhombus slightly taller than wide without changing other polygons', () => {
+    expect(specialShapeSize('rhombus')).toEqual({ w: 150, h: 160 });
+    expect(specialShapeSize('star')).toBeUndefined();
+    expect(specialShapeSize('cross')).toEqual({ w: 160, h: 160 });
+  });
   it('by default: corners 4 round, no outline, text at the top, filled', () => {
     expect(shapePatch('rect', { rad: 4, stroke: false, noFill: false, center: false, square: false })).toEqual({ rad: 4, sc: 'none', va: 'top' });
   });

@@ -1,4 +1,5 @@
 import type { Item, ItemType } from '../model/types';
+import { headerDescription, headerTitle } from './header';
 
 /** "Поиск по доске": what on the board has the words typed. */
 export interface Found { id: string; kind: string; text: string; at: number; len: number }
@@ -18,9 +19,9 @@ export function findOnBoard(items: Item[], query: string, max = 50): Found[] {
   const out: Found[] = [];
   const sorted = [...items].sort((a, b) => a.y - b.y || a.x - b.x);
   for (const it of sorted) {
-    const kind = KINDS[it.type];
+    const kind = it.hd ? 'Титул' : KINDS[it.type];
     if (!kind) continue;
-    const texts = it.type === 'table' ? it.cells ?? [] : [it.text ?? ''];
+    const texts = it.hd ? [headerTitle(it), headerDescription(it)] : it.type === 'table' ? it.cells ?? [] : [it.text ?? ''];
     for (const text of texts) {
       const at = norm(text).indexOf(q);
       if (at < 0) continue;

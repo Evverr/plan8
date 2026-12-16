@@ -1,7 +1,7 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { hitItem, type Point } from '../canvas/geometry';
-import { pagesOf, pageShown, showPage, textArea, turnPage } from './docPage';
+import { pagesOf, pageShown, showPage, textArea } from './docPage';
 import { labOn } from './labs';
 
 /**
@@ -42,12 +42,16 @@ export function holdMenu(show: () => void): boolean {
   return performance.now() - swipedAt < 400;
 }
 
+export function jumpToPage(editor: Editor, it: Item, page: number): void {
+  const from = showPage(it.id, page);
+  if (from !== page) flips.set(it.id, { from, since: performance.now() });
+  editor.requestRender();
+}
+
 /** Turns a sheet's page one way, its text going out and the other page's coming in. */
 function turnFading(editor: Editor, it: Item, dir: -1 | 1): void {
-  const from = pageShown(it);
-  turnPage(it, dir);
-  if (pageShown(it) !== from) flips.set(it.id, { from, since: performance.now() });
-  editor.requestRender();
+  const count = pagesOf(it).length;
+  jumpToPage(editor, it, Math.max(0, Math.min(count - 1, pageShown(it, count) + dir)));
 }
 
 /** The side margin of the one sheet picked (of several pages) a press is in: -1 its left (the page
