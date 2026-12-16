@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
+import { arrivingRails } from '../../layout';
 
 const RAILS = '.topbar, .zoom.bar, .tools, .tools-more, .draw-panel';
 
@@ -25,10 +26,16 @@ function slideRails(hide: boolean, opening: boolean, running: Animation[]) {
     const outside = { translate: `${x}px ${y}px`, opacity: 0 };
     const inside = { translate: '0px 0px', opacity: 1 };
     const from = previous.get(panel) ?? (hide ? inside : outside);
-    animations.push(panel.animate([from, hide ? outside : inside], {
+    const animation = panel.animate([from, hide ? outside : inside], {
       delay: opening ? 50 : 0, duration: opening ? 1200 : 350,
       easing: opening ? 'cubic-bezier(0.12, 1, 0.2, 1)' : 'cubic-bezier(0.18, 0.8, 0.25, 1)', fill: 'both',
-    }));
+    });
+    if (opening) {
+      arrivingRails.set(panel, box);
+      const clear = () => { if (arrivingRails.get(panel) === box) arrivingRails.delete(panel); };
+      void animation.finished.then(clear, clear);
+    }
+    animations.push(animation);
   }
   return animations;
 }

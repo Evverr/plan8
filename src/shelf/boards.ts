@@ -1,12 +1,12 @@
 import { offlineApp } from '../offline';
+import { darkThemeOn } from '../labs/theme';
 import { currentLocale, interfaceText } from '../i18n/english';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { LIGHT_COLORS, LIGHT_SWATCHES } from '../model/types';
 
 /**
- * The boards and folders on this browser's shelf. The server keeps each board by its id but has no
- * list of them, so the shelf is this browser's own: a board gets on it when it's made here or opened
- * here. Folders stand on the shelves; inside a folder are its boards and folders.
+ * Boards and folders are always readable locally. The development server on 5191
+ * can additionally sync the catalogue between browsers (labs/sharedShelf.ts).
  */
 
 export interface BoardEntry {
@@ -42,7 +42,7 @@ export interface FolderEntry {
 export type SortBy = 'opened' | 'edited' | 'created' | 'title';
 
 export const SORTS: { id: SortBy; label: string }[] = [
-  { id: 'opened', label: 'Недавно открытые' },
+  { id: 'opened', label: 'Недавнее' },
   { id: 'edited', label: 'Недавно изменённые' },
   { id: 'created', label: 'Сначала новые' },
   { id: 'title', label: 'По названию' },
@@ -195,9 +195,25 @@ export function boardsInside(id: string, boards: BoardEntry[], folders: FolderEn
   return boards.filter((b) => b.folder && all.has(b.folder));
 }
 
-/** A small picture of everything on the board (a data URL), kept apart so the list stays small. */
-export const readThumb = (id: string): string | null => readText(`${THUMB}${id}`);
-export const writeThumb = (id: string, url: string | null): void => writeText(`${THUMB}${id}`, url);
+/** Show older square pictures until the visible tile gets its rectangular replacement. */
+const squareKey = (id: string, dark: boolean) => `${THUMB}${dark ? 'dark' : 'light'}:${id}`;
+const thumbKey = (id: string, dark: boolean) => `${squareKey(id, dark)}:v2`;
+export const currentThumb = (id: string, dark: boolean) => readText(thumbKey(id, dark));
+export const readThumb = (id: string, dark = darkThemeOn()) => currentThumb(id, dark) ?? readText(squareKey(id, dark));
+export const tileThumb = (id: string, dark: boolean) => readThumb(id, dark) ?? readThumb(id, !dark) ?? readText(THUMB + id);
+
+/** A second rendering of the same board keeps both themes. Invalidate stale pictures on edits. */
+export function writeThumb(id: string, url: string | null, { dark = darkThemeOn(), alternate = false } = {}): void {
+  if (!url || (!alternate && currentThumb(id, dark) !== url)) {
+    writeText(thumbKey(id, !dark), null);
+    writeText(squareKey(id, !dark), null);
+  }
+  writeText(thumbKey(id, dark), url);
+  if (!url || currentThumb(id, dark) === url) {
+    writeText(squareKey(id, dark), null);
+    writeText(THUMB + id, null);
+  }
+}
 
 /** Lower case, ё as е: what's looked for and where. */
 export const fold = (s: string) => s.toLocaleLowerCase('ru').replace(/ё/g, 'е');

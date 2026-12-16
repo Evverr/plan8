@@ -20,6 +20,29 @@ const pickTile = async (p, n) => {
 };
 
 export const checks = {
+  async 'single flag keeps the whole replacement picker visible at the bottom right and on resize'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor, {x,y} = e.toWorld(innerWidth - 165, innerHeight - 180);
+      e.board.add(e.newItem('icon', x, y, {id:'edge', icon:'heart', w:60, h:60}));
+      e.setSelection(['edge']);
+    })()`);
+    await sleep(350);
+    await p.click(await p.at('.bar.panel button[aria-label="Заменить"]'));
+    await sleep(300);
+    const pop = await p.rect('.swap-pop');
+    expect(await p.ev(`${pop.b} <= innerHeight - 180 && ${pop.r} <= innerWidth - 8`), 'opens above the icon').toBe(true);
+    await p.cdp('Emulation.setDeviceMetricsOverride', {width:320, height:260, deviceScaleFactor:1, mobile:false});
+    await sleep(350);
+    const small = await p.rect('.swap-pop');
+    expect(small.l >= 8 && small.t >= 8 && small.r <= 312 && small.b <= 252, 'within a small window').toBe(true);
+    const search = await p.rect('.swap-pop input');
+    await p.ev("document.querySelector('.swap-pop .icon-scroll').scrollTop = 1e6");
+    const last = await p.rect('.swap-pop .icon-grid:last-child button:last-child');
+    expect(last.t >= search.b && last.b <= small.b, 'last replacement is reachable').toBe(true);
+    expect((await p.rect('.swap-pop input')).t, 'search stays in place').toBe(search.t);
+  },
+
   async 'recent emoji are shared between the rail and cards, newest first without duplicates'(p) {
     const recent = () => p.ev(`[...document.querySelectorAll('.emoji-recent [data-emoji]')].map(el => el.dataset.emoji).join()`);
     await p.key('i', 'KeyI', 73);

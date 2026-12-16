@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Board } from '../src/model/board';
 import type { Item } from '../src/model/types';
 import { myId } from '../src/labs/labs';
-import { mine, pollLayout, pressPoll, setAnswers, votesOf } from '../src/labs/poll';
+import { mine, pollLayout, pollPartAt, pressPoll, setAnswers, votesOf } from '../src/labs/poll';
 
 const make = () => {
   const b = new Board();
@@ -11,6 +11,18 @@ const make = () => {
 };
 
 describe('«Голосование»', () => {
+  it('moves Edit below the hint on narrow polls, including its click target', () => {
+    const wide = { ...make().get('p')!, pd: undefined, pq: 'Когда?' };
+    const narrow = { ...wide, w: 240 };
+    const a = pollLayout(wide), b = pollLayout(narrow);
+    if (a.draft || b.draft) throw new Error('expected running polls');
+    expect(b.h).toBeGreaterThan(a.h);
+    expect(pollPartAt(wide, { x: 320, y: a.foot.y + 8 })).toBe('edit');
+    expect(pollPartAt(narrow, { x: 180, y: b.foot.y + 8 })).toBeNull();
+    expect(pollPartAt(narrow, { x: 120, y: b.h - 24 })).toBe('edit');
+    expect(pollPartAt({ ...narrow, pa: 'other' }, { x: 120, y: b.h - 24 })).toBeNull();
+  });
+
   it('starts with its empty answers left out, its height for them; not with fewer than two', () => {
     const b = make();
     pressPoll(b, b.get('p')!, 'start');

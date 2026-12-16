@@ -10,6 +10,7 @@ import { penWidth, restyleLine } from '../labs/paths';
 import { chooseTip, hasTip, linkHeads, tipPercent, tipTypes, type TipSide } from './lineTips';
 import { PenWidth, WidthSlider } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
+import { FRAME_RADIUS, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import { styleActions } from '../editor/styleClipboard';
@@ -363,7 +364,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   // turned into, standing for it on the board; not the others), it not yet one of the board's objects
   // ("Объекты").
   const all = editor.board.list(), main = inOne?.inst ? all.find((c) => c.id === inOne.inst && c.comp) : undefined;
-  const action = editInst && componentActionFor(main, editInst, all);
+  const action = editInst && main && !main.obj && componentActionFor(main, editInst, all);
   const snug = one?.comp && one.air && !one.fold ? instanceBounds({ ...one, air: undefined }, all) : null;
   const canFit = one && snug && (Math.abs(snug.x - one.x) > 0.5 || Math.abs(snug.y - one.y) > 0.5
     || Math.abs(snug.w - one.w) > 0.5 || Math.abs(snug.h - one.h) > 0.5);
@@ -423,7 +424,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         {pasteStyle}
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
         {editor.canMakeComponent() && row('Сделать компонентом', run(() => editor.makeComponent()))}
-        {editInst && action && row(action.label, run(() => editor.editComponentAt(editInst)))}
+        {editInst && action && row(action.label, run(() => editor.goToComponent(editInst)))}
         {one && canFit && row('Ограничить по содержимому', run(() => editor.fitComponent(one.id)))}
         {toObjects && row('Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
         {tidy && row('Авторасположение', run(() => { startTidy(editor); editor.requestRender(); }))}
@@ -1034,7 +1035,8 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
   // Its text's parameters once it has some (not a new rectangle's).
   const canFill = fillable(it) && (it.type !== 'mind' || !mindRoot(it, id => editor.board.get(id)).mnb), canStroke = strokable(it) && !it.hd, texted = HAS_FONT.includes(it.type) && it.type !== 'table' && !!it.text?.trim();
   const corners = it.type === 'polygon' ? cornerCount(it) : undefined;
-  const rounding = it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
+  const frame = isOrdinaryFrame(it);
+  const rounding = frame || it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
   const shadow = labOn('shapeShadow') && supportsShadow(it);
   const image = it.type === 'image' && !it.doodle;
   const countLabel = it.shape === 'star' ? 'Количество лучей' : 'Количество углов';
@@ -1042,7 +1044,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
   const fills = it.todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES) : it.type === 'sticky' ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : it.type === 'mind' ? Object.fromEntries(MIND_FILLS) : FILLS;
   const get = (id: string) => editor.board.get(id);
   const fill = it.type === 'mind' ? displayedMindFill(it, get) : it.hd ? (it.color === 'ink' ? 'graphite' : it.color ?? 'blue') : it.color ?? (it.type === 'frame' ? 'gray' : undefined);
-  const stroke = it.sc ?? 'gray';
+  const stroke = frame ? frameStrokeKey(it) : it.sc ?? 'gray';
   const own = it.type === 'icon' || it.type === 'formula' ? ICON_COLORS : it.type === 'ink' ? INK_COLORS : null;
   const fs = it.fs ?? DEFAULTS[it.type].fs ?? 16, bold = itemWeight(it) >= 600, align = alignOf(it);
   const text = (patch: Partial<Item>) => set(restyle(it, patch));
@@ -1082,7 +1084,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
     <>
       {root && <MindTabs tab={tab} setTab={setTab} />}
       {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={it.type === 'mind'} current={fill} opacity={fillOpacity(it)}
-        onColor={onFill} onOpacity={(v) => set({ fo: v ?? (it.type === 'mind' || it.type === 'frame' ? 1 : undefined) })} />}
+        onColor={frame ? c => set(frameFillPatch(it, c)) : onFill} onOpacity={(v) => set({ fo: v ?? (it.type === 'mind' || it.type === 'frame' ? 1 : undefined) })} />}
       {image && <ColorRow editor={editor} label="Обводка"
         colors={STRONG_COLORS} none current={it.sc ?? 'none'} opacity={!it.sc || it.sc === 'none' ? 0 : it.so ?? 1}
         onColor={sc => set({ sc, ...(it.so === 0 && sc !== 'none' && { so: undefined }) })}
@@ -1090,20 +1092,12 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
         penWidth={<WidthSlider editor={editor} label="Толщина обводки, px" value={it.sw ?? 2}
           change={sw => set({ sw, ...((!it.sc || it.sc === 'none') && { sc: 'graphite', so: undefined }) })} />} />}
       {canStroke && <ColorRow editor={editor} label="Обводка" colors={Object.fromEntries(it.todo ? todoSwatches(STRONG_SWATCHES) : STRONG_SWATCHES)} none
-        current={stroke === 'ink' ? 'graphite' : stroke} opacity={stroke === 'none' ? 0 : it.so ?? 1}
-        onColor={(c) => set({ sc: c === 'gray' && it.type !== 'mind' ? undefined : c, ...(it.sc === 'none' && c !== 'none' && { so: undefined }) })}
-        onOpacity={(v) => set({ so: v, ...(it.sc === 'none' && v !== 0 && { sc: undefined }) })} />}
+        current={stroke === 'ink' ? 'graphite' : stroke} opacity={stroke === 'none' ? 0 : frame ? frameStrokeOpacity(it) : it.so ?? 1}
+        onColor={(c) => set(frame ? frameStrokePatch(it, c) : { sc: c === 'gray' && it.type !== 'mind' ? undefined : c, ...(it.sc === 'none' && c !== 'none' && { so: undefined }) })}
+        onOpacity={(v) => set({ so: frame ? v ?? 1 : v, ...(stroke === 'none' && v !== 0 && { sc: frame ? 'gray' : undefined }) })} />}
       {own && <ColorRow editor={editor} label="Цвет" colors={own} current={(it.type === 'icon' || it.type === 'formula') && (!it.color || it.color === 'ink') ? 'graphite' : it.color ?? 'ink'} opacity={it.fo ?? 1} twoRows={it.type === 'ink'}
         penWidth={it.type === 'ink' && it.sharp ? <PenWidth editor={editor} lines={[it]} set={set} /> : undefined}
         onColor={(c) => set({ color: c })} onOpacity={(v) => set({ fo: v })} />}
-      {isOrdinaryFrame(it) && <>
-        <div className="menu-item">
-          <button className="menu-row frame-format-toggle" aria-expanded={formatsOpen} onClick={() => setFormatsOpen(open => !open)}>
-            <span>Формат</span>
-          </button>
-        </div>
-        {formatsOpen && <SheetFormats editor={editor} it={it} set={set} />}
-      </>}
       {it.type === 'ink' && it.sharp && (
         <LineOptions dash={!!it.inkDash} customStart={labOn('lineTips') && !!it.startTip} customEnd={labOn('lineTips') && !!it.endTip}
           gaps={!it.noGaps} toggleGaps={() => set({ noGaps: it.noGaps ? undefined : true })}
@@ -1164,13 +1158,21 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
           {rounding && (
             <div className="params-inline params-rounding">
               <div className="params-label">Скругление</div>
-              <NumberField editor={editor} label="Скругление углов" min={0} max={it.todo ? 24 : 200} unit="px" value={it.rad ?? (it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0)}
+              <NumberField editor={editor} label="Скругление углов" min={0} max={it.todo ? 24 : 200} unit="px" value={it.rad ?? (frame ? FRAME_RADIUS : it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0)}
                 onChange={rad => set({ rad })} />
             </div>
           )}
           {shadow && <ShadowControl editor={editor} it={it} set={set} />}
         </div>
       )}
+      {frame && <>
+        <div className="menu-item">
+          <button className="menu-row frame-format-toggle" aria-expanded={formatsOpen} onClick={() => setFormatsOpen(open => !open)}>
+            <span>Формат</span>
+          </button>
+        </div>
+        {formatsOpen && <SheetFormats editor={editor} it={it} set={set} />}
+      </>}
     </>
   );
 }

@@ -20,10 +20,10 @@ import arrowIcon from './assets/arrow-right.svg';
 import folderMoreIcon from './assets/folder-more.svg';
 import {
   FOLDER_COLORS, MAX_ROOT_FOLDERS, rootFolderCount, SORTS, addFolder, arrange, boardUrl, boardsInside, folderUrl, nameOf, pathTo, placeOf, plural,
-  fold, randomColor, readFolders, readShelf, readThumb, removeEntry, removeFolder, updateEntry, updateFolder, withInside, writeFolders, writeShelf,
+  fold, randomColor, readFolders, readShelf, readThumb, tileThumb, removeEntry, removeFolder, updateEntry, updateFolder, withInside, writeFolders, writeShelf,
   type BoardEntry, type FolderEntry, type SortBy,
 } from './boards';
-import { loadShelf, refreshPreviews, renameBoard } from './docs';
+import { loadShelf, watchPreviews, renameBoard } from './docs';
 import { openBoardFile } from '../collab/boardFile';
 import { boardIdIn, bringsFiles } from '../labs/boardImport';
 import { labOn, useLabs } from '../labs/labs';
@@ -82,7 +82,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const [menu, setMenu] = useState<string | null>(null);
   useEscape(!!menu, () => setMenu(null));
   const [toast, setToast] = useState<Toast | null>(null);
-  // Bumped as the tiles' pictures are drawn afresh, to show them.
+  // An open board in another tab or a recovered preview can change a tile's picture.
   const [, pictured] = useReducer((n: number) => n + 1, 0);
   const search = useRef<HTMLInputElement>(null);
   const selectionScope = `${here ?? ''}|${query}|${sort}|${page ?? ''}|${wish}|${trash}`;
@@ -91,23 +91,34 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const reread = () => { setBoards(readShelf() ?? []); setFolders(readFolders()); };
 
   useEffect(() => {
+    let left = false;
     void loadShelf().then((list) => {
+      if (left) return;
       setBoards(list);
       setFolders(readFolders());
-      void refreshPreviews(list.filter((b) => b.items > 0).map((b) => b.id), pictured);
     });
     // Another tab (a board open next to this page) changes the shelf: show it here too.
-    const storage = (e: StorageEvent) => { if (e.key === 'planx-boards' || e.key === 'planx-folders') reread(); };
+    const storage = (e: StorageEvent) => {
+      if (e.key === 'planx-boards' || e.key === 'planx-folders') reread();
+      else if (e.key?.startsWith('planx-thumb-')) pictured();
+    };
     const back = () => {
       setHere(folderFromUrl()); setWish(wishFromUrl()); setTrash(trashFromUrl()); setMenu(null); setDialog(null);
       document.querySelector('.shelf-page')?.scrollTo(0, 0);
     };
     window.addEventListener('planx:shelf', reread);
+    const refreshView = () => {
+      setFavorites(readText(FAVORITES_KEY) === '1');
+      setSort((readText(SORT_KEY) || 'opened') as SortBy);
+    };
+    window.addEventListener('planx:shelf-view', refreshView);
     window.addEventListener('storage', storage);
     window.addEventListener('focus', reread);
     window.addEventListener('popstate', back);
     return () => {
+      left = true;
       window.removeEventListener('planx:shelf', reread);
+      window.removeEventListener('planx:shelf-view', refreshView);
       window.removeEventListener('storage', storage);
       window.removeEventListener('focus', reread);
       window.removeEventListener('popstate', back);
@@ -136,6 +147,13 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
 
   const locale = useSyncExternalStore(subscribeLocale, currentLocale);
   const darkTheme = useDarkTheme();
+  // Give the first click priority while the loading screen fades, only on arrival.
+  const previewStart = useRef(performance.now() + 1000);
+  useEffect(() => {
+    const root = selection.root.current;
+    if (!root || !boards || page || wish) return;
+    return watchPreviews(root, darkTheme, pictured, Math.max(0, previewStart.current - performance.now()));
+  }, [boards, storedFolders, darkTheme, selectionScope, favorites, selection.root, page, wish]);
 
   // A folder that's gone (deleted in another tab) leaves you at the top.
   const current = folders.find((f) => f.id === here) ?? null;
@@ -162,12 +180,10 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const levelFolders = folders.filter((f) => parentOf(f) === (current?.id ?? null));
   const shownFolders = (searching ? folders : levelFolders).filter((f) => fold(nameOf(f, UNTITLED_FOLDER)).includes(fold(query.trim())));
   const scopeBoards = current ? all.filter((b) => where(b) === current.id) : all;
-  const recentBoards = arrange(scopeBoards, '', 'opened', boardTime).slice(0, 4);
-  const recentIds = new Set(recentBoards.map((b) => b.id));
   const homeList = !current && !trash;
   const favoritesOnly = homeList && favorites;
   const shownBoards = searching ? arrange(all, query, 'opened', boardTime)
-    : arrange(scopeBoards, '', sort, boardTime).filter((b) => favoritesOnly ? b.pinned : sort !== 'opened' || !recentIds.has(b.id));
+    : arrange(favoritesOnly ? scopeBoards.filter(b => b.pinned) : scopeBoards, '', sort, boardTime);
   const showFolderShelf = !trash || levelFolders.length > 0;
   const folderLimit = () => setToast({ text: offlineApp
     ? 'На главной можно разместить не больше четырёх папок'
@@ -421,7 +437,9 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const folderTile = (f: FolderEntry, index: number) => {
     const key = `folder:${f.id}`, inner = inside(f);
     const previewBoards = inner.own.length || !inner.folders.length ? inner.own : boardsInside(f.id, all, folders);
-    const sheets = arrange(previewBoards, '', 'edited', boardTime).slice(0, 3).map((b) => readThumb(b.id));
+    const covers = arrange(previewBoards, '', 'edited', boardTime).slice(0, 3);
+    const sheets = covers.map(b => readThumb(b.id, false));
+    const previewIds = covers.filter(b => b.items).map(b => b.id).join(' ');
     const parts = [
       inner.own.length ? `${inner.own.length} ${plural(inner.own.length, 'доска', 'доски', 'досок')}` : '',
       inner.folders.length ? `${inner.folders.length} ${plural(inner.folders.length, 'папка', 'папки', 'папок')}` : '',
@@ -430,7 +448,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       <div className={`book ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...destination('into', f.id)}>
         {reorderingFolders && reorderZone(f.id, 'before')}
         {reorderingFolders && index === shownFolders.length - 1 && reorderZone(null, 'after')}
-        <a className="book-cover" data-shelf-item={key} href={shelfFolderUrl(f.id)} title={parts.map(part => interfaceText(part)).join(', ') || interfaceText('пустая')} {...dragFrom({ kind: 'folder', id: f.id })}
+        <a className="book-cover" data-shelf-item={key} data-preview-ids={previewIds || undefined} href={shelfFolderUrl(f.id)} title={parts.map(part => interfaceText(part)).join(', ') || interfaceText('пустая')} {...dragFrom({ kind: 'folder', id: f.id })}
           onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}
           onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}>
           <Folder color={f.color} sheets={sheets} title={nameOf(f, UNTITLED_FOLDER)} count={inner.own.length + inner.folders.length} />
@@ -457,14 +475,13 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     );
   };
 
-  // Recent boards also appear in the full list; each menu opens on its own tile.
-  const boardTile = (shelf: string) => (b: BoardEntry) => {
-    const key = `${shelf}:${b.id}`, itemKey = `board:${b.id}`, thumb = readThumb(b.id);
+  const boardTile = (b: BoardEntry) => {
+    const itemKey = `board:${b.id}`, thumb = tileThumb(b.id, darkTheme);
     const favoriteLabel = b.pinned ? 'Убрать из избранного' : 'В избранное';
     const toggleFavorite = () => { setMenu(null); changeBoard(b.id, { pinned: !b.pinned }); };
     return (
-      <div className={`card ${selection.selected.has(itemKey) ? 'selected' : ''} ${dragKeys.has(itemKey) ? 'is-dragging' : ''}`} key={key}>
-        <a className="card-cover" data-shelf-item={itemKey} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
+      <div className={`card ${selection.selected.has(itemKey) ? 'selected' : ''} ${dragKeys.has(itemKey) ? 'is-dragging' : ''}`} key={itemKey}>
+        <a className="card-cover" data-shelf-item={itemKey} data-preview-ids={b.items ? b.id : undefined} onClick={(e) => { if (trash) e.preventDefault(); selection.itemClick(itemKey, e); }}
           onDoubleClick={(e) => { if (!trash && selection.selected.has(itemKey) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(boardUrl(b.id)); } }} href={boardUrl(b.id)} {...dragFrom({ kind: 'board', id: b.id })}>
           <PagePreview color={b.color} thumb={thumb} />
           {trash && b.pinned && <span className="card-star" title="В избранном"><PanelIcon name="star" /></span>}
@@ -478,8 +495,8 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
         </a>
         {!trash && b.pinned && <button type="button" className="card-star"
           aria-label={favoriteLabel} title={favoriteLabel} onClick={toggleFavorite}><PanelIcon name="star" /></button>}
-        {moreButton(key)}
-        {menu === key && (
+        {moreButton(itemKey)}
+        {menu === itemKey && (
           <div className="tile-menu" role="menu">
             {trash ? <>
               <button role="menuitem" disabled={purging} onClick={() => restore([{ kind: 'board', id: b.id }])}>Восстановить</button>
@@ -534,7 +551,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
             <div className="shelf-section-head"><h1 className="shelf-title">Результаты поиска</h1></div>
             {boards !== null && !shownFolders.length && !shownBoards.length && <p className="shelf-none">{`Ничего не нашлось по «${query.trim()}»`}</p>}
             {shownFolders.length > 0 && <section><h2 className="shelf-title">Папки: {shownFolders.length}</h2><FolderShelf>{shownFolders.map(folderTile)}</FolderShelf></section>}
-            {shownBoards.length > 0 && <section><h2 className="shelf-title">Доски: {shownBoards.length}</h2><div className="cards">{shownBoards.map(boardTile('found'))}</div></section>}
+            {shownBoards.length > 0 && <section><h2 className="shelf-title">Доски: {shownBoards.length}</h2><div className="cards">{shownBoards.map(boardTile)}</div></section>}
             {placeholderAction && <section><div className="cards">{newBoardTile}</div></section>}
           </> : <>
             <section>
@@ -548,18 +565,14 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
               </nav>
               {showFolderShelf && <FolderShelf>{shownFolders.map(folderTile)}{!trash && (current || shownFolders.length < MAX_ROOT_FOLDERS) && newFolderTile}</FolderShelf>}
             </section>
-            <section className="shelf-recent">
-              <h2 className="shelf-title">Недавние</h2>
-              {boards === null ? <p className="shelf-none" role="status">Загружаем доски…</p>
-                : <div className="cards">{recentBoards.map(boardTile('recent'))}{newBoardTile}</div>}
-            </section>
             <section className="shelf-all-boards">
-              <ShelfSort sort={sort} inFolder={!!current} favorites={favoritesOnly}
+              <ShelfSort sort={sort} favorites={favoritesOnly}
                 onFavorites={homeList ? () => setFavorites(!favorites) : undefined}
                 onSort={(value) => { setSort(value); if (homeList) setFavorites(false); }} />
               {favoritesOnly && boards !== null && !shownBoards.length &&
                 <p className="shelf-none">Здесь пока нет досок. В меню доски выберите «В избранное».</p>}
-              <div className="cards">{shownBoards.map(boardTile('here'))}</div>
+              {boards === null ? <p className="shelf-none" role="status">Загружаем доски…</p>
+                : <div className="cards">{shownBoards.map(boardTile)}{newBoardTile}</div>}
             </section>
           </>}
         </main>}
@@ -589,7 +602,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
           changeBoard(dialog.board.id, { title, defaultTitle: undefined });
           void renameBoard(dialog.board.id, title).catch(() => setToast({ text: 'Не удалось переименовать саму доску, только на полке' }));
         }} />}
-      {dialog?.kind === 'color' && <Modal label="Цвет уголка доски" onClose={() => setDialog(null)}>
+      {dialog?.kind === 'color' && <Modal className="corner-dialog" label="Цвет уголка доски" onClose={() => setDialog(null)}>
         <h3>Цвет уголка доски</h3>
         <ColorChoices choices={PAGE_COLORS.map(([id, color]) => ({ color, name: PAGE_COLOR_NAMES[id] }))} value={pageColor(dialog.board.color)}
           label="Цвет уголка" onChange={(color) => { changeBoard(dialog.board.id, { color }); setDialog({ ...dialog, board: { ...dialog.board, color } }); }} />

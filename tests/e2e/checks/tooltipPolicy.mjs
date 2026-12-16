@@ -66,7 +66,7 @@ export const checks = {
 
   async 'shelf hints show folder counts and only clipped board names'(p) {
     await p.click(await p.at('.topbar .logo'));
-    await until(() => p.rect('.shelf-recent .card-new'), 'shelf ready');
+    await until(() => p.rect('.shelf-all-boards .card-new'), 'shelf ready');
     await p.ev(`(async () => {
       const s = await import('/src/shelf/boards.ts');
       s.writeFolders([]);

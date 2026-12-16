@@ -6,9 +6,9 @@ import { editOpinion, releaseOpinion, type OpinionDrag } from '../labs/opinion';
 import { todoLayout, todoHeight, todoBase, trackTodo, stopTodoPeek, releaseTodo, type TodoDrag } from '../labs/todo';
 import { cardEndpoint, draggedLink } from './cardLinks';
 import type { Item, Link, Side } from '../model/types';
-import { specialShapeSize, DEFAULTS, kanbanOf, ROTATABLE, uid } from '../model/types';
+import { specialShapeSize, DEFAULTS, isOrdinaryFrame, isShape, kanbanOf, ROTATABLE, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
-import { smartFrame, resizeSmartEllipse, fromLocal, arrowPoints, inkNodes, anchorAt, angleOf, boxOf, center, hitItem, instanceBounds, linkBox, linkShape, movedStretch, pathCrosses, nearestSide, nearInk, normRect, pointInRect, rectContains, rectsIntersect, resizedFrom, toLocal, turn } from '../canvas/geometry';
+import { smartFrame, resizeSmartEllipse, fromLocal, frameMemberIds, arrowPoints, inkNodes, anchorAt, angleOf, boxOf, center, hitItem, instanceBounds, linkBox, linkShape, movedStretch, pathCrosses, nearestSide, nearInk, normRect, pointInRect, rectContains, rectsIntersect, resizedFrom, toLocal, turn } from '../canvas/geometry';
 import { FREE_TEXT, itemTextHeight, mindSize } from '../canvas/text';
 import { setSubDrag, subDropAt, TASK_MIN_W, taskPartAt, taskSize } from '../canvas/task';
 import { freshTask, moveSub, toggleSub } from '../model/task';
@@ -35,6 +35,7 @@ import { aboveText, belowText } from '../labs/docPage';
 import { marginClick, marginDouble, marginSide } from '../labs/pageSwipe';
 import { columnAt, dropTarget, moveStage, tidyKanbans } from '../labs/kanban';
 import { HEADER_MIN_W, headerHeight, headerPartAt, pickedTies } from '../labs/header';
+import { POLL_MIN_W, pollLayout } from '../labs/poll';
 import { addCodeAt } from '../labs/codeBlock';
 import { onCodeText } from '../labs/codeBlock';
 import { toggleHits } from '../model/selection';
@@ -55,10 +56,10 @@ import { clampFrameResize, overlapsFrame } from './frames';
 
 /** What a press on the board has started, followed till it's let go. */
 export type Gesture =
-  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean; deferredMenu?: () => void;
+  | { type: 'pan'; sx: number; sy: number; cx: number; cy: number; tap?: boolean; moved?: boolean; lockOnClick?: string; deferredMenu?: () => void;
       ring?: { id: string; way: Way; key: string; fold: boolean } }
   | { type: 'pinch'; d0: number; z0: number; anchor: Point }
-  | { type: 'drag'; smartClick?: Point; headTrace?: Point[]; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; pickChild?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; torn?: string;
+  | { type: 'drag'; smartClick?: Point; headTrace?: Point[]; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; pickChild?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; ringFold?: Way; torn?: string;
       /** The stationary drop zones at the start of this drag, before any children move. */
       componentBoxes?: Map<string, Rect>;
       componentPreview?: Map<string, Rect>;
@@ -78,8 +79,8 @@ export type Gesture =
   | { type: 'stageDrag'; id: string; i: number; start: Point; moved: boolean }
   | { type: 'newCard'; id: string; column?: number }
   | { type: 'tableLine'; id: string; start: Point; lines: TableLine[]; cols0: number[]; rows0: number[] }
-  | { type: 'link'; from: string; fromSide: Side | null; to: Point; target: string | null }
-  | { type: 'relink'; id: string; from: Point; to: Point; target: string | null; away?: boolean; body?: boolean; going?: boolean; fixed?: Point;
+  | { type: 'link'; from: string; fromSide: Side | null; to: Point; target: string | null; free?: boolean }
+  | { type: 'relink'; id: string; from: Point; to: Point; target: string | null; free?: boolean; away?: boolean; body?: boolean; going?: boolean; fixed?: Point;
       /** Its start's taken, not its end: let go on another item, it turns round, its arrow going there. */
       start?: boolean }
   | { type: 'linkNode'; id: string; node: number; via: Point[]; add?: boolean }
@@ -87,8 +88,8 @@ export type Gesture =
   | { type: 'mindMove'; id: string; from: Point; to: Point; target: string | null }
   | { type: 'lasso'; points: Point[]; addOnly: boolean }
   | { type: 'marquee'; start: Point; base: Set<string>; basePins?: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number;
-      component?: string; within?: ReadonlySet<string> }
-  | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point }
+      component?: string; within?: ReadonlySet<string>; lockOnClick?: string }
+  | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point; line?: Point[] }
   | { type: 'erase'; last: Point; pendingTouch?: boolean }
   // "Перо" (src/labs): a corner being pressed (its handles dragged out); a node of a path being changed.
   | { type: 'nib' }
@@ -118,23 +119,35 @@ function timelineSides(ed: Editor, moved: string[]): void {
   }
 }
 
-/** A line led over a timeline, kanban, calendar or frame (`t`, under point `w`): what's on it near the pointer (within
- *  40 px on the screen, the nearest) rather than it, its edge maybe far off; not `from`, the line's other end. */
+// In a frame or on a background rectangle, compare the two edges in board units.
+// Timelines, kanbans and calendars keep their 40 screen-pixel reach.
 function heldNear(ed: Editor, t: Item | null | undefined, w: Point, from?: string): Item | null | undefined {
   t = cardEndpoint(ed.board, t);
-  if (!t || (!t.calendar && (t.type !== 'frame' || !t.members?.length))) return t;
-  const items = ed.shown(), reach = 40 / ed.cam.z;
-  // Calendars have no member list. Only consider objects above the grid, never the grid itself.
-  const shown = t.calendar ? null : new Map(items.map(i => [i.id, i]));
-  const candidates = shown ? t.members!.map(id => shown.get(id)) : items.slice(items.findIndex(o => o.id === t.id) + 1).reverse();
-  let best: Item | undefined, bd = reach;
-  for (const o of candidates) {
-    if (!o || o.id === from || o.host || o.calendar) continue;
-    const b = boxOf(o);
-    if (t.calendar && (o.tie || o.pt || !rectsIntersect(t, b))) continue;
-    const dx = Math.max(b.x - w.x, 0, w.x - b.x - b.w), dy = Math.max(b.y - w.y, 0, w.y - b.y - b.h), d = Math.hypot(dx, dy);
-    if (d < bd) { bd = d; best = o; }
+  if (!t) return t;
+  const background = t.type === 'rect' && isShape(t) && !t.host;
+  if (!background && !t.calendar && t.type !== 'frame') return t;
+  const nearest = background || isOrdinaryFrame(t);
+  const items = ed.shown(), p = nearest ? toLocal(t, w) : w;
+  let distance = nearest ? Math.min(p.x - t.x, t.x + t.w - p.x, p.y - t.y, t.y + t.h - p.y) : 40 / ed.cam.z;
+  if (distance <= 0) return t;
+  // A rectangle has no members. Only objects drawn above it can compete with its edges.
+  const above = background || t.calendar;
+  const start = above ? items.findIndex(o => o.id === t.id) + 1 : 0;
+  const members = above ? null : new Set(frameMemberIds(t, items));
+  const bounds = boxOf(t);
+  let best: Item | undefined;
+  for (let i = items.length - 1; i >= start; i--) {
+    const o = items[i];
+    if (o.host || o.calendar || (members && !members.has(o.id))) continue;
+    if (!background && o.id === from) continue;
+    if ((nearest || t.calendar) && (o.tie || o.pt || !rectsIntersect(bounds, boxOf(o)))) continue;
+    const b = nearest ? o : boxOf(o), q = nearest ? toLocal(o, w) : w;
+    const dx = Math.max(b.x - q.x, 0, q.x - b.x - b.w), dy = Math.max(b.y - q.y, 0, q.y - b.y - b.h);
+    const d = Math.hypot(dx, dy);
+    if (d < distance) { distance = d; best = o; }
   }
+  // Leaving the source, keep the end free until the background is actually nearer.
+  if (best && best.id === from) return null;
   return best ?? (t.calendar ? null : t);
 }
 
@@ -172,13 +185,46 @@ export function updateMindTarget(ed: Editor, g: Extract<Gesture, {type:'drag'}>,
   const board = ed.board, lead = board.get(g.id);
   if (!g.moved || lead?.type !== 'mind' || !lead.parent) return;
   let target: string | null = null;
-  if (enabled && ed.selection.size === 1) {
+  if ((enabled || g.ringFold) && ed.selection.size === 1) {
     const up = board.get(lead.parent), origin = g.orig.get(g.id), root = mindRoot(lead, k => board.get(k));
     if (up && origin) g.mindWay ??= mindWay({ ...lead, ...origin }, up);
     const way = g.mindWay === 'up' || g.mindWay === 'down' ? g.mindWay : lead.x + lead.w / 2 < root.x + root.w / 2 ? 'left' : 'right';
     target = nearestFamily(g.id, board.list(), way);
   }
   if (target !== g.mindTo) { g.mindTo = target; ed.requestRender(); }
+}
+
+/** Movement, modifier changes at rest and release must agree on the same attachment. */
+export function updateLineTarget(ed: Editor, g: Extract<Gesture, { type: 'link' | 'relink' }>, mod: boolean, to?: Point): void {
+  const free = !!mod && labOn('lineEnd');
+  if (!to && free === !!g.free) return;
+  if (to) g.to = to;
+  g.free = free;
+  g.target = null;
+  if (free) return;
+  const board = ed.board, w = g.to;
+  const link = g.type === 'relink' ? draggedLink(board, g.id) : undefined;
+  const other = g.type === 'link' ? g.from : g.start ? link?.to : link?.from;
+  const hit = heldNear(ed, hitItem(ed.shown(), w, ed.cam.z), w, other);
+  // New lines attach to the instance. Moving an existing line back to its source removes it.
+  const t = g.type === 'link' && hit?.host ? board.get(hit.host) : hit;
+  if (g.type === 'relink') {
+    const held = g.start ? link?.from : link?.to;
+    const far = Math.hypot(w.x - g.from.x, w.y - g.from.y) * ed.cam.z > 12;
+    if (t?.id !== held && far) g.away = true;
+    if ((!g.away && !far) || (t?.id === other && t?.id === held)) return;
+  } else if (t?.id === other) return;
+  if (t && !t.tie && !ownKanban(t, other, k => board.get(k))) g.target = t.id;
+}
+
+// Project onto the nearest of the four axes, keeping the freehand path for Shift release.
+export function inkLine(start: Point, end: Point): Point[] {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const threshold = Math.SQRT2 - 1;
+  if (Math.abs(dy) <= Math.abs(dx) * threshold) return [start, { x: end.x, y: start.y }];
+  if (Math.abs(dx) <= Math.abs(dy) * threshold) return [start, { x: start.x, y: end.y }];
+  const d = (Math.abs(dx) + Math.abs(dy)) / 2;
+  return [start, { x: start.x + Math.sign(dx) * d, y: start.y + Math.sign(dy) * d }];
 }
 
 /** The pointer moved to `sp` on screen (`w` on the board) with the gesture going on. */
@@ -232,7 +278,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         return;
       }
       if (!g.moved) {
-        if (Math.hypot(dx, dy) * ed.cam.z < 3) return;
+        if (Math.hypot(dx, dy) * ed.cam.z < (g.ringFold ? ed.touch.dragThreshold : 3)) return;
+        if (g.ringFold) ed.setSelection([g.id]);
         g.moved = true;
         ed.setMoving(true);
         board.beginGesture();
@@ -242,7 +289,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
           const { x, y, w, h } = instanceBounds(f, items);
           (g.componentBoxes ??= new Map()).set(f.id, { x, y, w, h });
         }
-        if (ed.tool !== 'smart' && e.altKey) g.orig = ed.dragCopies(g.orig);
+        if (!g.ringFold && ed.tool !== 'smart' && e.altKey) g.orig = ed.dragCopies(g.orig);
         // («Кучки», src/labs: a frame, kanban or timeline with what's in it dragged goes over the rest, all its
         // pile, so it's seen whole over another it's taken across.)
         else if (labOn('piles') && ed.selectedItems().some((i) => i.type === 'frame' && (i.tl || i.kb || i.members?.length))) ed.bringToFront(false);
@@ -268,7 +315,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (!g.pulled && card?.joint && o0 && g.orig.size === 1 &&
         slideInsert(ed, card, { x: o0.x + dx + card.w / 2, y: o0.y + dy + card.h / 2 })) return;
       const carded = labOn('kanban') && !!card && (!!kanbanOf(all, card.id) || (!!o0 && !!dropTarget(all, { ...card, x: o0.x + dx, y: o0.y + dy })));
-      const free = ed.tool === 'smart' || e.metaKey || e.ctrlKey || carded, near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind';
+      const free = !!g.ringFold || ed.tool === 'smart' || e.metaKey || e.ctrlKey || carded, near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind';
       if (!free && (e.shiftKey || near)) {
         const moving = [...g.orig].map(([id, o]) => { const it = board.get(id); return it && { ...it, x: o.x + dx, y: o.y + dy }; }).filter((i): i is Item => !!i);
         const bs = moving.map(boxOf), view = ed.viewRect();
@@ -286,8 +333,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         const tl = ed.shown().find((t) => t.tl && !g.orig.has(t.id) && c.x >= t.x && c.x <= t.x + t.w && c.y >= t.y && c.y <= t.y + t.h);
         if (tl) { sx = halfDay(tl, from.x + dx) - (from.x + dx); halves = true; }
       }
-      // Move the whole branch together. Cmd/Ctrl still permits reparenting.
-      if (lead?.type === 'mind' && !e.metaKey && !e.ctrlKey) {
+      // The ring and Cmd/Ctrl both let a branch leave its current parent.
+      if (lead?.type === 'mind' && !g.ringFold && !e.metaKey && !e.ctrlKey) {
         for (const [id, start] of g.orig) {
           const child = board.get(id);
           if (child?.type !== 'mind' || !child.parent || g.orig.has(child.parent)) continue;
@@ -402,6 +449,11 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (it.type === 'task') { nw = Math.max(it.tv ? 360 : tl && labOn('tlDurations') ? 1 : TASK_MIN_W, nw); nh = taskSize(it, nw).h; }
       const todoH = it.todo ? sy ? Math.max(todoLayout([]).height, nh) : todoBase(g.orig) : undefined;
       if (it.todo) { nw = Math.max(160, nw); nh = Math.max(todoHeight(it, nw), todoH!); }
+      if (it.poll) {
+        nw = Math.max(POLL_MIN_W, nw);
+        const manual = sy ? nh : h0 > pollLayout(g.orig).h ? h0 : 0;
+        nh = Math.max(manual, pollLayout({ ...it, w: nw }).h);
+      }
       // A header («Титул в объектах», src/labs): no shorter than its title and description take at its width
       // (stretched taller, kept so: see headerFit).
       if (it.hd) { nw = Math.max(HEADER_MIN_W, nw); nh = Math.max(sy ? nh : it.hdH ? it.h : 0, headerHeight(it, { w: nw })); }
@@ -538,12 +590,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'link': {
-      // (What's in an instance: the instance.)
-      const hit = heldNear(ed, hitItem(ed.shown(), w, ed.cam.z), w, g.from), t = hit?.host ? board.get(hit.host) : hit;
-      g.to = w;
-      // (Not the kanban it's led out of a card of, nor the timeline it's led out of something on: its own.)
-      // (Nor a header tied to a kanban or timeline, src/labs/header.ts.)
-      g.target = t && t.id !== g.from && !t.tie && !ownKanban(t, g.from, (k) => board.get(k)) ? t.id : null;
+      updateLineTarget(ed, g, e.metaKey || e.ctrlKey, w);
       // (The panel over what it's led out of fading out meanwhile, as when it's dragged.)
       ed.setLinking(true);
       ed.requestRender();
@@ -589,24 +636,18 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         if (Math.hypot(w.x - g.from.x, w.y - g.from.y) * ed.cam.z < 5) return;
         g.going = true;
       }
-      // Over the item it went to, nothing's lit until it's been taken off it once (more than a twitch).
-      const l = draggedLink(board, g.id);
       // Reuse the actual attachment, including off-centre anchors, instead of the new-line handle.
-      if (l && !g.fixed) {
-        const path = linkShape(l, id => board.get(id));
+      if (!g.fixed) {
+        const l = draggedLink(board, g.id);
+        const path = l && linkShape(l, id => board.get(id));
         if (path) g.fixed = path.pts[g.start ? path.pts.length - 1 : 0];
       }
-      const t = heldNear(ed, hitItem(ed.shown(), w, ed.cam.z), w, l && (g.start ? l.to : l.from));
-      // (Moved along it further than a twitch, the end's to go somewhere else on it.)
-      const held = g.start ? l?.from : l?.to, other = g.start ? l?.to : l?.from, far = Math.hypot(w.x - g.from.x, w.y - g.from.y) * ed.cam.z > 12;
-      if (t?.id !== held && far) g.away = true;
-      g.to = w;
-      // Its other end's item is a valid target too; releasing there removes the line (see endGesture).
-      g.target = t && !t.tie && (g.away || far) && (t.id !== other || t.id !== held) && !ownKanban(t, other, (k) => board.get(k)) ? t.id : null;
+      updateLineTarget(ed, g, e.metaKey || e.ctrlKey, w);
       ed.requestRender();
       return;
     }
     case 'draw': {
+      g.line = !g.smart && e.shiftKey ? inkLine(g.pts[0], w) : undefined;
       // Keep the old half-step at 50%. Even at maximum, the pen must
       // advance. Accumulate small filtered steps before sampling the path.
       const amount = g.smart ? 0 : (ed.penStyle(g.tool).smoothing ?? 50) / 100;
@@ -657,8 +698,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'marquee': {
+      if ((g.preview || (g.lockOnClick && !g.rect)) && Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z <= ed.touch.dragThreshold) return;
       if (g.preview) {
-        if (Math.hypot(w.x - g.start.x, w.y - g.start.y) * ed.cam.z <= ed.touch.dragThreshold) return;
         g.preview = false;
         g.transitionStart = performance.now();
       }
@@ -677,6 +718,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       const shown = ed.shown();
       for (const it of shown) {
         if (it.id === g.component || (g.within && !g.within.has(it.id)) || !inside(it)) continue;
+        if (isLocked(it) || (it.host && isLocked(board.get(it.host)))) continue;
         if (g.component && it.comp && ed.carried([it]).has(g.component)) continue;
         next.add(it.id);
       }
@@ -710,6 +752,8 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       }
       const items = board.list();
       const hits = pickedTies(items, labOn('groups') ? withGroups(items, next) : next);
+      // Group expansion and tied titles can bring a locked item back into the set.
+      for (const id of hits) if (isLocked(board.get(id))) hits.delete(id);
       const selection = toggleHits(g.base, hits);
       if (g.component) selection.delete(g.component);
       ed.setSelection(selection, false, false, toggleHits(g.basePins, pins));
@@ -741,6 +785,7 @@ function hangBranch(ed: Editor, id: string, to: string, at: Point): void {
 /** The gesture let go of. */
 export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
   const board = ed.board;
+  if (g.type === 'link' || (g.type === 'relink' && g.going)) updateLineTarget(ed, g, e.metaKey || e.ctrlKey);
   if ((g.type === 'drag' || g.type === 'pathNode') && g.smartClick && ed.tool === 'smart'
       && e.type === 'pointerup' && ed.selection.has(g.id) && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     const next = under(ed, g.id, g.smartClick);
@@ -772,12 +817,23 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         g.deferredMenu();
         return;
       }
+      if (g.lockOnClick && !g.moved && e.type !== 'pointercancel') {
+        ed.revealLock(g.lockOnClick);
+        return;
+      }
       if (g.tap && !g.moved && (ed.selection.size || ed.pickedLines.length)) {
         ed.pickedLines = [];
         ed.setSelection([]);
       }
       return;
     case 'drag':
+      if (g.ringFold && !g.moved) {
+        if (e.type !== 'pointercancel') {
+          ed.setCollapsed(g.id, g.ringFold, true);
+          ed.setSelection([]);
+        }
+        return;
+      }
       if (g.sub !== undefined && g.moved) {
         const it = board.get(g.id);
         setSubDrag(null);
@@ -943,6 +999,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       const it = board.get(g.id), p = ed.local(e), w = ed.toWorld(p.x, p.y);
       if (it?.opinion && !isLocked(it) && e.type !== 'pointercancel') releaseOpinion(ed, it, g, w);
       updateCursor(ed, w, false);
+      // A dropped circle stays small until the pointer leaves and re-enters it.
+      ed.releasedOpinion = ed.hotPlus?.startsWith('opinion:') ? ed.hotPlus : null;
       ed.requestRender();
       return;
     }
@@ -1041,9 +1099,12 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       if (it?.type === 'frame') ed.startEditing(g.id);
       return;
     }
-    case 'link':
+    case 'link': {
       if (ed.byFinger && e.type === 'pointercancel') { ed.requestRender(); return; }
-      if (g.target && !board.hasLink(g.from, g.target)) {
+      const multiple = labOn('multiLink');
+      // Keep the source handles available for the next drag. The standalone tool still picks its line.
+      const keepSource = multiple && ed.tool === 'select' && g.fromSide && ed.selection.has(g.from);
+      if (g.target && (multiple || !board.hasLink(g.from, g.target))) {
         const target = linkBox(board.get(g.target)!);
         // Running the way the last one was made to; into the side it's let go by, as far along it (its
         // middle when near that), pinned by its sides then even if drawn without.
@@ -1063,7 +1124,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         if (ed.linkStyle) l.style = ed.linkStyle;
         board.addLink(l);
         ed.setTool('select');
-        ed.setSelection([l.id]);
+        if (!keepSource) ed.setSelection([l.id]);
       } else if (!g.target && labOn('lineEnd')) {
         // Let go on nothing («Линия в пустоту», src/labs): to an unseen point there (not on its own item).
         const src = board.get(g.from);
@@ -1074,11 +1135,12 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           if (g.fromSide) l.fromAt = tabAnchor(src, g.fromSide);
           board.transact(() => { l.to = ed.addLineEnd(g.to); board.addLink(l); });
           ed.setTool('select');
-          ed.setSelection([l.id]);
+          if (!keepSource) ed.setSelection([l.id]);
         }
       }
       ed.requestRender();
       return;
+    }
     case 'linkNode':
     case 'linkStretch':
       board.endGesture();
@@ -1101,7 +1163,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           relinkTo(ed, l, target, g.to, !!g.start);
           if (point && !board.linkList().some((k) => k.id !== l.id && (k.from === point.id || k.to === point.id))) board.remove([point.id]);
         });
-      } else if (l && g.away && !target && g.going && labOn('lineEnd')) {
+      } else if (l && (g.away || g.free) && !target && g.going && labOn('lineEnd')) {
         // Let go on nothing: the end stays there, at an unseen point (moved, if it was one already: facing
         // its other end from there, its bends gone, as it was drawn while dragged).
         if (point) board.transact(() => {
@@ -1156,10 +1218,16 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     }
     case 'marquee':
       if (g.zoom) zoomToBox(ed, g.rect);
+      else if (g.lockOnClick && !g.rect && e.type !== 'pointercancel') ed.revealLock(g.lockOnClick);
       ed.requestRender();
       return;
     case 'draw': {
       if (g.smart && e.type === 'pointercancel') { finishSmartLine(ed); return; }
+      if (!g.smart && e.shiftKey && e.type === 'pointerup') {
+        const p = ed.local(e);
+        addInk(ed, g.tool, inkLine(g.pts[0], ed.toWorld(p.x, p.y)));
+        return;
+      }
       if (!g.smart && !g.end && e.type === 'pointerup' && ed.penStyle(g.tool).smoothing === 0) {
         const p = ed.local(e), end = ed.toWorld(p.x, p.y), last = g.pts[g.pts.length - 1];
         if (end.x !== last.x || end.y !== last.y) g.pts.push(end);
@@ -1415,7 +1483,7 @@ function relinkTo(ed: Editor, l: Link, on: Item, p: Point, start: boolean): void
     board.relink(l.id, { from: l.from, to: l.to, fromSide: sided ? otherSide : undefined, fromAt: sided ? l.fromAt : undefined, toSide: sided ? side : undefined, toAt: sided && at !== 0.5 ? at : undefined });
     return;
   }
-  if (board.hasLink(from, target.id)) return;
+  if (!labOn('multiLink') && board.hasLink(from, target.id)) return;
   // (The end staying keeps its side and place, as the start if it was the end.)
   const fromSide = start ? l.toSide : l.fromSide, fromAt = start ? l.toAt : l.fromAt;
   const sided = !!l.fromSide || at !== 0.5;

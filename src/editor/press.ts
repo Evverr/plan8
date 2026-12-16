@@ -25,7 +25,8 @@ import { isPoly } from './tools';
 import type { Editor } from './editor';
 import { pressOpinion } from '../labs/opinion';
 import { pressTodo, todoView } from '../labs/todo';
-import { hiddenLock, isLocked, labOn } from '../labs/labs';
+import { startMindRingDrag } from '../labs/mindRingDrag';
+import { isLocked, labOn } from '../labs/labs';
 import { under } from '../labs/clickThrough';
 import { zoomBoxHeld } from '../labs/zoomBox';
 import { nibPress } from '../labs/nib';
@@ -200,8 +201,8 @@ export function press(ed: Editor, e: PointerEvent): void {
   // dragging available, and rename only on release after a double press.
   const titleCorner = title && ed.selection.size === 1 && ed.selection.has(title.id) && !isLocked(title)
     && (onRotate(ed, title, w) || onTopRight(ed, title, w));
-  if (title && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    if (isLocked(title)) { ed.revealLock(title.id); return; }
+  if (title && !isLocked(title) && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    ed.offComponent = ed.compHere && offComponent(ed, w, title) ? { ...sp, id: ed.compHere } : null;
     const now = performance.now();
     const dbl = ed.lastTap.id === title.id && (now - ed.lastTap.t < 380 || e.detail >= 2);
     ed.lastTap = { id: title.id, t: now };
@@ -213,12 +214,18 @@ export function press(ed: Editor, e: PointerEvent): void {
   let hit = (e.button === 0 && !e.shiftKey ? pickedUnder(ed, w) : null) ?? hitItem(ed.shown(), w, ed.cam.z);
   const link = ed.linkAt(w, hit);
   if (link) hit = null;
+  const picked = ed.selection.size === 1 ? board.get([...ed.selection][0]) : undefined;
   if (e.button === 0 && ed.pickForLink && pickLineObject(ed, hit)) return;
-  if (e.button === 0 && ed.tool === 'select' && !ed.spaceDown && !zoomBoxHeld() && !e.shiftKey && !link && hit) {
-    const owner = hit.host ? board.get(hit.host) : undefined;
-    const locked = owner && isLocked(owner) ? owner : isLocked(hit) ? hit : undefined;
-    if (locked) { ed.revealLock(locked.id); return; }
-  }
+  // Resolve the visible control once, before the background or an existing line can take the press.
+  const selecting = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld();
+  const tab = selecting && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
+    ? ed.byFinger ? ed.touch.tabAt(picked, w, ed.cam.z) : onHandle(ed, picked, w) ? null : tabAt(ed, picked, w)
+    : null;
+  const dot = selecting && !tab && picked && !isLocked(picked) && !ed.editingId ? dotAt(ed, picked, w) : null;
+  // A locked surface acts like empty canvas on drag. Only a click reveals its badge.
+  const owner = hit?.host ? board.get(hit.host) : undefined;
+  const locked = selecting && !link ? [title, owner, hit].find(it => it && isLocked(it)) : undefined;
+  if (locked) hit = null;
   // Off the component being changed here: a click ends that once let go (see Editor.onPointerUp).
   ed.offComponent = ed.compHere && ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld() && offComponent(ed, w, hit)
     ? { ...sp, id: ed.compHere } : null;
@@ -253,7 +260,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     ed.gesture = { type: 'linkNode', id: handle.id, node: handle.node ?? handle.at!, via, add: handle.node === undefined };
     return;
   }
-  const end = ed.tool === 'select' && e.button === 0 && !e.shiftKey && !ed.spaceDown && !ed.editingId ? linkEndAt(ed, w) : null;
+  const newLine = (tab || dot) && labOn('multiLink');
+  const end = selecting && !e.shiftKey && !ed.editingId && !newLine ? linkEndAt(ed, w) : null;
   if (end) {
     ed.setSelection([end.link.id]);
     ed.gesture = { type: 'relink', id: end.link.id, from: w, to: w, target: null, start: end.start };
@@ -289,7 +297,6 @@ export function press(ed: Editor, e: PointerEvent): void {
   // A finger on the empty board moves the board, but not on the controls of what's selected (its
   // resize handle, link dots, turning corner, mind map buttons), on a folded mind map node's count
   // or on a table's line.
-  const picked = ed.selection.size === 1 ? board.get([...ed.selection][0]) : undefined;
   if (ed.tool === 'smart' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()) {
     const target = smartTarget(ed, w, hit);
     if (target) {
@@ -309,24 +316,21 @@ export function press(ed: Editor, e: PointerEvent): void {
   // A path handle can sit over empty canvas. Give it the touch before starting a pan.
   if (ed.byFinger && ed.tool === 'select' && !ed.spaceDown && !zoomBoxHeld() && nodeEditing() && pressNode(ed, sp, w)) return;
   if (ed.byFinger) {
-    const side = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
-      && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
-      ? ed.touch.tabAt(picked, w, ed.cam.z) : null;
     // Remember whether the ball was already open before this finger went down.
-    const expandOnly = ed.touch.expanded !== side;
-    ed.touch.expanded = side;
+    const expandOnly = ed.touch.expanded !== tab;
+    ed.touch.expanded = tab;
     ed.requestRender();
-    if (picked && side) {
-      ed.gesture = { type: 'tab', id: picked.id, side, start: w, expandOnly };
+    if (picked && tab) {
+      ed.gesture = { type: 'tab', id: picked.id, side: tab, start: w, expandOnly };
       return;
     }
   }
   // Check before empty-space panning: the base of a branch lies outside the node.
-  const touchRing = ed.byFinger && ed.tool === 'select' && !ed.editingId
+  const touchRing = ed.byFinger && ed.tool === 'select' && !wasEditing
     && (hit?.type !== 'mind' || previousRing) ? ringAt(ed, w) : null;
-  const onControl = !!touchRing || (!ed.byFinger && tabsFor(picked, ed.editingId, ed.cam.z) && !!tabAt(ed, picked, w)) || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
+  const onControl = !!touchRing || !!tab || !!dot || (!!picked && !ed.editingId && !isLocked(picked) && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w))) || (!wasEditing && !!ed.plusNode() && !!plusAt(ed, ed.plusNode()!, w))
     // A permanently visible root plus also takes a tap before empty-space panning.
-    || (!hit && ed.byFinger && !!rootPlusAt(ed, w))
+    || (!wasEditing && !hit && ed.byFinger && !!rootPlusAt(ed, w))
     || !!foldBadgeAt(ed, w) || !!tickAt(ed, w);
   const empty = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !e.shiftKey && !hit && !link && !onControl
     && !grabbableLine(ed, w, hit, e.pointerType) && !ed.editingId
@@ -335,7 +339,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     // With Z held ("Зум рамкой"), anywhere is as the empty board.
     || (e.button === 0 && !ed.spaceDown && zoomBoxHeld());
   // Pressed twice on the empty board: everything on it comes into view, as with the "show all" button.
-  if (empty && !insideComponent) {
+  if (empty && !insideComponent && !locked) {
     const now = performance.now(), last = ed.lastEmpty;
     ed.lastEmpty = { t: now, x: sp.x, y: sp.y };
     if (now - last.t < 380 && Math.hypot(sp.x - last.x, sp.y - last.y) < 12) {
@@ -347,6 +351,12 @@ export function press(ed: Editor, e: PointerEvent): void {
   const marqueeScope = () => ({
     component, within: insideComponent ? new Set(ed.carried([insideComponent]).keys()) : undefined,
   });
+  const startMarquee = () => {
+    ed.lastTap = { id: '', t: 0 };
+    if (!e.shiftKey) ed.setSelection([]);
+    ed.gesture = { type: 'marquee', ...marqueeScope(), start: w, base: new Set(ed.selection),
+      basePins: ed.selectedComments, rect: null, lockOnClick: e.shiftKey ? undefined : locked?.id };
+  };
   const holdForMarquee = () => {
     const pending = ed.gesture;
     if (pending?.type !== 'pan' && pending?.type !== 'drag') return;
@@ -364,10 +374,10 @@ export function press(ed: Editor, e: PointerEvent): void {
       ed.requestRender();
     }, e.timeStamp);
   };
-  const touchPan = ed.byFinger && ed.tool === 'select' && !hit && !link && !onControl && !grabbableLine(ed, w, hit, e.pointerType);
+  const touchPan = ed.byFinger && ed.tool === 'select' && !hit && !link && !onControl && (!!locked || !grabbableLine(ed, w, hit, e.pointerType));
   if (e.button === 1 || ed.spaceDown || (ed.tool === 'hand' && !(zoomBoxHeld() && e.button === 0)) || touchPan) {
     // A finger on the empty board pans it; let go without moving, it's a tap that drops the selection.
-    ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y, tap: touchPan };
+    ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y, tap: touchPan, lockOnClick: locked?.id };
     ed.canvas!.classList.add('panning');
     if (touchPan && e.button === 0 && !ed.spaceDown) holdForMarquee();
     return;
@@ -459,19 +469,21 @@ export function press(ed: Editor, e: PointerEvent): void {
   // A path's nodes being changed ("Перо", src/labs): a corner or handle taken, or, elsewhere, that's over.
   if (nodeEditing() && e.button === 0 && pressNode(ed, sp, w)) return;
   const single = ed.selection.size === 1 ? board.get([...ed.selection][0]) : undefined;
-  // A mind map node's buttons: the picked one's, or those of the one the pointer rests on.
-  let node = ed.editingId && ed.editingId !== single?.id ? undefined : ed.plusNode(), plus = node && plusAt(ed, node, w);
+  // This press may have just ended editing. Don't activate buttons that were hidden at press time.
+  let node = wasEditing ? undefined : ed.plusNode(), plus = node && plusAt(ed, node, w);
   // (Or a central topic's, there always: «Плюсы центральной темы всегда», src/labs.)
-  if (!plus && e.button === 0) { const r = rootPlusAt(ed, w); if (r) { node = r.it; plus = r.b; } }
+  if (!wasEditing && !plus && e.button === 0) { const r = rootPlusAt(ed, w); if (r) { node = r.it; plus = r.b; } }
   // The ring where a node's branches leave it one way (nearer than its "+" that way): folds them, nothing
   // left picked, the map to look at.
-  const ring = ed.byFinger ? touchRing : e.button === 0 && !ed.editingId ? ringAt(ed, w) : null;
+  const ring = ed.byFinger ? touchRing : e.button === 0 && !wasEditing ? ringAt(ed, w) : null;
   const ringKey = ring ? `ring:${ring.id}:${ring.way}` : null;
   const plusDistance = plus ? Math.hypot(w.x - plus.x, w.y - plus.y) : Infinity;
   // At low zoom the enlarged target of the plus can cover the adjacent count.
   if (plus && plusDistance > plus.r && foldBadgeAt(ed, w, 0)) plus = null;
   // An exposed ring replaces the nearby plus. Otherwise keep a visible plus tappable.
   if (ring && ringKey && (previousRing === ringKey || (ring.d < plusDistance && !(ed.byFinger && plus && plusDistance <= plus.r)))) {
+    // The first tap on touch only reveals the ring.
+    if ((!ed.byFinger || previousRing === ringKey) && startMindRingDrag(ed, ring, w)) return;
     if (ed.byFinger) {
       ed.gesture = { type: 'pan', sx: sp.x, sy: sp.y, cx: ed.cam.x, cy: ed.cam.y,
         ring: { id: ring.id, way: ring.way, key: ringKey, fold: previousRing === ringKey } };
@@ -488,9 +500,11 @@ export function press(ed: Editor, e: PointerEvent): void {
     else ed.addMindNode(node.id, plus.kind, true);
     return;
   }
-  // The diamond before a picked instance's title brings its component out in its place, to be changed.
+  // The title diamond and the panel navigate to the same original.
   if (single && onInstanceGlyph(ed, single, w)) {
-    ed.editComponentAt(single.inst ? single.id : single.host!);
+    const id = single.inst ? single.id : single.host!;
+    if (board.get(id)?.inst === ed.offComponent?.id) ed.offComponent = null;
+    ed.goToComponent(id);
     return;
   }
   // A component's tick (picked or not) turns it into an instance where it stands.
@@ -509,12 +523,10 @@ export function press(ed: Editor, e: PointerEvent): void {
   }
   // «Полукруги на рамке» (src/labs): a half circle: a copy that way on a click, a link when dragged.
   // (Not on its resize handle: that comes first.)
-  const tab = !ed.byFinger && tabsFor(single ?? undefined, ed.editingId, ed.cam.z) && !ed.scalesTimeline(single) && !ed.linesOnly(single) && !onHandle(ed, single!, w) ? tabAt(ed, single!, w) : null;
   if (single && tab) {
     ed.gesture = { type: 'tab', id: single.id, side: tab, start: w };
     return;
   }
-  const dot = single && !ed.editingId && !isLocked(single) ? dotAt(ed, single, w) : null;
   if (single && dot) {
     ed.gesture = { type: 'link', from: single.id, fromSide: dot, to: w, target: null };
     return;
@@ -522,7 +534,7 @@ export function press(ed: Editor, e: PointerEvent): void {
   if (startTransform(ed, e, w, single, items)) return;
   // A table's lines resize the column or row before them, once it's picked (see updateCursor). Shift-clicking
   // picks several lines (or drops one); dragging any picked line moves them all.
-  const tl = ed.editingId || entering ? null : grabbableLine(ed, w, hit, e.pointerType);
+  const tl = ed.editingId || entering || locked ? null : grabbableLine(ed, w, hit, e.pointerType);
   // (Anything else pressed: its lines picked no more, out of moving them alone, see Editor.linesOnly.)
   if (!tl && ed.pickedLines.length && !e.shiftKey) { ed.pickedLines = []; ed.requestRender(); }
   if (tl) {
@@ -544,12 +556,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     return;
   }
   if (ed.pickedLines.length) { ed.pickedLines = []; ed.requestRender(); }
-  // With badges hidden, locked items are reachable from the context menu only.
-  if (hit && (hiddenLock(hit) || (hit.host && hiddenLock(board.get(hit.host))))) {
-    ed.lastTap = { id: '', t: 0 };
-    if (!e.shiftKey) ed.setSelection([]);
-    return;
-  }
+  if (locked) { startMarquee(); return; }
   // A folded frame's button: a look at what it holds.
   const fb = e.shiftKey || (hit && hit.type !== 'frame') ? null : frameButtonUnder(ed, w);
   if (fb) {
@@ -632,6 +639,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     return;
   }
   if (hit) {
+    // A press on the node's padding ends the rename. Only a new press can move it.
+    if (hit.type === 'mind' && hit.id === wasEditing && e.button === 0) return;
     const now = performance.now();
     // Entering an instance only selects the child, even if the first press selected
     // the instance itself or the child was just picked inside a selected instance.
@@ -676,8 +685,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     if (insideComponent && ed.byFinger) holdForMarquee();
     return;
   }
-  ed.lastTap = { id: '', t: 0 };
   if (link) {
+    ed.lastTap = { id: '', t: 0 };
     if (e.shiftKey) {
       const next = new Set(ed.selection);
       if (next.has(link.id)) next.delete(link.id); else next.add(link.id);
@@ -689,6 +698,5 @@ export function press(ed: Editor, e: PointerEvent): void {
     }
     return;
   }
-  if (!e.shiftKey) ed.setSelection([]);
-  ed.gesture = { type: 'marquee', ...marqueeScope(), start: w, base: new Set(ed.selection), basePins: ed.selectedComments, rect: null };
+  startMarquee();
 }

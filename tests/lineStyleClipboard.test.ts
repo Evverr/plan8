@@ -10,7 +10,7 @@ async function fixture() {
   vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) });
   const { Editor } = await import('../src/editor/editor');
   const { styleActions } = await import('../src/editor/styleClipboard');
-  const board = new Board(), editor = new Editor(board, { storageKey: 'line-style' });
+  const board = new Board(), editor = new Editor(board);
   for (const [i, id] of ['a', 'b', 'c', 'd'].entries()) board.add({ id, type: 'rect', x: 150 * i, y: 40, w: 80, h: 80, z: i });
   const actions = (...ids: string[]) => {
     editor.selection = new Set(ids);

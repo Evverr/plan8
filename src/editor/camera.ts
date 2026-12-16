@@ -27,6 +27,53 @@ export function zoomedAt(cam: Camera, sx: number, sy: number, factor: number, mi
   return { z, x: sx - wx * z, y: sy - wy * z };
 }
 
+/** Safari reports a trackpad pinch as a cumulative scale, independently of the wheel. */
+export function bindTrackpadPinch(ed: Editor, canvas: HTMLCanvasElement, trackpad: SafariTrackpad, touching: () => boolean) {
+  let pinch: { x: number; y: number; scale: number } | undefined;
+  const end = (event?: Event) => {
+    if (pinch && event?.type === 'gestureend') trackpad.lastSwipe = event.timeStamp;
+    else trackpad.lastSwipe = -Infinity;
+    pinch = undefined;
+    trackpad.pinching = false;
+  };
+  const start = (event: Event) => {
+    event.preventDefault();
+    end();
+    if (touching()) return;
+    const target = event.target;
+    if (target instanceof Element && target !== canvas && target !== document.body &&
+        target !== document.documentElement && !target.closest('.form-field, .text-edit, .rich-edit')) return;
+    const { clientX, clientY } = event as MouseEvent;
+    const rect = canvas.getBoundingClientRect();
+    const point = Number.isFinite(clientX) && Number.isFinite(clientY) && (clientX || clientY)
+      ? { x: clientX - rect.left, y: clientY - rect.top }
+      : ed.pointerAt ?? { x: rect.width / 2, y: rect.height / 2 };
+    pinch = { ...point, scale: 1 };
+    trackpad.pinching = true;
+    stopFlight();
+  };
+  const change = (event: Event) => {
+    event.preventDefault();
+    // The tablet's two touch pointers already control both panning and zoom.
+    if (touching()) return end();
+    const { scale } = event as Event & { scale: number };
+    if (!pinch || !Number.isFinite(scale) || scale <= 0 || scale === pinch.scale) return;
+    ed.zoomAt(pinch.x, pinch.y, scale / pinch.scale);
+    pinch.scale = scale;
+  };
+  window.addEventListener('gesturestart', start, { passive: false });
+  window.addEventListener('gesturechange', change, { passive: false });
+  window.addEventListener('gestureend', end);
+  window.addEventListener('blur', end);
+  return () => {
+    end();
+    window.removeEventListener('gesturestart', start);
+    window.removeEventListener('gesturechange', change);
+    window.removeEventListener('gestureend', end);
+    window.removeEventListener('blur', end);
+  };
+}
+
 /** The camera showing all of `b` (board units) in the `free` part of the screen, with 5% of it left
  *  empty at each side, at most at 140%. */
 export function fittedTo(b: Rect, free: Rect, min = MIN_Z, pad = 0.05, max = 1.4): Camera {
@@ -39,16 +86,32 @@ export function fittedTo(b: Rect, free: Rect, min = MIN_Z, pad = 0.05, max = 1.4
  *  the bars at the top and over those at the bottom (the whole canvas where that leaves too little). */
 export function freeArea(W: number, H: number, at: { left: number; top: number }): Rect {
   let left = 0, right = W, top = 0, bottom = H;
-  for (const r of shownRects('.tools')) {
+  // Board data may arrive while the rails are still travelling in from outside the viewport.
+  for (const r of shownRects('.tools', null, true)) {
     if (r.left - at.left < W / 2) left = Math.max(left, r.right - at.left);
     else right = Math.min(right, r.left - at.left);
   }
-  for (const r of shownRects('.bar')) {
+  for (const r of shownRects('.bar', null, true)) {
     if (r.top - at.top < H / 2) top = Math.max(top, r.bottom - at.top);
     else bottom = Math.min(bottom, r.top - at.top);
   }
   const free = { x: left, y: top, w: right - left, h: bottom - top };
   return free.w < W * 0.5 || free.h < H * 0.5 ? { x: 0, y: 0, w: W, h: H } : free;
+}
+
+/** WebKit uses wheel events for both devices. Only carry a trackpad gesture
+ *  through its continuous vertical samples, never into the next wheel burst. */
+export class SafariTrackpad {
+  lastSwipe = -Infinity;
+  pinching = false;
+
+  zoomByKey(e: WheelEvent, setting: boolean): boolean {
+    if (!('webkitDirectionInvertedFromDevice' in e)) return setting;
+    const elapsed = e.timeStamp - this.lastSwipe;
+    const swipe = e.deltaMode === 0 && !e.shiftKey && (e.deltaX !== 0 || (elapsed >= 0 && elapsed <= 140));
+    this.lastSwipe = swipe ? e.timeStamp : -Infinity;
+    return setting || swipe;
+  }
 }
 
 /** What a wheel or trackpad turn does: scroll the board by (dx, dy), or zoom by a factor. With

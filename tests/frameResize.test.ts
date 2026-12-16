@@ -18,7 +18,7 @@ const setup = async () => {
   const board = new Board();
   board.add({ ...frame });
   board.add({ ...content });
-  return { board, editor: new Editor(board, { storageKey: `frame-resize-${Math.random()}` }), moveGesture };
+  return { board, editor: new Editor(board), moveGesture };
 };
 
 const pointer = (altKey = false): PointerEvent => ({ altKey, shiftKey: false, metaKey: false, ctrlKey: false } as PointerEvent);

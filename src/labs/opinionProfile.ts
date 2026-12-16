@@ -1,5 +1,6 @@
 import type * as Y from 'yjs';
 import { readText } from '../storage';
+import { nicknameOnly } from './nicknameProfile';
 import { myId } from './labs';
 
 export const AVATAR_KEY = 'planx-profile-avatar';
@@ -19,7 +20,7 @@ export function observeOpinions(doc: Y.Doc, publish: (profile?: { participantId:
   const scales = new Set<string>(), pictures = new Set<string>();
   let photo: string | null = null, active = false;
   const refresh = () => {
-    const src = pictures.size ? readText(AVATAR_KEY) : null;
+    const src = !nicknameOnly && pictures.size ? readText(AVATAR_KEY) : null;
     if (photo === src && active === !!scales.size) return;
     photo = src;
     active = !!scales.size;

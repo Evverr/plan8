@@ -29,10 +29,10 @@ import { drawCode } from '../labs/codeBlock';
 import { drawForm } from '../labs/formObject';
 import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../labs/header';
 import { drawPoll } from '../labs/poll';
-import { opinionLayout } from '../labs/opinionLayout';
+import { opinionCircles, opinionLayout } from '../labs/opinionLayout';
 import { drawOpinion, type OpinionDrag } from '../labs/opinion';
 import { drawTodo, type TodoDrag } from '../labs/todo';
-import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox } from '../labs/kanban';
+import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox, kanbanPlusTargets } from '../labs/kanban';
 import { drawDocHint, needsDocHint, drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
 import { pageFlip } from '../labs/pageSwipe';
 import { drawPadHolder, padSticker } from '../labs/stickyPad';
@@ -43,10 +43,9 @@ import { drawTimeline, taskDateRange } from './timeline';
 import { autoInk, isDark, shade } from '../model/color';
 import { boardTones, type BoardTones } from '../model/boardColors';
 import cursorSvg from './cursor.svg?raw';
-import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, sidePoint, type Bezier, type LinkShape } from './geometry';
+import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
 import { mindRadius } from './mindMetrics';
-import { mindInset } from './geometry';
-import { font, fontOf, layoutText, withList, type FontStyle, type TextLayout } from './text';
+import { font, fontOf, layoutHeight, layoutText, lineWidth, withList, type FontStyle, type TextLayout } from './text';
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -150,6 +149,7 @@ export interface Scene {
   hotPlus: string | null;
   opinionMe?: Pick<Peer, 'name' | 'color' | 'thumbnail'>;
   opinionDrag?: OpinionDrag;
+  opinionRefills?: ReadonlyMap<string, number>;
   todoDrag?: TodoDrag;
   todoHeading?: boolean;
   /** How far the node buttons have faded in, 0…1: they come a moment after the node is picked. */
@@ -219,7 +219,7 @@ export interface InkStroke { pts: Point[]; color: string; width: number; hl: boo
 
 /** Corner radius of everything with corners except stickers, in board units. */
 const CORNER = 8;
-const corner = (it: Item) => (it.type === 'rect' ? it.rad ?? CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'frame' ? CORNER : it.type === 'task' ? TASK_RAD
+const corner = (it: Item) => (it.type === 'rect' || it.type === 'frame' ? it.rad ?? CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'task' ? TASK_RAD
   // A mind map node's: the central topic's rounder; in a map with round ends, as round as it is on one line.
   : it.type === 'mind' ? mindRadius(it, roundMinds.has(it.id)) : 0);
 
@@ -272,6 +272,7 @@ export const dotsMoving = (): boolean => {
   return now - handleTurn.at < HANDLE_TURN || [...pillTurns.values()].some((t) => now - t.at < PILLS_SLIDE)
     || [...unpicked.values()].some((u) => now - u.at < PICK_OUT) || now - dragTurn.at < (dragTurn.hot ? DRAG_IN : DRAG_OUT)
     || [...dropTurns.values()].some((t) => now - t.at < DROP_FADE)
+    || [...kanbanPlusTurns.values()].some((t) => now - t.at < KANBAN_PLUS_FADE)
     || [...paramsTurns.values()].some((t) => now - t.at < PARAMS_FADE)
     || [...tickTurns.values()].some((t) => now - t.at < TICK_FADE)
     || [...todoAddTurns.values()].some((t) => now - t.at < TODO_ADD_FADE) || gliding(now);
@@ -279,6 +280,8 @@ export const dotsMoving = (): boolean => {
 /** «Канбан»: its columns lit (or going) as a card's dragged over them, by `<id>:<column>`, in this long. */
 const dropTurns = new Map<string, { hot: boolean; from: number; at: number }>();
 const DROP_FADE = 160;
+const kanbanPlusTurns: typeof dropTurns = new Map();
+const KANBAN_PLUS_FADE = 140;
 const paramsTurns: typeof dropTurns = new Map();
 const PARAMS_FADE = 180;
 const tickTurns = new Map<string, { hot: boolean; from: number; at: number }>();
@@ -373,6 +376,7 @@ function turned(ctx: CanvasRenderingContext2D, it: Item, draw: () => void) {
 const layoutCache = new Map<string, TextLayout>();
 
 function cachedLayout(ctx: CanvasRenderingContext2D, key: string, text: string, w: number, h: number, size: number, style: FontStyle) {
+  if (style.runs) key += '|' + JSON.stringify(style.runs);
   let l = layoutCache.get(key);
   if (!l) {
     if (layoutCache.size > 3000) layoutCache.clear();
@@ -445,7 +449,7 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   const ink = tc ? shade(tc, s.theme.tones.text) : autoInk(it, s.get, s.theme.stickyInk) ?? color;
   const mark = it.mk && (it.mk.startsWith('#') ? it.mk : MARK_COLORS[it.mk]);
   const rule = Math.max(1, l.size / 14);
-  const total = l.lines.length * l.lineHeight;
+  const total = layoutHeight(l);
   const x = align === 'center' ? it.x + pad + w / 2 : align === 'right' ? it.x + it.w - padR : it.x + pad;
   let y = !shrink || it.va === 'top' ? it.y + padY : it.va === 'bottom' ? it.y + it.h - padB - total : it.y + padY + (it.h - padY - padB - total) / 2;
   if (overview && l.size * s.cam.z < 2.5) {
@@ -466,23 +470,25 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   // Seen through as much as it's made to be.
   const textAlpha = it.to ?? 1;
   ctx.globalAlpha = textAlpha;
-  for (const line of l.lines) {
-    const mid = y + l.lineHeight / 2;
+  for (let i = 0; i < l.lines.length; i++) {
+    const line = l.lines[i], row = l.rows?.[i];
+    const lineHeight = row?.height ?? l.lineHeight, mid = y + lineHeight / 2;
+    const at = text.indexOf(line, from);
     if (line && (mark || it.fu || it.fx)) {
-      const tw = ctx.measureText(line).width;
+      const tw = row?.width ?? lineWidth(ctx, line, at, l.size, st);
       const left = align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x;
       if (mark) {
         ctx.globalAlpha = it.mo ?? 0.45;
         ctx.fillStyle = mark;
-        ctx.fillRect(left - 2, y + l.lineHeight * 0.06, tw + 4, l.lineHeight * 0.88);
+        ctx.fillRect(left - 2, y + lineHeight * 0.06, tw + 4, lineHeight * 0.88);
         ctx.globalAlpha = textAlpha;
       }
       ctx.fillStyle = ink;
-      if (it.fu) ctx.fillRect(left, mid + l.size * 0.42, tw, rule);
-      if (it.fx) ctx.fillRect(left, mid + l.size * 0.04 - rule / 2, tw, rule);
+      if (it.fu && !row) ctx.fillRect(left, mid + l.size * 0.42, tw, rule);
+      if (it.fx && !row) ctx.fillRect(left, mid + l.size * 0.04 - rule / 2, tw, rule);
     }
     ctx.fillStyle = ink;
-    const base = y + (l.lineHeight - ascent - descent) / 2 + ascent;
+    const base = y + (row?.baseline ?? (lineHeight + ascent - descent) / 2);
     // A link underlined as a border under it would be: at the foot of its letters, in its own colour at 40%.
     const underline = (x0: number, w: number, color: string) => {
       ctx.fillStyle = color;
@@ -490,11 +496,11 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       ctx.fillRect(x0, base + descent - rule, w, rule);
       ctx.globalAlpha = textAlpha;
     };
-    if (line && it.url) { const tw = ctx.measureText(line).width; underline(align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x, tw, ink); }
-    const at = text.indexOf(line, from), on = links?.filter((k) => k.s < at + line.length && k.e > at) ?? [];
+    if (line && it.url) { const tw = lineWidth(ctx, line, at, l.size, st); underline(align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x, tw, ink); }
+    const on = links?.filter((k) => k.s < at + line.length && k.e > at) ?? [];
     const styled = runs?.filter((k) => k.s < at + line.length && k.e > at) ?? [];
     from = at + line.length;
-    if (!on.length && !styled.length) ctx.fillText(line, x, base);
+    if (!on.length && !styled.length && !(row && (it.fu || it.fx))) ctx.fillText(line, x, base);
     else {
       // Piece by piece from its left end, each in its own style (its own width), each link's piece blue
       // (and noted, to be Cmd+clicked).
@@ -502,10 +508,14 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       const pieces = cuts.slice(0, -1).map((c, i) => {
         const run = styled.find((k) => k.s - at <= c && k.e - at >= cuts[i + 1]);
         // (Code in it monospaced, a tenth smaller, as in a document.)
-        const pf = run?.m ? font(l.size * 0.9, run.b ? 700 : st.weight, 'mono', !!run.i) : run?.b || run?.i ? font(l.size, run.b ? 700 : st.weight, st.family, !!run.i || st.italic) : f;
+        const px = row && run?.fs ? run.fs : l.size;
+        const pf = run?.m ? font(px * 0.9, run.b ? 700 : st.weight, 'mono', !!run.i)
+          : run?.b || run?.i || px !== l.size ? font(px, run?.b ? 700 : st.weight, st.family, !!run?.i || st.italic) : f;
         ctx.font = pf;
         const piece = line.slice(c, cuts[i + 1]);
-        return { piece, run, pf, w: ctx.measureText(piece).width, link: on.find((k) => k.s - at <= c && k.e - at >= cuts[i + 1]) };
+        const metrics = ctx.measureText(piece);
+        return { piece, run, pf, size: px, w: metrics.width, mid: row ? base - (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 : mid,
+          link: on.find((k) => k.s - at <= c && k.e - at >= cuts[i + 1]) };
       });
       const tw = pieces.reduce((t, p) => t + p.w, 0);
       let px = x - tw * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0);
@@ -525,16 +535,17 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
         ctx.font = p.pf;
         ctx.fillStyle = color;
         ctx.fillText(p.piece, px, base);
-        if (p.run?.u) ctx.fillRect(px, mid + l.size * 0.42, p.w, rule);
-        if (p.run?.x) ctx.fillRect(px, mid + l.size * 0.04 - rule / 2, p.w, rule);
+        const stroke = Math.max(1, p.size / 14);
+        if (p.run?.u || (row && it.fu)) ctx.fillRect(px, p.mid + p.size * 0.42, p.w, stroke);
+        if (p.run?.x || (row && it.fx)) ctx.fillRect(px, p.mid + p.size * 0.04 - stroke / 2, p.w, stroke);
         if (p.link) underline(px, p.w, color);
-        if (p.link && !it.rot) textLinkRects.push({ x: px, y, w: p.w, h: l.lineHeight, url: p.link.url });
+        if (p.link && !it.rot) textLinkRects.push({ x: px, y, w: p.w, h: lineHeight, url: p.link.url });
         px += p.w;
       }
       ctx.font = f;
       ctx.textAlign = align;
     }
-    y = mid + l.lineHeight / 2;
+    y += lineHeight;
   }
   ctx.globalAlpha = 1;
 }
@@ -806,7 +817,11 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         const now = performance.now(), lit = (i: number) => { const t = dropTurns.get(`${it.id}:${i}`); return t ? dotLit(t, now, DROP_FADE) : 0; };
         // (Its fill as a frame's: its own colour, how opaque, or none.)
         const fill = it.color === 'none' ? null : it.color ? shade(it.color.startsWith('#') ? it.color : FILLS[it.color] ?? theme.surface, theme.tones.backgrounds) : theme.surface;
-        drawKanban(ctx, it, s.get, { ...theme, fill, alpha: it.color || it.fo !== undefined ? fillOpacity(it) : 1 }, s.hotPlus?.startsWith(`kb:${it.id}:`) ? s.hotPlus.slice(`kb:${it.id}:`.length) : null, lit);
+        const plusLight = (key: string) => {
+          const turn = s.live && kanbanPlusTurns.get(key);
+          return turn ? dotLit(turn, now, KANBAN_PLUS_FADE) : 0;
+        };
+        drawKanban(ctx, it, s.get, { ...theme, fill, alpha: it.color || it.fo !== undefined ? fillOpacity(it) : 1 }, s.hotPlus?.startsWith(`kb:${it.id}:`) ? s.hotPlus.slice(`kb:${it.id}:`.length) : null, lit, plusLight);
         break;
       }
       if (it.fold) { drawFolded(ctx, it, s, editing); break; }
@@ -1042,7 +1057,7 @@ const plusInk = () => (typeof document !== 'undefined' && getComputedStyle(docum
 function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
   const { cam } = s;
   if (s.plusFade > 0) {
-    // (Not those the lit ring where its branches leave it would be under: see drawBranches.)
+    // (Not those the lit ring where its branches leave it would be under: see drawRing.)
     const ringAt = !s.selection.has(it.id) && s.hotPlus?.startsWith(`ring:${it.id}:`) ? branchBase(it, s.hotPlus.split(':')[2] as Way) : null;
     for (const b of mindButtons(it, s.get, cam.z)) {
       if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z, s.byFinger) * 2.5) continue;
@@ -1203,28 +1218,12 @@ function branchInk(it: Item, s: Scene) {
 function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[], edges: Map<string, number>, changed: Set<string>, virtual: Set<string>, mixed: boolean) {
   ctx.save();
   ctx.lineCap = 'round';
-  // The ring where a node's branches leave it one way, under the pointer (see ringAt in editor/hover.ts):
-  // in their colour, the branches not seen inside it, nothing filling it.
-  const [, ringId, ringWay] = s.hotPlus?.startsWith('ring:') ? s.hotPlus.split(':') : [];
-  const ringOf = ringId ? s.get(ringId) : undefined, ring = ringOf && branchBase(ringOf, ringWay as Way), rr = ringRadius(s.cam.z, s.byFinger);
   for (const { it, up } of branches) {
+    if (changed.has(it.id) && s.mindDrop?.id !== it.id) continue;
     const [a, c1, c2, b] = branchCurve(up, it, edges);
     const id = mindLinkId(it.id), selected = (s.lasso?.picked ?? s.selection).has(id);
     const picked = virtual.has(id) && (selected ? !mixed : s.hotLink === id || s.related?.links.has(id));
     const ink = picked && !s.linksAsThey ? SELECT_COLOR : branchInk(it, s);
-    const cut = ring && up.id === ringId && mindWay(it, up) === ringWay;
-    if (cut) {
-      ringDrawn ??= { ...ring, r: rr, ink, width: s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W };
-    }
-    if (changed.has(it.id) && s.mindDrop?.id !== it.id) continue;
-    if (cut) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(ring.x - 1e5, ring.y - 1e5, 2e5, 2e5);
-      ctx.moveTo(ring.x + rr, ring.y);
-      ctx.arc(ring.x, ring.y, rr, 0, Math.PI * 2);
-      ctx.clip('evenodd');
-    }
     ctx.globalAlpha = it.mindLineOpacity ?? 1;
     ctx.strokeStyle = ink;
     // (Out of a central topic as thick as further on.)
@@ -1237,20 +1236,39 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[
     ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, b.x, b.y);
     if (b.x > it.x + it.w) ctx.lineTo(it.x + it.w, b.y);
     ctx.stroke();
-    if (cut) ctx.restore();
   }
   ctx.restore();
 }
 
-/** The ring lit where a node's branches leave it (see drawBranches): drawn over the nodes, as its buttons are. */
-let ringDrawn: (Point & { r: number; ink: string; width: number }) | null = null;
-function drawRing(ctx: CanvasRenderingContext2D) {
-  if (!ringDrawn) return;
-  ctx.strokeStyle = ringDrawn.ink;
-  ctx.lineWidth = ringDrawn.width;
+/** The fold control sits over both automatic branches and individually styled lines. */
+function drawRing(ctx: CanvasRenderingContext2D, s: Scene, drawnLinks: Link[]) {
+  if (!s.hotPlus?.startsWith('ring:')) return;
+  const [, id, way] = s.hotPlus.split(':');
+  const parent = s.get(id);
+  if (!parent) return;
+  // The last stroke on a shared stem is visible. Edited lines are drawn over automatic branches.
+  let child: Item | undefined, line: Link | undefined;
+  for (const it of s.items) {
+    if (it.type === 'mind' && it.parent === id && mindWay(it, parent) === way) child = it;
+  }
+  if (!child) return;
+  for (const l of drawnLinks) {
+    if (!l.mindStart || !l.mind || l.from !== id) continue;
+    const node = s.get(l.mind);
+    if (node && mindWay(node, parent) === way) line = l;
+  }
+  const p = branchBase(parent, way as Way);
+  ctx.save();
   ctx.beginPath();
-  ctx.arc(ringDrawn.x, ringDrawn.y, ringDrawn.r, 0, Math.PI * 2);
+  ctx.arc(p.x, p.y, ringRadius(s.cam.z, s.byFinger), 0, Math.PI * 2);
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = s.theme.bg;
+  ctx.fill();
+  ctx.globalAlpha = line ? line.lo ?? 1 : child.mindLineOpacity ?? 1;
+  ctx.strokeStyle = line ? linkLook(line, s.theme).color : branchInk(child, s);
+  ctx.lineWidth = s.byFinger ? Math.max(BRANCH_W, 2 / s.cam.z) : BRANCH_W;
   ctx.stroke();
+  ctx.restore();
 }
 
 /** Blue of the audio note's play button and of the played part of its waveform. */
@@ -1703,7 +1721,7 @@ function outlineOn(path: Path2D, it: Item): void {
 }
 
 /**
- * A connector sits immediately below both ends. Only objects above it fade it to 8%.
+ * A connector sits immediately below its attached objects. Only objects above it fade it to 8%.
  * Frames (timelines too) have a separate rule: links are grouped by the frames
  * holding their ends, each group cut through all but those. Instances and components show no card of
  * their own, so nothing fades through them but what's in them.
@@ -1740,7 +1758,7 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, shapes: 
     const c = center(it);
     return frames.filter((f) => f.id !== id && pointInRect(c, f)).map((f) => f.id);
   };
-  const depths = s.links.map(l => linkDepth(l, drawnAt));
+  const depths = s.links.map(l => linkDepth(l, drawnAt, s.get));
   const groups = new Map<string, number[]>();
   for (const [k, l] of s.links.entries()) {
     if (!shapes[k]) continue;
@@ -1856,6 +1874,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   if (s.live) {
     const now = performance.now(), drop = s.kanbanDrop;
     turnHover(dropTurns, drop ? `${drop.id}:${drop.col}` : null, now, DROP_FADE);
+    turnHover(kanbanPlusTurns, kanbanPlusTargets(s.hotPlus), now, KANBAN_PLUS_FADE);
     turnHover(paramsTurns, s.paramsPreview ?? null, now, PARAMS_FADE);
     turnHover(tickTurns, s.hotPlus?.startsWith('todo:check:') ? s.hotPlus : null, now, TICK_FADE);
     // The plus and the page menu share one row and one hover animation.
@@ -1872,7 +1891,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
 
   ctx.lineCap = 'round';
   ctx.globalAlpha = 1;
-  ringDrawn = null;
+  // Hovering the fold control should not also turn the branch underneath it blue.
+  if (s.hotLink && s.hotPlus?.startsWith('ring:')) s = { ...s, hotLink: null };
   const layers = branchLayers(s);
   const edges = layers.size ? branchEdges(s.items, s.get) : null;
   // Keep captured branches editable in the line menu, but highlight only the nodes in a mixed selection.
@@ -1923,7 +1943,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
     // Hidden («Скрыть объект», src/labs), or in an instance hidden: not drawn (its frame shows it, picked).
     if (it.hid || (it.host && s.get(it.host)?.hid)) continue;
-    if (rectsIntersect(it.shadow ? paintedBox(it, box) : box, view)) {
+    // A free circle can remain in view while its scale is offscreen.
+    if (rectsIntersect(it.shadow ? paintedBox(it, box) : box, view) || (it.opinion &&
+      (s.opinionDrag?.id === it.id || opinionCircles(it).some(m => {
+        const p = fromLocal(it, m);
+        return rectsIntersect({ x: p.x - m.r, y: p.y - m.r, w: 2 * m.r, h: 2 * m.r }, view);
+      })))) {
       // («Канбан»: a card gliding to its place in a column, drawn on its way there.)
       const glide = s.live ? glideOffset(it.id, now0) : null;
       const holes = gaps.get(it.id);
@@ -2067,7 +2092,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     }
   }
 
-  drawRing(ctx);
+  drawRing(ctx, s, drawnLinks);
   // The buttons of a mind map node the pointer has rested on, in place of the picked one's.
   const always = (id: string) => !!s.rootPlus?.ids.includes(id);
   const resting = s.plusOn ? s.get(s.plusOn) : undefined;
@@ -2230,12 +2255,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     // Pulled from a link dot, it starts at the dot (and ends on what it's led to, as it'll be made).
     // (Where along its side it starts, a link led on from a place of its own there.)
     const along = fromAt ?? 0.5;
-    const dot = !fixed && fromSide ? dotGap(from, fromSide) / cam.z - mindInset(from, fromSide, along) : 0;
+    const dot = !fixed && fromSide ? dotGap(from, fromSide) / cam.z : 0;
     // Over an item: the side it's going into, and where along it (its middle when near that).
     const anchor = target ? anchorAt(target, to, 10 / cam.z) : null;
     const ps = fromSide ?? (fixed ? anchorAt(from, fixed, 0).side : nearestSide(from, target ? center(target) : to));
-    const p = fixed ?? sidePoint(from, ps, dot, fromSide ? along : 0.5);
-    const q = target && anchor ? sidePoint(target, anchor.side, 0, anchor.at) : to;
+    const p = fixed ?? linkSidePoint(from, ps, dot, fromSide ? along : 0.5);
+    const q = target && anchor ? linkSidePoint(target, anchor.side, 0, anchor.at) : to;
     if (heads.start && heads.startTip === 'bar') heads.startBarAngle = barAngle(from, p, ps);
     if (heads.end && heads.endTip === 'bar' && target) heads.endBarAngle = barAngle(target, q, anchor?.side);
     if (style && style !== 'arc') {

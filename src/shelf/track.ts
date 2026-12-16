@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { darkThemeOn } from '../labs/theme';
 import type { Board } from '../model/board';
 import { folderUrl, placeOf, readFolders, readShelf, updateEntry, writeThumb } from './boards';
 import { previewOf } from './preview';
@@ -12,7 +13,7 @@ export function useShelfTracking(boardId: string, board: Board): void {
     const known = readShelf()?.some((b) => b.id === boardId);
     updateEntry(boardId, { opened: Date.now(), ...(known ? {} : { title: board.title, items: board.list().length }) });
 
-    let seen = board.getVersion(), timer = 0, pictured = -1;
+    let seen = board.getVersion(), timer = 0, pictured = -1, picturedDark = darkThemeOn();
     const note = () => {
       timer = 0;
       updateEntry(boardId, { title: board.title, items: board.list().length, ...(board.getVersion() !== seen ? { edited: Date.now() } : {}) });
@@ -20,9 +21,11 @@ export function useShelfTracking(boardId: string, board: Board): void {
     };
     const off = board.subscribe(() => { if (!timer) timer = window.setTimeout(note, 1000); });
     const picture = () => {
-      if (pictured === board.getVersion()) return;
+      const unchanged = pictured === board.getVersion();
+      if (unchanged && picturedDark === darkThemeOn()) return;
+      picturedDark = darkThemeOn();
       pictured = board.getVersion();
-      writeThumb(boardId, previewOf(board));
+      writeThumb(boardId, previewOf(board), { alternate: unchanged });
     };
     // A picture now and then while working, and when the tab is hidden or left.
     const every = window.setInterval(picture, 20000);

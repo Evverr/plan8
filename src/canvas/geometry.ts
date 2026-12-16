@@ -1,4 +1,5 @@
-import { opinionLayout } from '../labs/opinionLayout';
+import { labOn } from '../labs/labs';
+import { opinionCircleAt, opinionLayout } from '../labs/opinionLayout';
 import { CLOUD_SIZE, cornerCount, type Item, type Link, type PolyShape, type Side } from '../model/types';
 
 import { mindRadius } from './mindMetrics';
@@ -45,7 +46,7 @@ export function resizedFrom(it: Turned, w: number, h: number, dl: number, dt: nu
 
 function onOpinion(it: Item, p: Point) {
   const { panel, tray } = opinionLayout(it);
-  return pointInRect(p, panel) || pointInRect(p, tray);
+  return pointInRect(p, panel) || pointInRect(p, tray) || !!opinionCircleAt(it, p);
 }
 
 /** Solid areas hide the selection controls of items underneath. */
@@ -411,10 +412,9 @@ export function mindInset(it: Item, side: Side, at = 0.5, outline = 0): number {
 
 /** Where a task's header's line is, down from its top (its ring's middle, see canvas/task.ts). */
 const TASK_HEAD = 26;
-/** Where a link meets an item's side (see sidePoint); an opened task's left or right middle at its
- *  header's line, as when it's folded (its bottom's middle is its bottom's). */
-function endAt(it: Item, side: Side, gap = 0, at?: number): Point {
-  if (it.type === 'task' && it.tv && !it.rot && (side === 'left' || side === 'right') && (at ?? 0.5) === 0.5) return { x: sidePoint(it, side, gap).x, y: it.y + TASK_HEAD };
+/** Only the default side anchors follow the header preference. Preserve manually positioned ends. */
+export function linkSidePoint(it: Item, side: Side, gap = 0, at?: number): Point {
+  if (it.type === 'task' && it.tv && !it.rot && labOn('taskHeaderLink') && (side === 'left' || side === 'right') && (at ?? 0.5) === 0.5) return { x: sidePoint(it, side, gap).x, y: it.y + TASK_HEAD };
   return sidePoint(it, side, gap - mindInset(it, side, at), at);
 }
 
@@ -457,7 +457,7 @@ export function linkCurve(link: Link, get: (id: string) => Item | undefined, sta
   // (One without sides, as made by the connector or before there were sides: from the middles of the sides
   // facing each other, a curve too, not straight from edge to edge, nor from inside where they overlap.)
   const ps = link.fromSide ?? nearestSide(a, center(b)), qs = link.toSide ?? nearestSide(b, center(a));
-  return curveBetween(start ?? endAt(a, ps, 0, link.fromSide ? link.fromAt : 0.5), ps, endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), qs, angleOf(a), angleOf(b));
+  return curveBetween(start ?? linkSidePoint(a, ps, 0, link.fromSide ? link.fromAt : 0.5), ps, linkSidePoint(b, qs, 0, link.toSide ? link.toAt : 0.5), qs, angleOf(a), angleOf(b));
 }
 
 /** How a link runs: through these points, and, a smooth one, as this curve (its points then along it). */
@@ -516,14 +516,14 @@ function linkRoute(link: Link, getItem: (id: string) => Item | undefined, jointG
   const child = link.mindStart && link.mind && a.type === 'mind' && !a.parent && !a.mnb ? getItem(link.mind) : undefined;
   const start = child?.type === 'mind' ? branchFrom(a, mindWay(child, a)) : undefined;
   if (start && child) link = { ...link, fromSide: mindLinkSides(a, child)[0], fromAt: 0.5 };
-  const outAt = (side: Side, at?: number) => start ?? endAt(a, side, 0, at);
+  const outAt = (side: Side, at?: number) => start ?? linkSidePoint(a, side, 0, at);
   // Through its nodes: from its item's edge (or side) toward the first, on through each, into the other's
   // edge from the last; in a smooth curve through them, or straight from one to the next.
   // Right-angled, with its own bends: out of its sides, through them, square at every turn.
   if (link.via?.length && link.style === 'elbow') {
     const via = link.via, ps = link.fromSide ?? nearestSide(a, via[0]), qs = link.toSide ?? nearestSide(b, via[via.length - 1]);
     // Out of its side and into the other square to it (never along it): a bit straight out of each first.
-    const p = outAt(ps, link.fromSide ? link.fromAt : 0.5), q = endAt(b, qs, 0, link.toSide ? link.toAt : 0.5), S = 24;
+    const p = outAt(ps, link.fromSide ? link.fromAt : 0.5), q = linkSidePoint(b, qs, 0, link.toSide ? link.toAt : 0.5), S = 24;
     const out = { x: p.x + NORMAL[ps].x * S, y: p.y + NORMAL[ps].y * S }, into = { x: q.x + NORMAL[qs].x * S, y: q.y + NORMAL[qs].y * S };
     // (Turning once to its bends from the bit out, and once from them to the bit in, so as to go straight on
     // out of it and into it: no knee of its own there.)
@@ -535,13 +535,13 @@ function linkRoute(link: Link, getItem: (id: string) => Item | undefined, jointG
   }
   if (link.via?.length) {
     const via = link.via, p = link.fromSide ? outAt(link.fromSide, link.fromAt) : edgePoint(a, via[0]);
-    const q = link.toSide ? endAt(b, link.toSide, 0, link.toAt) : edgePoint(b, via[via.length - 1]), all = [p, ...via, q];
+    const q = link.toSide ? linkSidePoint(b, link.toSide, 0, link.toAt) : edgePoint(b, via[via.length - 1]), all = [p, ...via, q];
     return { pts: link.style && link.style !== 'arc' ? all : throughSmoothly(all) };
   }
   // An arc: out of its side (or the one facing the other), into its other end any way it comes.
   if (link.style === 'arc') {
     const ps = link.fromSide ?? nearestSide(a, center(b)), p = outAt(ps, link.fromSide ? link.fromAt : 0.5);
-    const q = link.toSide ? endAt(b, link.toSide, 0, link.toAt) : edgePoint(b, p), curve = curveBetween(p, ps, q, null, angleOf(a), angleOf(b));
+    const q = link.toSide ? linkSidePoint(b, link.toSide, 0, link.toAt) : edgePoint(b, p), curve = curveBetween(p, ps, q, null, angleOf(a), angleOf(b));
     return { curve, pts: Array.from({ length: 25 }, (_, i) => bezierPoint(curve, i / 24)) };
   }
   if (!link.style) {
@@ -550,7 +550,7 @@ function linkRoute(link: Link, getItem: (id: string) => Item | undefined, jointG
   }
   const ps = link.fromSide ?? nearestSide(a, center(b)), qs = link.toSide ?? nearestSide(b, center(a));
   const p = link.fromSide || link.style === 'elbow' ? outAt(ps, link.fromSide ? link.fromAt : 0.5) : linkEnds(link, get)![0];
-  const q = link.toSide || link.style === 'elbow' ? endAt(b, qs, 0, link.toSide ? link.toAt : 0.5) : linkEnds(link, get)![1];
+  const q = link.toSide || link.style === 'elbow' ? linkSidePoint(b, qs, 0, link.toSide ? link.toAt : 0.5) : linkEnds(link, get)![1];
   return { pts: link.style === 'straight' ? [p, q] : around(elbowRoute(p, ps, q, qs), ps, qs, a, b) };
 }
 
@@ -1004,17 +1004,20 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
   return null;
 }
 
-/** The lower endpoint sets the connector's level in the actual paint order.
- * Mind branches have a separate layout behind the nodes. */
-export function linkDepth(link: Link, order: ReadonlyMap<string, number>): number {
-  return link.mind ? 0 : Math.min(order.get(link.from) ?? 0, order.get(link.to) ?? 0);
+/** Only attached objects set the connector's level. A loose point has no paint layer. */
+export function linkDepth(link: Link, order: ReadonlyMap<string, number>, get: (id: string) => Item | undefined): number {
+  if (link.mind) return 0;
+  const from = order.get(link.from) ?? 0, to = order.get(link.to) ?? 0;
+  if (from < to && get(link.from)?.pt) return to;
+  if (to < from && get(link.to)?.pt) return from;
+  return Math.min(from, to);
 }
 
 export function hitLink(links: Link[], get: (id: string) => Item | undefined, p: Point, zoom: number,
   order?: ReadonlyMap<string, number>, above = -1): Link | null {
   const tol = 7 / zoom;
   for (let i = links.length - 1; i >= 0; i--) {
-    if (above >= 0 && order && linkDepth(links[i], order) <= above) continue;
+    if (above >= 0 && order && linkDepth(links[i], order, get) <= above) continue;
     const shape = linkShape(links[i], get);
     if (shape && !shape.cuts?.some(r => pointInRect(p, r)) && distToPath(p, shape.pts) <= tol) return links[i];
   }

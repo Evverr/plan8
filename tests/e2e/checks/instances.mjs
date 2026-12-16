@@ -625,6 +625,42 @@ export const checks = {
     await check(420, 'Go to component');
   },
 
+  async 'component navigation: a visible parent is centred, Escape and a click outside finish local edits'(p) {
+    const { x, y } = await fixture(p);
+    await p.ev(`(() => {
+      const {editor:e,board:b}=planx;
+      b.add({...b.get('instance'), id:'original', x:${x + 400}, y:${y + 100}});
+      b.update('source',{stowed:true,first:'original'});
+      e.setSelection(['instance']);
+    })()`);
+    await p.waitForPanels();
+    await p.click(await p.at('.panel button[aria-label="Перейти к компоненту"]'));
+    await sleep(500);
+    const centered = () => p.ev(`(() => {
+      const e=planx.editor,a=planx.board.get('a'),c=e.toScreen({x:a.x+125,y:a.y+40});
+      return Math.abs(c.x-e.width/2)<1 && Math.abs(c.y-e.height/2)<1 && e.cam.z*250<=e.width/2;
+    })()`);
+    expect(await centered(), 'visible contents centred without filling the canvas').toBe(true);
+    await p.ev("planx.editor.setSelection(['a']);planx.board.update('a',{text:'Сохранилось'})");
+    await p.escape();
+    expect(await p.ev("planx.board.get('source').stowed"), 'Escape finished').toBe(true);
+    expect(await selected(p), 'returns to original').toBe('original');
+    expect(await p.ev("planx.board.get('instance~a').text"), 'edited text propagated').toBe('Сохранилось');
+    await p.ev("planx.editor.editComponentAt('original');planx.editor.setSelection([])");
+    await sleep(250);
+    const gap = await p.ev(`(() => {
+      const a=planx.board.get('a'), c=planx.editor.toScreen({x:a.x+70,y:a.y+109});
+      return [c.x,c.y];
+    })()`);
+    await p.click(gap);
+    expect(await p.ev("planx.board.get('source').stowed"), 'a click in the old padding finishes').toBe(true);
+    await p.ev("planx.editor.editComponentAt('original');planx.editor.startEditing('a')");
+    await until(() => p.rect('.text-edit'), 'typing in component');
+    await p.cdp('Input.insertText', { text: 'Готово' });
+    await p.escape();
+    expect(await p.ev("planx.board.get('source').stowed && planx.board.get('a').text.includes('Готово')"), 'Escape commits text and finishes').toBe(true);
+  },
+
   async 'instance toolbar opens its offscreen parent in edit mode and ignores independent objects'(p) {
     await fixture(p);
     await p.ev(`(() => {
@@ -1207,6 +1243,8 @@ export const checks = {
     await sleep(200);
     const out = () => p.ev(`!planx.board.list().find((i) => i.comp).stowed`);
     // Not worked in here: it may be someone else's.
+    await p.escape();
+    expect(await out(), 'Escape leaves another editor alone').toBe(true);
     await p.click([1000, 150]);
     expect(await out(), 'not touched here: left as it is').toBe(true);
     await p.click([350, 350]);
@@ -1285,7 +1323,7 @@ export const checks = {
   async 'a box round a component picks its children during editing and keeps other instances whole'(p) {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; const s = e.newItem('sticky', 0, 0, { w: 160, h: 160 }); b.add(s); e.setSelection([s.id]); e.makeComponent(); e.finishComponent(); const i = b.list().find((x) => x.inst); e.setSelection([i.id]); e.duplicate(); e.duplicate(); e.editComponentAt(i.id); e.cam = { x: 300, y: 300, z: 0.7 }; e.camChanged(); })()`);
     await sleep(300);
-    await p.escape();
+    await p.ev('planx.editor.setSelection([])');
     await sleep(200);
     await p.drag([150, 150], [1100, 650]);
     await sleep(300);
@@ -1308,7 +1346,7 @@ export const checks = {
   async 'a component being changed stretched by its top: room of its own, its instances too, what they hold in place; «Ограничить по содержимому» hugs again'(p) {
     const ids = await p.ev(`(() => { const e = planx.editor, b = planx.board; const s = e.newItem('sticky', 0, 0, { w: 160, h: 160 }); b.add(s); e.setSelection([s.id]); e.makeComponent(); e.finishComponent(); const i = b.list().find((x) => x.inst); e.setSelection([i.id]); e.duplicate(); const j = b.list().find((x) => x.inst && x.id !== i.id); e.editComponentAt(i.id); e.cam = { x: 400, y: 300, z: 1 }; e.camChanged(); return { c: b.list().find((x) => x.comp).id, j: j.id }; })()`);
     await sleep(300);
-    await p.escape();
+    await p.ev('planx.editor.setSelection([])');
     await p.ev(`planx.editor.setSelection(['${ids.c}'])`);
     await sleep(300);
     const sticky = await p.ev(`JSON.stringify(planx.board.list().filter((i) => i.host === '${ids.j}').map((i) => [i.x, i.y]))`);

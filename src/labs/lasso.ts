@@ -1,4 +1,5 @@
 import { toggleHits } from '../model/selection';
+import { isLocked } from './labs';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { boxOf, center, distToSegment, fromLocal, hugsContents, inkPoints, instanceBounds, linkShape, pointInPolygon, polyPoints, toLocal } from '../canvas/geometry';
@@ -109,7 +110,7 @@ function lassoHits(ed: Editor, points: Point[], closed = false): Set<string> {
   const contour = { points, closed }, bounds = extents(points), shown = ed.shown();
   for (const item of shown) {
     const host = item.host ? ed.board.get(item.host) : undefined;
-    if (item.pt || (host && ed.cardParts(host))) continue;
+    if (item.pt || isLocked(item) || isLocked(host) || (item.tie && isLocked(ed.board.get(item.tie))) || (host && ed.cardParts(host))) continue;
     const shape = ed.cardParts(item)?.shape ?? item;
     if (touchesItem(contour, bounds, shape, shown)) picked.add(item.tie ?? item.id);
   }

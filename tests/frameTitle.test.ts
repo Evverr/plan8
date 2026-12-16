@@ -96,6 +96,17 @@ describe('frame title plaque', () => {
 
     expect(appearance!(open, false)).toEqual(expected);
     expect(appearance!(folded, false)).toEqual(expected);
+    expect(frame.frameAppearance({ ...open, rad: 0 }, false).radius).toBe(0);
+    expect(frame.frameAppearance({ ...folded, rad: 24 }, true).radius).toBe(24);
+  });
+
+  it('keeps the implicit outline of an older frame when painting or removing the fill', () => {
+    const old = item('old', { color: 'blue' });
+    for (const color of ['none', 'red']) {
+      const changed = { ...old, ...frame.frameFillPatch(old, color) };
+      expect(frame.frameAppearance(changed, false)).toMatchObject({ stroke: '#55ACFB', opacity: .3 });
+    }
+    expect(frame.frameStrokePatch(old, 'gray')).toEqual({ sc: 'gray', so: .3 });
   });
 
   it('keeps the colour mixing rule for the other frame colours and the dark theme', () => {

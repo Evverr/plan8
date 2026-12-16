@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { headingAt, remapLinks, runColor, runsHave, setHeading, setRun, type TextRun } from '../src/model/textLinks';
+import { headingAt, remapLinks, runColor, runSize, runsHave, setHeading, setRun, type TextRun } from '../src/model/textLinks';
 
 describe('styles on parts of the text («Документ»)', () => {
+  it('reports inherited and mixed sizes and keeps other styles when resetting the size', () => {
+    const bold = [{ s: 2, e: 4, b: true }];
+    const runs = setRun(bold, 1, 5, 'fs', true, 36);
+    expect(runSize(runs, 1, 5, 20)).toBe(36);
+    expect(runSize(runs, 0, 5, 20)).toBe(0);
+    expect(runSize(runs, 5, 8, 20)).toBe(20);
+    expect(setRun(runs, 1, 5, 'fs', false)).toEqual(bold);
+  });
   it('reports the selected colour across runs and inherited text, or no common colour', () => {
     const runs = [{ s: 1, e: 3, c: 'blue' }, { s: 3, e: 6, b: true, c: 'blue' }];
     expect(runColor(runs, 1, 5, 'ink')).toBe('blue');

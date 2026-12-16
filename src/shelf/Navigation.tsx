@@ -1,3 +1,4 @@
+import { nickname, nicknameOnly, saveNickname } from '../labs/nicknameProfile';
 import { offlineApp } from '../offline';
 import { AiSettings } from './AiSettings';
 import { HelpContent } from '../ui/HelpPop';
@@ -33,6 +34,7 @@ export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullR
   </main>;
   if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} />;
   if (page === 'profile') {
+    if (nicknameOnly) return <ProfileDialog page name={nickname()} onRename={saveNickname} onClose={() => {}} />;
     const me = readJSON<{ name?: string; defaultName?: boolean }>('planx-me') ?? {};
     return <ProfileDialog page name={me.defaultName ? '' : me.name ?? ''} onRename={(name) => writeJSON('planx-me', { ...me, defaultName: false, name: name.slice(0, 24) })} onClose={() => {}} />;
   }

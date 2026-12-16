@@ -19,7 +19,7 @@ describe('frame colours', () => {
   it('creates a plain frame with an opaque light-grey fill and its paired outline', async () => {
     vi.stubGlobal('location', { search: '' });
     const { Editor } = await import('../src/editor/editor');
-    const editor = new Editor(new Board(), { storageKey: 'frame-default-colour-test' });
+    const editor = new Editor(new Board());
 
     const created = editor.newItem('frame', 0, 0);
 
@@ -31,7 +31,7 @@ describe('frame colours', () => {
   it('does not give the plain-frame fill to a timeline', async () => {
     vi.stubGlobal('location', { search: '' });
     const { Editor } = await import('../src/editor/editor');
-    const editor = new Editor(new Board(), { storageKey: 'frame-special-colour-test' });
+    const editor = new Editor(new Board());
 
     const timeline = editor.newItem('frame', 0, 0, { tl: '2026-12' });
 
@@ -45,7 +45,7 @@ describe('frame colours', () => {
     const { Editor } = await import('../src/editor/editor');
     const board = new Board();
     board.add(frame());
-    const editor = new Editor(board, { storageKey: 'frame-colours-test' });
+    const editor = new Editor(board);
     editor.setSelection(['frame'], false);
 
     editor.setColor('blue');
@@ -58,7 +58,7 @@ describe('frame colours', () => {
     const { Editor } = await import('../src/editor/editor');
     const board = new Board();
     board.add(frame());
-    const editor = new Editor(board, { storageKey: 'frame-colours-custom-test' });
+    const editor = new Editor(board);
     editor.setSelection(['frame'], false);
 
     editor.setColor('#E0572E');
@@ -71,7 +71,7 @@ describe('frame colours', () => {
     const { Editor } = await import('../src/editor/editor');
     const board = new Board();
     board.add(frame({ color: 'blue', sc: 'blue', so: 0.5 }));
-    const editor = new Editor(board, { storageKey: 'frame-grey-outline-test' });
+    const editor = new Editor(board);
     editor.setSelection(['frame'], false);
 
     editor.setStroke('gray');

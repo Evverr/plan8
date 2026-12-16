@@ -1,3 +1,4 @@
+import { nicknameColor, nicknameInitial, nicknameOnly } from '../labs/nicknameProfile';
 import { AVATAR_KEY, AVATAR_CHANGE } from '../labs/opinionProfile';
 import { useEscape } from './useEscape';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -232,9 +233,52 @@ function ProfileAvatar() {
   </div>;
 }
 
+type ProfileProps = { name: string; onRename: (n: string) => void; onClose: () => void; page?: boolean };
+
+export function ProfileDialog(props: ProfileProps) {
+  return nicknameOnly ? <NicknameDialog {...props} /> : <FullProfileDialog {...props} />;
+}
+
+function NicknameDialog({ name, onRename, onClose, page }: ProfileProps) {
+  const [saved, setSaved] = useState(name);
+  const [draft, setDraft] = useState<string>();
+  const shown = draft?.trim() || saved;
+  return (
+    <Modal title="Профиль" onClose={onClose} className="profile nickname-profile" page={page}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        if (!draft?.trim()) return;
+        onRename(shown);
+        setSaved(shown);
+        setDraft(undefined);
+      }}>
+        <div className="profile-top">
+          <span className="nickname-badge" aria-hidden="true" translate="no"
+            style={{ backgroundColor: nicknameColor(shown) }}>{nicknameInitial(shown)}</span>
+          {draft === undefined ? <div>
+            <div className="profile-name" translate="no">{saved}</div>
+            <div className="profile-role">Этот никнейм видят другие участники доски.</div>
+          </div> : <div className="form-grid">
+            <label className="wide">Никнейм<input autoFocus autoComplete="off" spellCheck={false}
+              value={draft} maxLength={24} onFocus={e => e.target.select()} onChange={e => setDraft(e.target.value)} /></label>
+          </div>}
+        </div>
+        <div className="modal-foot">
+          {draft === undefined
+            ? <button type="button" className="btn" onClick={() => setDraft(saved)}>Изменить никнейм</button>
+            : <>
+              <button type="button" className="btn" onClick={() => setDraft(undefined)}>Отмена</button>
+              <button type="submit" className="btn primary" disabled={!draft.trim()}>Сохранить</button>
+            </>}
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /** "Профиль" (the board menu): an optional picture, the name others see and a few things about you,
  *  kept in this browser. */
-export function ProfileDialog({ name, onRename, onClose, page }: { name: string; onRename: (n: string) => void; onClose: () => void; page?: boolean }) {
+function FullProfileDialog({ name, onRename, onClose, page }: ProfileProps) {
   const [draftName, setMe] = useState<string>();
   const me = draftName ?? (name || interfaceText('Пользователь'));
   const [p, setP] = useState<Profile>(() => ({ role: '', team: '', email: '', phone: '', zone: '', about: '', ...readJSON<Partial<Profile>>(PROFILE_KEY) }));
@@ -326,17 +370,17 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {rows('lineEnd', 'nearGuides', 'stylusOnly', 'quickCreate')}
+        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate')}
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
-        {rows('extendedStylePaste', 'textPush', 'tlLinks', 'multi',
+        {rows('extendedStylePaste', 'inlineText', 'textPush', 'tlLinks', 'multi',
           'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'mindLineStyle', 'suggestCopy', 'edgeControls', 'opinion')}
+          'mindLineStyle', 'mindRingDrag', 'suggestCopy', 'edgeControls', 'opinion')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
-        {rows('cursors', 'laser', 'follow')}
+        {rows('cursors', 'laser', 'follow', 'sharedShelf')}
       </div>
     </Modal>
   );

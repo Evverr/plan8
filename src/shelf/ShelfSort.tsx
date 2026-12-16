@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { SORTS, type SortBy } from './boards';
 
-export function ShelfSort({ sort, onSort, inFolder = false, favorites, onFavorites }: {
-  sort: SortBy; onSort: (value: SortBy) => void; inFolder?: boolean;
+export function ShelfSort({ sort, onSort, favorites, onFavorites }: {
+  sort: SortBy; onSort: (value: SortBy) => void;
   favorites: boolean; onFavorites?: () => void;
 }) {
-  return <SortHeading title={favorites ? 'Избранное' : inFolder ? 'Все доски папки' : 'Все доски'}
+  const title = favorites ? 'Избранное' : (SORTS.find(option => option.id === sort) ?? SORTS[0]).label;
+  return <SortHeading title={title}
     label="Сортировка досок" options={SORTS} sort={sort} onSort={onSort} favorites={favorites} onFavorites={onFavorites} />;
 }
 
@@ -20,16 +21,18 @@ export function SortHeading<T extends string>({ title, label, options, sort, onS
   const wrap = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
+    // Safari blurs the checked button before the clicked option receives its click.
+    // Close only on an actual pointer press or focus transfer outside the menu.
+    const outside = (e: Event) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
     wrap.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
     window.addEventListener('pointerdown', outside);
+    window.addEventListener('focusin', outside);
     return () => {
       window.removeEventListener('pointerdown', outside);
+      window.removeEventListener('focusin', outside);
     };
   }, [open]);
-  return <div className="shelf-sort-heading" ref={wrap} onBlur={(e) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false);
-  }}>
+  return <div className="shelf-sort-heading" ref={wrap}>
     <h2 className="shelf-title"><button ref={trigger} className="shelf-sort-trigger" aria-haspopup="menu" aria-expanded={open}
       onClick={() => setOpen(!open)} onKeyDown={(e) => {
         if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); }

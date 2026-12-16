@@ -227,8 +227,8 @@ export function rejoined(ed: Editor, gone: Set<string>): Link[] {
   return out;
 }
 
-/** Dragged with Cmd (or Ctrl) held: what's in a line among `ids` (put into it, or with just two lines
- *  to it, whichever way they run) comes out of it, the two one line between their other ends, each end's
+/** Dragged with Cmd (or Ctrl) held: what's in a line among `ids` (put into it, or with two connections
+ *  to other objects) comes out of it, the two one line between their other ends, each end's
  *  arrowhead, side and nodes as they were. */
 export function pullOut(ed: Editor, ids: Iterable<string>): void {
   const b = ed.board;
@@ -244,6 +244,8 @@ export function pullOut(ed: Editor, ids: Iterable<string>): void {
       continue;
     }
     if (!it || touching.length !== 2) continue;
+    // A loose end is not a neighbouring object. Joining through it would detach both lines.
+    if (it.pt || touching.some(l => b.get(l.from === id ? l.to : l.from)?.pt)) continue;
     const line = throughOne(id, touching[0], touching[1]);
     if (!line && touching.some((l) => l.mind)) continue;
     b.transact(() => {

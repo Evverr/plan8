@@ -1,3 +1,4 @@
+import { device } from '../device';
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
 import { opacityKey, type Paint } from '../editor/opacity';
@@ -5,6 +6,7 @@ import { darkThemeOn } from '../labs/theme';
 import { autoInk } from '../model/color';
 import { asOne, type TextPanelItem } from '../labs/multi';
 import { isOrdinaryFrame, isShape, resolveInk } from '../model/types';
+import { frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -244,7 +246,7 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
   const canFill = colorable.some(i => i.type !== 'mind' || !mindRoot(i, get).mnb);
   const fill = same(colorable.map(i => i.type === 'mind' ? displayedMindFill(i, get) : i.hd ? strongKey(i.color ?? 'blue') : i.color));
   const smart = strokable.filter(i => i.smartShape);
-  const stroke = same(strokable.map(i => i.type === 'mind' ? displayedMindStroke(i, get)
+  const stroke = same(strokable.map(i => isOrdinaryFrame(i) ? frameStrokeKey(i) : i.type === 'mind' ? displayedMindStroke(i, get)
     : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
   // Fill targets can include empty shapes and card backgrounds. Read the actual text targets, as T does.
   const textItem: TextPanelItem | null = !texted ? null : selection.length > 1 ? asOne(selection, get) : selection[0];
@@ -286,7 +288,8 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
     ? [...(tasks ? taskColorSwatches() : stickers ? STICKY_SWATCHES : cards ? CARD_SWATCHES : LIGHT_SWATCHES), ...(allowNone ? [NONE_SWATCH] : [])]
     : [...STRONG_SWATCHES, NONE_SWATCH];
   const opacity = Number(same(target === 'fill' ? colorable.map((i) => String(fillOpacity(i))) : target === 'text' ? colorable.map((i) => String(i.to ?? 1))
-    : strokable.map((i) => String((i.type === 'mind' ? displayedMindStroke(i, get) : i.sc) === 'none' ? 0 : i.so ?? 1))) ?? 1);
+    : strokable.map((i) => String(isOrdinaryFrame(i) ? (frameStrokeKey(i) === 'none' ? 0 : frameStrokeOpacity(i))
+      : (i.type === 'mind' ? displayedMindStroke(i, get) : i.sc) === 'none' ? 0 : i.so ?? 1))) ?? 1);
   const darkInk = darkThemeOn();
   const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => resolveInk(i.color ?? 'ink', darkInk)));
   const lines = inks.filter(i => i.sharp);
@@ -294,20 +297,36 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
   if (items.length && items.every(i => i.type === 'frame')) {
     const light = same(items.map(i => i.frameContrast ? undefined : i.color ?? 'gray'));
     const strong = same(items.map(i => i.frameContrast ? i.color : undefined));
-    const alpha = Number(same(items.map(i => String(fillOpacity(i)))) ?? 1);
+    const paintFrame = (color: string, contrast = false) => editor.board.transact(() => {
+      for (const it of colorable) {
+        if (!isOrdinaryFrame(it)) {
+          if (targets.includes('fill')) editor.setItemFill(it, color, contrast);
+          continue;
+        }
+        editor.updateAppearance(it, {
+          ...(targets.includes('fill') && frameFillPatch(it, color, contrast)),
+          ...(targets.includes('stroke') && frameStrokePatch(it, color)),
+        });
+      }
+    });
     return (
       <Palette label="Цвет" className="ink-palette-pop">
-        <div className="ink-palette-rows">
+        {strokable.length > 0 && <PaintSwitch paint={targets} pick={pick} fill={same(colorable.map(i => i.color ?? 'gray'))}
+          stroke={stroke} fillLabel="Заливка" strokeLabel="Обводка" />}
+        {target === 'stroke' ? <DoubleSwatches editor={editor} light={LIGHT_SWATCHES} strong={STRONG_SWATCHES}
+          target="stroke" current={strongKey(stroke)} allowNone onPick={hex => paintFrame(paintValue(STRONG_SWATCHES, hex))} />
+        : <div className="ink-palette-rows">
           <div className="ink-palette-row">
             <Swatches editor={editor} swatches={[...LIGHT_SWATCHES, NONE_SWATCH]} current={light}
-              onPick={c => editor.setColor(c)} label="Светлый фрейм" noneLabel="Без заливки" showCustom={false} />
+              onPick={c => paintFrame(c)} label="Светлый фрейм" noneLabel="Без заливки" showCustom={false} />
           </div>
           <div className="ink-palette-row">
             <Swatches editor={editor} swatches={STRONG_SWATCHES} current={strong ?? (light?.startsWith('#') ? light : null)}
-              onPick={c => editor.setColor(c, !c.startsWith('#'))} label="Контрастный фрейм" noneLabel="" />
+              onPick={c => paintFrame(c, !c.startsWith('#'))} label="Контрастный фрейм" noneLabel="" />
           </div>
-        </div>
-        <OpacitySlider editor={editor} targets={['fill']} value={alpha} onChange={v => editor.setOpacity('fill', v)} />
+        </div>}
+        <OpacitySlider editor={editor} targets={targets} value={opacity}
+          onChange={v => targets.forEach(t => { if (t === 'fill' || t === 'stroke') editor.setOpacity(t, v); })} />
       </Palette>
     );
   }
@@ -623,8 +642,9 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   const colored = paintItems.some((i) => (fillable(i) && !i.code && !i.fold) || i.type === 'formula' || i.type === 'icon' || i.type === 'ink');
   const tidyButton = labs.tidy && hasTidyButton(editor, items, labs.align)
     ? <TidyButton editor={editor} mind={items.length === 1 ? items[0].id : undefined} /> : undefined;
-  const btn = (icon: PanelIconName, title: string, fn: () => void) => (
-    <button className="ib" title={title} aria-label={title} onClick={fn}><PanelIcon name={icon} /></button>
+  const modifiedClick = device.apple ? 'Command+Клик' : 'Ctrl+Клик';
+  const btn = (icon: PanelIconName, title: string, fn: React.MouseEventHandler<HTMLButtonElement>, hint = title) => (
+    <button className="ib" title={hint} aria-label={title} onClick={fn}><PanelIcon name={icon} /></button>
   );
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`bar panel sortable ${over ? `panel-over ${down ? 'opens-down' : ''} ${wait.current ? 'after-gone' : ''}` : docked ? 'docked' : ''} ${!over && place.bottom !== null ? 'raised' : ''} ${sort.sorting ? 'sorting' : ''} ${editor.quietPanel && editor.quietPanel === [...editor.selection].sort().join() ? 'quiet' : ''}`}
@@ -693,18 +713,17 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
           return <Palette key={ids.join()} label="Вид линий" icon="line-curve"
             more={{ label: 'Параметры линий', content: <LinkParams editor={editor} ids={ids} /> }}>{row}</Palette>;
         })() : undefined,
-        // An already open source stays where it is, even if it has moved since editing began.
-        editComponent: instance && source?.comp && !source.obj ? btn('component', componentActionFor(source, instance.id, editor.board.list()).label, () => {
-          if (source.stowed) editor.editComponentAt(instance.id);
-          else editor.goToComponent(instance.id);
-        }) : undefined,
+        editComponent: instance && source?.comp && !source.obj ? btn('component', componentActionFor(source, instance.id, editor.board.list()).label,
+          () => editor.goToComponent(instance.id)) : undefined,
         // An instance can be cut loose from its component.
         detach: items.some((i) => i.inst) ? btn('component-off', 'Отвязать от компонента (Ctrl+Alt+B)', () => editor.detachInstances())
           // («Титул в объектах», src/labs: its parts, each its own.)
           : items.some((i) => i.hd && !i.tie) ? btn('component-off', 'Отвязать от объекта (Ctrl+Alt+B)', () => editor.detachHeaders()) : undefined,
         // A layer up or down past what it lies over (as Ctrl+↑, Ctrl+↓), not to the very top or bottom.
-        front: items.length > 0 ? btn('to-front', 'На слой выше', () => editor.shiftZ(1)) : undefined,
-        back: items.length > 0 ? btn('to-back', 'На слой ниже', () => editor.shiftZ(-1)) : undefined,
+        front: items.length > 0 ? btn('to-front', 'На слой выше',
+          e => e.metaKey || e.ctrlKey ? editor.bringToFront() : editor.shiftZ(1), `На слой выше (${modifiedClick} — на передний план)`) : undefined,
+        back: items.length > 0 ? btn('to-back', 'На слой ниже',
+          e => e.metaKey || e.ctrlKey ? editor.sendToBack() : editor.shiftZ(-1), `На слой ниже (${modifiedClick} — на задний план)`) : undefined,
         duplicate: editor.tool !== 'smart' && items.length > 0 ? btn('duplicate', 'Дублировать (Ctrl+D)', () => editor.duplicate()) : undefined,
         fold: frame ? btn(frame.fold ? 'arrow-right' : 'arrow-left', frame.fold ? 'Развернуть фрейм' : 'Свернуть фрейм',
           () => editor.setFolded(frame.id, !frame.fold)) : undefined,

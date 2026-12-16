@@ -9,6 +9,7 @@ import { newBoardId } from '../collab/connection';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, writeThumb, placeOf, type FolderEntry } from './boards';
 import { previewOf } from './preview';
+import type { Theme } from '../canvas/renderer';
 
 /**
  * Ready-made boards in the "Шаблоны" folder, put on the shelf once, the first time it opens after
@@ -174,17 +175,23 @@ export function projectPlan(): Template {
 export const TEMPLATES = [kanban, retro, projectPlan];
 
 /** A picture for a template's tile, drawn from a board made of it in memory. */
-function pictureOf(t: Template): string | null {
+function pictureOf(t: Template, theme?: Theme): string | null {
   const doc = new Y.Doc();
   try {
     const board = new Board(doc);
     board.replaceAll(t.items, t.links, t.title);
-    return previewOf(board);
+    return previewOf(board, theme);
   } catch {
     return null;
   } finally {
     doc.destroy();
   }
+}
+
+/** Unopened templates and copies don't have an IndexedDB document yet. */
+export function pendingPreview(id: string, theme: Theme): string | null {
+  const copy = readJSON<Template>(COPY_KEY + id);
+  return copy ? pictureOf(copy, theme) : null;
 }
 
 /** Older shelves used random IDs and no origin flag. Match the creation batch that

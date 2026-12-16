@@ -20,13 +20,16 @@ describe('built-in shape text area', () => {
     rectangle({ type: 'polygon', shape, corners, w: 200, h: 100 });
 
   it.each([
-    ['triangle', 20, 21, 20, 9],
-    ['pentagon', 24, 22, 24, 10],
-    ['arrow', 10, 33, 18, 33],
-    ['cross', 10, 35, 10, 35],
-    ['cloud', 28, 16, 28, 16],
-    ['star', 36, 23, 36, 20],
-    ['parallelogram', 28, 19, 28, 19],
+    ['triangle', 20, 19, 20, 11],
+    ['pentagon', 24, 20, 24, 12],
+    ['hexagon', 24, 14, 24, 18],
+    ['arrow', 10, 31, 18, 35],
+    ['cross', 10, 33, 10, 37],
+    ['cloud', 28, 14, 28, 18],
+    ['star', 36, 21, 36, 22],
+    ['parallelogram', 28, 17, 28, 21],
+    ['trapezoid', 28, 14, 28, 18],
+    ['rhombus', 34, 18, 34, 22],
   ] as const)('uses independent horizontal and vertical proportions for %s', (shape, left, top, right, bottom) => {
     const it = polygon(shape);
     expect(model.textInsets(it)).toEqual({ left, top, right, bottom });
@@ -35,10 +38,15 @@ describe('built-in shape text area', () => {
     });
   });
 
+  it('raises the ellipse text area by 2% of its height without resizing it', () => {
+    const it = rectangle({ type: 'ellipse', w: 200, h: 300 });
+    expect(model.textInsets(it)).toEqual({ left: 24, right: 24, top: 36, bottom: 48 });
+  });
+
   it('follows the current corner count without treating a star as a pentagon', () => {
     expect(model.textInsets(polygon('hexagon', 3))).toEqual(model.textInsets(polygon('triangle')));
     expect(model.textInsets(polygon('triangle', 5))).toEqual(model.textInsets(polygon('pentagon')));
-    expect(model.textInsets(polygon('pentagon', 8))).toEqual({ left: 24, right: 24, top: 16, bottom: 16 });
+    expect(model.textInsets(polygon('pentagon', 8))).toEqual({ left: 24, right: 24, top: 14, bottom: 18 });
     expect(model.textInsets(polygon('star', 8))).toEqual(model.textInsets(polygon('star')));
   });
 });

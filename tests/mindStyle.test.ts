@@ -36,7 +36,7 @@ it('only inherits deliberately recolored, matching lines from the same parent an
 it('adds the shared appearance with a sibling in one undo step, without copying waypoints', async () => {
   vi.stubGlobal('location', { search: '' });
   const { Editor } = await import('../src/editor/editor');
-  const board = fan(), e = new Editor(board, { storageKey: 'mind-inherit' });
+  const board = fan(), e = new Editor(board);
   const look = { color: 'red', lo: .55, lw: 3, dash: true, heads: 'both' as const, endTip: 'ring' as const, tipScale: 130 };
   for (const id of ['a', 'b']) {
     board.setLinkStyle(mindLinkId(id), 'elbow');
@@ -70,7 +70,7 @@ it.each([false, true])('pastes mind colours and opacity in one undo step (automa
   vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) });
   const { Editor } = await import('../src/editor/editor');
   const { styleActions } = await import('../src/editor/styleClipboard');
-  const board = new Board(), editor = new Editor(board, { storageKey: 'mind-style' });
+  const board = new Board(), editor = new Editor(board);
   const get = (id: string) => board.get(id)!;
   const node = { type: 'mind' as const, x: 0, y: 0, w: 100, h: 40, z: 1 };
   board.add({ ...node, id: 'root', hideMindColors: !automatic, hideMindOutline: false,

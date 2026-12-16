@@ -10,7 +10,7 @@ async function fixture() {
   vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) });
   const { Editor } = await import('../src/editor/editor');
   const { styleActions } = await import('../src/editor/styleClipboard');
-  const board = new Board(), editor = new Editor(board, { storageKey: 'image-style' });
+  const board = new Board(), editor = new Editor(board);
   const add = (id: string, extra: Partial<Item> = {}) =>
     board.add({ id, type: 'image', x: 20, y: 40, w: 160, h: 90, z: 1, src: 'data:image/png;base64,' + id, ...extra });
   const actions = (...ids: string[]) => {

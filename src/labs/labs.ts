@@ -9,7 +9,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'sharedShelf' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'inlineText' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string; hintOn?: string }
 
@@ -41,7 +41,7 @@ export const LABS: Lab[] = [
   { id: 'discussion', label: 'Обсуждение', icon: 'message', hint: 'Открывайте обсуждение доски кнопкой на дополнительной панели.' },
   { id: 'taskFull', label: 'Сразу раскрывать задачу полностью', icon: 'maximize', hint: 'При открытии задачи сразу видны все поля. У новой задачи на доске сначала открывается описание. Если настройка выключена, существующая задача тоже сначала открывается до описания.' },
   { id: 'codeBlock', label: 'Код', icon: 'code', hint: 'Кнопка на правой панели: блок кода с подсветкой, язык выбирается на панели блока' },
-  { id: 'imageCrop', label: 'Кроп картинки', icon: 'image', hint: 'На панели картинки: кнопка кропа. Края двигаются, шарик в левом нижнем углу скругляет. Чтобы вернуть скрытые края, снова откройте кроп и растяните рамку' },
+  { id: 'imageCrop', label: 'Кроп картинки', icon: 'image', hint: 'Перетащите края рамки, чтобы обрезать картинку, или кружок слева внизу, чтобы скруглить углы. Нажмите Enter или Esc, чтобы применить изменения. Чтобы вернуть скрытые края, снова откройте кроп и растяните рамку.' },
   { id: 'tableMove', label: 'Перестановка в таблице', icon: 'table', hint: 'Двойной клик по таблице: над столбцом и слева от строки под курсором ползунок, потяните, чтобы переставить' },
   { id: 'zoomLock', label: 'Фиксация масштаба', icon: 'lock', hint: 'Удерживайте процент масштаба, чтобы зафиксировать его. Чтобы снять фиксацию, нажмите на процент. Доску можно перемещать в обоих режимах.' },
   { id: 'zoomKeys', label: 'Масштаб по клавишам 1 и 2', icon: 'zoom-in', hint: 'Клавиша 1 показывает всю доску. Клавиша 2 приближает выделение или возвращает масштаб к 100 %, если ничего не выделено.' },
@@ -68,6 +68,7 @@ export const LABS: Lab[] = [
   { id: 'contextMenu', label: 'Контекстное меню объекта', icon: 'more-l', hint: 'Чтобы открыть список действий, коснитесь объекта двумя пальцами, щёлкните по нему правой кнопкой мыши или нажмите троеточие на панели.' },
   { id: 'extendedStylePaste', label: 'Перенос стилей между объектами', icon: 'copy', hint: 'Между картинками или между фигурами стиль можно копировать всегда. Включите эту настройку, чтобы переносить совместимые параметры оформления между разными типами объектов.' },
   { id: 'objects', label: 'Объекты', icon: 'package', hint: 'Кнопка на левой панели (зажмите — меню объектов); первый — таймлайн' },
+  { id: 'inlineText', label: 'Форматирование фрагментов', icon: 'text', hint: 'В обычном тексте выделите слово или фразу и измените размер, начертание или цвет на панели текста. Без выделения изменение применяется ко всему тексту.' },
   { id: 'textLink', label: 'Ссылка в тексте', icon: 'link', hint: 'Кнопка-цепочка на панели текста. Ссылку на части текста открывает клик, на всём элементе — Cmd+клик (Ctrl+клик)' },
   { id: 'multi', label: 'Групповое масштабирование', icon: 'group', hint: 'Потяните за общий угол выделения, чтобы изменить размер объектов пропорционально. Удерживайте Shift, чтобы менять ширину и высоту независимо. Кнопка «Т» доступна в обоих режимах.' },
   { id: 'clickThrough', label: 'Клик сквозь', icon: 'layers', hint: 'Медленный повторный клик по выбранному выбирает то, что под ним' },
@@ -79,7 +80,9 @@ export const LABS: Lab[] = [
   { id: 'sideTabs', label: 'Полукруги на рамке', icon: 'shape-cross', hint: 'У выбранного на середине сторон рамки шарик выглядывает из-за неё на четверть, с курсором рядом — целый. Клик — копия в эту сторону, даже если там что-то лежит; потяните — линия' },
   { id: 'edgeControls', label: 'Контролы на гранях', icon: 'shape-cross', hint: 'Выберите, что появится при наведении на полукруг. Если настройка включена, на грани появится плюс. Если выключена, за рамкой появится кружок. Нажмите, чтобы создать копию, или потяните, чтобы провести линию.' },
   { id: 'suggestCopy', label: 'Предпросмотр копии', icon: 'shape-cross', hint: 'При наведении на маркер сбоку рамки появляется полупрозрачная копия объекта. После пяти копирований этим способом предпросмотр выключается. Сообщение о выключении можно закрыть кнопкой «Понятно». При перезагрузке предпросмотр снова включается.' },
-  { id: 'lineEnd', label: 'Линии со свободным концом', icon: 'path', hint: 'Если отпустить конец линии на пустом месте, он останется там. Позже его можно перетащить на объект.' },
+  { id: 'multiLink', label: 'Несколько линий из одной точки', icon: 'path', hint: 'Потяните за точку на краю выделенного объекта, чтобы провести новую линию. Объект останется выделенным. Чтобы перенести существующую линию, тяните за неё ближе к нужному концу.' },
+  { id: 'taskHeaderLink', label: 'Линия от шапки задачи', icon: 'task', hint: 'Линии по бокам раскрытой задачи присоединяются на уровне заголовка. Если выключить настройку, они будут присоединяться к середине боковой стороны.' },
+  { id: 'lineEnd', label: 'Линии со свободным концом', icon: 'path', hint: 'Если отпустить конец линии на пустом месте, он останется там. Удерживайте ⌘ или Ctrl, чтобы отключить привязку к объектам при перетаскивании.' },
   { id: 'lineTips', label: 'Наконечники линий', icon: 'path', hint: 'Выберите «Начало» или «Конец» и нажмите на значок наконечника. Нажмите ещё раз, чтобы убрать его. Под шестерёнкой можно изменить масштаб обоих наконечников.' },
   { id: 'lineGaps', label: 'Разрывы на пересечениях', icon: 'path', hint: 'При масштабе 100% отступ у пересечения составляет 3 пикселя с каждой стороны, у объектов — 8 пикселей. Если выключить разрывы в параметрах линии, у объектов останется 2 пикселя. При отдалении отступы уменьшаются.' },
   { id: 'tlLinks', label: 'Угловые линии на таймлайне', icon: 'line-elbow', hint: 'Связь идёт от правого края первого объекта к левому краю второго и поворачивает под прямыми углами. Если второй объект левее, линия проходит снизу.' },
@@ -105,10 +108,11 @@ export const LABS: Lab[] = [
   { id: 'docMd', label: 'Markdown в документе', icon: 'file', hint: 'В «Документе» доступны заголовки до шестого уровня, цитаты, блоки и фрагменты кода, разделители и списки с отметками. Используйте панель текста или вводите разметку Markdown. Например, «# » создаёт заголовок, «> » — цитату, «- » — список, «[]» — список с отметками, «---» — разделитель, а «```» — блок кода. Чтобы вставить код в строку, окружите его обратными кавычками. Tab делает пункт списка вложенным, Shift+Tab возвращает его на предыдущий уровень.' },
   { id: 'mdFull', label: 'Markdown полностью', icon: 'file', hint: 'Файл .md открывается в «Документе», как в Obsidian и на GitHub: таблицы становятся нашими таблицами (длинная — по странице, с шапкой на каждой), ссылки — ссылками, код в блоках подсвечен цветами, под заголовками отступ. Сохранённый в Markdown — всё обратно как было' },
   { id: 'pdfText', label: 'PDF с текстом', icon: 'file', hint: '«Документ» → «Скачать» → PDF: сразу окно сохранения файла. В PDF настоящий текст — его можно выделить, скопировать и найти поиском, ссылки нажимаются; страницы те же, что на листе, строка в строку. Выключено — как раньше, PDF картинками страниц' },
+  { id: 'mindRingDrag', label: 'Перенос ветки за кольцо', icon: 'branch', hint: 'Перетащите ветку майнд-карты за кольцо к другой теме, чтобы присоединить к ней всю ветку. Для сворачивания ветки нажмите на кольцо.' },
   { id: 'mindSpread', label: 'Выравнивать ветви после добавления узлов', icon: 'branch', hint: 'Когда вы добавляете узлы кнопками «+» до или после выбранной темы, ветви выравниваются после щелчка по холсту или другому объекту. При добавлении клавишей Enter ветви выравниваются сразу.' },
   { id: 'mindOut', label: 'Увеличивать отступ у разветвлённых тем', icon: 'branch', hint: 'При добавлении узла кнопкой «+» или клавишей Enter дочерние узлы и соседние ветви того же уровня могут отодвинуться, чтобы линии к крайним узлам были менее крутыми.' },
-  { id: 'rootPlus', label: 'Плюсы центральной темы всегда', icon: 'branch', hint: 'Пока у центральной темы майнд-карты нет веток, её кнопки «+» видны всегда, на каждой стороне, куда включены ветки, — без выделения и наведения. Когда появится первая ветка, «+» показываются по клику, как у остальных' },
-  { id: 'mindDblEdit', label: 'Текст майнд-карты двойным кликом', icon: 'branch', hint: 'Клик по элементу майнд-карты только выделяет его и показывает кнопки «+»; текст редактируется двойным кликом. При наведении кнопки «+» не появляются' },
+  { id: 'rootPlus', label: 'Плюсы центральной темы всегда', icon: 'branch', hint: 'Пока у центральной темы нет веток, кнопки «+» видны без выделения и наведения. После добавления первой ветки они появляются по клику. Во время редактирования текста кнопки скрыты.' },
+  { id: 'mindDblEdit', label: 'Текст майнд-карты двойным кликом', icon: 'branch', hint: 'Щелчок по элементу майнд-карты выделяет его и показывает кнопки «+». Двойной щелчок открывает текст для редактирования и скрывает кнопки. При наведении они не появляются.' },
   { id: 'mindOutline', label: 'Оформление майнд-карты', icon: 'branch', hint: 'Обводку узла можно задать в палитре. Цветные элементы включаются в конфигурации центральной темы.' },
   { id: 'itemLinks', label: 'Ссылка на объект', icon: 'link', hint: 'В меню объекта по правому клику — «Ссылка на объект»: ссылка копируется. Вставьте её в текст стикера: клик по ней показывает этот объект на доске и выделяет его' },
   { id: 'tlGrow', label: 'Таймлайн растёт', icon: 'timeline', hint: 'Копия того, что на таймлайне (шарик, Alt и стрелка, «Дублировать»), вылетевшая за его край, остаётся на нём: таймлайн раздвигается под неё с небольшим отступом, как канбан' },
@@ -122,11 +126,20 @@ export const LABS: Lab[] = [
   { id: 'docPage', label: 'Документ', icon: 'file', hint: 'Кнопка «Документ» на левой панели: лист A4 с полями по ГОСТу. Текст печатается как в стикере и переходит на следующую страницу; под листом переключатель страниц (до ста; клик по номеру — перейти к странице)' },
   { id: 'calendar', label: 'Календарь в объектах', icon: 'calendar', hint: 'Выберите месяц в параметрах календаря. Дважды нажмите на ячейку, чтобы добавить заметку.' },
   { id: 'kanban', label: 'Канбан в объектах', icon: 'kanban', hint: 'В «Объектах» — канбан: стадии сверху и колонки под ними. Задачи и прямоугольники встают в колонку, куда их отпустили, друг под другом; раскрытая задача раздвигает соседей' },
-  { id: 'opinion', label: 'Мнение в объектах', icon: 'quantity', hint: 'Перетащите кружок на шкалу, чтобы выразить своё мнение. В параметрах объекта можно включить фотографии участников.' },
+  { id: 'opinion', label: 'Мнение в объектах', icon: 'quantity', hint: 'Перетащите кружок на шкалу или в любое место на доске. Чтобы убрать кружок, перетащите его обратно. В параметрах объекта можно включить фотографии участников.' },
   { id: 'pollObject', label: 'Голосование в объектах', icon: 'like', hint: 'В «Объектах» — голосование: вопрос и варианты; каждый выбирает один или несколько, и сразу видно, сколько у какого. Поставивший может его отредактировать' },
   { id: 'docx', label: 'Документы Word', icon: 'file', hint: 'Перетащите .docx на доску или выберите его кнопкой картинки: на доске видна первая страница, двойной клик открывает документ целиком (только просмотр)' },
   { id: 'swap', label: 'Замена двойным кликом', icon: 'repeat', hint: 'Двойной клик по эмодзи или иконке: выбрать другую на её место, и в копии компонента тоже' },
 ];
+
+export const localShelfAvailable = import.meta.env?.DEV && !offlineApp && !import.meta.env.VITE_SYNC_URL &&
+  typeof location !== 'undefined' && location.protocol === 'http:' &&
+  ['localhost', '127.0.0.1'].includes(location.hostname) && location.port === import.meta.env.PLAN_LOCAL_SHELF_PORT;
+if (localShelfAvailable) LABS.push({
+  id: 'sharedShelf', label: 'Общая главная', icon: 'home',
+  hint: 'Синхронизирует доски, папки, избранное и вид интерфейса между браузерами на этом компьютере.',
+});
+export const sharedShelfOn = () => localShelfAvailable && labOn('sharedShelf');
 
 /** Accepted features: kept on after a reload and no longer shown as experiments in settings. */
 export const BUILT_IN_LABS: readonly LabId[] = [
@@ -148,10 +161,12 @@ export const REMOVED_OFF_LABS: readonly LabId[] = ['quietPanel', 'headerMore'];
 const removedOff = new Set<LabId>(REMOVED_OFF_LABS);
 export const SETTINGS_LABS: Lab[] = LABS.filter((lab) => !builtIn.has(lab.id) && !removedOff.has(lab.id));
 
+// A preset cannot opt another browser in to sharing its local catalogue.
+export const PRESET_LABS = SETTINGS_LABS.filter(lab => lab.id !== 'sharedShelf');
 const KEY = 'planx-labs';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
-const START_OFF: LabId[] = ['instantTips', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd'];
+const START_OFF: LabId[] = ['instantTips', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd', 'taskHeaderLink'];
 if (!offlineApp) START_OFF.push('stylusOnly');
 export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';
@@ -196,7 +211,7 @@ export function setLabs(values: [LabId, boolean][], options?: ChangeOptions): vo
   if (values.some(([id]) => id === 'instantTips')) writeText(legacyTips, null);
   snapshot = makeSnapshot();
   listeners.forEach((fn) => fn());
-  if (values.some(([id]) => SETTINGS_LABS.some(l => l.id === id))) notePanelChange(options);
+  if (values.some(([id]) => PRESET_LABS.some(l => l.id === id))) notePanelChange(options);
 }
 
 export function subscribeLabs(fn: () => void): () => void {
