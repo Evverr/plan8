@@ -1,7 +1,9 @@
 import { nicknameColor, nicknameInitial, nicknameOnly } from '../labs/nicknameProfile';
+import { ExternalAvatar } from '../labs/ExternalAvatar';
+import { externalProfile, profileSnapshot, refreshProfile, subscribeProfile } from '../labs/profileSource';
 import { AVATAR_KEY, AVATAR_CHANGE } from '../labs/opinionProfile';
 import { useEscape } from './useEscape';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ADMIN_LABS, SETTINGS_LABS, setLab, useLabs, type LabId } from '../labs/labs';
 import { setZoomsWithKey, useZoomsWithKey, zoomKeyName } from '../labs/wheelZoom';
 import { setGlass, useGlass } from '../labs/glass';
@@ -237,7 +239,35 @@ function ProfileAvatar() {
 type ProfileProps = { name: string; onRename: (n: string) => void; onClose: () => void; page?: boolean };
 
 export function ProfileDialog(props: ProfileProps) {
+  if (externalProfile) return <ExternalProfileDialog {...props} />;
   return nicknameOnly ? <NicknameDialog {...props} /> : <FullProfileDialog {...props} />;
+}
+
+function ExternalProfileDialog({ onClose, page }: ProfileProps) {
+  const { card, status } = useSyncExternalStore(subscribeProfile, profileSnapshot);
+  const loading = status === 'loading' || card?.pending;
+  return <Modal title="Профиль" onClose={onClose} className="profile external-profile" page={page}>
+    {card && <>
+      <div className="profile-top">
+        <ExternalAvatar name={card.name} photo={card.photo} />
+        <div>
+          <div className="profile-name" translate="no">{card.name || interfaceText('Пользователь')}</div>
+          <div className="profile-role" translate="no">{card.role || interfaceText('Должность не указана')}</div>
+        </div>
+      </div>
+      <div className="form-grid profile-view">
+        <label>Почта<input readOnly value={card.email} placeholder="Нет данных" /></label>
+        <label>Телефон<input readOnly value={card.phone} placeholder="Нет данных" /></label>
+        <label className="wide">Часовой пояс<input readOnly value={card.zone} placeholder="Нет данных" /></label>
+      </div>
+    </>}
+    {loading && <div role="status">Загружаем профиль…</div>}
+    {status === 'signed-out' && <div role="status">Войдите в аккаунт, чтобы увидеть профиль.</div>}
+    {status === 'error' && <div role="status">Не удалось загрузить профиль.</div>}
+    {!loading && <div className="modal-foot">
+      <button className="btn" onClick={refreshProfile}>Обновить профиль</button>
+    </div>}
+  </Modal>;
 }
 
 function NicknameDialog({ name, onRename, onClose, page }: ProfileProps) {
@@ -391,7 +421,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       {onAddStarters && <>
         <Heading className="settings-title">Стартовые доски</Heading>
         <div className="settings-list labs-list">
-          {rows('starterLanguage', 'welcomeButton')}
+          {rows('welcomeButton')}
           <button className="settings-row" data-action="add-starters" aria-haspopup="dialog" onClick={onAddStarters}>
             <span><b>Добавить комплект</b><i>Создайте ещё один комплект примеров и шаблонов на языке интерфейса.</i></span>
             <PanelIcon name="plus" className="menu-icon" />

@@ -559,6 +559,13 @@ const DICT: Record<string, string> = {
   'Новая строка': 'New line',
   'Новая ветка': 'New branch',
   // Профиль
+  'Загружаем профиль…': 'Loading profile…',
+  'Войдите в аккаунт, чтобы увидеть профиль.': 'Sign in to view your profile.',
+  'Не удалось загрузить профиль.': 'Could not load your profile.',
+  'Обновить профиль': 'Refresh profile',
+  'Фото участников': 'Participant photos',
+  'В панели участников доски показываются инициалы.': 'The board’s participant bar shows initials.',
+  'В панели участников доски показываются фото из профиля. Если фото нет, видны инициалы.': 'The board’s participant bar shows profile photos or initials if no photo is available.',
   'Изменить фото профиля': 'Change profile photo',
   'Из профиля Битрикс24': 'From Bitrix24 profile',
   'Фото из профиля Битрикс24': 'Photo from Bitrix24 profile',
@@ -1549,9 +1556,6 @@ const DICT: Record<string, string> = {
   // Пустые состояния на главной
   'Здесь пока нет досок. В меню доски выберите «В избранное».': 'There are no boards here yet. Choose “Add to favorites” in the board menu.',
   "О приложении": "About Plan",
-  "Переводить стартовые доски": "Translate starter boards",
-  "Доски сохраняют свой язык при смене языка интерфейса.": "Boards keep their language when you switch the interface language.",
-  "При смене языка интерфейса переводятся примеры на досках, включая стикеры, задачи и подписи. Ваши тексты сохраняются.": "Sample content, including sticky notes, tasks and labels, follows the interface language. Your own text stays as you wrote it.",
   "Стартовые доски": "Starter boards",
   "Добавить комплект": "Add starter boards",
   "Добавить стартовые доски?": "Add starter boards?",

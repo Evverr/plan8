@@ -276,8 +276,7 @@ const mix = (a: string, b: string, k: number) => {
 };
 const strongOf = (color: string | undefined) => (color?.startsWith('#') ? color : STRONG[color ?? 'blue'] ?? (FILLS[color ?? ''] && FILLS[color!] !== 'transparent' ? FILLS[color!] : STRONG.blue));
 
-/** A task's selected strong colour, its header tint and its edge. Light cards use a little more colour;
- *  dark cards keep their former tint and edge. */
+/** A task's selected strong colour, its header tint and its edge. */
 export function taskPaint(color: string | undefined, _status: TaskStatus, dark: boolean): { strong: string; tint: string; edge: string } {
   const strong = strongOf(color);
   const bg = dark ? darkTask.surface : '#FFFFFF';
@@ -556,7 +555,7 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
   if (hasRing(it)) drawStatus(ctx, x + 15 + STATUS / 2, y + MID, pr !== null && pr < 1 ? 'doing' : st, look, pr === null ? 0.75 : pr || 0.05, edge);
   // The arrows darker under the pointer.
   // (Darker under the pointer, easing there and back.)
-  const arrowInk = (part: string) => { const k = part === 'arrow' ? arrowHover : litNow(`${it.id}:${part}`, hot === `task:${it.id}:${part}`); return look.dark ? `rgba(255,255,255,${0.45 + 0.4 * k})` : `rgba(0,0,0,${0.35 + 0.4 * k})`; };
+  const arrowInk = (part: string) => { const k = part === 'arrow' ? arrowHover : litNow(`${it.id}:${part}`, hot === `task:${it.id}:${part}`); return look.dark ? `rgba(255,255,255,${darkTask.arrow + (0.85 - darkTask.arrow) * k})` : `rgba(0,0,0,${0.35 + 0.4 * k})`; };
   drawIcon(ctx, it.tv ? 'chevron-up-m' : 'chevron-down-m', x + l.w - (ARROW_COLUMN + ARROW) / 2, y + MID - ARROW / 2, ARROW, arrowInk('arrow'));
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
@@ -663,7 +662,7 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
     }
   }
   // Its menu, three dots one over another, darker under the pointer.
-  // (Lighter than the arrows, darker under the pointer.)
+  // The menu also becomes more visible under the pointer.
   if (l.menu) { const k = litNow(`${it.id}:menu`, hot === `task:${it.id}:menu`); drawIcon(ctx, 'more-vertical-l', x + l.menu.x, y + l.menu.y, ARROW, look.dark ? `rgba(255,255,255,${0.3 + 0.55 * k})` : `rgba(0,0,0,${0.2 + 0.55 * k})`); }
   const subs = it.subs ?? [];
   // One being dragged to another place among them ("Перетаскивание подзадач", src/labs): it after the

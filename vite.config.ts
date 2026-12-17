@@ -14,7 +14,7 @@ export default defineConfig({
   },
   cacheDir: process.env.PLAN_VITE_CACHE_DIR,
   server: {
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/plan-access.json*', '**/plan-visitor.key', '**/.git/**', '**/.plan-local/**', '**/shelf-*.json*'] },
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/plan-access.json*', '**/plan-visitor.key', '**/.git/**', '**/.plan-local/**', '**/plan-addons/**', '**/shelf-*.json*'] },
     ...(['1','codex','cowork','custom'].includes(process.env.PLAN_AI ?? '') ? {host:'127.0.0.1',cors:false as const} : {}),
     port: 5173,
     proxy: {

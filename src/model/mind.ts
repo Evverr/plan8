@@ -90,7 +90,7 @@ function mixColor(hex: string, background: string, amount: number): string {
 
 // Opaque branches keep the same colour where several paths share a stem.
 export const branchLineColor = (base: string, theme: { dark: boolean; bg: string }) =>
-  mixColor(base, theme.dark ? theme.bg : '#ffffff', mindBranchMix);
+  mixColor(base, theme.dark ? theme.bg : '#ffffff', mindBranchMix(theme.dark));
 
 type Get = (id: string) => Item | undefined;
 

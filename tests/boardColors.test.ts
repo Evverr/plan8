@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { boardTones, linkInk } from '../src/model/boardColors';
 import { shade } from '../src/model/color';
 import { frameAppearance } from '../src/model/frame';
+import { branchLineColor } from '../src/model/mind';
 import { STICKY_DEFAULT } from '../src/model/types';
 
 describe('board colours by role', () => {
@@ -13,19 +14,29 @@ describe('board colours by role', () => {
   it('scales RGB channels without changing the source swatch or scaling twice', () => {
     const light = boardTones(false), dark = boardTones(true);
     expect(shade(STICKY_DEFAULT, light.objects)).toBe(STICKY_DEFAULT);
-    expect(shade(STICKY_DEFAULT, dark.objects)).toBe('rgb(196,186,136)');
-    expect(shade('rgb(255,242,176)', dark.objects)).toBe('rgb(196,186,136)');
+    expect(shade(STICKY_DEFAULT, dark.objects)).toBe('rgb(214,203,148)');
+    expect(shade('rgb(255,242,176)', dark.objects)).toBe('rgb(214,203,148)');
     expect(shade(STICKY_DEFAULT, light.objects)).toBe('#fff2b0');
+  });
+
+  it('adapts the standard frame edge and automatic branches only on a dark canvas', () => {
+    const frame = { color: 'blue', sc: 'blue', so: 0.3 };
+    expect(frameAppearance(frame, true).opacity).toBe(0.31);
+    expect(frameAppearance(frame, false).opacity).toBe(0.3);
+    expect(frameAppearance({ ...frame, so: 0.42 }, true).opacity).toBe(0.42);
+    expect(frameAppearance({ color: 'gray' }, true).opacity).toBe(0.25);
+    expect(branchLineColor('#ffffff', { dark: true, bg: '#000000' })).toBe('#545454');
+    expect(branchLineColor('#000000', { dark: false, bg: '#000000' })).toBe('#808080');
   });
 
   it('keeps accents, backgrounds and text independent of brighter objects', () => {
     const dark = boardTones(true);
-    expect(shade('#C6E4FE', dark.objects)).toBe('rgb(152,176,196)');
-    for (const factor of [dark.accents, dark.backgrounds, dark.text]) {
-      expect(shade('#C6E4FE', factor)).toBe('rgb(149,171,191)');
-    }
+    expect(shade('#C6E4FE', dark.objects)).toBe('rgb(166,192,213)');
+    expect(shade('#C6E4FE', dark.accents)).toBe('rgb(107,123,137)');
+    expect(shade('#C6E4FE', dark.backgrounds)).toBe('rgb(107,123,137)');
+    expect(shade('#C6E4FE', dark.text)).toBe('rgb(150,173,193)');
     expect(frameAppearance({ color: 'blue' }, true)).toMatchObject({
-      fill: 'rgb(23, 27, 31)', stroke: 'rgb(64, 129, 188)', opacity: 0.3,
+      fill: 'rgb(24, 28, 33)', stroke: 'rgb(46, 93, 136)', opacity: 0.31,
     });
     expect(Object.values(boardTones(false)).every(k => k === 1)).toBe(true);
   });

@@ -8,6 +8,7 @@ import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, newEntry, readFolders, readShelf, roo
 import { legacyExamples, STARTER_VERSION, type Template } from '../shelf/templates';
 import originals from '../shelf/starter/boards.json';
 import translations from '../shelf/starter/en.json';
+import previousEnglish from '../shelf/starter/previous-en.json';
 import previousRussian from '../shelf/starter/previous-ru.json';
 
 type Language = ReturnType<typeof currentLocale>;
@@ -17,6 +18,7 @@ type Ready = Template & { starter?: { key: string; ids: Targets; language: Langu
 
 const sources = originals as unknown as Source[];
 const english: Record<string, string> = translations;
+const previousEn: Record<string, string[]> = previousEnglish;
 const previousRu: Record<string, string[]> = previousRussian;
 const translate = (s: string) => english[s] ?? s;
 const folders = [
@@ -31,13 +33,13 @@ const copyKey = (id: string) => 'planx-copy:' + id;
 // so its copies keep the same dimensions when the editor synchronizes them.
 const englishLayout: Record<string, Partial<Item>> = {
   welcome8: { ta: 'center' },
-  welcome16: { x: 662, w: 213 },
+  welcome16: { x: 745.5, w: 160 },
   welcome15: { w: 72 },
   'welcome1~welcome15': { w: 84 },
   'welcome11~welcome15': { w: 72 },
   'welcome19~welcome15': { w: 59 },
   'welcome23~welcome15': { w: 75 },
-  welcome34: { ta: 'center', x: 562, w: 120 },
+  welcome34: { ta: 'center', x: 607, w: 120 },
   'swot8~swot15': { w: 150 },
   swot35: { x: 955, w: 145 },
 };
@@ -155,17 +157,19 @@ function restoreAuthorText(it: Item, original: Item) {
   });
 }
 
-// Only these English sample fields used to have an extra final period.
+// Match old English captions only in their original fields, including old punctuation.
 const oldEnglishText = new Set(['objects5', 'objects10', 'objects39', 'objects45', 'components11', 'mindmap38']);
 function samplePunctuation(it: Item, original: Item, translated: Item) {
   const base = original.from ?? original.id;
   const caption = base === 'welcome4' || base === 'welcome9';
+  const previous = original.text ? previousEn[original.text] : undefined;
   if (it.text?.endsWith('.')) {
     const plain = it.text.slice(0, -1);
     if (it.type === 'sticky' && (plain === original.text || plain === translated.text)) it.text = plain;
-    else if ((caption || oldEnglishText.has(it.id)) && plain === translated.text) it.text = plain;
-    else if (it.id === 'welcome2' && plain + '!' === translated.text) it.text = translated.text;
+    else if ((caption || oldEnglishText.has(it.id)) && (plain === translated.text || previous?.includes(plain))) it.text = plain;
+    else if (it.id === 'welcome2' && previous?.includes(plain + '!')) it.text = translated.text;
   }
+  if (it.text && previous?.includes(it.text)) it.text = translated.text;
   if (it.id === 'objects0' && translated.desc && it.desc === translated.desc + '.') it.desc = translated.desc;
   if (it.id === 'objects38' && it.todo) {
     const sample = translated.todo?.find(row => row.id === 'objects-task47');
@@ -174,10 +178,10 @@ function samplePunctuation(it: Item, original: Item, translated: Item) {
   }
 }
 
-// Recognize both previous stock footers, leaving manual positions alone.
+// Previously opened boards retain their own layout. Recognize only stock coordinates.
 function oldWelcomeFooter(it: Item) {
   if (it.id === 'welcome34') return (it.y === 661 && (it.x === 800.5 || it.x === 786.5)) ||
-    (it.y === 630 && (it.x === 582 || it.x === 568));
+    (it.y === 630 && [582, 568, 576, 562].includes(it.x));
   return it.id === 'welcome35' && ((it.y === 694 && it.x === 728) || (it.y === 660 && it.x === 495));
 }
 
@@ -187,6 +191,11 @@ export function starterView(ids: Set<string>, language: Language) {
   const source = sources.find(s => s.items.filter(it => ids.has(it.id)).length >= 2);
   if (!source) return;
   const index = new Map(source.items.map(it => [it.id, it]));
+  // The hint was removed from the new artwork, but still exists in older documents.
+  if (source.key === 'welcome' && ids.has('welcome8')) {
+    index.set('welcome8', { id: 'welcome8', type: 'text', text: 'Нажмите на ссылку для знакомства с приложением',
+      x: 690, y: 190, z: 16, w: 313, h: 16 });
+  }
   const en = language === 'en';
   return {
     key: source.key,
@@ -194,15 +203,23 @@ export function starterView(ids: Set<string>, language: Language) {
     title: (text: string) => starterTitle(source, text, language),
     item(it: Item) {
       const original = index.get(it.id);
-      if (!original) return;
+      if (!original || original.type !== it.type) return;
       const translated = translatedItem(original);
-      if (oldWelcomeFooter(it) && (it.text === original.text || it.text === translated.text)) {
-        it.x = (en ? translated : original).x;
-        it.y = original.y;
-        it.ta ??= 'center';
-      }
       restoreAuthorText(it, original);
       samplePunctuation(it, original, translated);
+      if (it.text && (it.text === original.text || it.text === translated.text)) {
+        if (it.id === 'objects47' && it.to === 0.77) it.to = original.to;
+        if (oldWelcomeFooter(it)) {
+          const link = it.id === 'welcome34';
+          it.x = link ? (en ? 562 : 576) : 503.5;
+          it.y = link ? 630 : 660;
+          it.ta ??= 'center';
+        }
+        if (it.id === 'welcome16' && it.fs === 48) {
+          if (it.x === 642.5 || it.x === 662) it.x = en ? 662 : 642.5;
+          if (it.w === 232 || it.w === 213) it.w = en ? 213 : 232;
+        }
+      }
       present(it, en ? original : translated, en ? translated : original);
       if (it.doodle !== original.doodle || !it.doodle?.startsWith('capybara-')) return;
       setDoodleLanguage(it, language);
@@ -256,12 +273,18 @@ export function installStarters(now: number, mode: 'initial' | 'upgrade' | 'add'
     next.push(...before.filter(f => f.trashedAt));
   }
   const roots = new Map<string, string>();
-  for (const folder of folders) {
+  for (const [index, folder] of folders.entries()) {
     const found = next.find(f => !f.parent && !f.trashedAt && f.title === folder.title);
     if (found) { roots.set(folder.title, found.id); continue; }
     if (rootFolderCount(next) >= MAX_ROOT_FOLDERS) continue;
     const entry: FolderEntry = { ...folder, defaultTitle: folder.title, id: newBoardId(), parent: null, created: now, opened: now };
-    next.push(entry);
+    // A direct Hello link can create Projects before the first visit home.
+    // Insert missing defaults around it once, never reorder existing folders.
+    const later = folders.slice(index + 1);
+    const at = mode === 'initial' ? next.findIndex(f => !f.parent && !f.trashedAt &&
+      f.defaultTitle === f.title && later.some(d => d.title === f.title)) : -1;
+    if (at < 0) next.push(entry);
+    else next.splice(at, 0, entry);
     roots.set(folder.title, entry.id);
   }
   const ids = Object.fromEntries(sources.map(s => [s.key, newBoardId()]));
@@ -306,10 +329,10 @@ export function localizeStarters(language = currentLocale(), refreshRussian = fa
     if (!meta) continue;
     // Only unopened stock copies still have a pending payload. Never rewrite a live board.
     const outdated = pending?.starter && !board.trashedAt && (
-      (meta.key === 'welcome' && pending.items.some(oldWelcomeFooter)) ||
+      (meta.key === 'welcome' && pending.items.some(it => it.id === 'welcome8' || oldWelcomeFooter(it))) ||
       pending.items.some(it => it.type === 'sticky' && it.va === 'top') ||
-      (meta.key === 'basics' && !pending.items.some(it => it.id === 'basics3' && it.type === 'frame')) ||
-      (meta.key === 'panels' && pending.items.some(it => it.type === 'image' && it.src))
+      (meta.key === 'basics' && !pending.items.some(it => it.id === 'basics3' && it.type === 'frame' && it.h === 1096)) ||
+      (meta.key === 'panels' && !pending.items.some(it => it.id === 'panels-menu-ring'))
     );
     if (meta.language === language && !outdated) {
       if (refreshRussian && language === 'ru' && !board.trashedAt) {

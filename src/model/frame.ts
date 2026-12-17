@@ -130,10 +130,11 @@ export function frameStrokePatch(it: FramePaint, sc: string): Partial<Item> {
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
 export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'rad'>, dark: boolean): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = frameStrokeKey(it);
+  const opacity = frameStrokeOpacity(it);
   return {
     fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),
-    opacity: frameStrokeOpacity(it),
+    opacity: dark && sc !== 'gray' && opacity === 0.3 ? darkFrame.outline : opacity,
     radius: Math.max(0, it.rad ?? FRAME_RADIUS),
   };
 }

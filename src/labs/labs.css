@@ -495,7 +495,7 @@ canvas.placing-comment { cursor: none !important; }
   .pop.layers-pop { gap: 8px; padding-bottom: 8px; }
 }
 
-/* "Стекло" (src/labs/glass.ts): the panels and popups 89% their colour, what's behind them blurred 12px.
+/* "Стекло" (src/labs/glass.ts): the panels and popups use the theme density, what's behind them blurred 12px.
    Those that others open from have it on a layer under what they hold, not on themselves: one blurring
    on itself, what opens from it would blur it alone, the board behind seen sharp.
    Scrolling context menus keep the solid board-menu surface in both themes. */
@@ -505,11 +505,11 @@ canvas.placing-comment { cursor: none !important; }
 :root[data-glass] .modal.settings::before,
 :root[data-glass] :is(.bar, .tools, .tfmt, .tools-more, .draw-panel, .pop, .board-menu, .more-pop, .op-pop):where(:not(.context-menu, .formula-pop, .formula-help, .labs-pop, .call-pop))::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  background-color: color-mix(in srgb, var(--surface) 89%, transparent);
+  background-color: color-mix(in srgb, var(--surface) var(--glass-density), transparent);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 :root[data-glass] :is(.minimap, .color-picker, .tf-menu, .comment-menu, .comment-card, .tile-menu, .modal:where(:not(.settings)), .peek, .labs-pill:not(:where(.timer-pill.ended)), .ink-style, .recorder,
   .icon-pick, .peers-more) {
-  background-color: color-mix(in srgb, var(--surface) 89%, transparent) !important;
+  background-color: color-mix(in srgb, var(--surface) var(--glass-density), transparent) !important;
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* «Канбан» (kanban.ts): a stage's menu under its pill. */
@@ -605,7 +605,7 @@ canvas.placing-comment { cursor: none !important; }
 /* Finish the fade before swapping buttons (SHIFT in textButton.ts). */
 [data-morph-out] { opacity: 0 !important; transition: opacity .05s linear !important; }
 .panel-shell { position: fixed; z-index: 4; pointer-events: none; transition: left .2s ease-in-out, top .2s ease-in-out, width .2s ease-in-out, height .2s ease-in-out, box-shadow .2s ease; }
-:root[data-glass] .panel-shell { background-color: color-mix(in srgb, var(--panel-bg) 89%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+:root[data-glass] .panel-shell { background-color: color-mix(in srgb, var(--panel-bg) var(--glass-density), transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The text panel's colour and highlight menus: a row of colours and opacity as in «Параметры». */
 .tf-menu.params-menu { display: block; width: max-content; max-width: calc(100vw - 24px); padding: var(--s12) var(--s16) calc(var(--s12) + 6px); box-sizing: border-box; }
@@ -643,13 +643,14 @@ canvas.placing-comment { cursor: none !important; }
 :root[data-dark-panels]:not([data-theme="dark"]) :is(.bar:not(.topbar, .zoom), .tools:not(.labs-rail), .tools-more:not(.labs-more), .draw-panel, .tfmt, .pop, .board-menu, .op-pop,
   .minimap, .color-picker, .tf-menu, .comment-menu, .comment-card, .tile-menu, .modal, .peek, .labs-pill, .ink-style, .recorder,
   .icon-pick, .peers-more, .labs-pop, .discussion, .help, .namepop, .history-pill, .shape-menu, .objects-menu, .panel-shell) {
-  --bg: #14171C; --surface: #1E222A; --swatch-selection: rgb(84 92 105 / 50%); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46; --danger: #F07A63;
-  --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: rgba(255, 255, 255, .1); --fmt-hover: rgba(255, 255, 255, .07);
-  --fmt-on: rgba(75, 145, 255, .24); --fmt-shadow: 0 2px 10px rgba(0, 0, 0, .5); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089;
+  --bg: #14171C; --surface: #1E222A; --swatch-selection: var(--dark-swatch-selection); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46; --danger: #F07A63;
+  --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: var(--dark-divider); --fmt-hover: var(--dark-hover);
+  --fmt-on: var(--dark-selected); --fmt-shadow: var(--dark-panel-shadow); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089;
   --menu-ink: var(--ink); --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC;
-  --avatar-bg: transparent; --shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  --avatar-bg: transparent; --avatar-fade: var(--dark-avatar-fade); --glass-density: var(--dark-glass-density); --shadow: var(--fmt-shadow);
+  --popup-shadow: 0 6px 12px rgba(0, 0, 0, var(--dark-shadow-alpha));
   /* (Taken from --surface at the root, so given here too.) */
-  --panel-bg: #1E222A; --panel-shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  --panel-bg: #1E222A; --panel-shadow: var(--shadow);
   color-scheme: dark; color: var(--ink);
 }
 

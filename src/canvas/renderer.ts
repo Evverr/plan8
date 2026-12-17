@@ -44,7 +44,7 @@ import { dotsAlways, dotsUnder } from '../labs/linkTool';
 import { drawnLinks } from '../model/textLinks';
 import { drawTimeline, taskDateRange } from './timeline';
 import { autoInk, isDark, objectFill, shade } from '../model/color';
-import { boardTones, linkInk, type BoardTones } from '../model/boardColors';
+import { boardTones, darkStickyAuthor, linkInk, type BoardTones } from '../model/boardColors';
 import cursorSvg from './cursor.svg?raw';
 import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
 import { mindRadius } from './mindMetrics';
@@ -87,6 +87,7 @@ export function readTheme(): Theme {
 }
 
 export interface Peer {
+  photo?: string;
   participantId?: string;
   thumbnail?: string;
   reply?: { text: string; fading: boolean; color: string; at: Point };
@@ -723,7 +724,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         ctx.font = font(STICKY_AUTHOR_SIZE);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = theme.dark ? 'rgba(0,0,0,.25)' : 'rgba(0,0,0,.22)';
+        ctx.fillStyle = 'rgba(0,0,0,' + (theme.dark ? darkStickyAuthor : 0.22) + ')';
         ctx.fillText(fitText(ctx, it.stickyAuthor, it.w - 2 * STICKY_AUTHOR_PAD),
           it.x + it.w / 2, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2 + 1);
         ctx.restore();

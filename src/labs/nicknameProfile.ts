@@ -1,11 +1,9 @@
 import { currentLocale } from '../i18n/english';
 import { STRONG_SWATCHES } from '../model/types';
-import { offlineApp } from '../offline';
+import { externalProfile, nicknameOnly, profileSnapshot } from './profileSource';
 import { readJSON, readText, writeText } from '../storage';
 
-// The build flag also covers Render deployments with a custom domain.
-export const nicknameOnly = !offlineApp && (import.meta.env?.PLAN_RENDER === true ||
-  (typeof location !== 'undefined' && location.hostname?.endsWith('.onrender.com') === true));
+export { nicknameOnly };
 
 const KEY = 'planx-nickname';
 const names = {
@@ -33,6 +31,7 @@ export function nickname(): string {
 }
 
 export function authorName() {
+  if (externalProfile) return profileSnapshot().card?.name;
   return nicknameOnly ? nickname() : readJSON<{ name?: string }>('planx-me')?.name;
 }
 

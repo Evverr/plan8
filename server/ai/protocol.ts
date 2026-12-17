@@ -1,6 +1,7 @@
 import {guide,starProtocol} from './guide';
 
 export class AssistantError extends Error {}
+export class AssistantLimitError extends AssistantError {}
 
 export const schema = {type:'object',additionalProperties:false,required:['message','operations'],
   properties:{message:{type:'string'},operations:{type:'string'}}};

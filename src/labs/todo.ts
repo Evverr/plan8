@@ -7,7 +7,7 @@ import type { Editor } from '../editor/editor';
 import { interfaceText, currentLocale } from '../i18n/english';
 import { drawIcon, ICON_BY_ID } from '../icons/icons';
 import { luminance, shade } from '../model/color';
-import { boardTones, textContrast } from '../model/boardColors';
+import { boardTones, darkTodo, textContrast } from '../model/boardColors';
 import { frameFillColor } from '../model/frame';
 import { FILLS, uid, type Item } from '../model/types';
 import { GLIDE_MS, glideLeft } from './kanban';
@@ -17,13 +17,14 @@ import plus from './todo/plus.svg';
 
 type Rows = NonNullable<Item['todo']>;
 export const TODO_SIZE = { w: 376, h: 480 };
-export const newTodo = (): Partial<Item> => ({ ...TODO_SIZE, todo: [], text: '', color: '#ffffff', rad: 10, sc: 'green', so: .75, sw: 2, nt: false });
+const DEFAULT_STRIPE = .75;
+export const newTodo = (): Partial<Item> => ({ ...TODO_SIZE, todo: [], text: '', color: '#ffffff', rad: 10, sc: 'green', so: DEFAULT_STRIPE, sw: 2, nt: false });
 export const TODO_STEP = 40;
 // Keep some room for the label even on a narrow card.
 export const todoIndent = (width: number, depth = 0) => Math.min(depth * 27, Math.max(0, width - 148));
 const activeCircle = boardImage(circle), add = boardImage(plus);
-// The 20px asset already has 60% alpha. Scale that to 25%.
-const RING_ALPHA = .25 / .6;
+// The source circle already has 60% alpha.
+const RING_ALPHA = .6;
 // The second contour is the tick cut out of the completed circle.
 const checked = ICON_BY_ID.get('circle-check-solid')!.paths[0].d;
 let tick: Path2D | undefined;
@@ -657,7 +658,9 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
   ctx.clip();
   if (stripe) {
     ctx.save();
-    ctx.globalAlpha *= it.so ?? 1;
+    // Keep custom opacities. Older lists used 60% for the default stripe.
+    const automatic = it.so === DEFAULT_STRIPE || it.so === .6;
+    ctx.globalAlpha *= theme.dark && automatic ? darkTodo.stripe : it.so ?? 1;
     ctx.fillStyle = stripe;
     ctx.fillRect(0, 0, it.sw ?? 2, h);
     ctx.restore();
@@ -674,9 +677,20 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
     ctx.restore();
   };
   const ink = dark ? '#fff' : '#000';
+  const doneInk = theme.dark ? `rgba(255,255,255,${darkTodo.complete})` : '#ffffff99';
+  const ringOpacity = (theme.dark ? darkTodo.ring : .25) / RING_ALPHA;
   let targetFrame: Path2D | undefined;
   const plus = (top: number, i: number) => {
     const lit = todoLight?.(`todo:add:${it.id}:${i}`) ?? 0;
+    if (theme.dark && lit) {
+      ctx.save();
+      ctx.fillStyle = ink;
+      ctx.globalAlpha *= darkTodo.row * lit;
+      ctx.beginPath();
+      ctx.roundRect(TODO_LEFT + 8, top, it.w - TODO_LEFT - 20, 32, 6);
+      ctx.fill();
+      ctx.restore();
+    }
     icon(add, TODO_LEFT + 19, top + 4, !rows.length ? .12 : .35 + .30 * lit);
   };
   const paint = ({i, top: y, heading, parent, count, labels, height}: Layout['lines'][number], ghost = false) => {
@@ -699,7 +713,7 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
       targetFrame = new Path2D();
       targetFrame.roundRect(indent + 14, y - 2, it.w - indent - 26, height + 4, 7);
       ctx.fillStyle = theme.pick;
-      ctx.globalAlpha *= .07;
+      ctx.globalAlpha *= theme.dark ? darkTodo.row : .07;
       ctx.fill(targetFrame);
       ctx.restore();
     }
@@ -723,8 +737,11 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
       ctx.lineTo(endX, branchY);
       ctx.lineWidth = 1;
       ctx.lineCap = 'butt';
-      ctx.strokeStyle = dark ? 'rgba(255, 255, 255, .1)' : 'rgba(0, 0, 0, .1)';
+      ctx.save();
+      ctx.strokeStyle = ink;
+      ctx.globalAlpha *= theme.dark ? darkTodo.joint : .1;
       ctx.stroke();
+      ctx.restore();
       ctx.font = font(12, 400, 'inter');
       ctx.fillStyle = dark ? '#ffffff' : '#000000';
       ctx.globalAlpha *= hot === `todo:expand:${it.id}:${i}` ? 1 : .35;
@@ -745,13 +762,13 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
     ctx.save();
     ctx.translate(indent, 0);
     if (row?.done) drawIcon(ctx, 'circle-check-solid', 17.5, y + 2.05, 27, theme.pick);
-    else icon(activeCircle, 21, y + 5.55, RING_ALPHA);
-    ctx.fillStyle = row?.done ? (dark ? '#ffffff99' : '#0008') : row ? (dark ? '#e7eaf0' : '#333') : dark ? '#ffffff55' : '#0003';
+    else icon(activeCircle, 21, y + 5.55, ringOpacity);
+    ctx.fillStyle = row?.done ? (dark ? doneInk : '#0008') : row ? (dark ? '#e7eaf0' : '#333') : dark ? '#ffffff55' : '#0003';
     // todoView includes live typing. Keep the same glyphs at fractional zoom even on focus.
     labels.forEach((label, n) => ctx.fillText(label, 50, y + 21 + n * LINE));
     if (row?.done) {
       ctx.fillStyle = dark ? '#ffffff' : '#000000';
-      ctx.globalAlpha *= .1;
+      ctx.globalAlpha *= theme.dark ? darkTodo.strike : .1;
       labels.forEach((label, n) => ctx.fillRect(50, y + 16 + n * LINE, ctx.measureText(label).width, 1));
     }
     ctx.restore();

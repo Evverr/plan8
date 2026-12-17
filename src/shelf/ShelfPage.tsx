@@ -175,15 +175,15 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
 
   const locale = useSyncExternalStore(subscribeLocale, currentLocale);
   useEffect(() => {
-    if (!labs.starterLanguage || offlineApp) return;
+    if (offlineApp) return;
     const installed = readText('planx-templates');
     if (!installed?.startsWith(STARTER_VERSION) || installed === STARTER_VERSION + locale) return;
     void import('../labs/starterBoards').then(m => {
-      if (labOn('starterLanguage') && currentLocale() === locale) m.localizeStarters(locale);
+      if (currentLocale() === locale) m.localizeStarters(locale);
     }).catch(() => {
       // Leave the examples readable in their stored language when offline.
     });
-  }, [locale, labs.starterLanguage]);
+  }, [locale]);
   const darkTheme = useDarkTheme();
   // Give the first click priority while the loading screen fades, only on arrival.
   const previewStart = useRef(performance.now() + 1000);
@@ -222,6 +222,11 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const favoritesOnly = homeList && favorites;
   const shownBoards = searching ? arrange(all, query, 'opened', boardTime)
     : arrange(favoritesOnly ? scopeBoards.filter(b => b.pinned) : scopeBoards, '', sort, boardTime);
+  if (homeList && !favoritesOnly && !searching) {
+    const welcome = all.find(b => b.starter?.key === 'welcome');
+    const index = welcome ? shownBoards.indexOf(welcome) : -1;
+    if (index > 0) shownBoards.unshift(...shownBoards.splice(index, 1));
+  }
   const showFolderShelf = !trash || levelFolders.length > 0;
   const folderLimit = () => setToast({ text: offlineApp
     ? 'На главной можно разместить не больше четырёх папок'

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { offlineApp } from '../offline';
-import { nicknameOnly } from './nicknameProfile';
+import { externalProfile, nicknameOnly } from './profileSource';
 import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import type { Item } from '../model/types';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
@@ -10,7 +10,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'adminEvents' | 'boardActionDemo' | 'welcomeButton' | 'starterLanguage' | 'lineSpacing' | 'cylinder' | 'sharedParams' | 'hsb' | 'panelUndo' | 'textContrast' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'pasteTypography' | 'inlineText' | 'textLink' | 'freezeTextLink' | 'linkAddress' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'imageTheme' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'participantPhotos' | 'adminEvents' | 'boardActionDemo' | 'welcomeButton' | 'lineSpacing' | 'cylinder' | 'sharedParams' | 'hsb' | 'panelUndo' | 'textContrast' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'pasteTypography' | 'inlineText' | 'textLink' | 'freezeTextLink' | 'linkAddress' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'imageTheme' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string; hintOn?: string }
 
@@ -18,9 +18,6 @@ export interface Lab { id: LabId; label: string; icon: string; hint: string; hin
 export const LABS: Lab[] = [
   { id: 'welcomeButton', label: 'Кнопка «Создать доску»', icon: 'board',
     hint: 'Через 3 секунды после открытия доски «Привет!» появится кнопка. Она создаёт пустую доску в папке «Проекты» и открывает её в текущей вкладке. Во встроенном Plan доска откроется в новой вкладке.' },
-  { id: 'starterLanguage', label: 'Переводить стартовые доски', icon: 'text',
-    hint: 'Доски сохраняют свой язык при смене языка интерфейса.',
-    hintOn: 'При смене языка интерфейса переводятся примеры на досках, включая стикеры, задачи и подписи. Ваши тексты сохраняются.' },
   { id: 'lineSpacing', label: 'Межстрочный интервал', icon: 'text', hint: 'В параметрах обычного текста можно менять расстояние между строками с шагом 0,1.' },
   { id: 'cylinder', label: 'Цилиндр', icon: 'database', hint: 'В меню «Фигуры» доступен цилиндр. Обводка меняет внешний контур и верхнюю дугу вместе.' },
   { id: 'sharedParams', label: 'Общие параметры объектов', icon: 'palette', hint: 'Выберите несколько объектов и нажмите «Совпадающие» в параметрах, чтобы изменить общие свойства сразу у всех.' },
@@ -162,6 +159,11 @@ export const ADMIN_LABS: Lab[] = nicknameOnly ? [
   { id: 'adminEvents', icon: 'history', label: 'Журнал ограничений',
     hint: 'Показывает администратору последние заморозки и снятые ограничения в разделе «О программе».' },
 ] : [];
+if (externalProfile) LABS.push({
+  id: 'participantPhotos', icon: 'person', label: 'Фото участников',
+  hint: 'В панели участников доски показываются инициалы.',
+  hintOn: 'В панели участников доски показываются фото из профиля. Если фото нет, видны инициалы.',
+});
 LABS.push(...ADMIN_LABS);
 // Local browser testing only. Respect an opt-out saved by the former switch.
 export const sharedShelfOn = () => localShelfAvailable && !readJSON<string[]>('planx-labs')?.includes('sharedShelf');
@@ -200,9 +202,9 @@ const onFirst = new Set<LabId>(readJSON<LabId[]>(ON_KEY) ?? []);
 const legacyTips = 'planx-tooltip-immediate';
 if (readJSON<boolean>(legacyTips) === true) onFirst.add('instantTips');
 /** What's switched off; anything not listed is on, so a new feature shows up switched on (but START_OFF). */
-const savedOff = readJSON<LabId[]>(KEY) ?? [];
+const savedOff = readJSON<(LabId | 'starterLanguage')[]>(KEY) ?? [];
 // Reset the per-visit copy suggestion before an active preset restores its saved value.
-const keptOff = savedOff.filter((id) => id !== 'suggestCopy' && !builtIn.has(id));
+const keptOff = savedOff.filter((id): id is LabId => id !== 'starterLanguage' && id !== 'suggestCopy' && !builtIn.has(id));
 const normalizedOff = [...new Set<LabId>([...keptOff, ...REMOVED_OFF_LABS])];
 if (JSON.stringify(normalizedOff) !== JSON.stringify(savedOff)) writeJSON(KEY, normalizedOff);
 const off = new Set<LabId>([...normalizedOff, ...START_OFF.filter((id) => !onFirst.has(id))]);
@@ -216,21 +218,6 @@ function makeSnapshot(): Record<LabId, boolean> {
 
 export function labOn(id: LabId): boolean {
   return !off.has(id);
-}
-
-// The locale is shared across tabs. An older home tab must not translate the
-// shared starter set again after translation was turned off in another tab.
-if (typeof window !== 'undefined') {
-  const syncStarterLanguage = (event: StorageEvent) => {
-    if (event.key !== KEY && event.key !== null) return;
-    const disabled = readJSON<LabId[]>(KEY)?.includes('starterLanguage') ?? false;
-    if (disabled === off.has('starterLanguage')) return;
-    if (disabled) off.add('starterLanguage'); else off.delete('starterLanguage');
-    snapshot = makeSnapshot();
-    listeners.forEach(fn => fn());
-  };
-  window.addEventListener('storage', syncStarterLanguage);
-  import.meta.hot?.dispose(() => window.removeEventListener('storage', syncStarterLanguage));
 }
 
 export function setLab(id: LabId, on: boolean): void {

@@ -1,7 +1,16 @@
 /* Full-screen canvas with floating chrome: tool rail left, board bar top-left,
    people, share and zoom bottom-right, selection panel bottom-centre. */
 :root {
-  /* Match taskPaint('blue', 'todo', dark).edge for keyboard focus. */
+  /* Shared by the dark theme and dark panels on a light canvas. */
+  --dark-divider: rgba(255, 255, 255, .05);
+  --dark-shadow-alpha: .16;
+  --dark-panel-shadow: 0 2px 10px rgba(0, 0, 0, var(--dark-shadow-alpha));
+  --dark-glass-density: 77%;
+  --dark-hover: rgba(255, 255, 255, .04);
+  --dark-selected: rgba(75, 145, 255, .30);
+  --dark-swatch-selection: rgb(84 92 105 / 37%);
+  --dark-avatar-fade: .75;
+  --glass-density: 89%;
   --focus-ring: rgba(85, 172, 251, .45);
   --ink-light: #333333; --ink-dark: #E7EAF0;
   --type-meta: 10px;
@@ -32,23 +41,23 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: rgb(84 92 105 / 50%); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
-    --focus-ring: rgba(85, 172, 251, .35);
+    --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: var(--dark-swatch-selection); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
+    --focus-ring: rgba(85, 172, 251, .33); --popup-shadow: 0 6px 12px rgba(0, 0, 0, var(--dark-shadow-alpha));
     --accent: #43BCCB; --accent-soft: rgba(67, 188, 203, .18); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
     --grad-1: #14171C; --grad-2: #14171C; --grad-3: #14171C; --grid: 255, 255, 255;
-    --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: rgba(255, 255, 255, .1); --fmt-hover: rgba(255, 255, 255, .07);
-    --fmt-on: rgba(75, 145, 255, .24); --fmt-shadow: 0 2px 10px rgba(0, 0, 0, .5); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;
-    --shape-stroke: rgba(10, 12, 16, .6); --avatar-bg: transparent; --avatar-fade: .85;
+    --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: var(--dark-divider); --fmt-hover: var(--dark-hover);
+    --fmt-on: var(--dark-selected); --fmt-shadow: var(--dark-panel-shadow); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;
+    --shape-stroke: rgba(10, 12, 16, .6); --avatar-bg: transparent; --avatar-fade: var(--dark-avatar-fade); --glass-density: var(--dark-glass-density);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --focus-ring: rgba(85, 172, 251, .35);
-  --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: rgb(84 92 105 / 50%); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
+  --focus-ring: rgba(85, 172, 251, .33); --popup-shadow: 0 6px 12px rgba(0, 0, 0, var(--dark-shadow-alpha));
+  --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: var(--dark-swatch-selection); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
   --accent: #43BCCB; --accent-soft: rgba(67, 188, 203, .18); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
   --grad-1: #14171C; --grad-2: #14171C; --grad-3: #14171C; --grid: 255, 255, 255;
-  --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: rgba(255, 255, 255, .1); --fmt-hover: rgba(255, 255, 255, .07);
-  --fmt-on: rgba(75, 145, 255, .24); --fmt-shadow: 0 2px 10px rgba(0, 0, 0, .5); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;
-  --shape-stroke: rgba(10, 12, 16, .6); --avatar-bg: transparent; --avatar-fade: .85;
+  --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: var(--dark-divider); --fmt-hover: var(--dark-hover);
+  --fmt-on: var(--dark-selected); --fmt-shadow: var(--dark-panel-shadow); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;
+  --shape-stroke: rgba(10, 12, 16, .6); --avatar-bg: transparent; --avatar-fade: var(--dark-avatar-fade); --glass-density: var(--dark-glass-density);
   color-scheme: dark;
 }

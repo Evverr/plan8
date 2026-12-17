@@ -42,3 +42,19 @@ it('deleting a member forgets its local conversations including closed groups on
     expect(Object.keys(store).sort()).toEqual(keep.sort());
   } finally {vi.unstubAllGlobals();}
 });
+
+it('sends the board ID on configuration, session and ask requests without changing model input', async () => {
+  const { ask, getProvider } = await import('../src/ai/session');
+  const send = vi.fn(async (path: string, _init: RequestInit) =>
+    Response.json(path.endsWith('/config') ? { id: 'router', label: 'Portal' } :
+      path.endsWith('/session') ? { id: 'router', secret: 'test' } : { message: 'ok', actions: [] }));
+  vi.stubGlobal('fetch', send);
+  try {
+    const signal = new AbortController().signal;
+    const provider = await getProvider(signal, 'test-board');
+    await ask({ prompt: 'hello' }, signal, provider!.id, 'test-board');
+    expect(send.mock.calls).toHaveLength(3);
+    for (const [, init] of send.mock.calls) expect(init.headers).toMatchObject({ 'X-Plan-Board': 'test-board' });
+    expect(JSON.parse(send.mock.calls[2][1].body as string)).toEqual({ prompt: 'hello' });
+  } finally { vi.unstubAllGlobals(); }
+});

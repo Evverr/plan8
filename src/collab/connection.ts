@@ -1,6 +1,7 @@
 import { refreshAccess } from '../labs/access';
 import { nickname, nicknameColor, nicknameOnly, PEER_COLORS, saveNickname } from '../labs/nicknameProfile';
 import { observeOpinions } from '../labs/opinionProfile';
+import { externalProfile, portraitPath, profileSnapshot, subscribeProfile } from '../labs/profileSource';
 import { interfaceText } from '../i18n/english';
 import { offlineApp } from '../offline';
 import * as Y from 'yjs';
@@ -14,7 +15,7 @@ import { readJSON, writeJSON } from '../storage';
 
 export type Status = 'connecting' | 'online' | 'offline';
 
-export interface Me { name: string; color: string }
+export interface Me { name: string; color: string; photo?: string }
 
 export { PEER_COLORS };
 const legacy: Record<string, string> = {
@@ -38,6 +39,12 @@ export function newBoardId(): string {
 }
 
 function loadMe(): Me {
+  if (externalProfile) {
+    // Only these fields are public. Never put the profile card into awareness.
+    const card = profileSnapshot().card;
+    const name = card?.name || interfaceText('Пользователь');
+    return { name, color: nicknameColor(name), photo: card?.photo };
+  }
   if (nicknameOnly) {
     const name = nickname();
     return { name, color: nicknameColor(name) };
@@ -66,6 +73,8 @@ export class Connection implements Presence {
   status: Status = 'connecting';
   private listeners = new Set<() => void>();
   private stopOpinions: () => void;
+  private stopProfile?: () => void;
+  participantVersion = 0;
   thumbnail?: string;
   private peerCache: Peer[] = [];
 
@@ -76,6 +85,13 @@ export class Connection implements Presence {
     if (offlineApp) this.status = 'offline';
     const aw = this.provider.awareness;
     aw.setLocalState({ user: this.me, cursor: null, selection: [] });
+    if (externalProfile) this.stopProfile = subscribeProfile(() => {
+      const me = loadMe();
+      if (me.name === this.me.name && me.photo === this.me.photo) return;
+      this.me = me;
+      this.participantVersion++;
+      aw.setLocalStateField('user', me);
+    });
     this.stopOpinions = observeOpinions(this.doc, profile => {
       this.thumbnail = profile?.thumbnail;
       aw.setLocalStateField('opinion', profile);
@@ -95,6 +111,7 @@ export class Connection implements Presence {
         this.notify();
         return;
       }
+      const previous = this.peerCache;
       this.peerCache = [];
       aw.getStates().forEach((st, id) => {
         if (id === aw.clientID || !st.user) return;
@@ -103,8 +120,15 @@ export class Connection implements Presence {
         const reply = typeof st.reply?.text === 'string' && st.reply.text && Number.isFinite(at?.x) && Number.isFinite(at?.y)
           ? { text: st.reply.text.slice(0, 280), fading: !!st.reply.fading, at,
               color: PEER_COLORS.includes(st.reply.color) ? st.reply.color : color } : undefined;
-        this.peerCache.push({ id, reply, participantId: st.opinion?.participantId, thumbnail: nicknameOnly ? undefined : st.opinion?.thumbnail, name: st.user.name, color, cursor: st.cursor ?? null, selection: st.selection ?? [] });
+        const name = typeof st.user.name === 'string' ? st.user.name.slice(0, 80) : '';
+        const photo = externalProfile ? portraitPath(st.user.photo) : undefined;
+        this.peerCache.push({ id, reply, participantId: st.opinion?.participantId,
+          thumbnail: nicknameOnly ? undefined : st.opinion?.thumbnail, name, photo, color,
+          cursor: st.cursor ?? null, selection: st.selection ?? [] });
       });
+      if (externalProfile && this.peerCache.some((peer, i) =>
+        peer.id !== previous[i]?.id || peer.name !== previous[i].name || peer.photo !== previous[i].photo))
+        this.participantVersion++;
       this.notify();
     });
   }
@@ -146,6 +170,7 @@ export class Connection implements Presence {
   }
 
   rename(name: string): void {
+    if (externalProfile) return;
     if (nicknameOnly) {
       saveNickname(name);
       this.me = loadMe();
@@ -158,6 +183,7 @@ export class Connection implements Presence {
   }
 
   destroy(): void {
+    this.stopProfile?.();
     this.stopOpinions();
     this.provider.destroy();
     this.local.destroy();

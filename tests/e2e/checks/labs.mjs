@@ -648,7 +648,7 @@ export const checks = {
       'settings categories').toBe('Общие|Инструменты|Работа с объектами|Совместная работа');
     expect(await p.ev(`import('/src/labs/labs.ts').then(({ SETTINGS_LABS }) => {
       const ids = [...document.querySelectorAll('.settings-row[data-setting]')].map(row => row.dataset.setting);
-      const board = SETTINGS_LABS.map(lab => lab.id).filter(id => !['starterLanguage', 'welcomeButton'].includes(id));
+      const board = SETTINGS_LABS.map(lab => lab.id).filter(id => id !== 'welcomeButton');
       return ids.sort().join() === ['wheel-zoom', ...board].sort().join();
     })`), 'each board switch appears exactly once, starter settings stay on the home page').toBe(true);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].some(b => b.textContent === 'Линии')`), 'line dragging has no switch').toBe(false);

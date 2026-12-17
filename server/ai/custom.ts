@@ -1,6 +1,6 @@
 import {AssistantError, parseReply, systemPrompt} from './protocol';
 
-export type Endpoint = {url:URL; model:string; key?:string};
+export type Endpoint = {url:URL; model:string; key?:string; auth?:'bearer'|'x-api-key'};
 
 export async function propose(endpoint:Endpoint,input:unknown,signal:AbortSignal) {
   const controller=new AbortController();
@@ -9,9 +9,14 @@ export async function propose(endpoint:Endpoint,input:unknown,signal:AbortSignal
   signal.addEventListener('abort',cancel);
   const timer=setTimeout(cancel,120000);
   try {
+    const headers: Record<string,string> = {'Content-Type':'application/json'};
+    if (endpoint.key) {
+      if (endpoint.auth === 'x-api-key') headers['X-Api-Key'] = endpoint.key;
+      else headers.Authorization = 'Bearer '+endpoint.key;
+    }
     const response=await fetch(endpoint.url,{
       method:'POST',redirect:'error',signal:controller.signal,
-      headers:{'Content-Type':'application/json',...(endpoint.key ? {Authorization:'Bearer '+endpoint.key} : {})},
+      headers,
       body:JSON.stringify({
         model:endpoint.model,stream:false,response_format:{type:'json_object'},
         messages:[{role:'system',content:await systemPrompt(input)},{role:'user',content:JSON.stringify(input)}],

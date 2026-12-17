@@ -18,7 +18,7 @@ import type { Theme } from '../canvas/renderer';
 export interface Template { title: string; items: Item[]; links: Link[] }
 
 const DONE_KEY = 'planx-templates';
-export const STARTER_VERSION = '10-';
+export const STARTER_VERSION = '12-';
 const COPY_KEY = 'planx-copy:';
 export const TEMPLATES_FOLDER = 'Шаблоны';
 const TEMPLATE_TITLES = ['Канбан-доска', 'Ретроспектива', 'План проекта'];
@@ -180,7 +180,7 @@ export async function pendingPreview(id: string, theme: Theme): Promise<string |
   try {
     const board = new Board(doc);
     board.replaceAll(copy.items, copy.links, copy.title);
-    board.setPresentation(await viewForStarter(board, id));
+    board.setPresentation(await viewForStarter(board));
     await preparePictures(board.list());
     return previewOf(board, theme);
   } catch {
@@ -248,17 +248,19 @@ export async function addTemplates(now = Date.now()): Promise<void> {
     installStarters(now, legacy ? 'upgrade' : 'initial');
     return;
   }
-  const upgrade = version === '3-en' || version === '3-ru';
-  const refreshStarters = /^[3-9]-(en|ru)$/.test(version ?? '');
+  const moveSwot = version === '3-en' || version === '3-ru';
+  const refreshStarters = /^(?:[3-9]|10|11)-(en|ru)$/.test(version ?? '');
   if (!version?.startsWith(STARTER_VERSION) && !refreshStarters) addDefaultFolders(now);
   const folders = readFolders();
   const folder = folders.find((f) => f.title === TEMPLATES_FOLDER && placeOf(f.parent, folders) === null);
+  const temporary = folders.find(f => f.defaultTitle === 'Временное' && !f.parent && !f.trashedAt);
   const saved = readShelf() ?? [];
   const boards = saved.map((b) => {
-    // Move only the original demo from the root, once. Never infer identity from its title.
-    if (upgrade && folder && !folder.trashedAt && !b.folder && !b.trashedAt) {
+    // Move only the original demos from the root, once. Never infer identity from a board title.
+    if (refreshStarters && !b.folder && !b.trashedAt) {
       const meta = b.starter ?? readJSON<{ starter?: { key: string } }>(COPY_KEY + b.id)?.starter;
-      if (meta?.key === 'swot') return { ...b, folder: folder.id };
+      if (meta?.key === 'welcome' && temporary) return { ...b, folder: temporary.id };
+      if (moveSwot && meta?.key === 'swot' && folder && !folder.trashedAt) return { ...b, folder: folder.id };
     }
     // Store named legacy colours as the exact shade already shown on this card.
     if (b.color?.startsWith('#')) return b;
