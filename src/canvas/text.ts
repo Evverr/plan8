@@ -5,7 +5,7 @@ import { taskSize } from './task';
 import { FOLD_FS, FOLD_H, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FOLD_TITLE_MAX } from '../model/frame';
 
 export const DEFAULT_FONT = 'inter';
-export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 24, 36, 48, 64, 128];
+export const FONT_SIZES: readonly number[] = [10, 12, 13, 14, 16, 18, 20, 24, 36, 48, 64, 128];
 export const FONT_FAMILY = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export { LINE_HEIGHT, MIND_PAD_Y };
 
@@ -22,13 +22,14 @@ export const FONTS: Record<string, { label: string; css: string }> = {
   unbounded: { label: 'Unbounded', css: 'Unbounded, system-ui, sans-serif' },
 };
 
-export interface FontStyle { weight?: number; family?: string; italic?: boolean; runs?: TextRun[] }
+export interface FontStyle { weight?: number; family?: string; italic?: boolean; runs?: TextRun[]; lineHeight?: number }
 
 export const font = (size: number, weight = 500, family: string = DEFAULT_FONT, italic = false): string =>
   `${italic ? 'italic ' : ''}${weight} ${size}px ${FONTS[family]?.css ?? FONT_FAMILY}`;
 
 export const fontOf = (it: Item): FontStyle => ({
   weight: itemWeight(it), family: it.ff, italic: it.fi,
+  ...(it.type === 'text' && it.lh != null && { lineHeight: it.lh }),
   ...(it.type === 'text' && it.rs?.length && { runs: drawnLinks(it.text ?? '', it.ls, it.rs) }),
 });
 
@@ -42,7 +43,7 @@ export function lineWidth(ctx: CanvasRenderingContext2D, line: string, start: nu
     if (run.s >= start + line.length) break;
     const s = Math.max(0, run.s - start), e = Math.min(line.length, run.e - start);
     if (at < s) w += ctx.measureText(line.slice(at, s)).width;
-    ctx.font = font(run.fs ?? size, run.b ? 700 : style.weight, style.family, run.i || style.italic);
+    ctx.font = font(run.fs ?? size, run.b ? 700 : style.weight, run.ff ?? style.family, run.i || style.italic);
     w += ctx.measureText(line.slice(s, e)).width;
     ctx.font = base;
     at = e;
@@ -103,11 +104,12 @@ const afterHyphens = (w: string): string[] => w.match(/[^-]*-|[^-]+$/g) ?? [w];
 export function layoutText(
   ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxHeight: number, size: number, style: FontStyle = {},
 ): TextLayout {
+  const spacing = style.lineHeight ?? LINE_HEIGHT;
   let s = size;
   for (;;) {
     ctx.font = font(s, style.weight, style.family, style.italic);
     const lines = wrapText(text, maxWidth, (t, start) => lineWidth(ctx, t, start, s, style));
-    const lh = s * LINE_HEIGHT;
+    const lh = s * spacing;
     const runs = style.runs;
     if (maxHeight === Infinity && runs?.some(run => run.fs)) {
       const base = ctx.font;
@@ -116,7 +118,7 @@ export function layoutText(
         const at = text.indexOf(line, from);
         from = at + line.length;
         const largest = runs.reduce((n, r) => r.fs && r.s < from && r.e > at ? Math.max(n, r.fs) : n, s);
-        const height = largest * LINE_HEIGHT;
+        const height = largest * spacing;
         ctx.font = font(largest, style.weight, style.family, style.italic);
         const fm = ctx.measureText('Hg');
         const baseline = (height + fm.fontBoundingBoxAscent - fm.fontBoundingBoxDescent) / 2;
@@ -149,9 +151,9 @@ export function measureTextHeight(text: string, width: number, size: number, sty
 
 /** How tall the lines of a text are at a width, exactly (as the canvas lays them out). */
 export function textBlockHeight(text: string, width: number, size: number, style: FontStyle = {}): number {
-  if (typeof document === 'undefined') return size * LINE_HEIGHT;
+  if (typeof document === 'undefined') return size * (style.lineHeight ?? LINE_HEIGHT);
   measureCtx ??= document.createElement('canvas').getContext('2d');
-  if (!measureCtx) return size * LINE_HEIGHT;
+  if (!measureCtx) return size * (style.lineHeight ?? LINE_HEIGHT);
   return layoutHeight(layoutText(measureCtx, text || ' ', width, Infinity, size, style));
 }
 
@@ -191,7 +193,7 @@ export function textContentSize(it: Item) {
   return { w: Math.ceil(width), h: Math.ceil(layoutHeight(layout)) };
 }
 
-// For a manually sized text box, preserve the lines it already had when the face changes.
+// Measure the old visual lines in the new style, before the new size can wrap them.
 export function widthForTextStyle(before: Item, after: Item, text = before.text ?? ''): number {
   if (typeof document === 'undefined' || !text) return before.w;
   measureCtx ??= document.createElement('canvas').getContext('2d');
@@ -200,14 +202,14 @@ export function widthForTextStyle(before: Item, after: Item, text = before.text 
   const { lines } = layoutText(measureCtx, listed, before.w, Infinity, before.fs ?? 20, fontOf(before));
   const st = fontOf(after);
   measureCtx.font = font(after.fs ?? 20, st.weight, st.family, st.italic);
-  let w = before.w, from = 0;
+  let w = 1, from = 0;
   for (const line of lines) {
     const at = listed.indexOf(line, from);
     const width = lineWidth(measureCtx, line, at, after.fs ?? 20, st);
     from = at + line.length;
-    if (width > w) w = Math.ceil(width) + 1;
+    w = Math.max(w, width);
   }
-  return w;
+  return Math.ceil(w);
 }
 
 // Keep a line label centred as it grows in either direction.

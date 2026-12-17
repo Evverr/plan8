@@ -6,7 +6,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { panelRuntime } from '../ui/panels/panelState';
 import { normalizePanelSnapshot } from '../ui/panels/presetModel';
 import { panelPresets } from '../ui/panels/presets';
-import { setLab, sharedShelfOn, subscribeLabs } from './labs';
+import { sharedShelfOn, subscribeLabs } from './labs';
 import { mergeShelf, same, type SharedShelf, type ShelfData } from './shelfMerge';
 
 const MIRROR = 'planx-shared-home-v1';
@@ -136,12 +136,6 @@ export async function startSharedShelf(): Promise<void> {
     clearTimeout(timer);
     if (active()) timer = window.setTimeout(run, 100);
   }
-  function onStorage(event: StorageEvent) {
-    if (event.key !== 'planx-labs') return;
-    const enabled = !readJSON<string[]>('planx-labs')?.includes('sharedShelf');
-    if (enabled !== sharedShelfOn()) setLab('sharedShelf', enabled);
-  }
-  window.addEventListener('storage', onStorage);
   const interval = window.setInterval(() => { if (!document.hidden) void run(); }, 2000);
   const off = [subscribeLabs(schedule), subscribeLocale(schedule), panelRuntime.subscribeManualChange(schedule), panelPresets.subscribe(schedule)];
   for (const event of ['planx:shelf', 'focus', 'online']) window.addEventListener(event, schedule);
@@ -149,7 +143,6 @@ export async function startSharedShelf(): Promise<void> {
     stopped = true;
     clearTimeout(timer);
     clearInterval(interval);
-    window.removeEventListener('storage', onStorage);
     off.forEach(fn => fn());
     for (const event of ['planx:shelf', 'focus', 'online']) window.removeEventListener(event, schedule);
   });

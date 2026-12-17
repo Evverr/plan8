@@ -1,0 +1,540 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Board } from '../src/model/board';
+import { hiddenIn } from '../src/editor/frames';
+import { normalUrl } from '../src/labs/textLink';
+import { installStarters, localizeStarters, starterView } from '../src/labs/starterBoards';
+import { nextBoardTitle, welcomeButtonPosition } from '../src/labs/actionDemo/welcome';
+import { DOODLES, doodle, doodlePicture } from '../src/canvas/doodles';
+import { FOLDER_PALETTE, newEntry, readFolders, readShelf, writeFolders, writeShelf, type BoardEntry } from '../src/shelf/boards';
+import { addTemplates, type Template } from '../src/shelf/templates';
+import previousRu from '../src/shelf/starter/previous-ru.json';
+
+let lang: 'ru' | 'en';
+vi.mock('../src/i18n/english', async original => ({
+  ...await original<typeof import('../src/i18n/english')>(), currentLocale: () => lang,
+}));
+
+const storage = new Map<string, string>();
+const key = (entry: BoardEntry) => 'planx-copy:' + entry.id;
+const copy = (entry: BoardEntry): Template => JSON.parse(storage.get(key(entry))!);
+const names = {
+  ru: ['Привет!', 'Базовые действия', 'Объекты', 'Панели', 'SWOT анализ', 'Логические схемы', 'Компоненты', 'Майнд-карта'],
+  en: ['Hello!', 'The basics', 'Objects', 'Toolbars', 'SWOT analysis', 'Flowcharts', 'Components', 'Mind map'],
+};
+beforeEach(() => {
+  lang = 'ru';
+  storage.clear();
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => storage.set(k, v),
+    removeItem: (k: string) => storage.delete(k),
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function checkWelcome(entries: BoardEntry[]) {
+  const welcome = copy(entries[0]);
+  const board = new Board();
+  try {
+    board.replaceAll(welcome.items, welcome.links, welcome.title);
+    const items = board.list(), hidden = hiddenIn(board, items);
+    const visible = items.filter(i => !hidden.has(i.id));
+    const button = welcomeButtonPosition(board)!;
+    const objects = board.get('welcome19~welcome29')!, feedback = board.get('welcome23~welcome29')!;
+    const home = board.get('welcome34')!, caption = board.get('welcome35')!;
+    expect(button.x).toBe(feedback.x + feedback.w / 2 + 12);
+    expect(button.y).toBe((home.y + caption.y + caption.h) / 2);
+    for (const line of [home, caption]) {
+      expect(line.x + line.w / 2).toBe(objects.x + objects.w / 2);
+      expect(line.ta).toBe('center');
+    }
+    expect(visible.some(i => i.text === (lang === 'en' ? 'Hello! I’m' : 'Привет! Я'))).toBe(true);
+    const captions = items.filter(i => ['welcome4', 'welcome9'].includes(i.from ?? i.id));
+    expect(captions).toHaveLength(10);
+    expect(captions.filter(i => i.text?.endsWith('.'))).toHaveLength(0);
+    expect(items.find(i => i.id === 'welcome23~welcome9')?.text).toBe(lang === 'ru'
+      ? 'интересно, кто будет пользоваться \nи что захочет добавить' : 'What would you like to see next?');
+    expect(items.find(i => i.id === 'welcome2')?.text).toMatch(/\.\s[\s\S]+!$/);
+    const linked = visible.filter(i => i.links?.length);
+    expect(linked).toHaveLength(5);
+    for (const i of linked) {
+      const link = i.links![0];
+      expect(link.s).toBe(0);
+      expect(link.e).toBe(i.text!.length);
+      expect(normalUrl(link.url)).toBe(link.url);
+      const destination = new URL(link.url, 'https://example.org/tools/plan/?board=' + entries[0].id);
+      expect(destination.pathname).toBe('/tools/plan/');
+      const target = entries.find(b => b.id === destination.searchParams.get('board'));
+      if (target) expect(target.title).toBe(i.text);
+      else expect(['?', '?wishlist']).toContain(link.url);
+    }
+    expect(linked.map(i => i.links![0].url).sort()).toEqual([
+      '?', '?wishlist', ...entries.slice(1, 4).map(b => '?board=' + b.id),
+    ].sort());
+    board.update('welcome34', { x: 100, y: 300 });
+    expect(welcomeButtonPosition(board)).toEqual(button);
+    board.remove(['welcome34', 'welcome35']);
+    expect(welcomeButtonPosition(board)).toEqual(button);
+  } finally { board.doc.destroy(); }
+}
+
+describe('bundled web boards', () => {
+  it('moves an untouched legacy home link without moving a customized caption or editing the document', () => {
+    installStarters(500);
+    const t = copy(readShelf()![0]);
+    const board = new Board();
+    try {
+      board.replaceAll(t.items, t.links, t.title);
+      board.update('welcome34', { x: 800.5, y: 661 });
+      board.update('welcome35', { x: 728, y: 750 });
+      const saved = JSON.stringify(board.items.toJSON());
+      board.setPresentation(starterView(new Set(board.items.keys()), 'en'));
+      expect(board.get('welcome34')).toMatchObject({ x: 562, y: 630, text: 'Back home' });
+      expect(board.get('welcome35')).toMatchObject({ x: 728, y: 750 });
+      expect(JSON.stringify(board.items.toJSON())).toBe(saved);
+    } finally { board.doc.destroy(); }
+  });
+
+  it.each(['ru', 'en'] as const)('centres the previous %s footer locally in both languages', language => {
+    lang = language;
+    installStarters(500);
+    const t = copy(readShelf()![0]);
+    const board = new Board();
+    try {
+      board.replaceAll(t.items, t.links, t.title);
+      board.update('welcome34', { x: language === 'ru' ? 582 : 568, ta: language === 'ru' ? undefined : 'center' });
+      board.update('welcome35', { x: 495 });
+      const saved = board.getDataVersion();
+      for (const target of ['ru', 'en'] as const) {
+        board.setPresentation(starterView(new Set(board.items.keys()), target));
+        const home = board.get('welcome34')!, caption = board.get('welcome35')!;
+        expect(home.x + home.w / 2).toBe(622);
+        expect(caption.x + caption.w / 2).toBe(622);
+        expect(home.ta).toBe('center');
+        expect(board.getDataVersion()).toBe(saved);
+      }
+    } finally { board.doc.destroy(); }
+  });
+
+  it('uses the same ten capybara IDs and separate artwork for both languages', () => {
+    const pack = DOODLES.filter(d => d.set === 'capybara');
+    expect(pack).toHaveLength(10);
+    for (const { id } of pack) {
+      const ru = doodle(id, 'ru')!, en = doodle(id, 'en')!;
+      expect(en.id).toBe(ru.id);
+      expect(en.url).toBe(ru.url.replace('/capybara/', '/capybara/en/'));
+      expect(en.outlined).toBe(en.url);
+      expect(en.outlined).not.toBe(ru.outlined);
+    }
+    expect(doodle('bright-03-rocket', 'en')).toBe(doodle('bright-03-rocket', 'ru'));
+  });
+
+  it('numbers blank boards from the current shelf without taking over similarly named boards', () => {
+    for (const base of ['Новая', 'New']) {
+      const boards = [{ title: base + ' board' }, { title: base + ' 20' }];
+      for (const name of [base, base + ' 2', base + ' 3']) {
+        expect(nextBoardTitle(boards, base)).toBe(name);
+        boards.push({ title: name });
+      }
+    }
+  });
+
+  it.each(['ru', 'en'] as const)('creates the %s set once with working links and no private content', async language => {
+    lang = language;
+    await addTemplates(500);
+    const first = readShelf()!;
+    await addTemplates(600);
+    expect(readShelf()).toEqual(first);
+    expect(first.map(b => b.title)).toEqual(names[lang]);
+    expect(first.map(b => b.items)).toEqual([36, 36, 48, 103, 36, 20, 44, 40]);
+    expect(new Set(first.map(b => b.id)).size).toBe(8);
+    expect(first[0].opened).toBeGreaterThan(first[1].opened);
+    const folders = readFolders();
+    expect(folders.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
+    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([4, 2, 0, 0]);
+    expect(first.filter(b => b.folder === folders[1].id).map(b => b.title)).toEqual(names[lang].slice(4, 6));
+    expect(first.map(copy).flatMap(t => t.links)).toHaveLength(92);
+    const notes = first.map(copy).flatMap(t => t.items.filter(i => i.type === 'sticky'));
+    expect(notes).toHaveLength(61);
+    expect(notes.every(i => i.va === undefined)).toBe(true);
+    for (const entry of first) {
+      const t = copy(entry);
+      expect(t.title).toBe(entry.title);
+      const ids = new Set(t.items.map(i => i.id));
+      expect(ids.size).toBe(entry.items);
+      for (const item of t.items) {
+        expect(item.ly).toBeUndefined();
+        if (item.type === 'sticky' && item.text) expect(item.text).not.toMatch(/\.$/);
+        for (const id of [...(item.members ?? []), item.parent, item.host, item.first, item.calendarOwner]) {
+          if (id) expect(ids.has(id), id).toBe(true);
+        }
+      }
+      for (const link of t.links) {
+        expect(ids.has(link.from) && ids.has(link.to)).toBe(true);
+      }
+      const content = JSON.stringify(t, (k, value) => k === 'doodle' ? undefined : value);
+      expect(content.match(/localhost|127\.0\.0\.1|https?:\/\/|"(?:pa|pv|standsIn)":/g)).toBeNull();
+      if (lang === 'en') expect(content.match(/[а-яё]+/gi)).toBeNull();
+    }
+    checkWelcome(first);
+  });
+
+  it('uses editable toolbar buttons, edge controls and a selection outline instead of screenshots', () => {
+    installStarters(500);
+    const [, basics, , panels] = readShelf()!.map(copy);
+    for (const { items } of [basics, panels]) {
+      expect(items.some(i => i.src || (i.type === 'image' && !i.doodle))).toBe(false);
+      const icons = items.filter(i => i.type === 'icon');
+      expect(icons).toHaveLength(items === basics.items ? 9 : 33);
+      for (const i of icons) {
+        expect(i.iconArt?.id).toBe(i.icon);
+        expect(i.iconArt?.paths.length).toBeGreaterThan(0);
+      }
+    }
+    const rails = panels.items.filter(i => i.color === 'panel-surface');
+    expect(rails.map(i => Math.min(i.w, i.h))).toEqual([30, 30, 30, 30]);
+    const frame = basics.items.find(i => i.id === 'basics3')!;
+    expect(frame).toMatchObject({ type: 'frame', color: 'gray', rad: 60, fo: 0.59, hideFrameTitle: true });
+    expect(new Set(frame.members)).toEqual(new Set(basics.items.filter(i => i !== frame && i.id !== 'basics11').map(i => i.id)));
+    const background = basics.items.find(i => i.id === 'basics0-background')!;
+    expect(background).toMatchObject({ type: 'rect', color: '#55ACFB', fo: 0.18, sc: 'none', x: 407, y: 274, w: 753, h: 369 });
+    expect(background.gp).toBeUndefined();
+    expect(background.z).toBeGreaterThan(frame.z);
+    const figure = basics.items.filter(i => i.id.startsWith('basics0') && i !== background);
+    for (const it of figure) {
+      expect(it.z).toBeGreaterThan(background.z);
+      expect(it.x >= background.x && it.x + it.w <= background.x + background.w).toBe(true);
+      expect(it.y >= background.y && it.y + it.h <= background.y + background.h).toBe(true);
+    }
+    expect(figure.filter(i => i.type === 'polygon' && i.vh)).toHaveLength(3);
+    expect(figure.find(i => i.id === 'basics0')).toMatchObject({ type: 'rect', color: '#55ACFB' });
+    expect(figure.find(i => i.id === 'basics0-ghost')).toMatchObject({ color: '#55ACFB', fo: 0.23 });
+    expect(figure.find(i => i.id === 'basics0-outline')?.sc).toBe('panel-selection');
+    expect(figure.find(i => i.id === 'basics0-dot')?.type).toBe('ellipse');
+    expect(basics.links).toHaveLength(6);
+  });
+
+  it.each(['4-ru', '5-ru', '6-ru'])('refreshes only pending %s artwork in place and preserves its address and custom title', async version => {
+    installStarters(500);
+    const entries = readShelf()!, basics = entries[1], panels = entries[3];
+    const welcome = storage.get(key(entries[0]));
+    basics.title = 'Мой пример';
+    const old = copy(basics);
+    const backdrop = old.items.find(i => i.id === 'basics0-background')!;
+    const frame = old.items.find(i => i.id === 'basics3')!;
+    frame.type = 'rect';
+    delete frame.members;
+    backdrop.color = '#ffffff';
+    if (version === '4-ru') {
+      old.items = [{ ...backdrop, id: 'basics0', type: 'image', src: 'old' }, ...old.items.filter(i => !i.id.startsWith('basics0'))];
+    } else if (version === '5-ru') old.items = old.items.filter(i => i !== backdrop);
+    basics.items = old.items.length;
+    storage.set(key(basics), JSON.stringify(old));
+    storage.delete(key(panels));
+    panels.items = 61;
+    writeShelf(entries);
+    storage.set('planx-templates', version);
+    await addTemplates();
+    expect(readShelf()).toEqual(entries.map(b => b === basics ? { ...b, items: 36 } : b));
+    expect(copy(basics).items.find(i => i.id === 'basics3')?.type).toBe('frame');
+    expect(copy(basics).items.find(i => i.id === 'basics0-background')?.color).toBe('#55ACFB');
+    expect(copy(basics).title).toBe(basics.title);
+    expect(copy(basics).items.some(i => i.type === 'image')).toBe(false);
+    expect(storage.has(key(panels))).toBe(false);
+    expect(storage.get(key(entries[0]))).toBe(welcome);
+  });
+
+  it.each(['ru', 'en'] as const)('centers pending %s notes on upgrade without resetting opened boards or their titles', async language => {
+    lang = language;
+    installStarters(500);
+    const entries = readShelf()!;
+    const opened = entries[1];
+    const pending = [entries[2], entries[3], entries[4], entries[6]];
+    const originals = pending.map(copy);
+    for (const entry of pending) {
+      const old = copy(entry);
+      for (const it of old.items) if (it.type === 'sticky') it.va = 'top';
+      storage.set(key(entry), JSON.stringify(old));
+    }
+    storage.delete(key(opened));
+    storage.set('planx-templates', '7-' + language);
+    await addTemplates();
+    expect(pending.map(copy)).toEqual(originals);
+    expect(storage.has(key(opened))).toBe(false);
+    expect(readShelf()).toEqual(entries);
+  });
+
+  it('moves the existing SWOT demo into Templates once and leaves namesakes and later moves alone', async () => {
+    installStarters(500);
+    const boards = readShelf()!, templates = readFolders()[1];
+    const sample = boards[4], own = newEntry('personal', { title: sample.title, folder: null, color: sample.color });
+    sample.folder = null;
+    writeShelf([...boards, own]);
+    storage.set('planx-templates', '3-ru');
+    await addTemplates();
+    const updated = readShelf()!;
+    expect(updated[4]).toEqual({ ...sample, folder: templates.id });
+    expect(updated[8]).toEqual(own);
+    updated[4].folder = null;
+    writeShelf(updated);
+    await addTemplates();
+    expect(readShelf()).toEqual(updated);
+  });
+
+  it('translates opened examples without restoring deleted ones or changing user titles', () => {
+    installStarters(500);
+    const entries = readShelf()!;
+    storage.delete(key(entries[1]));
+    entries[2].title = 'My example';
+    entries.pop();
+    writeShelf(entries);
+    lang = 'en';
+    localizeStarters();
+    const result = readShelf()!;
+    expect(result.map(b => b.id)).toEqual(entries.map(b => b.id));
+    expect(result.slice(0, 4).map(b => b.title)).toEqual(['Hello!', 'The basics', 'My example', 'Toolbars']);
+    expect(storage.has(key(entries[1]))).toBe(false);
+    expect(copy(result[2]).title).toBe('My example');
+    expect(copy(result[0]).items.some(i => i.url === '?board=' + entries[1].id)).toBe(true);
+  });
+
+  it.each(['ru', 'en'] as const)('switches every field of live %s examples without writing to shared data', language => {
+    lang = language;
+    installStarters(500);
+    const entries = readShelf()!;
+    const templates = entries.map(copy);
+    lang = language === 'ru' ? 'en' : 'ru';
+    localizeStarters();
+    for (const [index, t] of templates.entries()) {
+      const board = new Board(), expected = new Board();
+      try {
+        board.replaceAll(t.items, t.links, t.title);
+        const saved = JSON.stringify(board.items.toJSON());
+        const original = board.list();
+        const revision = board.getDataVersion();
+        const target = copy(entries[index]);
+        expected.replaceAll(target.items, target.links, target.title);
+        const ids = new Set(board.items.keys());
+        board.setPresentation(starterView(ids, lang));
+        expect(board.title).toBe(names[lang][index]);
+        expect(board.list(), t.title).toEqual(expected.list());
+        expect(board.itemsForSync(), t.title).toEqual(original);
+        if (entries[index].starter?.key === 'components') {
+          const stickers = board.list().filter(i => i.doodle?.startsWith('capybara-'));
+          expect(stickers).toHaveLength(8);
+          for (const sticker of stickers) expect(doodlePicture(sticker)).toBe(doodle(sticker.doodle, lang)?.outlined);
+        }
+        board.setPresentation(starterView(ids, language));
+        expect(board.title).toBe(t.title);
+        expect(board.list()).toEqual(original);
+        expect(board.getDataVersion()).toBe(revision);
+        expect(JSON.stringify(board.items.toJSON())).toBe(saved);
+      } finally { board.doc.destroy(); expected.doc.destroy(); }
+    }
+  });
+
+  it('translates the independent vector copy and its editable toolbar title', () => {
+    const view = starterView(new Set(['panels2', 'panels3']), 'en')!;
+    const item = { id: 'panels-bar-title', type: 'text' as const, text: 'Панели', x: 0, y: 0, z: 0, w: 60, h: 13 };
+    view.item(item);
+    expect(item.text).toBe('Toolbars');
+    expect(view.title('Панели — вектор')).toBe('Toolbars — vector');
+    expect(view.title('Панели')).toBe('Toolbars');
+    item.text = 'Своё название';
+    view.item(item);
+    expect(item.text).toBe('Своё название');
+  });
+
+  it('recognizes old Welcome punctuation in both languages without editing custom captions', () => {
+    installStarters(500);
+    const welcome = copy(readShelf()![0]);
+    const ids = new Set(welcome.items.map(i => i.id));
+    const en = starterView(ids, 'en')!, ru = starterView(ids, 'ru')!;
+    const card = welcome.items.find(i => i.id === 'welcome11~welcome9')!;
+    const basics = welcome.items.find(i => i.id === 'welcome1~welcome4')!;
+    const panels = welcome.items.find(i => i.id === 'welcome11~welcome4')!;
+    expect(basics.text).toContain('Основные действия с объектами');
+    expect(panels.text).toContain('Интерфейс, базовая информация');
+    basics.text = panels.text;
+    panels.text = 'Основные действия с объектами, чтобы сразу стало понятно как работать в приложении';
+    ru.item(basics);
+    ru.item(panels);
+    expect(basics.text).toContain('стало понятно, как работать');
+    expect(panels.text).toContain('Интерфейс, базовая информация');
+    en.item(basics);
+    en.item(panels);
+    expect(basics.text).toContain('tools and shortcuts');
+    expect(panels.text).toContain('what each toolbar does');
+    const original = card.text;
+    expect(original).toBe('в целом там все очевидно, но не помешает посмотреть');
+    for (const old of ['Возможно, вы найдёте что-то новое.', 'Возможно, вы найдёте что-то новое']) {
+      card.text = old;
+      ru.item(card);
+      expect(card.text).toBe(original);
+    }
+    en.item(card);
+    expect(card.text).toBe('A few tips you might have missed');
+    card.text += '.';
+    ru.item(card);
+    expect(card.text).toBe(original);
+    const slogan = welcome.items.find(i => i.id === 'welcome2')!;
+    const russian = slogan.text;
+    slogan.text = 'A shared space to explore ideas and plan together.\nUse the tools here to bring your ideas to life.';
+    en.item(slogan);
+    expect(slogan.text).toMatch(/life!$/);
+    ru.item(slogan);
+    expect(slogan.text).toBe(russian);
+    for (const item of [slogan, card]) {
+      item.text = 'Мой текст.';
+      en.item(item);
+      expect(item.text).toBe('Мой текст.');
+    }
+  });
+
+  it('upgrades earlier Russian copies once, preserving edits and open documents', async () => {
+    installStarters(500);
+    const entries = readShelf()!;
+    const objects = copy(entries[2]);
+    const task = objects.items.find(i => i.id === 'objects7')!;
+    const original = structuredClone(task);
+    task.desc = previousRu[task.desc as keyof typeof previousRu][0];
+    task.subs![0].t = 'Отметить первую подзадачу';
+    task.subs![1].t = 'Свой подпункт';
+    objects.items.find(i => i.id === 'objects34')!.pq = 'Новы опрос';
+    objects.items.find(i => i.id === 'objects13')!.text = 'Моя задача';
+    storage.set(key(entries[2]), JSON.stringify(objects));
+    storage.delete(key(entries[0]));
+    storage.set('planx-templates', '8-ru');
+    await addTemplates();
+    expect(storage.get('planx-templates')).toBe('10-ru');
+    expect(storage.has(key(entries[0]))).toBe(false);
+    expect(readShelf()).toEqual(entries);
+    const updated = copy(entries[2]).items;
+    expect(updated.find(i => i.id === 'objects7')!.desc).toBe(original.desc);
+    expect(updated.find(i => i.id === 'objects7')!.subs!.map(s => s.t)).toEqual(['Эта подзадача уже выполнена', 'Свой подпункт', 'Сколько угодно']);
+    expect(updated.find(i => i.id === 'objects34')!.pq).toBe('Новый опрос');
+    expect(updated.find(i => i.id === 'objects13')!.text).toBe('Моя задача');
+    const oldNote = { ...copy(entries[3]).items.find(i => i.id === 'panels13')!, text: 'Вставляйте картинки и меняте их размеры' };
+    const ids = new Set(['panels13', 'panels14']);
+    const ru = starterView(ids, 'ru')!, en = starterView(ids, 'en')!;
+    const fromEnglish = { ...oldNote };
+    en.item(fromEnglish);
+    expect(fromEnglish.text).toBe('Add images and resize them');
+    ru.item(fromEnglish);
+    ru.item(oldNote);
+    expect(oldNote.text).toBe('Вставляйте картинки и меняйте их размеры');
+    expect(fromEnglish.text).toBe(oldNote.text);
+  });
+
+  it('preserves English final periods on the other seven boards, including legacy task descriptions and nested to-dos', () => {
+    installStarters(500);
+    const entries = readShelf()!.slice(1);
+    const ru = entries.map(copy);
+    lang = 'en';
+    localizeStarters();
+    const en = entries.map(copy);
+    const corrected = new Set(['objects5', 'objects10', 'objects39', 'objects45', 'components11', 'mindmap38']);
+    for (const [index, template] of en.entries()) {
+      const ids = new Set(template.items.map(i => i.id));
+      const english = starterView(ids, 'en')!, russian = starterView(ids, 'ru')!;
+      for (const [n, item] of template.items.entries()) {
+        const source = ru[index].items[n];
+        const endings = (it: typeof item) => [it.text, it.desc, ...it.todo?.map(row => row.text) ?? []]
+          .map(s => s?.trimEnd().endsWith('.'));
+        // English copy stays as published when the Russian wording changes.
+        const previous = (s?: string) => s && (previousRu[s as keyof typeof previousRu]?.[0] ?? s);
+        expect(endings(item), item.id).toEqual(endings({ ...source, text: previous(source.text), desc: previous(source.desc) }));
+        const old = structuredClone(item);
+        if (corrected.has(old.id)) old.text += '.';
+        else if (old.id === 'objects0') old.desc += '.';
+        else if (old.id === 'objects38') old.todo!.find(row => row.id === 'objects-task47')!.text += '.';
+        else continue;
+        const original = structuredClone(old);
+        english.item(old);
+        expect(old).toEqual(item);
+        russian.item(original);
+        expect(original).toEqual(source);
+      }
+    }
+  });
+
+  it('keeps edited text, new notes and user subtasks intact', () => {
+    installStarters(500);
+    const [, basics, objects] = readShelf()!.map(copy);
+    const note = basics.items.find(i => i.type === 'sticky')!;
+    const view = starterView(new Set(basics.items.map(i => i.id)), 'en')!;
+    const own = { ...note, id: 'usernote' };
+    view.item(own);
+    expect(own.text).toBe(note.text);
+    note.text = 'Моя правка.';
+    view.item(note);
+    expect(note.text).toBe('Моя правка.');
+    const task = objects.items.find(i => i.subs?.length)!;
+    task.subs![0].t = 'Своё дело';
+    starterView(new Set(objects.items.map(i => i.id)), 'en')!.item(task);
+    expect(task.subs![0].t).toBe('Своё дело');
+    expect(task.text).not.toMatch(/[а-яё]/i);
+  });
+
+  it('reuses only untouched old folders and keeps the previous examples recoverable', async () => {
+    storage.set('planx-templates', '2');
+    storage.set('planx-default-folders-v1', '1');
+    const colors = ['blue', 'yellow', 'pink', 'green'] as const;
+    writeFolders(['Проекты', 'Шаблоны', 'Новое', 'Временное'].map((title, i) => ({
+      id: colors[i], title, defaultTitle: title, color: FOLDER_PALETTE[colors[i]].color, created: 15, opened: 15,
+    })));
+    const old = ['Канбан-доска', 'Ретроспектива', 'План проекта'].map((title, i) => {
+      const entry = newEntry('old' + i, { title, defaultTitle: title, folder: 'yellow' }, 20 + i);
+      storage.set(key(entry), JSON.stringify({ title, items: [], links: [] }));
+      return entry;
+    });
+    writeShelf([...old, newEntry('own', { title: 'План проекта' })]);
+    await addTemplates(90);
+    expect(readShelf()).toHaveLength(4);
+    writeShelf([...old, newEntry('archived', { title: 'User Flow Diagram', trashedAt: 60 })]);
+    await addTemplates(100);
+    const entries = readShelf()!;
+    expect(entries.filter(b => !b.trashedAt).map(b => b.title)).toEqual(names.ru);
+    expect(entries.filter(b => b.trashedAt).map(b => b.trashedAt)).toEqual([100, 100, 100, 60]);
+    expect(readFolders().map(f => f.id)).toEqual(['pink', 'yellow', 'blue', 'green']);
+    expect(readFolders().map(f => f.color)).toEqual(['#3985E4', '#EEAD30', '#6E788E', '#4AAE83']);
+  });
+
+  it('does not reinstall on existing shelves and restores an independent set only on request', async () => {
+    storage.set('planx-templates', '2');
+    storage.set('planx-default-folders-v1', '1');
+    const saved = newEntry('saved', { title: 'Привет!', color: '#AAEEFF', items: 82 });
+    writeShelf([saved]);
+    writeFolders([]);
+    await addTemplates(500);
+    expect(readShelf()).toEqual([saved]);
+    expect(readFolders()).toEqual([]);
+    expect(installStarters(600, 'add')).toBe(true);
+    checkWelcome(readShelf()!.slice(1));
+    lang = 'en';
+    expect(installStarters(700, 'add')).toBe(true);
+    const entries = readShelf()!;
+    expect(entries[0]).toEqual(saved);
+    expect(copy(entries[1]).title).toBe('Привет!');
+    expect(new Set(entries.map(b => b.id)).size).toBe(17);
+    expect(readFolders()).toHaveLength(4);
+    checkWelcome(entries.slice(9));
+  });
+
+  it.each(['copy', 'version'])('rolls back when storage runs out writing the %s', failure => {
+    const saved = newEntry('existing');
+    writeShelf([saved]);
+    let count = 0;
+    const set = localStorage.setItem;
+    localStorage.setItem = (k, v) => {
+      if (failure === 'copy' ? k.startsWith('planx-copy:') && ++count === 4 : k === 'planx-templates') throw Error('Quota');
+      set(k, v);
+    };
+    expect(installStarters(500)).toBe(false);
+    expect(readShelf()).toEqual([saved]);
+    expect(readFolders()).toEqual([]);
+    expect([...storage.keys()].filter(k => k.startsWith('planx-copy:'))).toEqual([]);
+    expect(storage.has('planx-templates')).toBe(false);
+  });
+});

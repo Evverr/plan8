@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Plan · iframe</title>
+    <style>
+      body { margin: 0; }
+      iframe { display: block; width: 100vw; height: 100vh; border: 0; }
+    </style>
+  </head>
+  <body>
+    <iframe title="Plan"></iframe>
+    <script type="module">
+      // Dev-only host. The embedded app handles board creation and navigation itself.
+      const id = new URLSearchParams(location.search).get('board');
+      document.querySelector('iframe').src = id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? '/?board=' + id : '/';
+    </script>
+  </body>
+</html>

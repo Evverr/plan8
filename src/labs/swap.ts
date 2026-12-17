@@ -35,6 +35,7 @@ export function swapPatch(it: Item, kind: SwapKind, id: string): Partial<Item> {
   const t = id as Tool;
   const p: Partial<Item> = isPoly(t) ? { type: 'polygon', shape: t } : { type: t as Item['type'], shape: undefined };
   if (t !== it.shape) p.corners = undefined;
+  if (t === 'cylinder' && it.shape !== t && it.sc === 'none') p.sc = undefined;
   // Out of an ellipse, corners come rounded as new shapes do.
   if (t !== 'ellipse' && it.rad === undefined) p.rad = shapeStyle().rad;
   return p;

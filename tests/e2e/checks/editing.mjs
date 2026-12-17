@@ -127,6 +127,48 @@ export const checks = {
     }
   },
 
+  async 'font size keeps manual text lines, anchors and the size of other objects'(p) {
+    await p.waitForPanels();
+    const results = await p.ev(`(async()=>{
+      const {layoutText,fontOf} = await import('/src/canvas/text.ts');
+      await document.fonts.load('500 20px Inter', 'Текст');
+      const e=planx.editor,b=planx.board,c=document.createElement('canvas').getContext('2d');
+      const lines=t=>layoutText(c,t.text,t.w,Infinity,t.fs,fontOf(t)).lines.join('|');
+      const t=e.newItem('text',350,180,{text:'Раз два три четыре пять шесть\\nНовая строка',w:170,h:88,fs:20,tb:true,ta:'center'});
+      const box=e.newItem('rect',700,420,{text:'Фигура',w:140,h:90,fs:20});
+      b.add(t); b.add(box); e.setSelection([t.id,box.id]);
+      const original=lines(t);
+      const checks=[original.split('|').length>2];
+      for(const fs of [36,14,20]){
+        e.setTextStyle({fs});
+        const now=b.get(t.id), other=b.get(box.id);
+        checks.push(now.fs===fs && lines(now)===original, Math.abs(now.x+now.w/2-435)<.01,
+          Math.abs(now.w-170*fs/20)<1,other.w===140 && other.h===90);
+      }
+      return checks;
+    })()`);
+    expect(results.every(Boolean), 'same lines and anchor through growth and shrinkage: '+results).toBe(true);
+  },
+
+  async 'font size of one word expands a text region without wrapping the next word'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('text',X,Y,{id:'box',text:'До слова тут',fs:20,tb:true,w:145,h:36,ta:'right'}));
+      e.setSelection(['box']);e.startEditing('box',null,'end');`);
+    await sleep(400);
+    const before=await item(p,'box');
+    await p.ev("document.querySelector('textarea.text-edit').setSelectionRange(3,8)");
+    await p.click(await p.at('.tfmt button[aria-label^="Размер:"]'));
+    await sleep(220);
+    await p.ev("[...document.querySelectorAll('.tfmt .tf-item.num')].find(b=>b.textContent==='48').click()");
+    await sleep(250);
+    const after=await item(p,'box');
+    expect(after.w>before.w && after.h>before.h,'box grows').toBe(true);
+    expect(after.x+after.w,'right edge').toBe(before.x+before.w);
+    expect(await p.ev("import('/src/canvas/text.ts').then(m=>{const t=planx.board.get('box');return m.itemTextHeight(t)===m.itemTextHeight(t,t.text,2000)})"),'one line').toBe(true);
+    await p.escape();
+    expect((await item(p,'box')).w,'committed width').toBe(after.w);
+  },
+
   async 'alignment anchors survive font size, bold and italic changes'(p) {
     await p.waitForPanels();
     const sizes = await p.ev(`(async () => {
@@ -204,18 +246,18 @@ export const checks = {
     }
   },
 
-  async 'light gray sticky uses the same near-white swatch and canvas fill'(p) {
+  async 'sticky swatches match their canvas fills'(p) {
     await p.waitForPanels();
     await put(p, `e.cam={x:0,y:0,z:1}; e.camChanged(); b.add(e.newItem('sticky',500,250,{id:'s',w:180,h:180})); e.setSelection(['s']);`);
     await sleep(300);
     await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
-    await p.click(await p.at('.palette-pop [aria-label="Цвет #fdfdfd"]'));
-    expect((await item(p,'s')).color, 'chosen color').toBe('#fdfdfd');
-    await p.escape();
-    await p.ev('planx.editor.setSelection([])');
-    await sleep(250);
-    expect(await p.ev(`(() => {const c=planx.editor.canvas, d=c.width/c.clientWidth;
-      return c.getContext('2d').getImageData(585*d,320*d,1,1).data.slice(0,3).join();})()`), 'canvas pixel').toBe('253,253,253');
+    for (const hex of ['#fdfdfd', '#cdf7cf', '#b1efed', '#ffd1f4', '#ddd2ff']) {
+      await p.click(await p.at('.palette-pop [aria-label="Цвет '+hex+'"]'));
+      expect((await item(p,'s')).color, 'chosen color').toBe(hex);
+      const rgb = hex.slice(1).match(/../g).map(v => parseInt(v,16)).join();
+      expect(await p.ev(`(() => {const c=planx.editor.canvas, d=c.width/c.clientWidth;
+        return c.getContext('2d').getImageData(585*d,320*d,1,1).data.slice(0,3).join();})()`), 'canvas pixel '+hex).toBe(rgb);
+    }
   },
 
   async 'Shift marquee toggles crossed mind nodes, links, grouped objects and comments'(p) {

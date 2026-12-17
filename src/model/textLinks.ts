@@ -4,7 +4,21 @@ import type { ListKind } from './types';
  * Links on part of an item's text ("Ссылка в тексте", src/labs): ranges of its text, by character,
  * each with its address. They move with the text as it's typed in, and go where it's cut out.
  */
-export interface TextLink { s: number; e: number; url: string }
+export interface TextLink { s: number; e: number; url: string; frozen?: boolean }
+
+/** The explicit label editor owns both boundaries, even if the user replaces
+ * the word one character at a time or keeps its original prefix. */
+export function remapLinkLabel(before: string, after: string, links: TextLink[], label: TextLink) {
+  const delta = after.length - before.length;
+  const end = label.e + delta;
+  const index = links.findIndex(l => l.s === label.s && l.e === label.e && l.url === label.url);
+  if (index < 0 || end < label.s || !after.startsWith(before.slice(0, label.s)) || !after.endsWith(before.slice(label.e))) {
+    return remapLinks(before, after, links);
+  }
+  const next = links.map((l, i) => i === index ? { ...l, e: end }
+    : l.s >= label.e ? { ...l, s: l.s + delta, e: l.e + delta } : l).filter(l => l.s < l.e);
+  return next.length ? next : undefined;
+}
 
 /** The links kept on new text: those after a change shift with it, those in what was cut out go,
  *  those it was typed into stretch round it. */
@@ -52,7 +66,7 @@ export function drawnLinks<T extends { s: number; e: number }>(text: string, lis
  *  through, its colour (a key of TEXT_COLORS or '#rrggbb'), code (`m`: monospaced on grey, as Markdown's
  *  `…`). Kept by character as the links are, moving with the text as it's typed in (remapLinks). A block of
  *  code's first line may say its language (`g`, Markdown's ```json, «Markdown полностью»). */
-export interface TextRun { s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string; g?: string }
+export interface TextRun { s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; ff?: string; a?: string; m?: boolean; k?: string; d?: number; o?: string; g?: string }
 export type RunStyle = Omit<TextRun, 's' | 'e'>;
 
 /** The style on each character of s…e, from the runs. */
@@ -79,6 +93,11 @@ export function runSize(runs: TextRun[] | undefined, s: number, e: number, base:
   return sizes.size > 1 ? 0 : sizes.values().next().value ?? base;
 }
 
+export function runFamily(runs: TextRun[] | undefined, s: number, e: number, base: string): string | null {
+  const fonts = new Set(stylesIn(runs, s, e).map(p => p.st.ff ?? base));
+  return fonts.size > 1 ? null : fonts.values().next().value ?? base;
+}
+
 /** Whether all of s…e has `key` set (to `value`, for a colour). */
 export function runsHave(runs: TextRun[] | undefined, s: number, e: number, key: keyof RunStyle, value?: string | number): boolean {
   return e > s && stylesIn(runs, s, e).every((p) => (value === undefined ? !!p.st[key] : p.st[key] === value));
@@ -92,7 +111,7 @@ export function setRun(runs: TextRun[] | undefined, s: number, e: number, key: k
   const all = stylesIn(runs, Math.min(s, ...(runs ?? []).map((r) => r.s)), end, [s, e]).map((p) => {
     if (p.e <= s || p.s >= e) return p;
     const st = { ...p.st } as Record<string, unknown>;
-    if (on) st[key] = key === 'c' || key === 'h' || key === 'l' || key === 'z' || key === 'fs' || key === 'a' || key === 'k' || key === 'd' || key === 'o' || key === 'g' ? value : true; else delete st[key];
+    if (on) st[key] = key === 'c' || key === 'h' || key === 'l' || key === 'z' || key === 'fs' || key === 'ff' || key === 'a' || key === 'k' || key === 'd' || key === 'o' || key === 'g' ? value : true; else delete st[key];
     return { ...p, st: st as RunStyle };
   });
   // (Styles told apart by what's set in them, whatever the order.)

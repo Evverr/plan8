@@ -1,9 +1,11 @@
 import { swatchStyle } from './ColorChoices';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTransientPanelDrag } from './transientPanelDrag';
+import { HsbFields } from '../labs/HsbFields';
+import { labOn } from '../labs/labs';
 
 /** Hue (0…360), saturation and brightness (0…1). */
-interface Hsv { h: number; s: number; v: number }
+export interface Hsv { h: number; s: number; v: number }
 
 const hex2 = (n: number) => Math.round(n).toString(16).padStart(2, '0');
 
@@ -77,6 +79,7 @@ export function ColorPicker({ value, onChange, onStart, onEnd, at, box }: {
             if (/^#[0-9a-f]{6}$/i.test(v)) pick(toHsv(v));
           }} />
       </label>
+      {labOn('hsb') && <HsbFields hsv={hsv} onPick={pick} />}
     </div>
   );
 }

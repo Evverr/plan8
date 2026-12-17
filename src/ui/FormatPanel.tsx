@@ -5,12 +5,15 @@ import { useEscape } from './useEscape';
 import { swatchStyle, textSwatch } from './ColorChoices';
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import { Drop, FontSizeDrop } from './FormatDrop';
+import { PanelHeading } from './PanelHeading';
 import { interfaceText } from '../i18n/english';
 
 import type { Editor } from '../editor/editor';
 import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
 import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
-import { DOT_GAP, DOT_R } from '../canvas/renderer';
+import { contrastInk, standaloneText, textContrastOn, textPalette } from '../labs/textContrast';
+import { useDarkTheme } from '../labs/theme';
+import { DOT_GAP, DOT_R, readTheme } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
 import { DEFAULT_FONT, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
@@ -24,7 +27,7 @@ import { ItemMenuButton } from '../labs/ContextMenu';
 import { linkPartPatch, linkPatch } from '../labs/textLink';
 import { baseToggle, inlinePart, styleInline, textSelection } from '../labs/inlineText';
 import { openUrl } from '../labs/itemLink';
-import { headingAt, paraAt, remapLinks, runColor, runSize, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
+import { headingAt, paraAt, remapLinks, runColor, runFamily, runSize, runsHave, setHeading, setPara, setRun } from '../model/textLinks';
 import { richActive, richAlign, richCode, richDivider, richHeading, richKind, richList, richPickedPart, richQuote, richSize, richState, richStyle, richTable } from '../labs/RichEditor';
 import { customizeOn } from '../labs/customize';
 import { useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
@@ -70,19 +73,22 @@ function pickedPart(editor: Editor, item: Item): Part | null {
 
 /** The link's menu: its address to type (Enter sets it), and to open it or take it off; for a part of
  *  the text, that part's. */
-function LinkMenu({ item, part, onOpen, onSet }: { item: Item; onOpen: (url: string) => void; part: Part | null; onSet: (typed: string) => void }) {
+function LinkMenu({ item, part, onOpen, onSet, onClose }: {
+  item: Item; part: Part | null; onOpen: (url: string) => void; onSet: (typed: string) => void; onClose: () => void;
+}) {
   const links = part && remapLinks((item.type === 'task' ? item.desc : item.text) ?? '', part.text, item.links);
   const own = part ? links?.find((l) => l.s <= part.s && l.e >= part.e)?.url : item.url;
   const [typed, setTyped] = useState(own ?? '');
   return (
     <div className="tf-link">
+      <PanelHeading title="Ссылка" onClose={onClose} />
       <input autoFocus type="url" placeholder="Вставьте ссылку" aria-label="Адрес ссылки" value={typed}
         onChange={(e) => setTyped(e.target.value)}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onSet(typed); }} />
       <div className="tf-link-row">
-        <button className="tf-item" onClick={() => onSet(typed)}>Готово</button>
         {own && <button className="tf-item" onClick={() => onOpen(own)}>Открыть</button>}
         {own && <button className="tf-item" onClick={() => onSet('')}>Убрать</button>}
+        <button className="btn primary" onClick={() => onSet(typed)}>Готово</button>
       </div>
     </div>
   );
@@ -170,6 +176,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const [wait] = useState(!!after);
   const sort = useSortable('planx-order-text', ORDER, 'x');
   const labs = useLabs();
+  const dark = useDarkTheme();
   const el = sort.ref;
   const panelDrag = useTransientPanelDrag(el, `${item.id}|${session.key}`, () => !customizeOn(), session);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -232,14 +239,19 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const rich = item.type === 'page' && editor.editingId === item.id && richActive() ? richState() : null;
   // («Markdown в документе»: its quotes, dividers, checklists, code and headings to six, while typed in.)
   const md = rich && labs.docMd ? rich : null;
-  const mixedFont = rich?.mixedFont || mixed?.has('ff');
-  const family = rich?.ff ?? item.ff ?? baseFont;
   const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
   const mixedColor = rich?.mixedColor || mixed?.has('tc');
   const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : inlinePart(editor, item);
   const runsOf = (p: Part) => item.type === 'text' ? editor.textRanges(item, p.text).rs : remapLinks(item.text ?? '', p.text, item.rs);
-  const textColor = textSwatch(mixedColor ? null : picked ? runColor(runsOf(picked), picked.s, picked.e, ink) : ink);
+  const pickedFamily = picked && item.type === 'text' ? runFamily(runsOf(picked), picked.s, picked.e, item.ff ?? baseFont) : undefined;
+  const mixedFont = pickedFamily === null || rich?.mixedFont || mixed?.has('ff');
+  const family = pickedFamily ?? rich?.ff ?? item.ff ?? baseFont;
+  const adaptive = textContrastOn(dark) && standaloneText(item, id => editor.board.get(id));
+  const chosen = mixedColor ? null : picked ? runColor(runsOf(picked), picked.s, picked.e, ink) : ink;
+  const textColor = adaptive && chosen === 'ink'
+    ? { key: 'ink', color: contrastInk(item, editor.shown(), readTheme(), id => editor.board.get(id)) }
+    : textSwatch(chosen);
   type TextToggle = 'b' | 'i' | 'u' | 'x';
   const partHas = (key: TextToggle, value?: string) => (rich ? rich[key]
     : !!picked && ((item.type === 'text' && baseToggle(item, key)) || runsHave(runsOf(picked), picked.s, picked.e, key, value)));
@@ -304,7 +316,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
       onPointerDown={(e) => { if (!(e.target as Element).closest('input')) e.preventDefault(); if (!panelDrag.ownsPointer(e.pointerId)) sort.container.onPointerDown(e); }}
       onClickCapture={(e) => { panelDrag.onClickCapture(e); if (!e.defaultPrevented) sort.container.onClickCapture(e); }}>
       {/* (As the actions' button at the other end: as far in, its hover as big.) */}
-      {onBack && <button className="fb back" title="Назад" aria-label="Назад" data-nosort onClick={onBack}><Icon name="chevron-left" /></button>}
+      {onBack && <button className="fb back" title="Назад" aria-label="Назад" data-nosort onClick={onBack}><i className="pi pi-back" aria-hidden="true" /></button>}
       {sort.renderFit({
         constraints: constraintButton(editor),
         font: <span className="sort-wrap"><Drop open={menu === 'font'} menu={Object.entries(FONTS).map(([k, f]) => (
@@ -349,9 +361,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         sep: <div className="fsep line" />,
         // The text's colour and its highlight: the same row of colours and opacity as in «Параметры».
         color: <span className="sort-wrap"><Drop open={menu === 'color'} params menu={
-          <ColorRow editor={editor} label="Цвет текста" colors={Object.fromEntries(STRONG_SWATCHES)}
+          <ColorRow editor={editor} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
             current={textColor.key ?? undefined} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
-            onColor={(c) => stylePart('c', c) || set({ tc: c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
+            onColor={(c) => stylePart('c', c) || set({ tc: c === 'ink' ? undefined : c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
           <Btn icon="color" label="Цвет текста" swatch={textColor.color} on={menu === 'color'} onClick={() => toggle('color')} />
         </Drop></span>,
         mark: <span className="sort-wrap"><Drop open={menu === 'mark'} params menu={
@@ -388,7 +400,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         </Drop></span>,
         // "Ссылка в тексте" (src/labs): an address for the item, typed in its menu.
         // A part of the text picked while typing in it: just that part; else the whole item.
-        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onOpen={url => { setMenu(null); openUrl(editor, url, editor.board.get(item.id)); }} onSet={(typed) => {
+        link: labs.textLink ? <span className="sort-wrap"><Drop open={menu === 'link'} menu={<LinkMenu item={item} part={part} onClose={() => setMenu(null)} onOpen={url => { setMenu(null); openUrl(editor, url, editor.board.get(item.id)); }} onSet={(typed) => {
           editor.beginChange();
           if (part) {
             const current = editor.board.get(item.id);

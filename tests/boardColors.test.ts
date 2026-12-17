@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { boardTones } from '../src/model/boardColors';
+import { boardTones, linkInk } from '../src/model/boardColors';
 import { shade } from '../src/model/color';
 import { frameAppearance } from '../src/model/frame';
 import { STICKY_DEFAULT } from '../src/model/types';
 
 describe('board colours by role', () => {
+  it('uses dedicated link colours instead of dimming the light blue', () => {
+    expect(linkInk(false)).toBe('#007CEB');
+    expect(linkInk(true)).toBe('#59B1FF');
+  });
+
   it('scales RGB channels without changing the source swatch or scaling twice', () => {
     const light = boardTones(false), dark = boardTones(true);
     expect(shade(STICKY_DEFAULT, light.objects)).toBe(STICKY_DEFAULT);

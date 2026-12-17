@@ -1,6 +1,42 @@
 import { expect, sleep } from '../lib.mjs';
 
 export const checks = {
+  async 'link colours follow the canvas theme in text, documents and the editor'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const { editor: e, board: b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      const url = 'https://example.org/', links = [{ s:0, e:4, url }];
+      b.add(e.newItem('text', 200, 210, {id:'whole', text:'Whole', url, tc:'blue'}));
+      b.add(e.newItem('text', 200, 285, {id:'part', text:'Part of text', links}));
+      b.add(e.newItem('page', 500, 150, {id:'doc', w:480, h:430, text:'Page link', links}));
+      e.setSelection([]);
+    })()`);
+    for (const [dark, panels] of [[false,false], [true,false], [false,true]]) {
+      await p.ev(`(async () => {
+        (await import('/src/labs/theme.ts')).setDarkTheme(${dark});
+        (await import('/src/labs/darkPanels.ts')).setDarkPanels(${panels});
+      })()`);
+      await sleep(300);
+      const inks = await p.ev(`(() => {
+        const e = planx.editor, ctx = e.canvas.getContext('2d'), fill = ctx.fillText, result = {};
+        ctx.fillText = function (text, ...args) {
+          if (['Whole','Part','Page'].includes(text)) result[text] = this.fillStyle;
+          return fill.call(this, text, ...args);
+        };
+        try { e.render(); } finally { ctx.fillText = fill; }
+        return result;
+      })()`);
+      for (const key of ['Whole','Part','Page']) expect(inks[key], key).toBe(dark ? '#59b1ff' : '#007ceb');
+      await p.ev("planx.editor.startEditing('doc', null, 'end')");
+      await sleep(220);
+      expect(await p.ev("getComputedStyle(document.querySelector('.rich-edit [data-link]')).color"), 'document editor')
+        .toBe(dark ? 'rgb(89, 177, 255)' : 'rgb(0, 124, 235)');
+      await p.ev('planx.editor.stopEditing(); planx.editor.setSelection([])');
+      await sleep(200);
+    }
+  },
+
   async 'board colours: stickers, shapes and cards share one tone independently of the panels'(p) {
     await p.waitForPanels();
     await p.ev(`(() => {

@@ -3,17 +3,20 @@ export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon'
 export const MARKER_OPACITY = 0.45;
 
 export const CLOUD_SIZE = { w: 135, h: 102 } as const;
+export const CYLINDER_SIZE = { w: 160, h: 160 } as const;
+export const CYLINDER_STYLE = { color: 'yellow', sc: 'yellow' } as const;
 const CROSS_SIZE = { w: 160, h: 160 } as const;
 const RHOMBUS_SIZE = { w: 150, h: 160 } as const;
 export function specialShapeSize(shape?: string) {
   switch (shape) {
     case 'cloud': return CLOUD_SIZE;
+    case 'cylinder': return CYLINDER_SIZE;
     case 'cross': return CROSS_SIZE;
     case 'rhombus': return RHOMBUS_SIZE;
     default: return undefined;
   }
 }
-export type PolyShape = 'cloud' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
+export type PolyShape = 'cloud' | 'cylinder' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
 
 export interface Item {
   id: string;
@@ -27,11 +30,15 @@ export interface Item {
   text?: string;
   /** Name saved with the first text on a sticky. Older boards may have no attribution. */
   stickyAuthor?: string;
+  /** Hiding the byline keeps the original attribution on the note. */
+  hideStickyAuthor?: boolean;
   /** Creation date as provided by a board CSV, including its original time zone if present. */
   csvCreatedAt?: string;
   color?: string;
   /** Font size in board units. */
   fs?: number;
+  /** Line height as a multiple of the font size. Omitted on older boards (1.28). */
+  lh?: number;
   /** Font weight. See itemWeight for defaults and legacy documents. */
   fw?: number;
   /** How the text looks: font (a key of FONTS in canvas/text.ts), italic, underline, strikethrough,
@@ -48,6 +55,8 @@ export interface Item {
   ls?: ListKind;
   /** Icon id from src/icons/icons.json, icon items only. */
   icon?: string;
+  /** Portable 24-unit outlines for toolbar icons outside the board picker. */
+  iconArt?: { id: string; paths: { d: string; evenodd?: boolean; fill: 'current' }[] };
   /** Editable source and high-resolution transparent preview, synced as one object. */
   formula?: { latex: string; mask: string; width: number; height: number };
   /** Emoji id from src/emoji/emoji.ts (emoji-0 … emoji-80, or emoji-u… for the font's), emoji items only. */
@@ -58,6 +67,8 @@ export interface Item {
   iw?: number;
   /** Picture or recording as a data URL, image and audio items only. */
   src?: string;
+  /** Adapt this picture on a dark canvas only. The stored image remains unchanged. */
+  adaptToDark?: boolean;
   /** Visible rectangle in fractions of the original picture. src always retains the original. */
   imageCrop?: { x: number; y: number; w: number; h: number };
   /** A picture that's a Word document's first page ("Документы Word", src/labs/docx.ts): the file as a
@@ -219,6 +230,8 @@ export interface Item {
   /** Frames: what was put in them and moves with them. Frames from before this have none and hold
    *  whatever lies inside. */
   members?: string[];
+  /** Hide the expanded frame's plaque without discarding its name. */
+  hideFrameTitle?: boolean;
   /** Mind map nodes in a branch led down from the central topic (see model/mind.ts). */
   down?: boolean;
   /** Mind map nodes in a branch led up from the central topic. */
@@ -339,11 +352,12 @@ export interface Item {
   opinionLabel4?: string;
   /** The address the item leads to (src/labs, "Ссылка в тексте"). */
   url?: string;
+  urlFrozen?: boolean;
   /** Links on parts of its text, by character (see model/textLinks.ts). */
-  links?: Array<{ s: number; e: number; url: string }>;
+  links?: import('./textLinks').TextLink[];
   /** Styles on parts of its text, by character, a document's («Документ»: bold, italic, underlined, struck
    *  through, a colour; see model/textLinks.ts). */
-  rs?: Array<{ s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; a?: string; m?: boolean; k?: string; d?: number; o?: string }>;
+  rs?: Array<{ s: number; e: number; b?: boolean; i?: boolean; u?: boolean; x?: boolean; c?: string; h?: number; l?: string; z?: number; fs?: number; ff?: string; a?: string; m?: boolean; k?: string; d?: number; o?: string }>;
   /** Locked in place: not moved, resized, typed in or deleted (src/labs, "Замок"). */
   lock?: boolean;
   /** Reactions: for each emoji id, who put it, by their browser's id (src/labs, "Реакции"). */
@@ -400,6 +414,7 @@ function polygonTextInsets(it: Item) {
   switch (it.shape) {
     case 'arrow': return percent(5, 33, 33, 9);
     case 'cloud': return percent(14, 16);
+    case 'cylinder': return percent(8, 26, 8);
     case 'parallelogram': return percent(14, 19);
     case 'trapezoid': return percent(14, 16);
     case 'rhombus': return percent(17, 20);
@@ -440,7 +455,7 @@ export function textInsets(it: Item) {
     }
     case 'sticky': {
       // Reserve the byline on first input, preserving old notes with no author.
-      const byline = it.stickyAuthor || !it.text?.trim();
+      const byline = !it.hideStickyAuthor && (it.stickyAuthor || !it.text?.trim());
       const top = byline ? STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE + STICKY_AUTHOR_GAP : 14;
       // Mirror the byline clearance below centred text so its midpoint is the note's midpoint.
       return insets(14, top, it.va === 'top' || it.va === 'bottom' ? 14 : top);
@@ -478,15 +493,18 @@ export const todoSwatches = (swatches: Array<[string, string]>): Array<[string, 
   swatches.map(pair => pair[0] === 'graphite' ? ['#ffffff', '#ffffff'] : pair);
 export const FRAME_DEFAULT_FILL = '#FCFDFD';
 export const STICKY_DEFAULT = '#fff2b0';
-const STICKY_GRAY = '#fdfdfd';
+const STICKY_OVERRIDES: Record<string, string> = {
+  graphite: STICKY_DEFAULT, gray: '#fdfdfd', green: '#cdf7cf', teal: '#b1efed', purple: '#ddd2ff', pink: '#ffd1f4',
+};
 export const CARD_EMOJIS = new Map<string, string>([
   ['#ffffff', 'emoji-63'], ['#eaeaea', 'emoji-28'], ['red', 'emoji-79'],
   ['orange', 'emoji-24'], ['yellow', 'emoji-23'], ['green', 'emoji-65'],
   ['teal', 'emoji-43'], ['purple', 'emoji-17'], ['pink', 'emoji-77'], ['blue', 'emoji-27'],
 ]);
-export const STICKY_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, hex]) =>
-  key === 'graphite' ? [STICKY_DEFAULT, STICKY_DEFAULT] :
-  key === 'gray' ? [STICKY_GRAY, STICKY_GRAY] : [key, hex]);
+export const STICKY_SWATCHES: Array<[string, string]> = LIGHT_SWATCHES.map(([key, hex]) => {
+  const color = STICKY_OVERRIDES[key];
+  return color ? [color, color] : [key, hex];
+});
 export const LIGHT_COLORS: Record<string, string> = Object.fromEntries(LIGHT_SWATCHES);
 export const CARD_SWATCHES: Array<[string, string]> = Array.from(CARD_EMOJIS.keys(), key => [key, LIGHT_COLORS[key] ?? key]);
 export const STRONG_COLORS: Record<string, string> = Object.fromEntries(STRONG_SWATCHES);
@@ -565,8 +583,8 @@ export const STROKE_COLORS: Record<string, string> = { ...STRONG_COLORS, ink: ''
 export const ICON_COLORS = STRONG_COLORS;
 
 export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }> = {
-  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 24, text: '', va: 'top' },
-  text: { w: 260, h: 26, fs: 20, text: '' },
+  sticky: { w: 160, h: 160, color: STICKY_DEFAULT, fs: 24, text: '' },
+  text: { w: 260, h: 21, fs: 16, text: '' },
   rect: { w: 180, h: 110, color: 'blue', fs: 16, text: '', ta: 'left', va: 'top' },
   // (Shapes but the rectangle: their text from the middle, as a sticker's.)
   ellipse: { w: 170, h: 110, color: 'green', fs: 16, text: '' },

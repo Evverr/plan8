@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { Board } from '../src/model/board';
-import { decodeBoardFile, encodeBoardFile } from '../src/collab/boardFile';
+import { boardFileTitle, decodeBoardFile, encodeBoardFile } from '../src/collab/boardFile';
 import { DiscussionFeed } from '../src/labs/wishes';
 
 describe('a board file (.plnt)', () => {
@@ -9,6 +9,22 @@ describe('a board file (.plnt)', () => {
   board.add({ id: 's', type: 'sticky', x: 10, y: 20, w: 160, h: 160, z: 1, text: 'Привет' });
   board.setTitle('Моя доска');
   const bytes = encodeBoardFile(doc);
+
+  it('takes the filename without the last Plan extension, preserving dots and long names', () => {
+    expect(boardFileTitle(' Проект. Новое название длиннее тридцати знаков.PLNT')).toBe('Проект. Новое название длиннее тридцати знаков');
+    expect(boardFileTitle('А.plnt.plnt')).toBe('А.plnt');
+    expect(boardFileTitle('.plnt')).toBe('');
+  });
+
+  it('writes the chosen name into the file without changing the original document', () => {
+    const got = decodeBoardFile(encodeBoardFile(doc, 'Новая версия'));
+    if ('error' in got) throw new Error(got.error);
+    const saved = new Board();
+    Y.applyUpdate(saved.doc, got.update);
+    expect(saved.title).toBe('Новая версия');
+    expect(saved.get('s')?.text).toBe('Привет');
+    expect(board.title).toBe('Моя доска');
+  });
 
   it('begins with PLANPLNT, the version and the length of the board in it', () => {
     expect(new TextDecoder().decode(bytes.subarray(0, 8))).toBe('PLANPLNT');

@@ -61,11 +61,13 @@ function Root() {
     dismiss();
     boot.addEventListener('click', dismiss);
     boot.addEventListener('cancel', cancel);
+    boot.addEventListener('planx:dismiss-boot', dismiss);
     window.addEventListener('popstate', close);
     return () => {
       close();
       boot.removeEventListener('click', dismiss);
       boot.removeEventListener('cancel', cancel);
+      boot.removeEventListener('planx:dismiss-boot', dismiss);
       window.removeEventListener('popstate', close);
     };
   }, []);

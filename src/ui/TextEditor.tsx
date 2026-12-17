@@ -1,21 +1,24 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import { alignOf, TEXT_COLORS, textInsets, type Item } from '../model/types';
-import { naturalTextSize, fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
-import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, lightFrameTitle, frameStrokeColor, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
+import { fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
+import { FOLD_FS, FOLD_ICON, FOLD_PAD, FOLD_RIGHT, FOLD_TITLE_GAP, FRAME_TITLE_FS, FRAME_TITLE_H, FRAME_TITLE_PAD, frameTitlePaint, frameTitleBox, frameTitleMaxWidth, frameTitleScale } from '../model/frame';
 import { center, instanceBounds } from '../canvas/geometry';
-import { COMPONENT_COLOR, instanceTextBox } from '../model/components';
+import { COMPONENT_COLOR, freeInstanceText } from '../model/components';
 import { descLook, oneLineTitle, TASK_FONT, taskFieldBox } from '../canvas/task';
 import { headerFieldBox, headerFieldText } from '../labs/header';
 import { addChild } from '../model/mind';
-import { autoInk, isDark } from '../model/color';
+import { autoInk } from '../model/color';
 import { colsOf, rowsOf } from '../model/table';
 import { linkedTexts } from '../labs/textPush';
 import { addSub, closeTask, setView } from '../model/task';
 import { taskOpen } from '../labs/taskFull';
-import { ordinaryText, showInline, styleInline, takeInlineSelection, textSelection, typedRuns } from '../labs/inlineText';
+import { copySelection, ordinaryText, pasteSelection, showInline, styleInline, takeInlineSelection, textSelection, typedRuns } from '../labs/inlineText';
 import { labOn } from '../labs/labs';
+import { contrastInk, textContrastOn } from '../labs/textContrast';
+import { readTheme } from '../canvas/renderer';
 import { useDarkTheme } from '../labs/theme';
+import { linkInk } from '../model/boardColors';
 import { CODE_BOTTOM, CODE_FS, CODE_LEFT, CODE_LINE, CODE_PAD, CODE_TOP, codeScroll, setLiveCode, setLiveScroll } from '../labs/codeBlock';
 
 let frameMeasure: CanvasRenderingContext2D | null = null;
@@ -25,15 +28,6 @@ const frameTextWidth = (text: string): number => {
   if (!frameMeasure) return text.length * 8;
   frameMeasure.font = font(FRAME_TITLE_FS, 500);
   return frameMeasure.measureText(text).width;
-};
-
-/** The colour an ordinary frame's title plaque shares with its visible outline. */
-const frameTitleColor = (item: Item, dark: boolean): string => {
-  const css = getComputedStyle(document.documentElement), value = (name: string) => css.getPropertyValue(name).trim();
-  const stroke = item.sc ?? item.color ?? 'gray';
-  if (stroke === 'none') return value('--line');
-  if (stroke === 'ink') return value('--ink');
-  return frameStrokeColor(stroke, dark);
 };
 
 const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): void => {
@@ -48,10 +42,8 @@ const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): 
  */
 export function TextEditor({ editor, item: source }: { editor: Editor; item: Item }) {
   const [draft, setDraft] = useState<string>();
-  const freeLabel = source.type === 'text' && source.host && source.autoWidth && !source.tb;
-  const item = freeLabel && draft !== undefined
-    ? { ...source, ...instanceTextBox(source, naturalTextSize({ ...source, ...editor.textRanges(source, draft), text: draft })) }
-    : source;
+  const freeLabel = freeInstanceText(source);
+  const item = freeLabel && draft !== undefined ? editor.instanceTextDraft(source, draft) : source;
   const ref = useRef<HTMLTextAreaElement>(null);
   const rich = useRef<HTMLDivElement>(null);
   const plainText = ordinaryText(editor, item);
@@ -59,6 +51,11 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const [started, setStarted] = useState(false);
   const inline = plainText && (started || !!item.rs?.length);
   const dark = useDarkTheme();
+  const textColor = item.url && item.tc === 'blue'
+    ? linkInk(dark)
+    : item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]);
+  const automatic = plainText && textContrastOn(dark)
+    ? contrastInk(item, editor.shown(), readTheme(), id => editor.board.get(id)) : undefined;
   const done = useRef(false);
   const id = item.id;
 
@@ -87,7 +84,9 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
       : item.type === 'task' && cell ? item.subs?.[cell - 1]?.t : item.text) ?? '';
     if (code) setLiveCode(id, el.value);
     el.focus();
-    if (editor.editCaret === 'end') el.setSelectionRange(el.value.length, el.value.length);
+    const label = editor.editLinkLabel;
+    if (label) el.setSelectionRange(label.s, label.e);
+    else if (editor.editCaret === 'end') el.setSelectionRange(el.value.length, el.value.length);
     else el.select();
     // A block of code bigger than it is scrolls: from where it was, after the caret, and by the wheel
     // (Shift: across), the code drawn under it with it.
@@ -121,12 +120,13 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   useLayoutEffect(() => {
     const el = rich.current;
     if (!el) return;
+    const label = !el.hasChildNodes() ? editor.editLinkLabel : undefined;
     const range = el.hasChildNodes() ? textSelection() : takeInlineSelection(editor);
     const text = range?.text ?? item.text ?? '';
     showInline(el, text, editor.textRanges(item, text).rs,
-      range?.s ?? (editor.editCaret === 'end' ? text.length : 0), range?.e ?? text.length, dark);
+      label?.s ?? range?.s ?? (editor.editCaret === 'end' ? text.length : 0), label?.e ?? range?.e ?? text.length, dark);
     setStarted(true);
-  }, [inline, runKey, dark]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inline, runKey, dark, !!automatic]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const z = editor.cam.z;
   const isFrame = item.type === 'frame';
@@ -138,8 +138,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const named = isFrame && !folded && (item.inst || item.comp) ? instanceBounds(item, editor.board.list()) : null;
   const plainFrame = isFrame && !folded && !named;
   const titleBox = plainFrame ? frameTitleBox(item, frameTextWidth(item.text ?? ''), z) : null;
-  const lightTitle = plainFrame ? lightFrameTitle(item, dark) : null;
-  const titleColor = plainFrame ? frameTitleColor(item, dark) : null;
+  const titlePaint = plainFrame ? frameTitlePaint(item, readTheme()) : null;
   const titleScale = plainFrame ? frameTitleScale(z) : 1, titlePad = FRAME_TITLE_PAD * titleScale;
   // A task: its title, description or a subtask, where the card has it (see canvas/task.ts).
   // A header («Титул в объектах», src/labs): its title or its description, so too.
@@ -196,6 +195,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     el.style.transform = item.rot ? `translate(${dx}px, ${dy}px) rotate(${item.rot}deg) translate(${-dx}px, ${-dy}px) scale(${z})` : `scale(${z})`;
   });
 
+  const typography = fontOf(item);
   const style: React.CSSProperties = {
     left: p.x, top: p.y, width,
     height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
@@ -203,25 +203,26 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     ...(inline && item.tb && { overflow: 'visible' }),
     transform: `scale(${z})`,
     fontSize: fs,
-    lineHeight: plainFrame ? `${FRAME_TITLE_H * titleScale}px` : isFrame ? '26px' : code ? CODE_LINE : LINE_HEIGHT,
-    fontWeight: isFrame || code ? 500 : fontOf(item).weight,
-    ...(named && { color: COMPONENT_COLOR }),
-    ...(plainFrame && titleColor && {
-      color: lightTitle?.text ?? (isDark(titleColor) ? '#FFFFFF' : TEXT_COLORS.graphite),
-      background: lightTitle?.background ?? titleColor,
-      ...(lightTitle && { boxShadow: 'inset 0 0 0 1px ' + lightTitle.border }),
+    lineHeight: plainFrame ? `${FRAME_TITLE_H * titleScale}px` : isFrame ? '26px' : code ? CODE_LINE : typography.lineHeight ?? LINE_HEIGHT,
+    fontWeight: isFrame || code ? 500 : typography.weight,
+    ...(named && { color: COMPONENT_COLOR, background: 'transparent' }),
+    ...(titlePaint && {
+      color: titlePaint.text,
+      background: titlePaint.background,
+      ...(titlePaint.border && { boxShadow: 'inset 0 0 0 1px ' + titlePaint.border }),
       boxSizing: 'border-box',
       // Transparent sides keep the inset even when a long title scrolls to the caret.
       borderInline: `${titlePad}px solid transparent`,
       whiteSpace: 'pre',
       overflowWrap: 'normal',
     }),
+    ...(automatic && { '--auto-text': automatic }),
     ...(!isFrame && {
       fontFamily: item.ff ? FONTS[item.ff]?.css : undefined,
       fontStyle: item.fi ? 'italic' : undefined,
       textAlign: alignOf(item),
       textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
-      color: item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]) || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
+      color: textColor || automatic || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
     }),
     padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
     ...(mind && { width: item.w, height: item.h, boxSizing: 'border-box', paddingLeft: pad, paddingRight: padR, paddingBottom: padB, cursor: 'text' }),
@@ -259,10 +260,20 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     return true;
   };
 
+  const clipboard = plainText && labOn('pasteTypography') ? {
+    onCopy(e: React.ClipboardEvent) {
+      if (copySelection(editor, item, e.clipboardData)) e.preventDefault();
+    },
+    onPaste(e: React.ClipboardEvent) {
+      if (!pasteSelection(editor, item, e.clipboardData, dark)) return;
+      e.preventDefault();
+      if (freeLabel) setDraft(ref.current?.value ?? rich.current?.textContent ?? '');
+    },
+  } : {};
   if (inline) {
     const c = editor.toScreen(center(item)), dx = c.x - p.x, dy = c.y - p.y;
     if (item.rot) style.transform = `translate(${dx}px, ${dy}px) rotate(${item.rot}deg) translate(${-dx}px, ${-dy}px) scale(${z})`;
-    return <div ref={rich} className="text-edit text" role="textbox" aria-label="Текст" aria-multiline
+    return <div ref={rich} {...clipboard} className="text-edit text" role="textbox" aria-label="Текст" aria-multiline
       spellCheck={false} contentEditable="plaintext-only" style={style} onBlur={commit}
       onInput={e => {
         const text = e.currentTarget.textContent ?? '';
@@ -284,6 +295,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   return (
     <textarea
       ref={ref}
+      {...clipboard}
       className={`text-edit ${item.type} ${code ? 'code' : ''} ${folded ? 'folded' : ''} ${plainFrame ? 'frame-title' : ''} ${item.color === 'none' ? 'nofill' : ''}`}
       aria-label="Текст"
       spellCheck={false}

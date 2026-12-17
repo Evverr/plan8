@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as frame from '../src/model/frame';
-import { isDark } from '../src/model/color';
-import { DEFAULTS, type Item } from '../src/model/types';
+import { autoInk, isDark } from '../src/model/color';
+import { DEFAULTS, STRONG_COLORS, type Item } from '../src/model/types';
 
 type FrameTitleBox = (item: { x: number; y: number; w: number }, textWidth: number, zoom: number) => {
   x: number; y: number; w: number; h: number;
@@ -78,6 +78,40 @@ describe('frame title plaque', () => {
     expect(strokeOpacity!(item('old-default'))).toBe(0.25);
   });
 
+  it('keeps a coloured plaque when only the fill changes on a default frame', () => {
+    const base = item('default', { color: 'gray', sc: 'gray', so: .25 });
+    for (const contrast of [false, true]) {
+      const green = { ...base, ...frame.frameFillPatch(base, 'green', contrast) };
+      expect(frame.frameTitleKey(green)).toBe('green');
+      expect(frame.frameStrokeKey(green)).toBe('gray');
+      const blue = { ...green, ...frame.frameStrokePatch(green, 'blue') };
+      expect(frame.frameTitleKey(blue)).toBe('blue');
+      for (const dark of [false, true]) {
+        for (const [it, color] of [[green, 'green'], [blue, 'blue']] as const) {
+          const original = item('original', frame.frameColorPatch(color, contrast));
+          const theme = { dark, line: '#CCCCCC', ink: '#333333' };
+          expect(frame.frameTitlePaint(it, theme)).toEqual(frame.frameTitlePaint(original, theme));
+        }
+      }
+    }
+    expect(frame.frameTitleKey(base)).toBe('gray');
+    expect(frame.frameTitleKey({ color: 'none', sc: 'gray' })).toBe('gray');
+    expect(frame.frameTitleKey({ color: 'blue', sc: '#FFD300' })).toBe('#FFD300');
+  });
+
+  it('uses the same white-text boundary on mind nodes and frame plaques', () => {
+    for (const color of ['green', 'teal', 'yellow']) {
+      const mind = item('mind', { type: 'mind', plainMindFill: STRONG_COLORS[color] });
+      const plaque = item('frame', { color, sc: 'gray', frameContrast: true });
+      for (const dark of [false, true]) {
+        const { background, text } = frame.frameTitlePaint(plaque, { dark, line: '#CCCCCC', ink: '#333333' });
+        expect(background).toBe(frame.frameStrokeColor(color, dark));
+        expect(text === '#FFFFFF').toBe(autoInk(mind) === '#FFFFFF');
+        expect(text === '#FFFFFF').toBe(color !== 'yellow');
+      }
+    }
+  });
+
   it('moves the former default pair to the dark-grey swatch', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
@@ -146,6 +180,14 @@ describe('frame title plaque', () => {
     expect(isDark('#F3F4F5')).toBe(false);
     expect(isDark('rgb(52, 58, 70)')).toBe(true);
     expect(isDark('rgb(211, 216, 224)')).toBe(false);
+  });
+
+  it('hides only the requested plaque and keeps the name for restoring it', () => {
+    const outer = item('outer', { hideFrameTitle: true, members: ['inner'] });
+    const inner = item('inner');
+    expect(frame.frameTitleLayers([outer, inner], null).get(2)).toEqual([inner]);
+    expect(frame.hasFramePlaque(outer)).toBe(false);
+    expect(frame.frontFrameTitles([{ ...outer, hideFrameTitle: undefined }], null)[0].text).toBe('outer');
   });
 
   it('paints nested plaques after their last content and before an unrelated task', () => {

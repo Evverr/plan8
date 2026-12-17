@@ -10,6 +10,7 @@ import { cancelNib, finishNib, nibPoints, undoNibCorner } from '../labs/nib';
 import { nodeEditing, stopNodeEdit } from '../labs/paths';
 import { cutLines } from '../labs/tableCut';
 import { withTies } from '../labs/header';
+import { objectText, readText, textLook } from '../labs/pasteTypography';
 
 /** Keys a tool is picked with. */
 const TOOL_KEYS: Record<string, Tool> = { KeyV: 'select', KeyH: 'hand', KeyN: 'sticky', KeyS: 'sticky', KeyT: 'text', KeyR: 'rect', KeyO: 'ellipse', KeyC: 'comment', KeyL: 'lasso', KeyF: 'frame', KeyP: 'pen', KeyM: 'marker', KeyE: 'eraser' };
@@ -195,10 +196,19 @@ export function onPaste(ed: Editor, e: ClipboardEvent): void {
   const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
   const text = e.clipboardData?.getData('text/plain') ?? '';
   e.preventDefault();
-  if (text.startsWith(CLIP_MARK)) ed.pasteHere(text.slice(CLIP_MARK.length));
+  if (text.startsWith(CLIP_MARK)) {
+    const json = text.slice(CLIP_MARK.length);
+    const plain = ed.plainPaste && labOn('pasteTypography') && objectText(json, true);
+    if (plain) ed.pasteText(plain.text);
+    else ed.pasteHere(json);
+  }
   else if (files.length) void readPictures(files).then((pics) => ed.addPictures(pics));
   // Text copied anywhere else: put on the board as text (not what was last copied on a board, long
   // ago maybe); that only with nothing on the clipboard to go by.
-  else if (text.trim()) ed.pasteText(text);
+  else if (text.trim()) {
+    const value = text.replace(/\r\n?/g, '\n').trim();
+    const html = !ed.plainPaste && labOn('pasteTypography') && e.clipboardData?.getData('text/html');
+    ed.pasteText(value, html ? textLook(readText(value, html)) : {});
+  }
   else ed.pasteHere();
 }

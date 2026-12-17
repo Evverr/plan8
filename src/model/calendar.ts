@@ -15,7 +15,7 @@ export function calendarStickers(calendar: Item): Item[] {
   return CALENDAR_STICKERS.map(({ x, y, color }, i) => ({
     type: 'sticky', id: calendar.id + '-note-' + i, calendarOwner: calendar.id,
     x: calendar.x + x, y: calendar.y + y, z: calendar.z + i + 1,
-    w: 115, h: 115, color, fs: 24, text: '', va: 'top',
+    w: 115, h: 115, color, fs: 24, text: '',
   }));
 }
 

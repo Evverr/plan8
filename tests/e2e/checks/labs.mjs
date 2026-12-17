@@ -155,6 +155,7 @@ export const checks = {
     await sleep(100);
     await p.click(await p.at(menu + ' .num:last-child'));
     expect(await p.ev("planx.board.get('txt').fs"), 'last size applied').toBe(128);
+    expect(await p.ev("planx.board.get('txt').w > 410 && planx.board.get('txt').h < 200"), 'larger text still fits on one line').toBe(true);
     expect(!!await p.rect(button) && !await p.rect(menu), 'the parent stays open').toBe(true);
   },
 
@@ -537,8 +538,10 @@ export const checks = {
   async 'Discussion opens beside its rail and remains separate from board comments'(p) {
     await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
     await p.open(1200, 1300);
+    await p.waitForPanels();
     await p.click(await p.at('.labs-rail [data-key="discussion"]'));
-    await sleep(250);
+    await until(() => p.rect('.discussion .wish-form'), 'the discussion form');
+    await p.ev("Promise.all(document.querySelector('.discussion').getAnimations().map(a => a.finished)).then(() => true)");
     const d = await p.rect('.discussion'), rail = await p.rect('.labs-rail');
     expect(d.l >= 0 && d.r <= rail.l && d.t >= 0 && d.b <= 1300, 'beside the rail and on screen').toBe(true);
     expect(await p.ev(`!!document.querySelector('.discussion .wish-form')`), 'its board discussion form').toBe(true);
@@ -645,16 +648,17 @@ export const checks = {
       'settings categories').toBe('Общие|Инструменты|Работа с объектами|Совместная работа');
     expect(await p.ev(`import('/src/labs/labs.ts').then(({ SETTINGS_LABS }) => {
       const ids = [...document.querySelectorAll('.settings-row[data-setting]')].map(row => row.dataset.setting);
-      return ids.sort().join() === ['wheel-zoom', ...SETTINGS_LABS.map(lab => lab.id)].sort().join();
-    })`), 'each configurable feature appears exactly once').toBe(true);
+      const board = SETTINGS_LABS.map(lab => lab.id).filter(id => !['starterLanguage', 'welcomeButton'].includes(id));
+      return ids.sort().join() === ['wheel-zoom', ...board].sort().join();
+    })`), 'each board switch appears exactly once, starter settings stay on the home page').toBe(true);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].some(b => b.textContent === 'Линии')`), 'line dragging has no switch').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(builtIns)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'all built-ins hidden').toBe('');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(removedOff)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'removed off features hidden').toBe('');
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(32);
-    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText']) {
+    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(42);
+    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo']) {
       expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
     }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
@@ -701,6 +705,24 @@ export const checks = {
     const f = await p.ev(`(async () => { const b = window.saved; if (!b) return null; const t = new TextDecoder('latin1').decode(await b.arrayBuffer()); return { type: b.type, size: b.size, head: t.slice(0, 8), tail: t.slice(-6), jpeg: t.includes('/DCTDecode') }; })()`);
     expect(f?.type, 'a PDF').toBe('application/pdf');
     expect(f.head === '%PDF-1.4' && f.tail === '%%EOF\n' && f.jpeg, 'whole, with the picture in it').toBe(true);
+  },
+
+  async '"Выравнивание" moves a whole group by its outer edge from the panel'(p) {
+    await p.ev(`(() => {
+      const { editor: e, board: b } = planx;
+      for (const [id, x, y] of [['one', 500, 280], ['two', 630, 360], ['ref', 310, 410]]) {
+        const pos = e.toWorld(x, y);
+        b.add(e.newItem('sticky', pos.x, pos.y, { id, w: 80, h: 80, gp: id === 'ref' ? undefined : ['group'] }));
+      }
+      e.setSelection(['one', 'two', 'ref']);
+    })()`);
+    await p.waitForPanels();
+    await p.click(await p.at('.panel button[aria-label="Выравнивание"]'));
+    await p.click(await p.at('.align-pop button[aria-label="По левому краю"]'));
+    const offsets = () => p.ev(`['one','two'].map(id => planx.board.get(id).x - planx.board.get('ref').x).join()`);
+    expect(await offsets(), 'left edge aligned, internal spacing preserved').toBe('0,130');
+    await p.ev('planx.editor.undo()');
+    expect(await offsets(), 'one undo restores the whole group').toBe('190,320');
   },
 
   async '"Выравнивание" lines the selected up by an edge or the middle, in one undo step'(p) {
@@ -1389,7 +1411,41 @@ export const checks = {
     expect(await p.ev(`[!!planx.board.get('${h.id}'), [...planx.editor.selection].map((id) => planx.board.get(id).type).sort().join()].join(' ')`), 'its parts its own').toBe('false icon,text,text');
   },
 
-  async '"Скрыть объект" and "Фрейм вокруг выделенного": hidden, not drawn but picked by a click or a box there; the frame tool with something picked, a frame round it'(p) {
+  async 'frame style: copy by right click and paste from the three dots'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor, b = planx.board;
+      const {x,y} = e.toWorld(280,280);
+      b.add(e.newItem('frame',x,y,{ id:'from', w:240, h:180, color:'blue', frameContrast:true, sc:'red', so:0.6, fo:0.8, rad:19 }));
+      b.add(e.newItem('frame',x+370,y,{ id:'to', w:300, h:160, text:'Второй' }));
+      e.setSelection([]);
+    })()`);
+    const choose = async label => {
+      await until(() => p.rect('.context-menu .menu-row'), 'object menu');
+      const labels = await p.ev("[...document.querySelectorAll('.context-menu .menu-row span')].map(el=>el.textContent)");
+      expect(labels.includes('Скрыть объект')).toBe(false);
+      expect(labels.includes(label)).toBe(true);
+      await p.click(await p.ev(`(() => {
+        const row = [...document.querySelectorAll('.context-menu .menu-row')].find(r=>r.textContent === '${label}');
+        const box = row.getBoundingClientRect();
+        return [box.x + box.width/2, box.y + box.height/2];
+      })()`));
+    };
+    for (const type of ['mousePressed','mouseReleased']) {
+      await p.cdp('Input.dispatchMouseEvent',{ type, x:380, y:350, button:'right', clickCount:1 });
+    }
+    await sleep(250);
+    await choose('Копировать стиль');
+    await select(p, 'to');
+    await sleep(350);
+    await p.click(await p.at('.bar.panel .item-menu'));
+    await choose('Вставить стиль');
+    expect(await p.ev(`(() => { const i=planx.board.get('to');
+      return [i.text,i.w,i.h,i.color,i.frameContrast,i.sc,i.so,i.fo,i.rad].join(); })()`))
+      .toBe('Второй,300,160,blue,true,red,0.6,0.8,19');
+  },
+
+  async 'previously hidden objects can be restored from the menu and framed'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); planx.board.add(e.newItem('sticky', 300, 200, { id: 'h', w: 160, h: 160 })); e.setSelection(['h']); e.setHidden(true); e.setSelection([]); })()`);
     await sleep(200);
     expect(await p.ev(`(() => { const d = document.querySelector('canvas').getContext('2d').getImageData(380 * devicePixelRatio, 280 * devicePixelRatio, 1, 1).data; return d[2] > 200; })()`), 'not drawn: the board there').toBe(true);
@@ -1398,7 +1454,13 @@ export const checks = {
     await p.ev(`planx.editor.setSelection([])`);
     await p.drag([250, 150], [500, 420]);
     expect(await p.ev(`[...planx.editor.selection].join()`), 'boxed: picked').toBe('h');
-    await p.ev(`planx.editor.setHidden(false)`);
+    await p.waitForPanels();
+    await p.click(await p.at('.bar.panel .item-menu'));
+    await p.click(await p.ev(`(() => {
+      const row = [...document.querySelectorAll('.context-menu .menu-row')].find(r => r.textContent === 'Показать объект');
+      const box = row.getBoundingClientRect();
+      return [box.x + box.width/2, box.y + box.height/2];
+    })()`));
     expect(await p.ev(`planx.board.get('h').hid`), 'shown again').toBe(undefined);
     await p.ev(`planx.editor.setTool('frame')`);
     expect(await p.ev(`(() => { const f = planx.board.list().find((i) => i.type === 'frame'); return !!f && f.members.includes('h') && planx.editor.tool; })()`), 'a frame round it').toBe('select');
@@ -1725,7 +1787,7 @@ export const checks = {
     await p.click(await p.at('.tfmt button[aria-label^="Размер"]'));
     await sleep(150);
     expect(await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].map(b => b.textContent).join()`), 'size choices')
-      .toBe('10,12,13,14,16,18,24,36,48,64,128');
+      .toBe('10,12,13,14,16,18,20,24,36,48,64,128');
     expect(await p.ev(`(() => {
       const items = [...document.querySelectorAll('.tf-menu .tf-item.num')], menu = items[0].parentElement;
       const visible = items.filter(b => b.offsetTop + b.offsetHeight <= menu.clientHeight);
@@ -1735,7 +1797,7 @@ export const checks = {
       const style = getComputedStyle(menu);
       return style.borderTopWidth === '8px' && style.borderBottomWidth === '8px' && style.borderRightWidth === '1px'
         && new Set(items.map(b => b.offsetLeft)).size === 1 && menu.scrollHeight > menu.clientHeight
-        && visible.map(b => b.textContent).join() === '10,12,13,14,16,18,24';
+        && visible.map(b => b.textContent).join() === '10,12,13,14,16,18,20,24';
     })()`), 'one column through 24 with the larger sizes below').toBe(true);
     await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].find((x) => x.textContent === '36').click()`);
     await sleep(150);
@@ -2088,6 +2150,39 @@ export const checks = {
     await p.escape();
     await p.ev('planx.board.undo()');
     expect((await cal()).calendar, 'undo month change').toBe(it.calendar);
+  },
+
+  async 'frame title switch hides the plaque and its hit area without renaming the frame'(p) {
+    await p.waitForPanels();
+    await p.ev("planx.board.add(planx.editor.newItem('frame',300,270,{id:'f',text:'Project',w:480,h:320,members:[]}))");
+    const title = '.params-item .frame-title-toggle';
+    const open = async (settings, name, checked) => {
+      await p.ev("planx.editor.cam={x:0,y:0,z:1}; planx.editor.camChanged()");
+      for (const type of ['mousePressed','mouseReleased'])
+        await p.cdp('Input.dispatchMouseEvent',{type,x:300,y:400,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+      await sleep(240);
+      await p.click(await p.row(settings));
+      await until(() => p.rect(title), 'frame title switch');
+      expect(await p.ev(`document.querySelector('${title}').textContent`),'localized switch').toBe(name);
+      expect(await p.ev(`document.querySelector('${title}').getAttribute('aria-checked')`),'switch state').toBe(String(checked));
+      expect(await p.ev(`!!document.querySelector('${title}').parentElement.nextElementSibling.querySelector('.frame-format-toggle')`),'before format').toBe(true);
+    };
+    const hit = () => p.ev(`import('/src/canvas/renderer.ts').then(({frameTitleAt}) => {
+      const e = planx.editor;
+      return !!frameTitleAt(e.canvas.getContext('2d'),e.shown(),{x:310,y:255},1);
+    })`);
+    await open('Параметры', 'Название', true);
+    expect(await hit(), 'visible title').toBe(true);
+    await p.click(await p.at(title));
+    expect(await hit(), 'hidden title cannot be clicked').toBe(false);
+    expect(await p.ev("planx.board.get('f').text"), 'name preserved').toBe('Project');
+    await p.reload();
+    await until(() => p.ev("!!planx.board.get('f')?.hideFrameTitle"), 'saved title visibility');
+    await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('en'))");
+    await sleep(250);
+    await open('Settings', 'Name', false);
+    await p.click(await p.at(title));
+    expect(await hit(), 'title restored').toBe(true);
   },
 
   async 'frame formats follow colours, preserve contents and undo'(p) {
@@ -3609,9 +3704,13 @@ export const checks = {
       await p.click([450+75*z,290+50*z]);
       const x = Math.round(450+150*z)+2, y = 288;
       const hit = await p.ev(`import('/src/labs/overlays.ts').then(({lockAt}) =>
-        [0,9,11].map(dx=>!!lockAt(planx.editor,{x:${x}+dx,y:${y}})).join())`);
-      expect(hit, '10px hit radius at '+z).toBe('true,true,false');
-      await p.click([x+8,y]);
+        [-19,-18,0,10,18,19].map(dx=>!!lockAt(planx.editor,{x:${x}+dx,y:${y}})).join())`);
+      expect(hit, '18px hit radius at '+z).toBe('false,true,true,true,true,false');
+      await p.mouse('mouseMoved', x-17, y);
+      expect(await p.ev("planx.editor.hotLock"), 'hover outside visible circle at '+z).toBe('locked');
+      await p.mouse('mouseMoved', x+19, y);
+      expect(await p.ev("!!planx.editor.hotLock"), 'beyond lock padding at '+z).toBe(false);
+      await p.click([x+17,y]);
       expect(!!await p.rect('.panel:not(.gone) button[aria-label="Открепить"]'), 'actions at '+z).toBe(true);
     }
     await p.ev("planx.editor.setSelection([]); planx.board.update('locked',{x:-200,y:-200,w:700,h:500})");
@@ -4299,8 +4398,9 @@ export const checks = {
     await p.click(await p.at('.tfmt button[aria-label="Ссылка"]'));
     await sleep(200);
     expect(await p.ev(`document.activeElement?.getAttribute('aria-label')`), 'its field ready').toBe('Адрес ссылки');
+    expect(await p.ev(`document.querySelector('.tf-link').offsetWidth + ',' + document.activeElement.offsetHeight`), 'search popup width and field height').toBe('340,40');
     await p.cdp('Input.insertText', { text: 'example.com' });
-    await p.key('Enter', 'Enter', 13);
+    await p.click(await p.at('.tf-link .btn.primary'));
     await sleep(200);
     const st = await p.ev(`(() => { const s = planx.board.get('st'); return s.url + ' ' + s.tc; })()`);
     expect(st, 'an address a browser opens, blue text').toBe('https://example.com blue');
@@ -4309,6 +4409,34 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 375, y: 325, button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
     await sleep(200);
     expect(await p.ev('window.opened'), 'Cmd+click opens it').toBe('https://example.com');
+  },
+
+  async '"Ссылка в тексте": another board opens in a new tab and leaves this board intact'(p) {
+    const original = await p.ev('location.href');
+    const target = new URL('?board=otherboard', original).href;
+    await p.ev(`(() => {
+      const e = planx.editor, { x, y } = e.toWorld(350, 250);
+      planx.board.add(e.newItem('text', x, y, { id: 'jump', text: 'Другая доска', fs: 20, w: 240, h: 32,
+        links: [{ s: 0, e: 12, url: ${JSON.stringify(target)} }] }));
+      e.setSelection([]);
+    })()`);
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
+    const existing = new Set((await tabs()).map(t => t.targetId));
+    let opened;
+    try {
+      await p.click([385, 263]);
+      await until(async () => {
+        opened = (await tabs()).find(t => !existing.has(t.targetId) && t.url === target);
+        return !!opened;
+      }, 'linked board in a new tab');
+      expect(await p.ev('location.href'), 'original address').toBe(original);
+      expect(await p.ev("!!planx.board.get('jump')"), 'original contents').toBe(true);
+    } finally {
+      if (opened) {
+        await p.cdp('Target.closeTarget', { targetId: opened.targetId });
+        await until(async () => !(await tabs()).some(t => t.targetId === opened.targetId), 'linked tab closed');
+      }
+    }
   },
 
   async 'the board menu starts with "Поделиться", which copies the board\'s address'(p) {
@@ -4418,7 +4546,16 @@ export const checks = {
     await p.ev('planx.editor.stopEditing()');
     await sleep(300);
     expect(await p.ev(`JSON.stringify(planx.board.get('tx').links.map((l) => [l.s, l.e]))`), 'moved along').toBe('[[11,23]]');
-    const at = await p.ev(`(() => { const e = planx.editor, t = planx.board.get('tx'), c = e.canvas.getContext('2d'); c.font = '400 20px Inter'; const s = e.toScreen({ x: t.x + c.measureText('Ну, Смотри докум').width, y: t.y + 13 }); return [s.x, s.y]; })()`);
+    const at = await p.ev(`(async () => {
+      const e = planx.editor, t = planx.board.get('tx'), c = document.createElement('canvas').getContext('2d');
+      // The box is trimmed after editing, so the linked word may wrap onto the next line.
+      const { layoutText, fontOf } = await import('/src/canvas/text.ts');
+      const { lines, lineHeight } = layoutText(c, t.text, t.w, Infinity, t.fs, fontOf(t));
+      const row = lines.findIndex(line => line.includes('докум'));
+      const prefix = lines[row].split('докум')[0];
+      const s = e.toScreen({ x: t.x + c.measureText(prefix + 'докум').width, y: t.y + (row + .5) * lineHeight });
+      return [s.x, s.y];
+    })()`);
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'left', buttons: 1, clickCount: 1, modifiers: 4 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
     await sleep(200);
@@ -4620,7 +4757,7 @@ export const checks = {
     await sleep(200);
     expect(await p.ev('[...planx.editor.selection].join()'), 'picked').toBe(a[2]);
     expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its rows')
-      .toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Вставить, Сделать компонентом, Скрыть объект, Удалить, Параметры');
+      .toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Вставить, Сделать компонентом, Удалить, Параметры');
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Удалить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     expect(await p.ev(`planx.board.get('${a[2]}') ?? null`), 'deleted').toBe(null);
     expect(await p.ev(`document.querySelectorAll('.context-menu').length`), 'and the menu gone').toBe(0);
@@ -4891,7 +5028,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 300); planx.board.add(e.newItem('rect', x, y, { id: 'r', w: 200, h: 120, text: 'Фигура' })); })()`);
     const r = await p.ev(`(() => { const i = planx.board.get('r'), s = planx.editor.toScreen({ x: i.x + 30, y: i.y + 30 }); return [s.x, s.y]; })()`);
     await right(r);
-    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Копировать стиль, Сделать компонентом, Скрыть объект, Удалить, Параметры');
+    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Копировать стиль, Сделать компонентом, Удалить, Параметры');
     await pick('Параметры');
     expect(await p.ev(`!!document.querySelector('.params-pop .params-colors')`), 'the popup: colours').toBe(true);
     // In a small window what's in it scrolls inside: the popup itself stays, and its glass with it.

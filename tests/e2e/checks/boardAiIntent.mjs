@@ -1,8 +1,7 @@
 import {expect,sleep,until} from '../lib.mjs';
 
-export const checks={
-  async 'background AI deletion waits for its own confirmation without reopening the assistant'(p){
-await p.waitForPanels();
+async function twoBackgroundChats(p){
+ await p.waitForPanels();
  await p.ev(`(()=>{
  const original=window.fetch;
  window.demoRequests=[];
@@ -34,7 +33,34 @@ await p.waitForPanels();
   await p.cdp('Input.dispatchMouseEvent',{type,x:480,y:400,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
  await sleep(350);await p.click(await p.row('Использовать AI'));
  await submit(2);
+ return click;
+}
 
+export const checks={
+  async 'right click on the ready AI star acknowledges every reply and keeps both histories'(p){
+    const click=await twoBackgroundChats(p);
+    const star='.topbar [data-ai-status]';
+    const status=()=>p.ev("document.querySelector('.topbar [data-ai-status]').dataset.aiStatus");
+    expect(await status()).toBe('busy');
+    await p.ev("demoRequests.forEach((reply,i)=>reply(Response.json({message:'Ответ '+i,actions:[]})))");
+    await until(async()=>await status()==='ready','both replies ready');
+    const [x,y]=await p.at(star);
+    for(const type of ['mousePressed','mouseReleased'])
+      await p.cdp('Input.dispatchMouseEvent',{type,x,y,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+    await until(async()=>await status()==='idle','all replies acknowledged');
+    expect(await p.ev("document.querySelector('.topbar [data-ai-status]').getAttribute('aria-expanded')")).toBe('false');
+    await click(star);
+    await sleep(450);
+    const visible=selector=>"Array.from(document.querySelectorAll('"+selector+"')).find(el=>el.getClientRects().length)";
+    expect(await p.ev(visible('.ai-history')+".getAttribute('aria-pressed')")).toBe('false');
+    await click('.ai-history');
+    const answer=()=>p.ev(visible('.ai-log')+'?.innerText');
+    await until(async()=> (await answer())?.includes('Ответ 0'),'general history preserved');
+    await p.ev("(()=>{const s="+visible('.ai-conversation')+";s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    await until(async()=> (await answer())?.includes('Ответ 1'),'object history preserved');
+  },
+  async 'background AI deletion waits for its own confirmation without reopening the assistant'(p){
+ const click=await twoBackgroundChats(p);
  const reply=async i=>p.ev("demoRequests["+i+"](Response.json({message:'OK',actions:[{op:'delete_items',ids:['a']}]}))");
  await reply(0);
  const confirm='dialog.ai-confirm[open]';

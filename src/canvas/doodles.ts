@@ -1,9 +1,13 @@
+import { currentLocale } from '../i18n/english';
+import type { Item } from '../model/types';
+
 // Stable sticker IDs are stored on boards independently of bundled asset URLs.
 const PLAIN = import.meta.glob<string>('../../assets/doodles/*.svg', { eager: true, query: '?url', import: 'default' });
 const OUTLINED = import.meta.glob<string>('../../assets/doodles/outlined/*.svg', { eager: true, query: '?url', import: 'default' });
 const BRIGHT = import.meta.glob<string>('../../assets/doodles/bright/*.png', { eager: true, query: '?url', import: 'default' });
 const CATS = import.meta.glob<string>('../../assets/doodles/cat/*.png', { eager: true, query: '?url', import: 'default' });
 const CAPYBARAS = import.meta.glob<string>('../../assets/doodles/capybara/*.png', { eager: true, query: '?url', import: 'default' });
+const CAPYBARAS_EN = import.meta.glob<string>('../../assets/doodles/capybara/en/*.png', { eager: true, query: '?url', import: 'default' });
 const OBJECTS = import.meta.glob<string>('../../assets/doodles/objects/*.png', { eager: true, query: '?url', import: 'default' });
 const VOLUME = import.meta.glob<string>('../../assets/doodles/volume/*.svg', { eager: true, query: '?url', import: 'default' });
 const PEOPLE = import.meta.glob<string>('../../assets/doodles/people/*.png', { eager: true, query: '?url', import: 'default' });
@@ -83,7 +87,19 @@ export const DOODLES: Doodle[] = [
 ];
 
 const BY_ID = new Map(DOODLES.map((d) => [d.id, d]));
-export const doodle = (id: string | undefined) => (id ? BY_ID.get(id) : undefined);
+const EN_BY_ID = new Map(pack('capybara', CAPYBARAS_EN).map(d => [d.id, d]));
+export function doodle(id: string | undefined, language = currentLocale()) {
+  if (!id) return;
+  return (language === 'en' ? EN_BY_ID.get(id) : undefined) ?? BY_ID.get(id);
+}
+
+// A starter board can keep its own language. The override belongs to the
+// presentation snapshot only, never to a saved or synchronized sticker.
+const languages = new WeakMap<Item, ReturnType<typeof currentLocale>>();
+export function setDoodleLanguage(it: Item, language: ReturnType<typeof currentLocale>) {
+  languages.set(it, language);
+}
+export const doodlePicture = (it: Item) => doodle(it.doodle, languages.get(it))?.outlined;
 
 /** How big a sticker comes onto the board, across. */
 export const DOODLE_SIZE = 128;

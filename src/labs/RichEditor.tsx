@@ -2,13 +2,15 @@ import { useLayoutEffect, useRef } from 'react';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { fontOf, DEFAULT_FONT, FONTS } from '../canvas/text';
-import { remapLinks, setRun, type TextRun } from '../model/textLinks';
+import { remapLinkLabel, remapLinks, setRun, type TextRun } from '../model/textLinks';
 import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
 import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, colorKey, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
 import { labOn } from './labs';
 import { localDocFragment } from './docLinks';
+import { linkInk } from '../model/boardColors';
+import { useDarkTheme } from './theme';
 import { openUrl } from './itemLink';
 import { placeMdTables } from './mdFull';
 
@@ -479,6 +481,7 @@ function markdownWhole(t: string): { l?: string; hr?: boolean; code?: boolean } 
 const dashLine = (t: string) => /^([-–—]{2,}|—|\*{3,}|_{3,})$/.test(t);
 
 export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
+  const dark = useDarkTheme();
   const ref = useRef<HTMLDivElement>(null), done = useRef(false), plain = useRef(false), added = useRef<HTMLElement | null>(null), id = item.id, fs = item.fs ?? 16;
 
   /** Done with it: its text and styles kept (as typed text is, see commitText). */
@@ -495,10 +498,12 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     const gone = was ? [...new Set([...objectsIn(was), ...editor.board.list().filter((i) => i.inDoc === id).map((i) => i.id)])].filter((o) => !kept.has(o)) : [];
     // (Its links moved with what was typed before them, as its styles are: commitText's own remapping
     // finds the text changed already. And those pasted with their addresses, «Markdown полностью».)
-    const moved = was?.links ? remapLinks(was.text ?? '', text, was.links) : undefined;
+    const label = editor.editLinkLabel;
+    const moved = was?.links && label ? remapLinkLabel(was.text ?? '', text, was.links, label)
+      : remapLinks(was?.text ?? '', text, was?.links);
     const pasted = urls.filter((u) => !moved?.some((k) => k.s < u.e && k.e > u.s));
     const links = pasted.length ? [...(moved ?? []), ...pasted] : moved;
-    editor.board.update(id, { text, rs, ...(links && { links }) });
+    editor.board.update(id, { text, rs, ...((was?.links || links) && { links }) });
     if (gone.length) editor.board.remove(gone);
     editor.commitText(id, text);
   };
@@ -514,7 +519,11 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     // several pages, that one's alone).
     const sel = getSelection(), r = document.createRange(), page = pageShown(item);
     r.selectNodeContents(el);
-    if (editor.editCaret !== 'all') r.collapse(editor.editCaret === 'above');
+    const label = editor.editLinkLabel;
+    if (label) {
+      const a = domAt(el, label.s, true), b = domAt(el, label.e);
+      if (a && b) { r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); }
+    } else if (editor.editCaret !== 'all') r.collapse(editor.editCaret === 'above');
     else {
       const on = docLines(item).filter((l) => l.page === page), a = on.length ? domAt(el, on[0].s) : null, b = on.length ? domAt(el, on[on.length - 1].e) : null;
       if (a && b) { r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); }
@@ -666,7 +675,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       }
     };
     const initial = editor.editCaret;
-    if (typeof initial === 'object' && sel) {
+    if (typeof initial === 'object' && 'x' in initial && sel) {
       const at = placeAt(initial.x, initial.y);
       if (at) {
         pick(at, 2, sel);
@@ -754,6 +763,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     <div ref={ref} className="rich-edit" contentEditable suppressContentEditableWarning spellCheck={false} role="textbox" aria-multiline aria-label="Текст документа"
       style={{
         // (Room under its text a page tall: a last page half full scrolled to its first line at the top too.)
+        ...{ '--text-link': linkInk(dark) },
         left: p.x, top: p.y, width: area.w, height: area.h, paddingBottom: area.h, transform: `scale(${z})`,
         fontSize: fs, lineHeight: DOC_LINE, fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined,
         fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',

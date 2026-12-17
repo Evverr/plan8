@@ -7,11 +7,13 @@ import { Switch } from './Switch';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { useSortable } from './sortable';
 import { ToolPreview } from './ToolPreview';
+import { labOn } from '../labs/labs';
 
 export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['rect', 'landscape', 'Прямоугольник (R)'],
   ['ellipse', 'ellipse', 'Эллипс (O)'],
   ['cloud', 'shape-cloud', 'Облако'],
+  ['cylinder', 'shape-cylinder', 'Цилиндр'],
   ['triangle', 'triangle', 'Треугольник'],
   ['rhombus', 'rhombus', 'Ромб'],
   ['pentagon', 'pentagon', 'Пятиугольник'],
@@ -22,6 +24,8 @@ export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['arrow', 'arrow', 'Стрелка-фигура'],
   ['cross', 'shape-cross', 'Крест'],
 ];
+
+export const shapeAvailable = ([tool]: typeof SHAPES[number]) => tool !== 'cylinder' || labOn('cylinder');
 
 // The line uses the pen, but is not a replacement shape in the swap picker.
 const tools: typeof SHAPES = [...SHAPES, ['nib', 'shape-line', 'Линия']];
@@ -45,7 +49,7 @@ export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; too
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel shape-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Фигуры"
       {...sort.container}>
-      <div className="shape-choices" data-scroll-y>{sort.render(Object.fromEntries(tools.map(([t, icon, label]) => [t, (
+      <div className="shape-choices" data-scroll-y>{sort.render(Object.fromEntries(tools.filter(shapeAvailable).map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label.replace(/ \(.*\)$/, '')} aria-pressed={tool === t}
           onClick={() => { if (t === 'nib') onLine(); else editor.setTool(t); }}>
           <PanelIcon name={icon} />

@@ -2,11 +2,15 @@ import type { Editor } from '../editor/editor';
 import { DEFAULTS, itemWeight, TEXT_COLORS, type Item } from '../model/types';
 import { shade } from '../model/color';
 import { boardTones } from '../model/boardColors';
-import { runsHave, setRun, type TextRun } from '../model/textLinks';
+import { remapLinks, runsHave, setRun, type TextRun } from '../model/textLinks';
 import { labOn } from './labs';
+import { textContrastOn } from './textContrast';
+import { FONTS } from '../canvas/text';
+import { copyText, insertText, objectText, readText } from './pasteTypography';
+import { CLIP_MARK } from '../editor/keys';
 
 type Toggle = 'b' | 'i' | 'u' | 'x';
-const fields = { b: 'fw', i: 'fi', u: 'fu', x: 'fx', c: 'tc', fs: 'fs' } as const;
+const fields = { b: 'fw', i: 'fi', u: 'fu', x: 'fx', c: 'tc', fs: 'fs', ff: 'ff' } as const;
 type Part = { s: number; e: number; text: string };
 
 // A toolbar click can replace the textarea before React dispatches its selection event.
@@ -15,6 +19,37 @@ export function takeInlineSelection(editor: Editor) {
   const part = pending.get(editor);
   pending.delete(editor);
   return part;
+}
+
+export function copySelection(editor: Editor, it: Item, data: DataTransfer) {
+  const part = textSelection();
+  if (!part || part.s === part.e) return false;
+  copyText(data, { ...it, ...editor.textRanges(it, part.text) }, part.text, part.s, part.e);
+  return true;
+}
+
+export function pasteSelection(editor: Editor, it: Item, data: DataTransfer, dark: boolean) {
+  const part = textSelection();
+  if (!part) return false;
+  const value = data.getData('text/plain').replace(/\r\n?/g, '\n');
+  const internal = value.startsWith(CLIP_MARK);
+  const paste = internal ? objectText(value.slice(CLIP_MARK.length), editor.plainPaste)
+    : readText(value, editor.plainPaste ? '' : data.getData('text/html'));
+  if (!paste?.text || (!internal && !editor.plainPaste && !paste.runs.length)) return false;
+  const current = { ...it, text: part.text, ...editor.textRanges(it, part.text) };
+  const patch = insertText(current, part.s, part.e, paste);
+  const text = patch.text, at = part.s + paste.text.length;
+  patch.links = remapLinks(part.text, text, current.links);
+  const el = document.querySelector<HTMLElement>('.text-edit')!;
+  if (el instanceof HTMLTextAreaElement) {
+    el.setRangeText(paste.text, part.s, part.e, 'end');
+    if (patch.rs?.length) pending.set(editor, { text, s: at, e: at });
+  } else showInline(el, text, patch.rs, at, at, dark);
+  editor.board.transact(() => {
+    editor.board.update(it.id, patch);
+    editor.previewText(it.id, text, patch.rs ?? []);
+  });
+  return true;
 }
 
 export function ordinaryText(editor: Editor, it: Item) {
@@ -63,8 +98,11 @@ export function styleInline(editor: Editor, it: Item, key: Toggle | 'c' | 'fs', 
     : key === 'c' ? value !== undefined && value !== it.tc : !runsHave(patch.rs, s, e, key);
   patch.rs = setRun(patch.rs, s, e, key, on, value);
   if (patch.rs?.length && document.querySelector('textarea.text-edit')) pending.set(editor, part);
-  editor.board.update(it.id, { ...patch, text });
-  editor.previewText(it.id, text);
+  editor.board.transact(() => {
+    editor.board.update(it.id, { ...patch, text });
+    if (key === 'fs') editor.fitFontSize(it, { ...it, ...patch, text });
+    editor.previewText(it.id, text);
+  });
   return true;
 }
 
@@ -104,12 +142,14 @@ export function showInline(root: HTMLElement, text: string, runs: TextRun[] | un
     if (r.s > at) nodes.push(document.createTextNode(text.slice(at, r.s)));
     const span = document.createElement('span');
     spanStyles.set(span, r);
+    if (r.ff && FONTS[r.ff]) span.style.fontFamily = FONTS[r.ff].css;
     if (r.fs) span.style.fontSize = r.fs + 'px';
     if (r.b) span.style.fontWeight = '700';
     if (r.i) span.style.fontStyle = 'italic';
     span.style.textDecoration = [r.u && 'underline', r.x && 'line-through'].filter(Boolean).join(' ');
     const color = r.c && (r.c.startsWith('#') ? r.c : TEXT_COLORS[r.c]);
-    if (color) span.style.color = shade(color, boardTones(dark).text);
+    if (color) span.style.color = textContrastOn(dark) ? color : shade(color, boardTones(dark).text);
+    else if (r.c === 'ink') span.style.color = 'var(--auto-text, inherit)';
     span.textContent = text.slice(r.s, r.e);
     nodes.push(span);
     at = r.e;

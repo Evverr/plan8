@@ -24,9 +24,9 @@ export function clampCardGrowth(grow: { w: number; h: number }, parts: Item[]) {
 }
 
 /** Fields a copy can have changed in its instance: its text and how it looks, not where it is. */
-export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'formula', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'noGaps', 'inkHeads', 'startTip', 'endTip', 'tipScale', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
-  'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity',
-  'ntag', 'nck', 't1', 'tsb', 'tpp', 'tdu', 'tbtn', 'nd', 'people', 'dfs', 'nt', 'tb', 'type', 'shape', 'corners', 'url', 'links', 'to', 'mo', 'hid']);
+export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'lh', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'formula', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'noGaps', 'inkHeads', 'startTip', 'endTip', 'tipScale', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
+  'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'adaptToDark', 'hideStickyAuthor', 'hideFrameTitle',
+  'ntag', 'nck', 't1', 'tsb', 'tpp', 'tdu', 'tbtn', 'nd', 'people', 'dfs', 'nt', 'tb', 'type', 'shape', 'corners', 'url', 'urlFrozen', 'links', 'to', 'mo', 'hid']);
 /** Items sized by their text: a copy with its own text keeps its own size. */
 const SIZED_BY_TEXT = new Set(['text', 'mind', 'task']);
 
@@ -245,11 +245,15 @@ export interface SyncOps {
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-// Keep the aligned edge (or centre) in place as an instance label changes length.
+export const freeInstanceText = (it: Item) => it.type === 'text' && !!it.host && !!it.autoWidth && !it.tb && it.localGeometry?.w == null;
+
+// Keep the same anchor in the typing overlay, the selection outline and the saved copy.
 export function instanceTextBox(it: Item, size: Pick<Item, 'w' | 'h'>) {
   const align = alignOf(it);
-  const shift = align === 'right' ? 1 : align === 'center' ? 0.5 : 0;
-  return { x: it.x + (it.w - size.w) * shift, w: size.w, h: size.h };
+  const point = it.constraints?.point;
+  const shift = point != null ? (point % 3) / 2 : align === 'right' ? 1 : align === 'center' ? 0.5 : 0;
+  const down = point != null ? Math.floor(point / 3) / 2 : 0;
+  return { x: it.x + (it.w - size.w) * shift, y: it.y + (it.h - size.h) * down, w: size.w, h: size.h };
 }
 
 /** What it takes for every instance to be what its component is now; nothing when they are. */
@@ -327,15 +331,17 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       // (What's no longer kept, as boards from before may have, goes.)
       const kept = (old?.ovr ?? []).filter((k) => OVERRIDES.has(k) || k === 'h');
       for (const k of kept) (want as unknown as Record<string, unknown>)[k] = (old as unknown as Record<string, unknown>)[k];
+      // A width set on this copy is manual, even when the original is still free text.
+      if (want.type === 'text' && want.localGeometry?.w != null) want.autoWidth = undefined;
       // Text made wider or narrower (stretched with the instance) is measured again, by `fit` (the
       // editor's, which knows the fonts), its own text if it has one.
       if (comp.cardTemplate && src.type === 'text') {
         // Clip the label to its slot. Keep the content when only the emoji fits.
         want.w = at.w;
         want.h = Math.max(at.h, Math.min(26, ch + grow.h - (src.y - comp.y)));
-      } else if (want.type === 'text' && want.autoWidth && !want.tb) {
+      } else if (freeInstanceText(want)) {
         // The component provides the anchor. Only measure labels with their own content or typography.
-        const own = old && kept.some(k => ['text', 'fs', 'fw', 'ff', 'fi', 'ls', 'rs'].includes(k));
+        const own = old && kept.some(k => ['text', 'fs', 'lh', 'fw', 'ff', 'fi', 'ls', 'rs'].includes(k));
         Object.assign(want, instanceTextBox(want, own ? measureText?.(want) ?? old : src));
       } else if (old && kept.includes('text') && SIZED_BY_TEXT.has(src.type)) {
         want.w = src.type === 'text' ? at.w : old.w;
@@ -345,7 +351,7 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       if (rule) {
         // Keep local text edits; alignment follows the selected point even when the label grows.
         const { point, size } = rule;
-        const label = src.type === 'text' && src.autoWidth && !src.tb && size === 'fixed';
+        const label = freeInstanceText(want) && (size === 'fixed' || kept.includes('text'));
         if (!label) { want.w = at.w; want.h = at.h; }
         want.x = at.x + dx + (at.w - want.w) * (point % 3) / 2;
         want.y = at.y + dy + (at.h - want.h) * Math.floor(point / 3) / 2;

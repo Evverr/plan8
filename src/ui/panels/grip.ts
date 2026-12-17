@@ -1,6 +1,8 @@
 import { customizeOn, subscribeCustomize } from '../../labs/customize';
 import { pointerKind } from '../../device';
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { PanelUndo, usePanelSteps } from '../../labs/panelUndo';
+import { startPanelMove } from './store';
+import { useContext, useEffect, useRef, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
 export type Edge = 'top' | 'bottom' | 'left' | 'right';
 
@@ -13,6 +15,8 @@ export type Grips = Partial<Record<Edge, { cursor: string; start: () => GripDrag
 
 /** Only menu setup owns panel edges. Outside it even a long press belongs to the controls. */
 export function useGrip(ref: RefObject<HTMLElement | null>, grips: Grips) {
+  const editor = useContext(PanelUndo);
+  const remember = usePanelSteps(editor, 'rail');
   const finish = useRef<(() => void) | null>(null);
   const show = (edge: Edge | null) => {
     const el = ref.current;
@@ -46,6 +50,7 @@ export function useGrip(ref: RefObject<HTMLElement | null>, grips: Grips) {
       if (!customizeOn() || finish.current || e.button !== 0) return false;
       const edge = edgeAt(e), el = ref.current;
       if (!edge || !el) return false;
+      const finishMove = editor && grips[edge]!.cursor === 'move' ? startPanelMove() : null;
       const drag = grips[edge]!.start();
       if (!drag) return false;
       e.preventDefault();
@@ -71,6 +76,8 @@ export function useGrip(ref: RefObject<HTMLElement | null>, grips: Grips) {
         finish.current = null;
         show(null);
         drag.done();
+        const undo = finishMove?.();
+        if (undo) remember(undo);
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);

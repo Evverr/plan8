@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { boundsOf } from '../src/canvas/geometry';
-import { paintedBox } from '../src/labs/shapeShadow';
+import { paintedBox, supportsShadow } from '../src/labs/shapeShadow';
 import { Board } from '../src/model/board';
 import { isShape, type Item } from '../src/model/types';
 
@@ -22,6 +22,15 @@ it('offers shadows on shapes, including pen polygons, and excludes cards drawn a
   expect(shapes.every(isShape)).toBe(true);
   expect(isShape({ ...rect, hd: true })).toBe(false);
   expect(isShape({ ...rect, type: 'frame' })).toBe(false);
+});
+
+it('casts frame shadows without changing the bounds of components or other frame-based tools', () => {
+  const frame: Item = { ...rect, type: 'frame', shadow: true, shadowX: 30, shadowY: 0, shadowBlur: 0 };
+  expect(paintedBox(frame)).toEqual({ x: 10, y: 20, w: 110, h: 40 });
+  expect(supportsShadow({ ...frame, fold: { w: 80, h: 40 } })).toBe(true);
+  for (const extra of [{ comp: true }, { inst: 'master' }, { kb: [] }, { tl: 'timeline' }]) {
+    expect(supportsShadow({ ...frame, ...extra })).toBe(false);
+  }
 });
 
 it('merges concurrent edits to different shadow parameters and keeps them when reopened', () => {

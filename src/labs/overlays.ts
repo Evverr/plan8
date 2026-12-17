@@ -20,6 +20,7 @@ export const REACTIONS = ['emoji-27', 'emoji-24', 'emoji-23', 'emoji-25', 'emoji
 const dark = () => document.documentElement.dataset.theme === 'dark';
 
 const LOCK_RADIUS = 10;
+const LOCK_HIT_RADIUS = 18;
 const badges = new WeakMap<Editor, Point & { id: string }>();
 const lockFades = new WeakMap<Editor, Map<string, { start: number; show: boolean }>>();
 
@@ -51,7 +52,7 @@ function lockOpacity(ed: Editor, active: string | undefined) {
 export function lockAt(ed: Editor, p: Point): string | undefined {
   const badge = badges.get(ed);
   if (!badge || ed.revealedLock !== badge.id || !labOn('lock') || !labOn('lockIcon')) return;
-  if (Math.hypot(p.x - badge.x, p.y - badge.y) <= LOCK_RADIUS && ed.board.get(badge.id)?.lock) return badge.id;
+  if (Math.hypot(p.x - badge.x, p.y - badge.y) <= LOCK_HIT_RADIUS && ed.board.get(badge.id)?.lock) return badge.id;
 }
 
 /** The revealed lock stays at the visible top right, in screen pixels. */

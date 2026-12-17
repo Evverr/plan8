@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { darkThemeOn } from '../labs/theme';
 import type { Board } from '../model/board';
-import { folderUrl, placeOf, readFolders, readShelf, updateEntry, writeThumb } from './boards';
+import { folderUrl, placeOf, readFolders, readShelf, syncShelfTitle, updateEntry, writeThumb } from './boards';
 import { previewOf } from './preview';
 
 /**
@@ -13,11 +13,16 @@ export function useShelfTracking(boardId: string, board: Board): void {
     const known = readShelf()?.some((b) => b.id === boardId);
     updateEntry(boardId, { opened: Date.now(), ...(known ? {} : { title: board.title, items: board.list().length }) });
 
-    let seen = board.getVersion(), timer = 0, pictured = -1, picturedDark = darkThemeOn();
+    // Never let a delayed count/preview update overwrite a rename from another tab.
+    const titleChanged = (event: { keysChanged: Set<string> }) => {
+      if (event.keysChanged.has('title')) syncShelfTitle(boardId, board.title);
+    };
+    board.meta.observe(titleChanged);
+    let seen = board.getDataVersion(), timer = 0, pictured = -1, picturedDark = darkThemeOn();
     const note = () => {
       timer = 0;
-      updateEntry(boardId, { title: board.title, items: board.list().length, ...(board.getVersion() !== seen ? { edited: Date.now() } : {}) });
-      seen = board.getVersion();
+      updateEntry(boardId, { items: board.list().length, ...(board.getDataVersion() !== seen ? { edited: Date.now() } : {}) });
+      seen = board.getDataVersion();
     };
     const off = board.subscribe(() => { if (!timer) timer = window.setTimeout(note, 1000); });
     const picture = () => {
@@ -39,6 +44,7 @@ export function useShelfTracking(boardId: string, board: Board): void {
       if (timer) note();
       picture();
       off();
+      board.meta.unobserve(titleChanged);
       clearTimeout(timer);
       clearTimeout(first);
       clearInterval(every);

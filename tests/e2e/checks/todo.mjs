@@ -262,8 +262,14 @@ export const checks = {
     expect(await p.ev("document.querySelector('.todo-hover textarea')?.value"), 'child back at its original position').toBe('Глубже');
     await reloadList(p);
     expect((await rows(p)).map(r => r.depth ?? 0).join(),'depth after reload').toBe('0,1,2,1,0');
-    await hover(90,35);
-    await p.click([667,234]);
+    await p.waitForPanels();
+    const first = await p.ev(`(() => {
+      const list = planx.board.list().find(it => it.todo);
+      return planx.editor.toScreen({ x: list.x + 90, y: list.y + 35 });
+    })()`);
+    await p.mouse('mouseMoved', first.x, first.y);
+    await until(() => p.ev("document.querySelector('.todo-hover textarea')?.value === 'Один'"), 'first task after reload');
+    await p.click(await p.at('.todo-hover .todo-more img'));
     await p.click(await p.row('Удалить'));
     expect((await rows(p)).map(r => r.text).join(), 'delete includes all descendants').toBe('Два');
   },

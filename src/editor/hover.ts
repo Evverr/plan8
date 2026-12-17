@@ -27,7 +27,7 @@ import type { Editor } from './editor';
 import { isLocked, labOn } from '../labs/labs';
 import { offPad } from '../labs/stickyPad';
 import { dotsOn, relatedAt } from '../labs/linkTool';
-import { linkPartAt } from '../labs/textLink';
+import { componentLinkAt, linkPartAt } from '../labs/textLink';
 import { boardTip, linkTip } from '../labs/itemLink';
 import { lockAt, pillAt, reactionNames } from '../labs/overlays';
 import { zoomShows } from '../labs/zoomFade';
@@ -403,13 +403,16 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   }
   // A link in a text under the pointer: its hint, what it leads to («Ссылка на объект», src/labs).
   // (Over its line of text, however big it is: at the pointer across, at the line's top.)
-  const tipHit = !ed.gesture ? hitItem(ed.shown(), w, ed.cam.z) : null, tipUrl = tipHit && ed.editingId !== tipHit.id ? linkPartAt(tipHit, w) : null;
-  const tipRect = tipUrl ? linkRectAt(w) : null;
+  const tipHit = !ed.gesture ? hitItem(ed.shown(), w, ed.cam.z) : null;
+  const targetLink = ed.tool === 'select' && !alt ? componentLinkAt(ed, tipHit, w) : null;
+  const source = targetLink?.source ?? tipHit;
+  const tipUrl = targetLink?.url ?? (source && ed.editingId !== source.id ? linkPartAt(source, w) : null);
+  const tipRect = tipUrl ? linkRectAt(w, source?.id) : null;
   // A reaction under an item: who put it («Реакции», src/labs), over its pill.
   const sp = ed.toScreen(w), pill = !tipUrl && !ed.gesture && labOn('reactions') ? pillAt(sp) : undefined;
   const lock = !ed.gesture && ed.tool === 'select' && !ed.byFinger ? lockAt(ed, sp) : undefined;
   if (ed.hotLock !== lock) { ed.hotLock = lock; ed.requestRender(); }
-  boardTip(tipUrl ? linkTip(ed, tipUrl, tipHit) : pill ? reactionNames(ed, pill) || null : null, tipUrl ? ed.toScreen({ x: w.x, y: tipRect?.y ?? w.y }) : pill ? { x: pill.x + pill.w / 2, y: pill.y } : sp);
+  boardTip(tipUrl ? linkTip(ed, tipUrl, source) : pill ? reactionNames(ed, pill) || null : null, tipUrl ? ed.toScreen({ x: w.x, y: tipRect?.y ?? w.y }) : pill ? { x: pill.x + pill.w / 2, y: pill.y } : sp);
   if (ed.canvas && !ed.gesture && ed.tool === 'smart') {
     const target = smartTarget(ed, w, tipHit);
     const hot = target?.kind === 'rotate' && !ed.byFinger ? target.it.id : undefined;
@@ -511,7 +514,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     const hit = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
     // A task's ring (a component that comes with PlanX) is clicked through its states.
     if ((hit?.type === 'task' && ed.editingId !== hit.id && taskButtonAt(hit, w)) || (hit?.type === 'audio' && onAudioButton(hit, w))
-      || (hit && ed.editingId !== hit.id && linkPartAt(hit, w))) cursor = 'pointer';
+      || targetLink || (hit && ed.editingId !== hit.id && linkPartAt(hit, w))) cursor = 'pointer';
     // (Over items, text and all, the usual arrow: a click picks it, a drag takes it along; typed in on
     // a double click, or a second single one on its text.)
     else if (hit && !isLocked(hit) && alt) cursor = 'copy';

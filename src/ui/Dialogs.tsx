@@ -330,7 +330,9 @@ function FullProfileDialog({ name, onRename, onClose, page }: ProfileProps) {
 
 const settingsById = new Map(SETTINGS_LABS.map(lab => [lab.id, lab]));
 
-export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () => void; dark: boolean; onDark: () => void; page?: boolean }) {
+export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
+  onClose: () => void; dark: boolean; onDark: () => void; page?: boolean; onAddStarters?: () => void;
+}) {
   const labs = useLabs(), byKey = useZoomsWithKey(), glass = useGlass(), darkPanels = useDarkPanels();
   const Heading = page ? 'h2' : 'h3';
   const rows = (...ids: LabId[]) => ids.map(id => {
@@ -366,22 +368,33 @@ export function SettingsDialog({ onClose, dark, onDark, page }: { onClose: () =>
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
-        {rows('instantTips', 'stillPops', 'lockIcon', 'textOverview')}
+        {rows('instantTips', 'stillPops', 'panelUndo', 'lockIcon', 'textOverview', 'boardActionDemo')}
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate')}
+        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate', 'hsb', 'cylinder')}
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
-        {rows('extendedStylePaste', 'inlineText', 'textPush', 'tlLinks', 'multi',
+        {rows('extendedStylePaste', 'pasteTypography', 'inlineText', 'lineSpacing', 'textContrast', 'textPush',
+          'linkAddress', 'freezeTextLink', 'imageTheme', 'tlLinks', 'multi',
           'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'mindLineStyle', 'mindRingDrag', 'suggestCopy', 'edgeControls', 'opinion')}
+          'mindLineStyle', 'mindRingDrag', 'suggestCopy', 'edgeControls', 'opinion', 'sharedParams')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
-        {rows('cursors', 'laser', 'follow', 'sharedShelf')}
+        {rows('cursors', 'laser', 'follow')}
       </div>
+      {onAddStarters && <>
+        <Heading className="settings-title">Стартовые доски</Heading>
+        <div className="settings-list labs-list">
+          {rows('starterLanguage', 'welcomeButton')}
+          <button className="settings-row" data-action="add-starters" aria-haspopup="dialog" onClick={onAddStarters}>
+            <span><b>Добавить комплект</b><i>Создайте ещё один комплект примеров и шаблонов на языке интерфейса.</i></span>
+            <PanelIcon name="plus" className="menu-icon" />
+          </button>
+        </div>
+      </>}
     </Modal>
   );
 }

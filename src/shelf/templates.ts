@@ -1,26 +1,24 @@
 import * as Y from 'yjs';
 import { offlineApp } from '../offline';
+import { sharedShelfOn } from '../labs/labs';
+import { viewForStarter } from '../labs/starterContent';
 import { Board } from '../model/board';
 import { addChild, childPlace, type Toward } from '../model/mind';
 import { newTable } from '../model/table';
 import { DEFAULTS, uid, type Item, type ItemType, type Link } from '../model/types';
 import { fitHeight, mindSize } from '../canvas/text';
+import { preparePictures } from '../canvas/pictures';
 import { newBoardId } from '../collab/connection';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
-import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, writeThumb, placeOf, type FolderEntry } from './boards';
+import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, nextCardColor, pageColor, readFolders, writeFolders, readShelf, newEntry, writeShelf, placeOf, type FolderEntry } from './boards';
 import { previewOf } from './preview';
 import type { Theme } from '../canvas/renderer';
 
-/**
- * Ready-made boards in the "Шаблоны" folder, put on the shelf once, the first time it opens after
- * they came in (deleted, they don't come back). Each is made only of what boards already have:
- * frames, stickers, tasks, text, icons, a mind map and a table. What's on a board is handed to it the
- * way a copy of a board is (App.tsx, "planx-copy:"): kept in the browser's storage, and taken by the
- * board the first time it's opened.
- */
+/** Unopened boards are pending copies. The editor consumes one on its first opening. */
 export interface Template { title: string; items: Item[]; links: Link[] }
 
 const DONE_KEY = 'planx-templates';
+export const STARTER_VERSION = '10-';
 const COPY_KEY = 'planx-copy:';
 export const TEMPLATES_FOLDER = 'Шаблоны';
 const TEMPLATE_TITLES = ['Канбан-доска', 'Ретроспектива', 'План проекта'];
@@ -174,24 +172,22 @@ export function projectPlan(): Template {
 
 export const TEMPLATES = [kanban, retro, projectPlan];
 
-/** A picture for a template's tile, drawn from a board made of it in memory. */
-function pictureOf(t: Template, theme?: Theme): string | null {
+/** Unopened templates and copies don't have an IndexedDB document yet. */
+export async function pendingPreview(id: string, theme: Theme): Promise<string | null> {
+  const copy = readJSON<Template>(COPY_KEY + id);
+  if (!copy) return null;
   const doc = new Y.Doc();
   try {
     const board = new Board(doc);
-    board.replaceAll(t.items, t.links, t.title);
+    board.replaceAll(copy.items, copy.links, copy.title);
+    board.setPresentation(await viewForStarter(board, id));
+    await preparePictures(board.list());
     return previewOf(board, theme);
   } catch {
     return null;
   } finally {
     doc.destroy();
   }
-}
-
-/** Unopened templates and copies don't have an IndexedDB document yet. */
-export function pendingPreview(id: string, theme: Theme): string | null {
-  const copy = readJSON<Template>(COPY_KEY + id);
-  return copy ? pictureOf(copy, theme) : null;
 }
 
 /** Older shelves used random IDs and no origin flag. Match the creation batch that
@@ -230,32 +226,57 @@ export function upgradeDefaultTitles(): void {
   writeText(DONE_KEY, '2');
 }
 
+/** Only upgrade a local shelf still containing the old sample set. An unrelated
+ * board, a renamed folder or an edited example must never be moved automatically. */
+export function legacyExamples() {
+  if (sharedShelfOn() || readText(DONE_KEY) !== '2') return false;
+  const roots = readFolders().filter(f => !f.trashedAt);
+  if (roots.length !== DEFAULT_FOLDERS.length || !DEFAULT_FOLDERS.every(d =>
+    roots.some(f => !f.parent && f.defaultTitle === d.title && f.title === d.title && f.color === d.color))) return false;
+  const boards = readShelf() ?? [];
+  return TEMPLATE_TITLES.every(t => boards.some(b => b.defaultTitle === t)) &&
+    boards.every(b => b.trashedAt || (b.title === b.defaultTitle && TEMPLATE_TITLES.includes(b.title) &&
+      !b.pinned && b.opened === b.created && b.edited === b.created && !!readText(COPY_KEY + b.id)));
+}
+
 /** Puts the default folders and ready-made boards on the shelf, once per browser. */
-export function addTemplates(now = Date.now()): void {
-  addDefaultFolders(now);
+export async function addTemplates(now = Date.now()): Promise<void> {
+  const version = readText(DONE_KEY);
+  const legacy = !offlineApp && version === '2' && legacyExamples();
+  if (!offlineApp && (!version || legacy)) {
+    const { installStarters } = await import('../labs/starterBoards');
+    installStarters(now, legacy ? 'upgrade' : 'initial');
+    return;
+  }
+  const upgrade = version === '3-en' || version === '3-ru';
+  const refreshStarters = /^[3-9]-(en|ru)$/.test(version ?? '');
+  if (!version?.startsWith(STARTER_VERSION) && !refreshStarters) addDefaultFolders(now);
   const folders = readFolders();
   const folder = folders.find((f) => f.title === TEMPLATES_FOLDER && placeOf(f.parent, folders) === null);
   const saved = readShelf() ?? [];
   const boards = saved.map((b) => {
+    // Move only the original demo from the root, once. Never infer identity from its title.
+    if (upgrade && folder && !folder.trashedAt && !b.folder && !b.trashedAt) {
+      const meta = b.starter ?? readJSON<{ starter?: { key: string } }>(COPY_KEY + b.id)?.starter;
+      if (meta?.key === 'swot') return { ...b, folder: folder.id };
+    }
     // Store named legacy colours as the exact shade already shown on this card.
     if (b.color?.startsWith('#')) return b;
     return { ...b, color: b.color ? pageColor(b.color) : nextCardColor() };
   });
-  if (readText(DONE_KEY)) {
+  if (version) {
     if (boards.some((b, i) => b !== saved[i])) writeShelf(boards);
+    if (refreshStarters) {
+      const { localizeStarters } = await import('../labs/starterBoards');
+      localizeStarters(version.endsWith('-en') ? 'en' : 'ru', true);
+    }
     return;
   }
   writeText(DONE_KEY, '2');
-  const made = TEMPLATES.map((make, index) => {
-    // Android keeps the same localised names and shelf order, with empty editable boards.
-    const t = offlineApp ? { title: TEMPLATE_TITLES[index], items: [], links: [] } : make();
+  const made = TEMPLATE_TITLES.map((title, index) => {
     const id = newBoardId();
-    writeJSON(`${COPY_KEY}${id}`, { items: t.items, links: t.links, title: t.title });
-    if (!offlineApp && typeof document !== 'undefined') writeThumb(id, pictureOf(t));
-    // The default shelf sorts by most recently opened. Give earlier demo cards a later timestamp so
-    // their left-to-right order follows their creation order.
-    const order = TEMPLATES.length - index;
-    return newEntry(id, { title: t.title, defaultTitle: t.title, folder: folder?.id, items: t.items.length, color: nextCardColor(), opened: now + order, edited: now + order, created: now + order }, now);
+    writeJSON(COPY_KEY + id, { items: [], links: [], title });
+    return newEntry(id, { title, defaultTitle: title, folder: folder?.id, color: nextCardColor() }, now + TEMPLATE_TITLES.length - index);
   });
   writeShelf([...boards, ...made]);
 }

@@ -1,5 +1,5 @@
 import { boxOf, type Rect } from '../canvas/geometry';
-import { isShape, STRONG_COLORS, type Item } from '../model/types';
+import { isOrdinaryFrame, isShape, STRONG_COLORS, type Item } from '../model/types';
 import { labOn } from './labs';
 
 export const SHADOW_LIMIT = 100;
@@ -14,7 +14,7 @@ export function shadowSettings(it: Item) {
   };
 }
 
-export const supportsShadow = (it: Item) => isShape(it) || (it.type === 'image' && !it.doodle);
+export const supportsShadow = (it: Item) => isShape(it) || isOrdinaryFrame(it) || (it.type === 'image' && !it.doodle);
 
 function visibleShadow(it: Item) {
   return it.shadow && it.shadowOpacity !== 0 && supportsShadow(it) && labOn('shapeShadow');

@@ -61,6 +61,16 @@ describe('geometry', () => {
     }
   });
 
+  it('picks a cylinder by its silhouette and attaches lines outside the top rim', () => {
+    const c = box('polygon', { shape: 'cylinder', w: 200, h: 120 });
+    expect(hitItem([c], { x: 1, y: 1 }, 1)).toBeFalsy();
+    expect(hitItem([c], { x: 100, y: 6 }, 1)?.id).toBe(c.id);
+    expect(hitItem([c], { x: 199, y: 119 }, 1)).toBeFalsy();
+    expect(edgePoint(c, { x: 100, y: -80 }).y).toBeCloseTo(0);
+    expect(edgePoint(c, { x: 100, y: 180 }).y).toBeCloseTo(120);
+    expect(edgePoint(c, { x: 300, y: 60 }).x).toBeCloseTo(200);
+  });
+
   it('uses the cloud silhouette for picking and line attachment', () => {
     const cloud = box('polygon', { shape: 'cloud', w: 135, h: 102 });
     expect(hitItem([cloud], { x: 12, y: 40 }, 1)?.id).toBe(cloud.id);

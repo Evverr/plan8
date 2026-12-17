@@ -13,7 +13,7 @@ import { jumpToPage } from './pageSwipe';
 /**
  * «Ссылка на объект»: an item's menu copies a link to it (this board's, `item=` its id), «Ссылка скопирована»
  * said at the top a moment. Put in a text (a sticker's, say) and clicked, or opened: the board flies to it
- * (60% of the screen, at 100% at most), picked. A link to another board opens that board there, in this tab.
+ * (60% of the screen, at 100% at most), picked. Links to other boards open in a new tab.
  */
 
 /** The link to item `id` on this board. */
@@ -58,8 +58,7 @@ export function goToItem(ed: Editor, id: string, hash = '', source?: Item | null
   return true;
 }
 
-/** A link in a text opened: to an item of this board, the board goes to it; to another board of PlanX,
- *  that board in this tab; anything else, a new tab. */
+/** Navigate within this board in place. Open other boards and external links in a new tab. */
 export function openUrl(ed: Editor, url: string, source?: Item | null): void {
   const fragment = source ? localDocFragment(source, url) : null;
   if (source && fragment !== null) {
@@ -69,9 +68,9 @@ export function openUrl(ed: Editor, url: string, source?: Item | null): void {
   if (labOn('itemLinks')) {
     try {
       const u = new URL(url, location.href), here = new URLSearchParams(location.search).get('board');
-      if (u.origin === location.origin && u.pathname === location.pathname && u.searchParams.get('board')) {
+      if (here && u.origin === location.origin && u.pathname === location.pathname && u.searchParams.get('board') === here) {
         const id = u.searchParams.get('item');
-        if (u.searchParams.get('board') === here && id) {
+        if (id) {
           if (!goToItem(ed, id, u.hash, source)) window.dispatchEvent(new CustomEvent('planx:say', { detail: { text: 'Этого объекта на доске уже нет' } }));
           return;
         }
@@ -84,7 +83,7 @@ export function openUrl(ed: Editor, url: string, source?: Item | null): void {
 }
 
 /** What an item is called after «Ссылка на» (in the accusative), with its name where it has one. */
-const SHAPES: Record<string, string> = { cloud: 'облако', triangle: 'треугольник', rhombus: 'ромб', star: 'звезду', pentagon: 'пятиугольник', hexagon: 'шестиугольник', parallelogram: 'параллелограмм', trapezoid: 'трапецию', arrow: 'стрелку', cross: 'крест' };
+const SHAPES: Record<string, string> = { cloud: 'облако', cylinder: 'цилиндр', triangle: 'треугольник', rhombus: 'ромб', star: 'звезду', pentagon: 'пятиугольник', hexagon: 'шестиугольник', parallelogram: 'параллелограмм', trapezoid: 'трапецию', arrow: 'стрелку', cross: 'крест' };
 const linkTo = (type: string) => interfaceText(`Ссылка на ${type}`);
 function whatItIs(it: Item, get: (id: string) => Item | undefined): string {
   const named = (what: string) => { const t = (it.hd ? headerTitle(it) : it.text ?? '').trim().replace(/\s+/g, ' '); return t ? `${linkTo(what)} «${t.length > 30 ? `${t.slice(0, 30).trimEnd()}…` : t}»` : linkTo(what); };

@@ -6,14 +6,14 @@
 import { Board } from '../src/model/board';
 import { addChild, childPlace, type Toward } from '../src/model/mind';
 import { mindSize } from '../src/canvas/text';
-import { DEFAULTS, FILLS, STROKE_COLORS, TEXT_COLORS, uid, type Item, type ItemType, type LinkStyle, type Side } from '../src/model/types';
+import { CYLINDER_SIZE, CYLINDER_STYLE, DEFAULTS, FILLS, STROKE_COLORS, TEXT_COLORS, uid, type Item, type ItemType, type LinkStyle, type Side } from '../src/model/types';
 
 /** A board by its id, for `fn` to read or change; null if there's no such board. */
 export type UseBoard = <T>(id: string, fn: (b: Board) => T) => T | null;
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const ADDABLE: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'polygon', 'frame', 'task'];
-const SHAPES = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross'];
+const SHAPES = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'cylinder'];
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left'];
 const STYLES: LinkStyle[] = ['straight', 'elbow', 'arc'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -280,7 +280,8 @@ function call(name: string, a: Record<string, unknown>, use: UseBoard): unknown 
           if (!ADDABLE.includes(type)) throw new Bad(`Can't add "${String(o.type)}". Types: ${ADDABLE.join(', ')}`);
           const p = patchOf(o, ['type']);
           if (p.x === undefined || p.y === undefined) throw new Bad('Each item needs x and y');
-          return { ...DEFAULTS[type], ...(type === 'polygon' && { shape: 'rhombus' }), ...p, type } as Omit<Item, 'id' | 'z'>;
+          const shape = p.shape === 'cylinder' ? { ...CYLINDER_SIZE, ...CYLINDER_STYLE } : { shape: 'rhombus' };
+          return { ...DEFAULTS[type], ...(type === 'polygon' && shape), ...p, type } as Omit<Item, 'id' | 'z'>;
         });
         // (Each over the one before: the board's top isn't known again till all's added.)
         const ids: string[] = [];

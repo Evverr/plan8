@@ -1,6 +1,7 @@
 import { labOn } from '../labs/labs';
+import { cylinderOutline } from '../labs/cylinder';
 import { opinionCircleAt, opinionLayout } from '../labs/opinionLayout';
-import { CLOUD_SIZE, cornerCount, type Item, type Link, type PolyShape, type Side } from '../model/types';
+import { CLOUD_SIZE, cornerCount, isOrdinaryFrame, type Item, type Link, type PolyShape, type Side } from '../model/types';
 
 import { mindRadius } from './mindMetrics';
 import { branchCurve, branchFrom, mindWay } from '../model/mind';
@@ -11,6 +12,10 @@ export interface Rect { x: number; y: number; w: number; h: number }
 
 /** Height of the clickable label strip above a frame, in board units. */
 export const FRAME_LABEL = 30;
+
+/** Hiding a frame title removes its strip. Components have their own label. */
+export const frameLabelHeight = (it: Item): number =>
+  it.type === 'frame' && !(it.hideFrameTitle && isOrdinaryFrame(it)) ? FRAME_LABEL : 0;
 
 export const center = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
@@ -196,6 +201,7 @@ const POLY: Record<PolyShape, Point[]> = (() => {
     triangle: [{ x: 0.5, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }],
     rhombus: [{ x: 0.5, y: 0 }, { x: 1, y: 0.5 }, { x: 0.5, y: 1 }, { x: 0, y: 0.5 }],
     get cloud() { return cloudPoints(); },
+    cylinder: cylinderOutline,
     pentagon: fit(ring(5)),
     // (Drawn from its icon: see polyPoints.)
     star: [],
@@ -978,7 +984,7 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
     if (it.type === 'frame') {
       if (it.host && it.nestedFrame) continue;
       const b = hugsContents(it) ? instanceBounds(it, items) : it, q = hugsContents(it) ? at : p;
-      const onLabel = !it.fold && !it.tl && q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y - FRAME_LABEL && q.y < b.y;
+      const onLabel = !it.fold && !it.tl && q.x >= b.x && q.x <= b.x + b.w && q.y >= b.y - frameLabelHeight(it) && q.y < b.y;
       if (onLabel || pointInRect(q, b)) return it;
       continue;
     }
@@ -1030,7 +1036,7 @@ export function boundsOf(items: Item[], measure: (it: Item) => Rect = boxOf): Re
   for (const it of items) {
     const b = measure(it);
     x1 = Math.min(x1, b.x);
-    y1 = Math.min(y1, b.y - (it.type === 'frame' ? FRAME_LABEL : 0));
+    y1 = Math.min(y1, b.y - frameLabelHeight(it));
     x2 = Math.max(x2, b.x + b.w);
     y2 = Math.max(y2, b.y + b.h);
   }

@@ -4,11 +4,13 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { WebsocketProvider } from 'y-websocket';
 import { Board } from '../model/board';
 import { defaultServerUrl } from '../collab/connection';
-import { currentThumb, newEntry, readShelf, readThumb, writeShelf, writeThumb, type BoardEntry } from './boards';
+import { currentThumb, newEntry, readShelf, readThumb, syncShelfTitle, writeShelf, writeThumb, type BoardEntry } from './boards';
 import { previewOf } from './preview';
 import { addTemplates, pendingPreview, type Template } from './templates';
 import { sharedShelfOn } from '../labs/labs';
-import { readJSON, writeText } from '../storage';
+import { viewForStarter } from '../labs/starterContent';
+import { preparePictures } from '../canvas/pictures';
+import { readJSON, writeJSON, writeText } from '../storage';
 import { darkThemeOn } from '../labs/theme';
 import { lightTheme } from '../labs/exportPng';
 import { readTheme, type Theme } from '../canvas/renderer';
@@ -22,19 +24,31 @@ const within = (ready: Promise<unknown>, ms: number) => Promise.race([ready, new
  * the new name and hands it on the next time the board is opened.
  */
 export async function renameBoard(id: string, title: string): Promise<void> {
+  // Before its first opening a template is still a pending copy, not a Yjs document.
+  const key = 'planx-copy:' + id;
+  const copy = readJSON<Template>(key);
+  if (copy) {
+    writeJSON(key, { ...copy, title });
+    if (readJSON<Template>(key)?.title !== title) throw new Error('Could not save board name');
+    syncShelfTitle(id, title, true);
+    return;
+  }
   const doc = new Y.Doc();
   const local = new IndexeddbPersistence(`planx-${id}`, doc);
   const remote = offlineApp ? null : new WebsocketProvider(defaultServerUrl(), id, doc);
+  remote?.awareness.setLocalState(null);
   try {
-    if (!remote) {
-      await local.whenSynced;
-      new Board(doc).setTitle(title);
-      return;
+    const synced = remote && within(new Promise(resolve => remote.once('sync', resolve)), 2500);
+    await local.whenSynced;
+    const board = new Board(doc);
+    // A board known only by its link may have no local title yet.
+    if (!board.meta.has('title') && !board.items.size && !board.links.size) await synced;
+    board.setTitle(title);
+    syncShelfTitle(id, title, true);
+    if (remote) {
+      await synced;
+      await new Promise((r) => setTimeout(r, 400));
     }
-    await within(Promise.all([local.whenSynced, new Promise((r) => remote.once('sync', r))]), 2500);
-    new Board(doc).setTitle(title);
-    // A moment for the change to be sent and stored.
-    await new Promise((r) => setTimeout(r, 400));
   } finally {
     remote?.destroy();
     await local.destroy();
@@ -52,7 +66,7 @@ async function readLocal<T>(id: string, read: (board: Board) => T, sync = false)
       await within(Promise.all([local.whenSynced, new Promise(resolve => remote.once('sync', resolve))]), 2500);
       if (!remote.synced || !local.synced) throw new Error('Board unavailable');
     } else await within(local.whenSynced, 1500);
-    return read(new Board(doc));
+    return await read(new Board(doc));
   } finally {
     remote?.destroy();
     await local.destroy();
@@ -114,7 +128,15 @@ export function watchPreviews(root: HTMLElement, darkCanvas: boolean, done: () =
       try {
         const previous = readThumb(id, !dark);
         const theme = dark ? readTheme() : (paper ??= lightTheme());
-        const url = pendingPreview(id, theme) ?? await readLocal(id, board => !stale() && board.list().length ? previewOf(board, theme) : null, sharedShelfOn());
+        const url = await pendingPreview(id, theme) ?? await readLocal(id, async board => {
+          if (stale() || !board.items.size) return null;
+          const view = await viewForStarter(board, id);
+          if (view) {
+            board.setPresentation(view);
+            await preparePictures(board.list());
+          }
+          return stale() ? null : previewOf(board, theme);
+        }, sharedShelfOn());
         if (url && !stale() && !currentThumb(id, dark) && previous === readThumb(id, !dark)) {
           writeThumb(id, url, { dark, alternate: true });
           done();
@@ -148,6 +170,6 @@ export async function loadShelf(): Promise<BoardEntry[]> {
     try { found = await findEarlierBoards(); } catch { /* start empty */ }
     writeShelf(found);
   }
-  addTemplates();
+  try { await addTemplates(); } catch { /* Keep existing boards accessible offline. Retry on the next visit. */ }
   return readShelf() ?? [];
 }

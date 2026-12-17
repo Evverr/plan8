@@ -1,3 +1,4 @@
+import { linkFrozen } from './freezeTextLink';
 import { saveFile } from '../files';
 import { offlineApp } from '../offline';
 import type { Editor } from '../editor/editor';
@@ -7,6 +8,7 @@ import type { TextLink, TextRun } from '../model/textLinks';
 import { font, fontOf, layoutText, type FontStyle } from '../canvas/text';
 import { cellItem, cellRect, cellText, colsOf, rowsOf } from '../model/table';
 import { lightTheme } from './exportPng';
+import { linkInk } from '../model/boardColors';
 import { BOX_ON_ALPHA, BOX_SIZE, BULLETS, CODE_IN, CODE_SIZE, DOC_LINE, docLines, DONE_ALPHA, LIST_IN, pagesOf, QUOTE_ALPHA, textArea, type DocLine } from './docPage';
 import { objectsIn, slotOf } from './docObjects';
 import { codeTokens } from './codeColors';
@@ -130,8 +132,8 @@ function piecesOf(text: string, s: number, e: number, runs: TextRun[], links: Te
     const code = !!r.m && !o.block, mono = code || o.block, size = r.fs ?? (code ? o.size * CODE_SIZE : o.size), bold = o.bold || !!r.b, italic = o.italic || !!r.i;
     m.font = font(size, bold ? 700 : o.weight, mono ? 'mono' : o.family, italic);
     const t = text.slice(c, end);
-    return { t, w: m.measureText(t).width, size, weight: bold ? 700 : o.weight, family: mono ? 'mono' : o.family, italic, code, color: link ? TEXT_COLORS.blue : r.c ? o.tint(r.c) : tk ? o.tint(tk.c) : o.ink,
-      under: !!r.u || o.under, strike: !!r.x || o.strike, ...(link && { link: link.url }) };
+    return { t, w: m.measureText(t).width, size, weight: bold ? 700 : o.weight, family: mono ? 'mono' : o.family, italic, code, color: link ? linkInk(false) : r.c ? o.tint(r.c) : tk ? o.tint(tk.c) : o.ink,
+      under: !!r.u || o.under, strike: !!r.x || o.strike, ...(link && !linkFrozen(link.frozen) && { link: link.url }) };
   });
 }
 

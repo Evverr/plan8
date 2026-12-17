@@ -2,7 +2,7 @@ import { selectionPreview } from '../device';
 import { LOCAL, type Board } from '../model/board';
 import type { Item, ItemType, Link, LinkStyle, Side } from '../model/types';
 import { cardLayout } from '../model/card';
-import { alignOf, CARD_EMOJIS, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, isOrdinaryFrame, kanbanOf, strokable, uid } from '../model/types';
+import { alignOf, CARD_EMOJIS, CYLINDER_STYLE, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, isOrdinaryFrame, kanbanOf, strokable, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
 import { boundsOf, boxOf, center, hitLink, instanceBounds, linkBox, normRect, pointInRect, resizedAt, resizedFrom, setInstanceBox } from '../canvas/geometry';
 import { clearTextCache, dotsMoving, drawScene, readTheme, strokeInk, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
@@ -22,9 +22,9 @@ import { bindTrackpadPinch, cameraFor, clamp, fittedTo, flyTo, freeArea, minZoom
 import { copiesOf } from './copies';
 import { canUnframe, canWrap, componentAbove, overlapsFrame, carried, hiddenIn, linksIn, membersOf, peekView, pileHidden, pileParents, pileOrder, floatsAbove, stackLayer, settled, stacked, unseen } from './frames';
 import { draggedLink } from './cardLinks';
-import { componentLayout, contents, copyId, firstInstance, hasComponents, planInstanceSync } from '../model/components';
+import { componentLayout, contents, copyId, firstInstance, freeInstanceText, hasComponents, instanceTextBox, planInstanceSync } from '../model/components';
 import { DOC_NAME_ICON, HEADER_DESC, HEADER_NAME, HEADER_W, headerDescription, headerFit, headerHeight, headerLayout, headerTitle, setHeaderTyping, pickedTies, tidyTies, tiedAt, withTies } from '../labs/header';
-import { remapLinks } from '../model/textLinks';
+import { remapLinks, remapLinkLabel, type TextLink } from '../model/textLinks';
 import { clearInlineOverrides, ordinaryText } from '../labs/inlineText';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
 import { doodleSize } from '../canvas/doodles';
@@ -85,8 +85,6 @@ const PLUS_DELAY = 330, PLUS_FADE = 300;
 /** What was copied, kept in this browser for every board and tab (on the system's clipboard, see CLIP_MARK). */
 const CLIP_KEY = 'planx-clipboard';
 const stickyWriter = () => authorName()?.trim() || undefined;
-/** Whether "the instance differs from its component" isn't to be said any more. */
-const DIFFERS_KEY = 'planx-no-differs-note';
 
 /** What the editor needs from the collaboration layer. Optional, so the editor also runs alone. */
 export interface Presence {
@@ -189,7 +187,10 @@ export class Editor {
   /** Whether the text overlay opens with all the text picked (to type over it) or the caret at its end. */
   /** Where the caret's put as typing starts: all of it picked, at its end, or («Документ») on a plain line
    *  of its own over its text or under it (a double click there). */
-  editCaret: 'all' | 'end' | 'above' | 'below' | Point = 'all';
+  editCaret: 'all' | 'end' | 'above' | 'below' | Point | TextLink = 'all';
+  get editLinkLabel(): TextLink | undefined {
+    return typeof this.editCaret === 'object' && 's' in this.editCaret ? this.editCaret : undefined;
+  }
 
   // Shared with the editor's modules.
   canvas: HTMLCanvasElement | null = null;
@@ -313,6 +314,8 @@ export class Editor {
   private height = 0;
   private dpr = 1;
   private clipboard: string | null = null;
+  // ClipboardEvent has no modifier keys. Capture the shortcut before the text editor handles it.
+  plainPaste = false;
   /** Where the pointer is on the canvas (on screen), for Ctrl+V to paste there (and "Перо"); null once it's left. */
   pointerAt: Point | null = null;
 
@@ -695,9 +698,13 @@ export class Editor {
       }
     };
     on(window, 'keydown', (e) => { if (!this.gesture) finishSmartLine(this); updateModifiers(e); onKeyDown(this, e); });
-    on(window, 'paste', (e) => onPaste(this, e));
+    on(window, 'keydown', e => {
+      this.plainPaste = (e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyV';
+    }, { capture: true });
+    on(window, 'paste', e => { onPaste(this, e); this.plainPaste = false; });
+    on(window, 'keyup', () => { this.plainPaste = false; }, { capture: true });
     on(window, 'keyup', (e) => { updateModifiers(e); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
-    on(window, 'blur', () => { this.setCmd(false); this.setSpace(false); holdZoomBox(false); });
+    on(window, 'blur', () => { this.plainPaste = false; this.setCmd(false); this.setSpace(false); holdZoomBox(false); });
     on(window, 'resize', () => this.resize());
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const onTheme = () => { this.theme = readTheme(); this.requestRender(); };
@@ -818,7 +825,9 @@ export class Editor {
 
   /** Brings the instances in step with their components now (otherwise it's done just after a change). */
   syncNow(): void {
-    const passes = planInstanceSync(this.board.list(), this.board.linkList(), fitHeight, labOn('textPush'), naturalTextSize);
+    // Keep an empty label large enough to click and fill in again.
+    const passes = planInstanceSync(this.board.itemsForSync(), this.board.linkList(), fitHeight, labOn('textPush'),
+      it => it.text ? textContentSize(it) : naturalTextSize(it));
     if (passes.length) this.board.sync(passes);
   }
 
@@ -1248,8 +1257,11 @@ export class Editor {
       else if (!f.to) { this.padGlows.delete(id); continue; }
       padGlow.set(id, k);
     }
+    const draft = this.typed;
+    const editing = draft && draft.id === this.editingId ? this.board.get(draft.id) : undefined;
+    const label = draft && editing && freeInstanceText(editing) ? this.instanceTextDraft(editing, draft.text) : undefined;
     drawScene(this.ctx, {
-      items: this.homed(this.withTyped(glide ? this.shown().map(glide) : this.shown())),
+      items: this.homed(this.withTyped(glide ? this.shown().map(glide) : this.shown(), label)),
       // (Only once it's going: taken hold of, it stays as it is till then.)
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),
       hotLink: g ? null : this.hotLink,
@@ -1262,7 +1274,11 @@ export class Editor {
       componentBoxes: g?.type === 'drag' ? g.componentPreview : undefined,
       padGlow,
       linksAsThey: this.linksAsThey,
-      get: glide ? (id) => { const it = this.board.get(id); return it && glide(it); } : (id) => this.board.get(id),
+      get: (id) => {
+        if (label?.id === id) return label;
+        const it = this.board.get(id);
+        return it && glide ? glide(it) : it;
+      },
       cam: this.cam,
       theme: this.theme,
       width: this.width,
@@ -1656,6 +1672,11 @@ export class Editor {
     const z = preview ? 0 : type === 'frame' && !extra.inst ? this.board.minZ() - 1 : this.board.maxZ() + 1;
     // Shapes come out as set under the gear of their panel.
     const shape = type === 'rect' || type === 'ellipse' || type === 'polygon' ? shapePatch(type, shapeStyle()) : {};
+    // The cylinder's top rim is part of its stroke. Keep it visible on creation.
+    if (type === 'polygon' && extra.shape === 'cylinder') {
+      shape.sc = CYLINDER_STYLE.sc;
+      shape.color ??= CYLINDER_STYLE.color;
+    }
     // In the layer picked ("Слои", src/labs).
     const ly = preview ? undefined : newItemLayer(this.board);
     // A plain frame (not a kanban, timeline, component or instance): opaque light grey with its paired outline.
@@ -1967,9 +1988,9 @@ export class Editor {
 
   /** Changes how the selected items' text looks; an undefined field goes back to the default.
    *  Text items are re-measured to fit, and again once a newly picked font has loaded. */
-  setTextStyle(patch: Partial<Item>): void {
+  setTextStyle(patch: Partial<Item>, targets = this.styleItems('text')): void {
     // (A task's for its description.)
-    const items = this.styleItems('text').filter(i => (HAS_FONT.includes(i.type) || i.type === 'task')
+    const items = targets.filter(i => (HAS_FONT.includes(i.type) || i.type === 'task')
       && (!('va' in patch) || canAlignVertically(i)));
     const refit = (loaded = false) => this.board.transact(() => {
       for (const it of items) {
@@ -1987,8 +2008,13 @@ export class Editor {
           this.board.update(now.id, lineLabelBox({ ...now, ...patch }, typed ?? now.text ?? ''));
           continue;
         }
+        if (styled?.type === 'text' && 'fs' in patch && ordinaryText(this, styled)) {
+          this.fitFontSize(it, styled);
+          continue;
+        }
         if (now?.type === 'text' && styled && ('fw' in patch || 'fi' in patch) && !('fs' in patch)) {
-          const w = Math.max(now.w, widthForTextStyle(it, styled, typed));
+          const measured = widthForTextStyle(it, styled, typed);
+          const w = measured > now.w ? measured + 1 : now.w;
           const h = fitHeight(styled, typed, w)!;
           if (w !== now.w || h !== now.h) this.fitTo(styled, h, w);
           continue;
@@ -2015,7 +2041,7 @@ export class Editor {
         }
       }
       // Alignment and paint changes leave the size and position of each object intact.
-      if (this.selection.size === 1 || ['ff', 'fs', 'fw', 'fi', 'ls'].some(k => k in patch)) refit();
+      if (this.selection.size === 1 || ['ff', 'fs', 'fw', 'fi', 'ls', 'lh'].some(k => k in patch)) refit();
     });
     if (typeof document !== 'undefined' && document.fonts && (patch.ff || 'fw' in patch || 'fi' in patch)) {
       const faces = new Set<string>();
@@ -2322,14 +2348,6 @@ export class Editor {
     });
     this.board.endGesture();
     this.setSelection([comp.id]);
-    // Changed in it (a sticker's colour, say), the instance isn't the component as it is: said so, as
-    // that's what shows now in its place.
-    const changed = this.board.list().some((i) => i.host === inst.id && i.ovr?.some((k) => k !== 'h'));
-    if (changed && !readJSON<boolean>(DIFFERS_KEY)) window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-      text: 'Копия компонента редактировалась, поэтому она не совпадает с изначальным компонентом.', action: 'Понятно', only: true,
-      alt: 'Сбросить изменения', altRun: () => this.resetCopy(inst.id),
-      check: 'Больше не выводить это предупреждение', ok: (_: string, never: boolean) => { if (never) writeJSON(DIFFERS_KEY, true); },
-    } }));
   }
 
   /** An instance back as its component is: what was changed in it (its own text, colours…) let go. */
@@ -2592,9 +2610,9 @@ export class Editor {
   /** Ctrl+V: what was copied (or `text`, copied elsewhere) pasted with its middle under the pointer, or
    *  in the middle of the screen with the pointer off the board; again at the same spot, a step further. */
   /** Text copied anywhere, pasted on the board as a text, under the pointer (in the screen's middle), picked. */
-  pasteText(text: string): void {
+  pasteText(text: string, look: Pick<Item, 'ff' | 'fs' | 'rs'> = {}): void {
     const sp = this.pointerAt ?? { x: this.width / 2, y: this.height / 2 }, w = this.toWorld(sp.x, sp.y);
-    const it = this.newItem('text', Math.round(w.x), Math.round(w.y), { text: text.replace(/\r\n?/g, '\n').trim(), w: 360 });
+    const it = this.newItem('text', Math.round(w.x), Math.round(w.y), { text: text.replace(/\r\n?/g, '\n').trim(), w: 360, ...look });
     it.h = itemTextHeight(it);
     this.addItem(it);
     this.setSelection([it.id]);
@@ -2754,9 +2772,17 @@ export class Editor {
 
   /** Adds a step outside the board: Ctrl+Z (or the undo button) undoes it once the board's later
    *  changes are undone. */
-  addOutsideStep(undo: () => void): void {
-    this.outside.push({ undo, depth: this.board.undoManager.undoStack.length });
+  addOutsideStep(undo: () => void): () => void {
+    const step = { undo, depth: this.board.undoManager.undoStack.length };
+    this.outside.push(step);
     this.emit();
+    // Dismissing a temporary panel manually must not consume the next Undo.
+    return () => {
+      const at = this.outside.indexOf(step);
+      if (at < 0) return;
+      this.outside.splice(at, 1);
+      if (!this.outside.length) this.emit();
+    };
   }
 
   undo(): void {
@@ -2830,7 +2856,7 @@ export class Editor {
   }
 
   /** What's typed so far in the item being typed in (see previewText). */
-  private typed: { id: string; text: string; stickyAuthor?: string; ranges?: Pick<Item, 'rs' | 'links'> } | null = null;
+  private typed: { id: string; text: string; stickyAuthor?: string; ranges?: Pick<Item, 'rs' | 'links'>; label?: { source: Item; item: Item } } | null = null;
 
   /** Move ranges on every edit so two changes on opposite sides of a word preserve its style. */
   textRanges(it: Item, text: string): Partial<Item> {
@@ -2839,16 +2865,27 @@ export class Editor {
     return { rs: remapLinks(before, text, source.rs), links: remapLinks(before, text, source.links) };
   }
 
+  /** The canvas and the input share a local preview without publishing a half-typed override. */
+  instanceTextDraft(it: Item, text: string): Item {
+    const draft = this.typed?.id === it.id && this.typed.text === text ? this.typed : null;
+    if (draft?.label?.source === it) return draft.label.item;
+    const size = naturalTextSize({ ...it, ...(draft ? draft.ranges : this.textRanges(it, text)), text });
+    const item = { ...it, ...instanceTextBox(it, size) };
+    if (draft) draft.label = { source: it, item };
+    return item;
+  }
+
   /** Preview the sticky byline before committing the text.
    *  A task as it's drawn while typed in: with what's typed so far, so what's under the part being
    *  typed in moves down as it grows (a subtask emptied kept till it's done with). */
-  private withTyped(items: Item[]): Item[] {
+  private withTyped(items: Item[], label?: Item): Item[] {
     const t = this.typed, cell = this.editingCell;
     if (this.editingId && this.board.get(this.editingId)?.todo)
       return items.map(it => it.id === this.editingId ? todoView(this, it) : it);
     if (!t || t.id !== this.editingId || (cell && !t.text.trim())) return items;
     return items.map((it) => {
       if (it.id !== t.id) return it;
+      if (label) return label;
       if (it.type === 'sticky') return { ...it, text: t.text, stickyAuthor: it.stickyAuthor ?? t.stickyAuthor };
       if (it.type !== 'task') return it;
       const patch = taskTextPatch(it, cell, t.text);
@@ -2864,6 +2901,7 @@ export class Editor {
 
   /** Called by the text overlay with its final value. */
   commitText(id: string, text: string): void {
+    const label = this.editingId === id ? this.editLinkLabel : undefined;
     const draft = this.typed?.id === id ? this.typed : null;
     if (draft) this.typed = null;
     const it = this.board.get(id);
@@ -2871,10 +2909,12 @@ export class Editor {
     if (this.editingId === id) { this.editingId = null; this.editingCell = null; }
     if (it) {
       let value = text.replace(/\s+$/, '');
-      const trimBox = !it.tb && !it.host && ordinaryText(this, it);
+      const trimBox = !it.tb && (!it.host || freeInstanceText(it)) && ordinaryText(this, it);
       // (A document's: not past the place of a table put in its text, its last paragraph, «Таблица в документе».)
       const placed = it.type === 'page' ? Math.max(0, ...(it.rs ?? []).filter((r) => r.o).map((r) => r.s)) : 0;
       if (placed > value.length) value = text.slice(0, placed);
+      const labelChange = label && it.links && it.type !== 'page'
+        ? { links: remapLinkLabel((it.type === 'task' ? it.desc : it.text) ?? '', value, it.links, label) } : {};
       if (it.hd) {
         // «Титул в объектах» (src/labs): its title or its description, as tall as they then take (tied to
         // a kanban or timeline, a line of title).
@@ -2886,7 +2926,7 @@ export class Editor {
         // Its title, its description or a subtask (see model/task.ts); as tall as it then takes.
         // (Refit even with nothing new: it may have grown for what was typed past the end, now dropped.)
         const patch = taskTextPatch(it, cell, value), h = fitTask(it, patch ?? {});
-        if (patch || h !== it.h) this.board.update(id, { ...patch, h });
+        if (patch || h !== it.h) this.board.update(id, { ...patch, ...labelChange, h });
       } else if (it.type === 'table') {
         if (cell !== null && value !== (it.cells?.[cell] ?? '')) {
           const cells = [...(it.cells ?? [])];
@@ -2904,7 +2944,7 @@ export class Editor {
             for (const l of restore) if (this.board.get(l.from) && this.board.get(l.to)) this.board.addLink(l);
           } else {
             this.board.update(id, { text: value, ...lineLabelBox(it, value),
-              ...(it.links && { links: remapLinks(it.text ?? '', value, it.links) }),
+              ...(it.links && { links: remapLinks(it.text ?? '', value, it.links) }), ...labelChange,
               ...(it.rs && { rs: remapLinks(it.text ?? '', value, it.rs) }) });
             this.settle([id]);
           }
@@ -2915,7 +2955,7 @@ export class Editor {
         }
       } else if (it.type === 'text' && !value.trim() && it.host) {
         // In an instance it stays, with nothing in it (its component would only make it again).
-        if (it.text) this.board.update(id, { text: '' });
+        if (it.text) this.board.update(id, { text: '', ...labelChange });
       } else if (it.type === 'text' && !value.trim()) {
         this.board.remove([id]);
         this.selection.delete(id);
@@ -2923,7 +2963,7 @@ export class Editor {
         // An instance renamed («Переименовать»): its component, and with it all its instances (see
         // model/components.ts); nothing typed, as it was.
         if (value.trim() && value !== (it.text ?? '')) this.board.transact(() => { this.board.update(it.inst!, { text: value }); this.board.update(id, { text: value }); });
-      } else if (trimBox && value === it.text) {
+      } else if (trimBox && !it.host && value === it.text) {
         // Even unchanged text can have a wider box from a paste or a previous edit.
         const { w, h } = textContentSize(it);
         if (w !== it.w || h !== it.h) this.fitTo(it, h, w);
@@ -2935,6 +2975,7 @@ export class Editor {
           patch.rs = remapLinks(draft.text, value, draft.ranges.rs);
           patch.links = remapLinks(draft.text, value, draft.ranges.links);
         }
+        Object.assign(patch, labelChange);
         const styled = it.type === 'text' ? { ...it, ...patch } : it;
         const size = trimBox ? textContentSize(styled) : it.type === 'text' && it.autoWidth && !it.tb ? naturalTextSize(styled, value) : null;
         const h = size?.h ?? fitHeight(styled, value);
@@ -3010,8 +3051,22 @@ export class Editor {
   }
 
   private fitFreeText(it: Item, text?: string): void {
-    const { w, h } = this.editingId === it.id || it.host ? naturalTextSize(it, text) : textContentSize(it);
+    const { w, h } = this.editingId === it.id ? naturalTextSize(it, text) : textContentSize(it);
     if (w !== it.w || h !== it.h) this.fitTo(it, h, w);
+  }
+
+  /** Keep the line breaks of a manually sized text block, including when only one word changes. */
+  fitFontSize(before: Item, after: Item): void {
+    if (after.autoWidth || !after.text) return;
+    const measured = widthForTextStyle(before, after, after.text);
+    const old = textContentSize({ ...before, text: after.text });
+    // Scale the available line width with the base size. For a local edit only the
+    // measured content changes. Preserve any extra room drawn below the text.
+    const ratio = (after.fs ?? 20) / (before.fs ?? 20);
+    const w = ratio === 1 ? measured + Math.max(0, before.w - old.w)
+      : Math.max(measured, before.w * ratio);
+    const h = itemTextHeight(after, after.text, w) + (before.tb ? Math.max(0, before.h - old.h) : 0);
+    if (w !== after.w || h !== after.h) this.fitTo(after, h, w);
   }
 
   private fitPosition(it: Item, w: number, h: number) {
@@ -3067,7 +3122,7 @@ export class Editor {
     }
     // An instance previews its draft locally. Other clients still have the committed text
     // and would otherwise keep restoring its measured width while the author types.
-    if (it?.type === 'text' && it.autoWidth && it.host && !it.tb) return;
+    if (it && freeInstanceText(it)) return this.requestRender();
     if (it?.type === 'text' && it.autoWidth) return this.fitFreeText(it, text);
     const h = it && fitHeight(it, text);
     if (it && h && h !== it.h) this.fitTo(it, h);

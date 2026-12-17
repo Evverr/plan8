@@ -52,7 +52,7 @@ const asset=(k:keyof typeof assets,v:unknown)=>{
   requireValue(k==='icon'?ICON_BY_ID.has(id):assets[k].includes(id),'Нет такого варианта в палитре Plan.');
   return id;
 };
-const shape='cloud triangle rhombus pentagon star hexagon parallelogram trapezoid arrow cross';
+const shape='cloud cylinder triangle rhombus pentagon star hexagon parallelogram trapezoid arrow cross';
 const tips={
   startTip:(v:unknown)=>one(v,'dot ring bar triangle'),endTip:(v:unknown)=>one(v,'dot ring bar triangle'),
   tipScale:(v:unknown)=>number(v,50,200),noGaps:bool,

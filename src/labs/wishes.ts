@@ -27,7 +27,9 @@ export interface WishFeed {
   destroy(): void;
 }
 
-const ROOM = 'wishlist';
+// The launch feed has its own room and browser cache. Reusing either one
+// would sync pre-release test posts back into an empty installation.
+const ROOM = 'feedback-v1';
 interface FeedSource { doc: Y.Doc; map: string }
 
 export class Wishes implements WishFeed {

@@ -1,4 +1,6 @@
+import { linkFrozen } from './freezeTextLink';
 import { TEXT_COLORS, type Item } from '../model/types';
+import { linkInk } from '../model/boardColors';
 import { headingAt, paraAt, setHeading, setPara, setRun, type RunStyle, type TextRun } from '../model/textLinks';
 import { FONTS } from '../canvas/text';
 import { CODE_SIZE, docObjectIn, HEADING_SIZE, headingOver, headingUnder, LIST_DEPTH, OBJ_GAP } from './docPage';
@@ -18,6 +20,7 @@ import type { TextLink } from '../model/textLinks';
  */
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const LINK_STYLE = `color:var(--text-link,${linkInk(false)})`;
 // Existing links move with edits. Only pasted ones need a data-url to import when saved.
 const linkData = (url: string, pasted = true) => {
   const safe = esc(url).replace(/"/g, '&quot;');
@@ -64,12 +67,13 @@ export function toHtml(it: Item, urls = false): string {
     const inner = k === 'hr' ? '' : cuts.slice(0, -1).map((c, i) => {
       const e = cuts[i + 1], r = runs.filter((k) => !k.h && k.s <= s0 + c && k.e >= s0 + e).reduce((m, k) => ({ ...m, ...k }), {} as RunStyle);
       const link = links.find((l) => l.s <= s0 + c && l.e >= s0 + e), hl = !r.c && !link ? tokens.find((t) => t.s <= c && t.e >= e)?.c : undefined;
+      const linkAttr = !link ? '' : linkFrozen(link.frozen) ? ' data-frozen-link=""' : linkData(link.url, urls);
       const css = [r.b && 'font-weight:700', r.i && 'font-style:italic', (r.u || r.x) && `text-decoration:${[r.u && 'underline', r.x && 'line-through'].filter(Boolean).join(' ')}`,
-        link ? `color:${TEXT_COLORS.blue}` : r.c ? `color:${cssColor(r.c)}` : hl && `color:${cssColor(hl)}`, r.m && k !== 'code' && CODE_CSS, r.fs && `font-size:${r.fs}px`].filter(Boolean).join(';');
+        link ? LINK_STYLE : r.c ? `color:${cssColor(r.c)}` : hl && `color:${cssColor(hl)}`, r.m && k !== 'code' && CODE_CSS, r.fs && `font-size:${r.fs}px`].filter(Boolean).join(';');
       const t = esc(para.slice(c, e)), code = r.m && k !== 'code';
       // (Code marked so as well as by its look: a document all in the monospaced font has it too.)
       // (A link with its address, for it to be kept as one when pasted.)
-      return css ? `<span${r.fs ? ' data-inline-size' : ''}${code ? ' data-code=""' : ''}${link ? linkData(link.url, urls) : ''}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
+      return css ? `<span${r.fs ? ' data-inline-size' : ''}${code ? ' data-code=""' : ''}${linkAttr}${link && r.c ? ` data-c="${esc(r.c)}"` : ''}${hl ? ' data-hl=""' : ''} style="${css}">${t}</span>` : t;
     }).join('');
     return `<div data-h="${h}"${l ? ` data-l="${l}"` : ''}${z ? ` data-z="${z}"` : ''}${a ? ` data-a="${a}"` : ''}${k ? ` data-k="${k}"` : ''}${d ? ` data-d="${d}"` : ''}${g ? ` data-g="${esc(g)}"` : ''} style="${headingStyle(h, fs, n === 0, z, a)}">${inner || '<br>'}</div>`;
   }).join('');
@@ -96,7 +100,7 @@ export function cleanPaste(html: string, fs: number): string {
       const t = esc((node.textContent ?? '').replace(/\s+/g, ' '));
       if (!t.trim() && !line) return;
       const css = [st.b && 'font-weight:700', st.i && 'font-style:italic', (st.u || st.x) && `text-decoration:${[st.u && 'underline', st.x && 'line-through'].filter(Boolean).join(' ')}`,
-        st.url ? `color:${TEXT_COLORS.blue}` : st.c && `color:${st.c}`, st.m && CODE_CSS].filter(Boolean).join(';');
+        st.url ? LINK_STYLE : st.c && `color:${st.c}`, st.m && CODE_CSS].filter(Boolean).join(';');
       line += css ? `<span${st.m ? ' data-code=""' : ''}${st.url ? linkData(st.url) : ''} style="${css}">${t}</span>` : t;
       return;
     }
@@ -222,7 +226,7 @@ export function fromDom(root: HTMLElement, ink: string, range?: Range): { text: 
       if (d.includes('line-through') || e.tagName === 'S' || e.tagName === 'STRIKE') st.x = true;
     }
     // (A link's blue its own, not the text's: the colour it had under it kept, if any.)
-    const link = el.closest('[data-link]') as HTMLElement | null;
+    const link = el.closest('[data-link], [data-frozen-link]') as HTMLElement | null;
     // (Nor code's colours, «Markdown полностью»: they're drawn by what's in it, not kept.)
     const hl = el.closest('[data-hl]');
     const c = link && para.contains(link) ? link.dataset.c : hl && para.contains(hl) ? undefined : colorKey(cs.color);

@@ -1,9 +1,9 @@
 import { starRound } from '../canvas/geometry';
 import { isLocked, labOn } from '../labs/labs';
 import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
-import { frameStrokeOpacity } from '../model/frame';
+import { frameStrokeKey, frameStrokeOpacity } from '../model/frame';
 import { retainedBranchInk, fillOpacity, displayedMindFill, paintMindFill, displayedMindStroke } from '../model/mind';
-import { alignOf, DEFAULTS, fillable, HAS_FONT, isShape, MARKER_OPACITY, strokable, type Item, type Link } from '../model/types';
+import { alignOf, DEFAULTS, fillable, HAS_FONT, isOrdinaryFrame, isShape, MARKER_OPACITY, strokable, type Item, type Link } from '../model/types';
 import { shadowSettings } from '../labs/shapeShadow';
 import { readJSON, writeJSON } from '../storage';
 import type { Editor } from './editor';
@@ -11,10 +11,11 @@ import type { Editor } from './editor';
 const KEY = 'planx-style-clipboard';
 type Paint = { color?: string; opacity?: number };
 const fontKeys = ['fs', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls'] as const;
-const imageKeys = ['sc', 'so', 'sw', 'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity'] as const;
+const imageKeys = ['sc', 'so', 'sw', 'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'adaptToDark'] as const;
 interface Style {
   fromMind?: boolean;
   fromCard?: boolean;
+  frame?: Pick<Item, 'frameContrast' | 'rad'>;
   image?: Pick<Item, typeof imageKeys[number]>;
   font?: Pick<Item, typeof fontKeys[number]>;
   fromShape?: boolean;
@@ -51,9 +52,10 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
     s.fill = { color, opacity: fillOpacity(i) };
   }
   if (outline(i)) {
-    const color = i.type === 'mind' ? displayedMindStroke(i, get) : i.type === 'frame' ? i.sc ?? i.color ?? 'gray' : i.sc;
+    const color = i.type === 'mind' ? displayedMindStroke(i, get) : i.type === 'frame' ? frameStrokeKey(i) : i.sc;
     s.stroke = { color, opacity: i.type === 'frame' ? frameStrokeOpacity(i) : i.so };
   }
+  if (isOrdinaryFrame(i)) s.frame = { frameContrast: i.frameContrast, rad: i.rad };
   if (i.type === 'table') s.vertical = { color: i.vc, opacity: i.vo };
   if (textColors(text)) s.text = { tc: text.tc, to: text.to, mk: text.mk, mo: text.mo };
   if (isShape(i)) {
@@ -91,6 +93,11 @@ function visiblePaint(s: Style) {
 
 function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   const p: Partial<Item> = {};
+  if (isOrdinaryFrame(i) && s.frame) {
+    // An empty group resets the palette row and rounding to the frame defaults.
+    p.frameContrast = s.frame.frameContrast;
+    p.rad = s.frame.rad;
+  }
   if (isPicture(i) && s.image) {
     // Restore defaults omitted by JSON, including a picture with no outline or shadow.
     for (const key of imageKeys) Object.assign(p, { [key]: s.image[key] });
@@ -138,7 +145,7 @@ export function styleActions(editor: Editor) {
   const items = editor.selectedItems().map(owner => {
     const card = editor.cardParts(owner);
     return { owner, i: card?.shape ?? owner, text: card?.text };
-  }).filter(({ i }) => isLine(i) || i.type === 'mind' || isPicture(i) || (extended ? supported(i) : isShape(i)));
+  }).filter(({ i }) => isLine(i) || i.type === 'mind' || isPicture(i) || isOrdinaryFrame(i) || (extended ? supported(i) : isShape(i)));
   const links = editor.selectedLinks();
   if (!items.length && !links.length) return null;
   const copy = editor.selection.size === 1 ? () => {
@@ -150,6 +157,7 @@ export function styleActions(editor: Editor) {
   const targets = items.filter(({ owner, i }) => {
     if (isLocked(owner)) return false;
     if (extended) return true;
+    if (isOrdinaryFrame(i) || s.frame) return isOrdinaryFrame(i) && !!s.frame;
     if (isPicture(i) || s.image) return isPicture(i) && !!s.image;
     return s.fromShape || s.fromMind || isLine(i) || (s.line && isShape(i));
   }).flatMap(({ i, text }) => {
@@ -179,7 +187,7 @@ export function styleActions(editor: Editor) {
     return [{ i, patch }];
   })
     .filter(({ patch }) => Object.keys(patch).length > 0);
-  const paint = s.stroke?.color === 'none' ? undefined : s.stroke;
+  const paint = (s.frame && !extended) || s.stroke?.color === 'none' ? undefined : s.stroke;
   if (!targets.length && !(links.length && paint)) return { copy, paste: undefined };
 
   const paste = () => editor.board.transact(() => {

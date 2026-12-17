@@ -1,9 +1,19 @@
 import type { Item } from './types';
 import { FILLS } from './types';
-import { textContrast } from './boardColors';
+import { textContrast, type BoardTones } from './boardColors';
 import { displayedMindFill, mindColorsVisible, mindRoot } from './mind';
 
 const shadeCache = new Map<string, string>();
+
+/** Painting and contrast sampling must agree, including for theme-aware toolbar examples. */
+export function objectFill(it: Item, theme: { surface: string; ink: string; pick: string; tones: BoardTones }) {
+  if (it.color === 'panel-surface') return theme.surface;
+  if (it.color === 'panel-divider') return theme.ink;
+  if (it.color === 'panel-selection') return theme.pick;
+  if (it.color === 'panel-selected') return '#fff';
+  const fallback = it.type === 'sticky' ? FILLS.yellow : FILLS.blue;
+  return shade(it.color?.startsWith('#') ? it.color : FILLS[it.color ?? ''] ?? fallback, theme.tones.objects);
+}
 
 /** A '#rrggbb' or 'rgb(r,g,b)' colour with each channel multiplied by k: a darker colour, not a transparent one. */
 export function shade(color: string, k: number): string {
@@ -61,9 +71,8 @@ export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkIn
     }
   }
   const bg = fillUnder(it, get);
-  if (it.type === 'mind' && bg) {
-    if (luminance(bg) < textContrast.mind) return '#FFFFFF';
-    return bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it) ? darkInk : null;
-  }
-  return bg && isDark(bg) ? '#FFFFFF' : null;
+  if (!bg) return null;
+  if (isDark(bg)) return '#FFFFFF';
+  if (it.type === 'mind' && bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it)) return darkInk;
+  return null;
 }

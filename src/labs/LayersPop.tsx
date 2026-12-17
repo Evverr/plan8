@@ -4,7 +4,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } 
 import type { Editor } from '../editor/editor';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
-import { addLayer, deleteLayer, ensureDefaultLayers, layerCounts, layersOf, moveToLayer, pickLayer, renameLayer, reorderLayer, setLayerShown, useLayersMine } from './layers';
+import { addLayer, BASE, deleteLayer, ensureDefaultLayers, layerSummary, layersOf, moveToLayer, newItemLayer, pickLayer, renameLayer, reorderLayer, setLayerShown, useLayersMine } from './layers';
 import { renderLayerPreview } from './layerPreview';
 
 // The whole list accepts drops, including the gaps and the space above the first row.
@@ -36,8 +36,9 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
     ensureDefaultLayers(editor.board);
     return () => { layers.unobserve(redraw); offs.forEach((off) => off()); };
   }, [editor]);
-  const layers = layersOf(editor.board), counts = layerCounts(editor.board), picked = editor.selection.size > 0;
-  const active = layers.some((l) => l.id === mine.active) ? mine.active : layers[0].id;
+  const layers = layersOf(editor.board), picked = editor.selection.size > 0;
+  const { counts, selected } = layerSummary(editor.board, editor.selection);
+  const active = newItemLayer(editor.board, false) ?? BASE;
   const activate = (id: string) => pickLayer(id);
   useEffect(() => {
     if (!scrollToEnd) return;
@@ -70,6 +71,8 @@ export function LayersPop({ editor, onClose, style, side }: { editor: Editor; on
         }} onPointerLeave={() => setScrollHot(false)}>
         {layers.map((l) => (
           <div key={l.id} draggable={renaming !== l.id}
+            aria-current={l.id === active ? 'true' : undefined}
+            data-has-selection={selected.has(l.id) || undefined}
             className={`layer-row ${!mine.hidden.includes(l.id) ? 'on' : ''} ${l.id === active ? 'active' : ''} ${picked ? 'has-picked' : ''} ${dragging === l.id ? 'dragging' : ''}`}
             onClick={() => activate(l.id)}
             onDragStart={(e) => {

@@ -14,15 +14,16 @@ const rectangle = (color: string): Item => ({
 });
 
 describe('automatic text contrast', () => {
-  it('uses white text on a mid-tone background below 55% luminance', () => {
-    expect(autoInk(rectangle('#7FD07B'))).toBe('#FFFFFF');
+  it('uses white text through the strong teal swatch on solid fills', () => {
+    expect(autoInk(rectangle(STRONG_COLORS.green))).toBe('#FFFFFF');
+    expect(autoInk(rectangle(STRONG_COLORS.teal))).toBe('#FFFFFF');
   });
 
-  it('keeps the usual dark text on a light background above 55% luminance', () => {
-    expect(autoInk(rectangle('#77D5CC'))).toBeNull();
+  it('keeps the usual dark text on a lighter background', () => {
+    expect(autoInk(rectangle(STRONG_COLORS.yellow))).toBeNull();
   });
 
-  it('uses white through the strong teal swatch on mind nodes only', () => {
+  it('applies the shared threshold to mind nodes while preserving explicit text colours', () => {
     const root: Item = { ...rectangle('blue'), type: 'mind', plainMindFill: STRONG_COLORS.teal };
     const child: Item = { ...root, id: 'child', parent: root.id, fc: STRONG_COLORS.teal };
     expect(autoInk(root)).toBe('#FFFFFF');

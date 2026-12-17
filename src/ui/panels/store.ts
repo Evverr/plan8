@@ -27,6 +27,26 @@ export function panelNumbers(): Record<string, number | null> {
   return Object.fromEntries(PANEL_NUMBER_KEYS.map((key) => [key, current(key)]));
 }
 
+/** Record one completed move. Restore only the coordinates changed by that gesture.
+ * Edge rails are live until saved, while the bottom selection bar persists immediately. */
+export function startPanelMove() {
+  const before = panelNumbers();
+  return () => {
+    const changed = PANEL_NUMBER_KEYS.filter(key => current(key) !== before[key]);
+    if (!changed.length) return;
+    return () => {
+      for (const key of changed) {
+        const value = before[key];
+        put(key, value);
+        if (key === 'planx-selection-center' || key === 'planx-selection-bottom') {
+          writeText(key, value === null ? null : String(Math.round(value)));
+        }
+      }
+      notePanelChange();
+    };
+  };
+}
+
 export function applyPanelNumbers(values: Record<string, number | null>, options?: ChangeOptions): void {
   PANEL_NUMBER_KEYS.forEach((key) => {
     const value = typeof values[key] === 'number' && Number.isFinite(values[key]) ? values[key] : null;

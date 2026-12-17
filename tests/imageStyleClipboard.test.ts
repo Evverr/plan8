@@ -20,7 +20,7 @@ async function fixture() {
   return { board, add, actions, store };
 }
 
-const look = { sc: '#2378ab', so: .58, sw: 4, fo: .72, rad: 14,
+const look = { adaptToDark: true, sc: '#2378ab', so: .58, sw: 4, fo: .72, rad: 14,
   shadow: true, shadowBlur: 17, shadowX: -8, shadowY: 0, shadowColor: '#445566', shadowOpacity: .38 };
 
 it('copies picture styling to multiple images without transferring the bitmap, crop or placement', async () => {
@@ -48,6 +48,7 @@ it('pasting a plain picture clears the previous effects and restores default opa
   actions('styled')!.paste!();
   const item = board.get('styled')!;
   expect(item).toMatchObject({ fo: 1, rad: 0 });
+  expect(item.adaptToDark).toBeUndefined();
   expect(item.shadow).toBeUndefined();
   expect(item.shadowBlur).toBeUndefined();
   expect(item.sc).toBeUndefined();

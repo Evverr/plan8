@@ -11,6 +11,31 @@ function home(id: string): ShelfData {
 }
 const none = new Set<string>();
 
+it('syncs a manual folder order without undoing changes on other shelves', () => {
+  const base = home('a');
+  const [a, b, c, x, y] = ['a', 'b', 'c', 'x', 'y'].map(id => ({
+    ...base.folders[0], id, title: id, defaultTitle: undefined, parent: ['x', 'y'].includes(id) ? 'a' : null,
+  }));
+  base.folders = [a, x, b, y, c];
+  const local = { ...base, folders: [c, x, a, y, b] };
+  const remote = mergeShelf(null, { ...base, folders: [a, y, { ...b, title: 'Новое имя' }, x, c, { ...a, id: 'd' }] }, null, true, none);
+  const result = mergeShelf(remote, local, base, false, none);
+  expect(result.folders.map(f => f.id)).toEqual(['c', 'y', 'a', 'x', 'b', 'd']);
+  expect(result.folders.find(f => f.id === 'b')?.title).toBe('Новое имя');
+  const stale = { ...base, view: { ...base.view, sort: 'title' as const } };
+  expect(mergeShelf(result, stale, base, true, none).folders).toEqual(result.folders);
+});
+
+it('keeps a nested reorder when another browser removes a folder', () => {
+  const base = home('a');
+  const [x, y, z] = ['x', 'y', 'z'].map(id => ({ ...base.folders[0], id, parent: 'a' }));
+  const [root] = base.folders;
+  base.folders.push(x, y, z);
+  const remote = mergeShelf(null, { ...base, folders: [root, x, z] }, null, true, none);
+  const result = mergeShelf(remote, { ...base, folders: [root, z, x, y] }, base, true, none);
+  expect(result.folders.map(f => f.id)).toEqual(['a', 'z', 'x']);
+});
+
 it('unites first visits in either order and uses Chrome settings and built-in folder color', () => {
   const chrome = home('c'), safari = home('s');
   chrome.view.locale = 'en';

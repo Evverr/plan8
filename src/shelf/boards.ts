@@ -10,6 +10,8 @@ import { LIGHT_COLORS, LIGHT_SWATCHES } from '../model/types';
  */
 
 export interface BoardEntry {
+  /** Bundled example, including after its pending copy becomes a live document. */
+  starter?: { key: string; language: 'ru' | 'en' };
   trashedAt?: number;
   id: string;
   title: string;
@@ -44,7 +46,7 @@ export type SortBy = 'opened' | 'edited' | 'created' | 'title';
 export const SORTS: { id: SortBy; label: string }[] = [
   { id: 'opened', label: 'Недавнее' },
   { id: 'edited', label: 'Недавно изменённые' },
-  { id: 'created', label: 'Сначала новые' },
+  { id: 'created', label: 'Новые' },
   { id: 'title', label: 'По названию' },
 ];
 
@@ -76,7 +78,7 @@ export const pageColor = (color?: string): string => {
 };
 
 const CARD_COLOR_INDEX = 'planx-card-color-index';
-export const PAGE_COLORS = LIGHT_SWATCHES.filter(([key]) => key !== 'graphite');
+export const PAGE_COLORS = LIGHT_SWATCHES.filter(([key]) => !['graphite', 'purple', 'pink'].includes(key));
 const CARD_COLOR_KEYS = ['blue', 'green', 'orange', 'gray', 'pink', 'yellow', 'purple', 'teal', 'red'] as const;
 export const CARD_COLORS = CARD_COLOR_KEYS.map((key) => LIGHT_COLORS[key]);
 
@@ -133,6 +135,13 @@ export function updateEntry(id: string, patch: Partial<BoardEntry>): BoardEntry 
 
 export function removeEntry(id: string): void {
   writeShelf((readShelf() ?? []).filter((b) => b.id !== id));
+}
+
+/** The shelf mirrors the document title. Preserve localisation until a demo is actually renamed. */
+export function syncShelfTitle(id: string, title: string, explicit = false): void {
+  const entry = readShelf()?.find(b => b.id === id);
+  if (!entry || (entry.title === title && !(explicit && entry.defaultTitle))) return;
+  updateEntry(id, { title, defaultTitle: undefined });
 }
 
 export function addFolder(id: string, patch: Partial<FolderEntry>, now = Date.now()): FolderEntry {

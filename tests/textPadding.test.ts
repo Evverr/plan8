@@ -15,6 +15,16 @@ const rectangle = (extra: Partial<Item> = {}): Item => ({
   ...extra,
 });
 
+it('releases the sticky byline space when the author is hidden, even before first input', () => {
+  const note = rectangle({ type: 'sticky', va: 'top', stickyAuthor: 'Writer' });
+  expect(model.textPadY(note)).toBe(21);
+  expect(model.textPadY({ ...note, hideStickyAuthor: true })).toBe(14);
+  const blank = { ...note, text: '', stickyAuthor: undefined };
+  expect(model.textPadY(blank)).toBe(21);
+  expect(model.textPadY({ ...blank, hideStickyAuthor: true })).toBe(14);
+  expect(model.textPadY({ ...note, stickyAuthor: undefined })).toBe(14);
+});
+
 describe('built-in shape text area', () => {
   const polygon = (shape: Item['shape'], corners?: number) =>
     rectangle({ type: 'polygon', shape, corners, w: 200, h: 100 });
@@ -26,6 +36,7 @@ describe('built-in shape text area', () => {
     ['arrow', 10, 31, 18, 35],
     ['cross', 10, 33, 10, 37],
     ['cloud', 28, 14, 28, 18],
+    ['cylinder', 16, 24, 16, 10],
     ['star', 36, 21, 36, 22],
     ['parallelogram', 28, 17, 28, 21],
     ['trapezoid', 28, 14, 28, 18],

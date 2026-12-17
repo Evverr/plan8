@@ -31,7 +31,7 @@ import { under } from '../labs/clickThrough';
 import { zoomBoxHeld } from '../labs/zoomBox';
 import { nibPress } from '../labs/nib';
 import { nodeEditing, penGripAt, pressPenGrip, pressNode } from '../labs/paths';
-import { linkPartAt, openLink } from '../labs/textLink';
+import { componentLinkAt, linkPartAt, openLink } from '../labs/textLink';
 import { pickLineObject } from '../labs/linkJoint';
 import { commentTarget, startComment } from '../labs/comments';
 
@@ -417,6 +417,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'triangle':
     case 'rhombus':
     case 'cloud':
+    case 'cylinder':
     case 'pentagon':
     case 'star':
     case 'hexagon':
@@ -628,6 +629,16 @@ export function press(ed: Editor, e: PointerEvent): void {
   if (hit?.type === 'audio' && !entering && !e.shiftKey && onAudioButton(hit, w)) {
     toggleAudio(hit, () => ed.requestRender());
     return;
+  }
+  // Wait for movement before picking the component. A click belongs to the linked child.
+  if (hit && selecting && !e.shiftKey && !e.altKey) {
+    const target = componentLinkAt(ed, hit, w);
+    if (target && target.source.id !== wasEditing) {
+      ed.lastTap = { id: '', t: 0 };
+      ed.gesture = { type: 'drag', start: w, orig: new Map(), moved: false, id: hit.id, dbl: false,
+        linkSource: target.source.id, url: target.url };
+      return;
+    }
   }
   // Cmd+click (Ctrl+click) on what leads somewhere opens it ("Ссылка в тексте", src/labs).
   if ((e.metaKey || e.ctrlKey) && openLink(ed, hit, w)) return;

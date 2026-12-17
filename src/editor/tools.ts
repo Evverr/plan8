@@ -6,7 +6,7 @@ export type Tool = 'select' | 'lasso' | 'hand' | 'sticky' | 'pad' | 'text' | 're
 export type PenTool = 'pen' | 'marker';
 export const DRAW_TOOLS: Tool[] = ['pen', 'marker', 'eraser', 'nib', 'smart'];
 /** Tools that draw a figure by dragging out its box; the polygons are one item type with a `shape`. */
-const POLYGONS: PolyShape[] = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'cloud'];
+const POLYGONS: PolyShape[] = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'cloud', 'cylinder'];
 export const SHAPE_TOOLS: Tool[] = ['rect', 'ellipse', ...POLYGONS];
 export const isPoly = (t: Tool): t is PolyShape => POLYGONS.includes(t as PolyShape);
 

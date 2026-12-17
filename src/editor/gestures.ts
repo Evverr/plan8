@@ -60,6 +60,8 @@ export type Gesture =
       ring?: { id: string; way: Way; key: string; fold: boolean } }
   | { type: 'pinch'; d0: number; z0: number; anchor: Point }
   | { type: 'drag'; smartClick?: Point; headTrace?: Point[]; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; pickChild?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; ringFold?: Way; torn?: string;
+      /** A link inside a component owns a click. Only a drag selects the object under it. */
+      linkSource?: string;
       /** The stationary drop zones at the start of this drag, before any children move. */
       componentBoxes?: Map<string, Rect>;
       componentPreview?: Map<string, Rect>;
@@ -279,6 +281,14 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       }
       if (!g.moved) {
         if (Math.hypot(dx, dy) * ed.cam.z < (g.ringFold ? ed.touch.dragThreshold : 3)) return;
+        if (g.linkSource) {
+          if (!ed.selection.has(g.id)) {
+            g.fresh = true;
+            g.was = [...ed.selection];
+            ed.setSelection([g.id]);
+          }
+          g.orig = ed.dragSet(board.list());
+        }
         if (g.ringFold) ed.setSelection([g.id]);
         g.moved = true;
         ed.setMoving(true);
@@ -722,18 +732,33 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         if (g.component && it.comp && ed.carried([it]).has(g.component)) continue;
         next.add(it.id);
       }
-      // («Кучки», src/labs: a header tied to one never by a box. A frame, kanban or timeline the box takes in
-      // whole: it, not what's in it; taken in part: what's in it, not it, its content easily boxed so.)
+      // A partial box can still pick individual contents. Whole kanbans and timelines stay atomic.
       if (labOn('piles')) {
         const piles = [...next].map((id) => board.get(id)).filter((it): it is Item => !!it && it.type === 'frame' && !it.inst && !it.comp)
           .sort((a, b) => b.w * b.h - a.w * a.h);
         for (const f of piles) {
           if (!next.has(f.id)) continue;
+          const enclosed = rectContains(rect, boxOf(f));
+          if (enclosed && isOrdinaryFrame(f)) continue;
           const held = [...ed.carried([f]).keys()].filter((k) => k !== f.id && !board.get(k)?.host);
-          if (rectContains(rect, boxOf(f))) held.forEach((k) => next.delete(k));
+          if (enclosed) held.forEach((k) => next.delete(k));
           else if (held.some((k) => next.has(k))) next.delete(f.id);
         }
         for (const id of [...next]) if (board.get(id)?.tie) next.delete(id);
+      }
+      // An empty edge can select the frame alone. Only full enclosure adds all its contents.
+      // Walking the set also visits nested frames once, without exposing hidden or instance parts.
+      let visible: Set<string> | undefined;
+      for (const id of next) {
+        const frame = board.get(id);
+        if (!frame || !isOrdinaryFrame(frame) || frame.fold || !rectContains(rect, boxOf(frame))) continue;
+        for (const key of ed.membersOf(frame)) {
+          if (next.has(key) || key === g.component || (g.within && !g.within.has(key))) continue;
+          const child = board.get(key);
+          if (!child || child.host || child.tie || isLocked(child)) continue;
+          visible ??= new Set(shown.map(it => it.id));
+          if (visible.has(key)) next.add(key);
+        }
       }
       // Other components and instances are still selected whole.
       for (const id of [...next]) {
@@ -919,7 +944,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         // A cancelled press or a release outside the margin must not change the page.
         if (e.type !== 'pointercancel' && it && marginSide(ed, it, ed.toWorld(sp.x, sp.y)) === g.pageMargin) marginClick(ed, it, g.pageMargin);
       } else if (g.url) {
-        const source = board.get(g.id);
+        const source = board.get(g.linkSource ?? g.id);
         if (source && e.type !== 'pointercancel') openUrl(ed, g.url, source);
       } else if (g.tap) {
         // A task's button, clicked (`tap`: where on screen, for a popup): what it does.
@@ -964,16 +989,16 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           openSwap(g.id);
           return;
         }
-        // An open component stays editable on a double click in its empty space.
-        if (it?.comp && !it.fold) { ed.setSelection([it.id]); return; }
-        // A frame folds on a double click, and unfolds; on its title
-        // over it, that opens for typing.
-        // (A timeline neither folds nor has a title; nor a kanban, «Канбан», src/labs.)
-        if (it?.tl || it?.kb) { /* nothing */ }
-        else if (it?.type === 'frame' && !it.inst && (it.fold || toLocal(it, g.start).y >= it.y)) ed.setFolded(it.id, !it.fold);
+        // Frame titles are handled above. Only the panel or preview changes a frame's folded state.
+        if (it?.type === 'frame') {
+          // Older boards can still contain collapsed components without a panel button.
+          if (it.comp && it.fold) ed.setFolded(it.id, false);
+          else if (it.comp) ed.setSelection([it.id]);
+          return;
+        }
         // (A document's sheet under its text on the page shown, or over it on its first: a plain line there to
         // type on, see RichEditor's 'below' and 'above'.)
-        else if (it?.type === 'page' && !it.inst) ed.startEditing(g.id, null,
+        if (it?.type === 'page' && !it.inst) ed.startEditing(g.id, null,
           belowText(it, g.start) ? 'below' : aboveText(it, g.start) ? 'above' : { x: e.clientX, y: e.clientY });
         else if (!it?.inst) ed.startEditing(g.id, it?.type === 'table' ? cellAt(it, g.start) : it?.type === 'task' ? taskFieldAt(it, g.start) : null);
       } else if (g.again && !g.cell && clickTypes(board.get(g.id), g.start)) {

@@ -2,6 +2,8 @@
 /* WebView can highlight the entire board for a single tap. Keep our own pressed states. */
 html { -webkit-tap-highlight-color: transparent; }
 html, body, #root { height: 100%; margin: 0; }
+/* The fixed board doesn't size its parents. The glass snapshot skips empty boxes. */
+.app-shell.on-board, .app-shell.on-board > .app-content { height: 100%; }
 body { background: var(--bg); color: var(--ink); font: var(--weight-medium) var(--type-body)/1.4 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; }
 input, textarea, select { font-family: var(--ui); font-weight: var(--weight-medium); }
 button { font: inherit; color: inherit; }

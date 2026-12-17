@@ -49,10 +49,11 @@ const trimSeparators = (ks: string[]) => {
 /** The "more" button's width in a bar, with the gap before it. */
 const MORE_SIZE = 40;
 
-// Upgrade the original line position in saved layouts, preserving custom shape orders.
+// Upgrade older palettes without moving any shapes the user already arranged.
 function shapeOrder(order: string[]): string[] {
   const next = [...order];
   if (!next.includes('cloud')) next.splice(Math.max(0, next.indexOf('ellipse') + 1), 0, 'cloud');
+  if (!next.includes('cylinder')) next.splice(next.indexOf('cloud') + 1, 0, 'cylinder');
   const line = next.indexOf('nib');
   if (line >= 0 && next[line + 1] === 'cloud') next.splice(line, 1);
   if (!next.includes('nib')) next.push('nib');
@@ -65,13 +66,14 @@ export function readOrder(storageKey: string, defaults: string[], renames: Recor
   if (!Array.isArray(saved)) return defaults;
   if (storageKey === 'planx-labs-order' && previousRightDefault(saved)) return defaults;
   // A button added since goes where it is by default: before the next one that was already there.
-  const order = saved.map((k) => renames[k] ?? k).filter((k) => defaults.includes(k));
+  const known = saved.map((k) => renames[k] ?? k).filter((k) => defaults.includes(k));
+  const order = storageKey === 'planx-order-shapes' ? shapeOrder(known) : known;
   defaults.forEach((k, i) => {
     if (order.includes(k)) return;
     const next = defaults.slice(i + 1).find((d) => order.includes(d));
     order.splice(next ? order.indexOf(next) : order.length, 0, k);
   });
-  return storageKey === 'planx-order-shapes' ? shapeOrder(order) : order;
+  return order;
 }
 
 const liveOrders = new Map<string, string[]>();

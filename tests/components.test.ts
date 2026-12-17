@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Item, Link } from '../src/model/types';
 import { planInstanceSync, syncOps } from '../src/model/components';
 import { copiesOf } from '../src/editor/copies';
-import { hitItem, instanceBounds } from '../src/canvas/geometry';
+import { boundsOf, hitItem, instanceBounds } from '../src/canvas/geometry';
 
 const item = (id: string, x: number, y: number, extra: Partial<Item> = {}): Item => ({ id, type: 'sticky', x, y, w: 100, h: 100, z: 1, ...extra });
 /** The board after the ops, as items by id. */
@@ -18,6 +18,22 @@ describe('components and their instances', () => {
   const comp = item('c', 0, 0, { type: 'frame', w: 300, h: 200, comp: true, members: ['a', 'b'], text: 'Кнопка' });
   const a = item('a', 20, 20, { text: 'Привет', color: 'yellow' }), b = item('b', 150, 20, { type: 'rect' });
   const inst = item('i', 500, 100, { type: 'frame', w: 10, h: 10, inst: 'c', members: [] });
+
+  it('uses the frame edge for a hidden title in the selection, component and its instances', () => {
+    const frame = item('a', 20, 60, { type: 'frame', text: 'Project', members: [], hideFrameTitle: true });
+    const side = { ...b, y: 60 };
+    const source = { x: 20, y: 60, w: 230, h: 100 };
+    expect(boundsOf([frame, side])).toEqual(source);
+    expect(hitItem([frame], { x: 40, y: 48 }, 1)).toBeNull();
+    const { by } = apply([comp, frame, side, inst]);
+    const all = [...by.values()];
+    expect(instanceBounds(comp, all)).toEqual(source);
+    expect(instanceBounds(by.get('i')!, all)).toEqual({ ...source, x: 520, y: 160 });
+
+    const restored = apply(all.map(i => i.id === 'a' ? { ...i, hideFrameTitle: undefined } : i)).by;
+    expect(instanceBounds(comp, [...restored.values()])).toEqual({ ...source, y: 30, h: 130 });
+    expect(instanceBounds(restored.get('i')!, [...restored.values()])).toEqual({ ...source, x: 520, y: 130, h: 130 });
+  });
 
   it('keeps groups local to each instance and pins the group ahead of its members', () => {
     const inner = { point: 0, size: 'fixed' as const };
@@ -115,6 +131,20 @@ describe('components and their instances', () => {
     expect(syncOps([...by.values()], [], undefined, false, measure).change.size).toBe(0);
     by.get('i~a')!.text = 'Hi';
     expect(syncOps([...by.values()], [], undefined, false, measure).change.get('i~a')).toMatchObject({ x: 580, w: 40 });
+  });
+
+  it('fits an edited label at its pinned edge unless the width was set manually', () => {
+    const label = { ...a, type: 'text' as const, autoWidth: true, constraints: { size: 'scale' as const, point: 5 } };
+    const { by } = apply([comp, label, b, inst]);
+    const copy = by.get('i~a')!;
+    Object.assign(copy, { text: 'Longer', ovr: ['text'] });
+    const sync = () => Object.assign(copy, syncOps([...by.values()], [], undefined, false, () => ({ w: 180, h: 24 })).change.get(copy.id));
+    expect(sync()).toMatchObject({ x: 440, y: 158, w: 180, h: 24 });
+    Object.assign(copy, { localGeometry: { w: 150 }, ovr: ['text', 'localGeometry'] });
+    expect(sync()).toMatchObject({ w: 150, autoWidth: undefined });
+    delete copy.localGeometry;
+    by.set('a', { ...label, autoWidth: undefined });
+    expect(sync()).toMatchObject({ w: 100, autoWidth: undefined });
   });
 
   it('keeps an object independent when its template changes or disappears', () => {
