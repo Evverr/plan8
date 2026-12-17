@@ -1,3 +1,4 @@
+import { refreshAccess } from '../labs/access';
 import { nickname, nicknameColor, nicknameOnly, PEER_COLORS, saveNickname } from '../labs/nicknameProfile';
 import { observeOpinions } from '../labs/opinionProfile';
 import { interfaceText } from '../i18n/english';
@@ -83,7 +84,11 @@ export class Connection implements Presence {
       this.status = status === 'connected' ? 'online' : status === 'connecting' ? 'connecting' : 'offline';
       this.notify();
     });
-    this.provider.on('connection-close', () => { this.status = 'offline'; this.notify(); });
+    this.provider.on('connection-close', (event: CloseEvent | null) => {
+      if (event?.code === 4003) void refreshAccess();
+      this.status = 'offline';
+      this.notify();
+    });
     aw.on('change', ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }) => {
       // A local cursor update still notifies the UI, but leaves the peer snapshot unchanged.
       if (![...added, ...updated, ...removed].some(id => id !== aw.clientID)) {

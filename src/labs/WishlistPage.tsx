@@ -5,6 +5,8 @@ import { ago } from '../shelf/boards';
 import { readText, writeText } from '../storage';
 import { PanelIcon } from '../ui/PanelIcon';
 import { REACTIONS } from './overlays';
+import { RenderFeedback } from './RenderFeedback';
+import { restricted, tr, useAccess } from './access';
 import { Wishes, type Wish, type WishFeed, type WishSort } from './wishes';
 
 /** A wish's menu: under the three dots at its right (shown with the pointer on it), «Удалить» and
@@ -75,7 +77,12 @@ const SORT_OPTIONS = [{ id: 'likes', label: 'По лайкам' }, { id: 'new', 
 
 /** "Wishlist" on the shelf page: a wish written in at the top, everyone's below, liked one each. */
 export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mode?: 'wishlist' | 'discussion' } = {}) {
-  const wishes = useMemo(() => feed ?? new Wishes(), [feed]);
+  const state = useAccess();
+  const remote = !!state && !feed && mode === 'wishlist';
+  const wishes = useMemo<WishFeed>(() => feed ?? (remote ? new RenderFeedback() : new Wishes()), [feed, remote]);
+  const online = wishes instanceof RenderFeedback ? wishes : null;
+  const disabled = !!online && restricted('feedback',state);
+  const [sending,setSending] = useState(false);
   useEffect(() => () => { if (!feed) wishes.destroy(); }, [feed, wishes]);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => wishes.subscribe(redraw), [wishes]);
@@ -94,24 +101,31 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   const selectCategory = (id: string) => { setCategory(id); setPage(0); };
 
   // A new wish is on the first page (by date, at its top).
-  const add = () => {
-    if (readAll) return;
-    wishes.add(text, discussion ? undefined : category);
+  useEffect(() => { online?.setPage(sort, category, page); }, [online, sort, category, page]);
+  const add = async () => {
+    if (readAll || disabled || sending || !text.trim()) return;
+    if (online) {
+      setSending(true);
+      const sent = await online.add(text, category);
+      setSending(false);
+      if (!sent) return;
+    } else wishes.add(text, discussion ? undefined : category);
     setText('');
     setPage(0);
   };
   const all = wishes.list(sort);
   const list = discussion || readAll ? all : all.filter(w => w.category === category);
-  const pages = Math.ceil(list.length / PAGE), at = Math.min(page, Math.max(0, pages - 1));
+  const count = online?.total ?? list.length;
+  const pages = Math.ceil(count / PAGE), at = Math.min(page, Math.max(0, pages - 1));
   const renderWish = (w: Wish) => (
     <li key={w.id} className={`wish ${w.hidden ? 'hidden' : ''}`}>
       <p className="wish-body">{w.text}</p>
-      <WishMenu wishes={wishes} w={w} />
+      {(!online || state?.admin) && <WishMenu wishes={wishes} w={w} />}
       <span className={readAll ? 'wish-meta with-category' : 'wish-meta'}>
         {w.by && <span translate="no">{w.by} · </span>}{ago(w.at)}
         {readAll && <> · <span>{categories.find(c => c.id === w.category)?.label ?? categories[0].label}</span></>}
       </span>
-      <WishLike wishes={wishes} w={w} />
+      {!disabled && <WishLike wishes={wishes} w={w} />}
     </li>
   );
   const turn = (n: number) => { setPage(n); heading.current?.scrollIntoView({ block: 'start' }); };
@@ -129,21 +143,23 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
           </label>
           <button type="button" className="wish-read-all" aria-pressed={readAll} onClick={() => selectCategory('')}>Читать все</button>
         </div>}
-        <textarea value={text} readOnly={readAll}
+        {disabled && <p role="status">{tr('Приём отзывов приостановлен', 'Feedback is paused')}</p>}
+        {online?.error && <p role="alert">{online.error}</p>}
+        <textarea value={text} readOnly={readAll || sending || disabled}
           placeholder={discussion ? 'Что обсудим?' : readAll ? 'Выберите категорию, чтобы оставить отзыв' : 'Чего не хватает в Plan?'}
           aria-label={discussion ? 'Сообщение' : 'Пожелание'} rows={3} maxLength={1000}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } }} />
-        <button className="btn primary" type="submit" disabled={readAll || !text.trim()}>Отправить</button>
+        <button className="btn primary" type="submit" disabled={readAll || disabled || sending || !text.trim()}>Отправить</button>
       </form>
       <div className="wish-head" ref={heading}>
-        <SortHeading title={title + (list.length ? ` · ${list.length}` : '')}
+        <SortHeading title={title + (count ? ` · ${count}` : '')}
           label="Сортировка сообщений" options={SORT_OPTIONS} sort={sort}
           onSort={(value) => { setSort(value); setPage(0); }} />
       </div>
       {!list.length && <p className="wish-empty">{discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
       <ul className="wish-list">
-        {list.slice(at * PAGE, (at + 1) * PAGE).map(renderWish)}
+        {(online ? list : list.slice(at * PAGE, (at + 1) * PAGE)).map(renderWish)}
       </ul>
       {pages > 1 && (
         <nav className="wish-pages" aria-label="Страницы">

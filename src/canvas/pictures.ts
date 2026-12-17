@@ -1,3 +1,4 @@
+import { checkFiles } from '../labs/access';
 import { paintShadow } from '../labs/shapeShadow';
 import { darkPicture } from '../labs/imageTheme';
 import { dimArtwork } from './dimArtwork';
@@ -167,6 +168,8 @@ export async function readPicture(file: File): Promise<Picture> {
 
 /** Image files among a drop or a file picker's choice, read as pictures; files that fail to load are skipped. */
 export async function readPictures(files: Iterable<File>): Promise<Picture[]> {
-  const read = await Promise.allSettled([...files].filter((f) => f.type.startsWith('image/')).map(readPicture));
+  const images = [...files].filter(f => f.type.startsWith('image/'));
+  if (!checkFiles(images)) return [];
+  const read = await Promise.allSettled(images.map(readPicture));
   return read.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
 }

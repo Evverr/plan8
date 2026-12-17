@@ -2,11 +2,12 @@ import { nicknameColor, nicknameInitial, nicknameOnly } from '../labs/nicknamePr
 import { AVATAR_KEY, AVATAR_CHANGE } from '../labs/opinionProfile';
 import { useEscape } from './useEscape';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { SETTINGS_LABS, setLab, useLabs, type LabId } from '../labs/labs';
+import { ADMIN_LABS, SETTINGS_LABS, setLab, useLabs, type LabId } from '../labs/labs';
 import { setZoomsWithKey, useZoomsWithKey, zoomKeyName } from '../labs/wheelZoom';
 import { setGlass, useGlass } from '../labs/glass';
 import { setDarkPanels, useDarkPanels } from '../labs/darkPanels';
 import { readJSON, writeJSON, readText, writeText } from '../storage';
+import { useAccess } from '../labs/access';
 import { Switch } from './Switch';
 import { PanelIcon } from './PanelIcon';
 import { interfaceText } from '../i18n/english';
@@ -328,11 +329,12 @@ function FullProfileDialog({ name, onRename, onClose, page }: ProfileProps) {
   );
 }
 
-const settingsById = new Map(SETTINGS_LABS.map(lab => [lab.id, lab]));
+const settingsById = new Map([...SETTINGS_LABS, ...ADMIN_LABS].map(lab => [lab.id, lab]));
 
 export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
   onClose: () => void; dark: boolean; onDark: () => void; page?: boolean; onAddStarters?: () => void;
 }) {
+  const admin = useAccess()?.admin;
   const labs = useLabs(), byKey = useZoomsWithKey(), glass = useGlass(), darkPanels = useDarkPanels();
   const Heading = page ? 'h2' : 'h3';
   const rows = (...ids: LabId[]) => ids.map(id => {
@@ -384,6 +386,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
         {rows('cursors', 'laser', 'follow')}
+        {admin && rows('adminEvents')}
       </div>
       {onAddStarters && <>
         <Heading className="settings-title">Стартовые доски</Heading>

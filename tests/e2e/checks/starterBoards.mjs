@@ -305,13 +305,21 @@ export const checks = {
     await p.ev("document.querySelector('[data-action=add-starters]').scrollIntoView({block:'center'})");
     const toggle = '[data-setting=starterLanguage]';
     expect(await p.ev("document.querySelector('[data-setting=starterLanguage] b').textContent"), 'localized setting').toBe('Translate starter boards');
-    await p.click(await p.at(toggle));
-    expect(await p.ev("document.querySelector('[data-setting=starterLanguage]').ariaChecked"), 'translation disabled').toBe('false');
-    await p.click(await p.at('.home-language-button'));
-    await p.click(await p.at('.home-menu:not(.gone) [lang=ru]'));
-    await until(() => p.ev("document.documentElement.lang === 'ru'"), 'Russian settings');
-    expect(await p.ev(readBoards + '[0].title'), 'disabled translation').toBe('Hello!');
-    await p.click(await p.at(toggle));
+    const other = await openTab('http://localhost:5199/?page=settings');
+    try {
+      const enabled = "document.querySelector('[data-setting=starterLanguage]')?.ariaChecked";
+      await until(async () => await other.ev(enabled) === 'true', 'second settings tab');
+      await p.cdp('Page.bringToFront');
+      await p.click(await p.at(toggle));
+      expect(await p.ev(enabled), 'translation disabled').toBe('false');
+      await until(async () => await other.ev(enabled) === 'false', 'translation disabled in both tabs', 3000);
+      await p.click(await p.at('.home-language-button'));
+      await p.click(await p.at('.home-menu:not(.gone) [lang=ru]'));
+      await until(() => other.ev("document.documentElement.lang === 'ru'"), 'Russian settings in the other tab');
+      expect(await p.ev(readBoards + '[0].title'), 'disabled translation').toBe('Hello!');
+      await p.click(await p.at(toggle));
+      await until(async () => await other.ev(enabled) === 'true', 'translation restored in both tabs', 3000);
+    } finally { await other.close(); }
     await until(() => p.ev(readBoards + "[0].title === 'Привет!'"), 'enable translation after switching');
     await switchTo(p, 'en');
     await p.click(await p.at(add));

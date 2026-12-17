@@ -8,13 +8,17 @@ const SYNC_PORT = Number(process.env.PLANX_PORT ?? 1234);
 
 export default defineConfig({
   plugins: [react(), localAssistant(), localShelf()],
-  define: { 'import.meta.env.PLAN_RENDER': JSON.stringify(process.env.RENDER === 'true') },
+  define: {
+    'import.meta.env.PLAN_RENDER': JSON.stringify(process.env.RENDER === 'true' || process.env.PLAN_ACCESS === '1'),
+    'import.meta.env.PLAN_ACCESS': JSON.stringify(process.env.PLAN_ACCESS === '1'),
+  },
   cacheDir: process.env.PLAN_VITE_CACHE_DIR,
   server: {
-    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.plan-local/**', '**/shelf-*.json*'] },
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/plan-access.json*', '**/plan-visitor.key', '**/.git/**', '**/.plan-local/**', '**/shelf-*.json*'] },
     ...(['1','codex','cowork','custom'].includes(process.env.PLAN_AI ?? '') ? {host:'127.0.0.1',cors:false as const} : {}),
     port: 5173,
     proxy: {
+      '/__plan_access': { target: `http://localhost:${SYNC_PORT}` },
       '/ws': { target: `ws://localhost:${SYNC_PORT}`, ws: true },
       '/history': { target: `http://localhost:${SYNC_PORT}` },
     },
