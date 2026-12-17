@@ -1,0 +1,33 @@
+.plan-admin, .admin-login { margin: 40px auto; max-width: 880px; color: var(--shelf-text); font: 14px/1.5 var(--ui); }
+.admin-login { max-width: 380px; display: grid; gap: 16px; padding: 24px; background: var(--shelf-paper); border-radius: 16px; }
+.admin-login input { display: block; width: 100%; margin-top: 6px; }
+.admin-line { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; }
+.plan-admin h2, .plan-admin h3, .admin-alert h2 { font-weight: 600; margin: 0; }
+.plan-admin h3 { margin: 28px 0 8px; font-size: 17px; }
+.plan-admin p { color: var(--muted); margin: 8px 0 16px; }
+.admin-stats, .admin-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.admin-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); margin: 20px 0; }
+.admin-stats div, .admin-grid > *, .admin-visitor { padding: 14px 16px; background: var(--shelf-paper); border-radius: 12px; }
+.admin-stats dt, .admin-visitor small { color: var(--muted); font-size: 13px; }
+.admin-stats dd { margin: 4px 0 0; font-size: 23px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.plan-admin details { margin: 18px 0; }
+.plan-admin summary { cursor: pointer; margin: 12px 0; }
+.admin-grid button[role="switch"] { cursor: pointer; font: inherit; color: inherit; border: 0; text-align: left; }
+.admin-grid button[role="switch"]:hover, .plan-admin summary:hover { color: var(--accent); }
+.plan-admin .admin-grid .admin-line input.shelf-input { width: 80px; }
+.admin-visitor { margin: 10px 0; }
+.admin-visitor > div:first-child { flex: 1 1 270px; overflow-wrap: anywhere; }
+.admin-visitor .select-field { width: min(100%, 230px); }
+.plan-admin .admin-visitor .select-field select.shelf-input { appearance: none; padding-right: 30px; cursor: pointer; }
+@media (max-width: 440px) {
+  .admin-visitor .select-field { width: 100%; }
+}
+.admin-visitor small { margin-left: 10px; }
+.admin-visitor p { margin: 3px 0; font-size: 13px; }
+.plan-admin .admin-block, .plan-admin [role="alert"], .admin-login [role="alert"] { color: var(--danger); }
+.admin-return { display: grid; place-content: center; justify-items: center; }
+dialog.admin-alert { position: fixed; inset: 0; margin: auto; border: 0; background: var(--fmt-bg); color: var(--fmt-ink); padding: 24px; width: min(380px, 90vw); font: 14px/1.5 var(--ui); }
+dialog.admin-alert::backdrop { background: rgba(0,0,0,.26); }
+dialog.admin-alert h2 { font-size: 19px; }
+dialog.admin-alert button { display: block; margin: 18px 0 0 auto; }
+.admin-view-only { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 8px 16px; background: var(--fmt-bg); border-radius: 20px; color: var(--fmt-ink); font: 14px var(--ui); }

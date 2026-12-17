@@ -1,3 +1,4 @@
+import { checkFiles } from './access';
 import { readPictures, type Picture } from '../canvas/pictures';
 import { labOn } from './labs';
 
@@ -17,6 +18,7 @@ export const isDocx = (f: File) => /\.docx$/i.test(f.name) || f.type === 'applic
  *  `onTooBig` hears of documents left out for their size. */
 export async function readFiles(files: Iterable<File>, onTooBig?: (name: string) => void): Promise<Picture[]> {
   const all = [...files];
+  if (!checkFiles(all)) return [];
   const docs = labOn('docx') ? all.filter(isDocx) : [];
   const fit = docs.filter((f) => f.size <= MAX_DOC_MB * 1024 * 1024 || (onTooBig?.(f.name), false));
   const [pics, read] = await Promise.all([readPictures(all), Promise.allSettled(fit.map(readDoc))]);

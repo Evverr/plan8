@@ -32,6 +32,7 @@ import { useShelfTouchDrag } from './useShelfTouchDrag';
 import { useShelfSelection } from '../labs/useShelfSelection';
 import { moveToTrash, restoreTrash, purgeTrash } from '../labs/shelfTrash';
 import { undoShelfMove, type ShelfMove } from '../labs/shelfMove';
+import { restricted, tr as accessText } from '../labs/access';
 import { WishlistPage } from '../labs/WishlistPage';
 import { navigate } from '../route';
 import './shelf.css';
@@ -177,7 +178,9 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     if (!labs.starterLanguage || offlineApp) return;
     const installed = readText('planx-templates');
     if (!installed?.startsWith(STARTER_VERSION) || installed === STARTER_VERSION + locale) return;
-    void import('../labs/starterBoards').then(m => m.localizeStarters()).catch(() => {
+    void import('../labs/starterBoards').then(m => {
+      if (labOn('starterLanguage') && currentLocale() === locale) m.localizeStarters(locale);
+    }).catch(() => {
       // Leave the examples readable in their stored language when offline.
     });
   }, [locale, labs.starterLanguage]);
@@ -277,6 +280,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   } : {};
 
   const createBoard = (title: string) => {
+    if (restricted('create')) { setToast({ text: accessText('Создание досок приостановлено','Creating boards is paused') }); return; }
     const id = newBoardId();
     updateEntry(id, { title, folder: current?.id ?? null });
     navigate(`${boardUrl(id)}${title ? `&title=${encodeURIComponent(title)}` : ''}`);
@@ -601,6 +605,10 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     setAddingStarters(true);
     try {
       const { installStarters } = await import('../labs/starterBoards');
+      if (restricted('create')) {
+        setToast({ text: accessText('Создание досок приостановлено', 'Creating boards is paused') });
+        return;
+      }
       if (!installStarters(Date.now(), 'add')) throw Error('Storage unavailable');
       setQuery('');
       setFavorites(false);

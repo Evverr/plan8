@@ -1,4 +1,6 @@
 import { offlineApp, saveOnAndroid } from '../offline';
+import { access, restricted, tr as accessText } from '../labs/access';
+import { MB } from '../labs/accessTypes';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import type { Editor } from '../editor/editor';
@@ -86,6 +88,9 @@ export async function saveBoardFileAs(ed: Editor, name = ed.board.title): Promis
 
 /** Import into this browser, then show the new board on the shelf or open it by default. */
 export async function openBoardFile(file: File, folder: string | null = null, onImported?: (id: string) => void): Promise<string | null> {
+  if (restricted('uploads')) return accessText('Загрузка файлов приостановлена','File uploads are paused');
+  const policy = access();
+  if (policy && file.size > policy.quotas.board * MB) return accessText('Превышен лимит размера доски','Board size limit exceeded');
   const got = decodeBoardFile(new Uint8Array(await file.arrayBuffer()));
   if ('error' in got) return got.error;
   return openNewBoard(board => {
@@ -98,6 +103,7 @@ export async function openBoardFile(file: File, folder: string | null = null, on
 /** Give every imported file its own local document and shelf entry before opening it. */
 export async function openNewBoard(populate: (board: Board) => void, folder: string | null = null,
   onImported: (id: string) => void = id => navigate(boardUrl(id))): Promise<string | null> {
+  if (restricted('create')) return accessText('Создание досок приостановлено','Creating boards is paused');
   const id = newBoardId(), doc = new Y.Doc(), local = new IndexeddbPersistence(`planx-${id}`, doc);
   try {
     await local.whenSynced;

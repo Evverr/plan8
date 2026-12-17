@@ -1,3 +1,4 @@
+import { AdminSection } from '../labs/admin';
 import { nickname, nicknameOnly, saveNickname } from '../labs/nicknameProfile';
 import { offlineApp } from '../offline';
 import { AiSettings } from './AiSettings';
@@ -31,6 +32,7 @@ export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullR
     <h1 className="home-page-title">О программе</h1>
     <p>{offlineApp && import.meta.env.VITE_PLAN_APK_NAME || 'Plan v0.4.2'}</p>
     {offlineApp && <p>Приложение сделал папа для Артёма</p>}
+    {nicknameOnly && <AdminSection />}
     <button className="btn about-reset" aria-haspopup="dialog" onClick={onFullReset}>Полный сброс</button>
   </main>;
   if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} onAddStarters={offlineApp ? undefined : onAddStarters} />;

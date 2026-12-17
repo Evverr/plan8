@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { observeAccess, refreshAccess } from './labs/access';
+import { AccessGate } from './labs/admin';
 import { createRoot } from 'react-dom/client';
 import { trackDevice } from './device';
 import { localShelfAvailable } from './labs/labs';
@@ -87,6 +89,7 @@ function Root() {
     writeText(SOFT_MENU_KEY, softMenu ? '0' : '1');
     setSoftMenu(!softMenu);
   };
+  useEffect(observeAccess, []);
   const [boardId, setBoardId] = useState(boardIdFromUrl);
   const [page, setPage] = useState(homePageFromUrl);
   useEffect(() => {
@@ -96,7 +99,9 @@ function Root() {
   }, []);
   return (
     <div className={`app-shell ${boardId ? 'on-board' : ''}`}>
+      <AccessGate about={page === 'about'} board={!!boardId}>
       <div className="app-content">{boardId ? <App key={boardId} boardId={boardId} /> : <ShelfPage page={page} softMenu={softMenu} onSoftMenu={toggleSoftMenu} />}</div>
+      </AccessGate>
     </div>
   );
 }
@@ -125,6 +130,7 @@ async function start(): Promise<void> {
   // The panels' own font (Inter, its weights the panels use) fetched at once, not on a panel's first
   // showing: else its words change face as it comes in (the text panel's, say, at the end of «T»).
   for (const w of [500, 700]) void document.fonts?.load(`${w} 1em Inter`, 'Аa');
+  await refreshAccess();
   createRoot(document.getElementById('root')!).render(<Root />);
 }
 

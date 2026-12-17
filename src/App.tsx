@@ -35,6 +35,7 @@ import { DockButton, useDock } from './ui/panels/dock';
 import { Minimap, placeMinimap } from './ui/Minimap';
 import { AudioRecorder } from './ui/AudioRecorder';
 import { catFor, emojiUrl } from './emoji/emoji';
+import { checkFiles, restricted, useAccess, tr as accessText } from './labs/access';
 import { MAX_DOC_MB, readFiles } from './labs/docx';
 import { codeFileLanguage } from './labs/codeBlock';
 import { isTextDoc, placeTextFiles } from './labs/docImport';
@@ -110,6 +111,13 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   const canvas = useRef<HTMLCanvasElement>(null);
   const inkPreview = useRef<HTMLCanvasElement>(null);
   useEffect(() => editor.mount(canvas.current!, inkPreview.current!), [editor]);
+  const policy = useAccess();
+  const viewOnly = !!policy?.settings.readOnly && !policy.admin;
+  useEffect(() => {
+    if (!viewOnly) return;
+    editor.showBoard(board);
+    return () => editor.showBoard(null);
+  }, [board, editor, viewOnly]);
   useEffect(() => {
     if (!offlineApp) return;
     const onPencilTap = () => {
@@ -711,6 +719,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         onDrop={(e) => {
           e.preventDefault();
           const at = { x: e.clientX, y: e.clientY }, files = [...e.dataTransfer.files];
+          if (!checkFiles(files)) return;
           const texts: { file: File; language?: string }[] = [], rest: File[] = [];
           const tooBig = (name: string) => setToast(`«${name}» больше ${MAX_DOC_MB} МБ, такой не добавить`);
           for (const file of files) {
@@ -725,7 +734,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
           });
           if (rest.length) void readFiles(rest, tooBig).then((pics) => editor.addPictures(pics, at));
         }} />
-      {boardAction && (
+      {boardAction && !restricted('create', policy) && (
         <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} /></Suspense>
       )}
       <canvas ref={inkPreview} className="ink-preview" width={0} height={0} aria-hidden="true" />
@@ -767,6 +776,10 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
                 onClearBoard={() => { rememberBurger(); setMenuOpen(false); setPop('clear'); }}
                 onNewBoard={() => {
                   setMenuOpen(false);
+                  if (restricted('create')) {
+                    setToast(accessText('Создание досок приостановлено', 'Creating boards is paused'));
+                    return;
+                  }
                   const url = boardUrl(newBoardId());
                   if (offlineApp) {
                     window.dispatchEvent(new Event('planx:leave'));
@@ -976,6 +989,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
 
       {pop === 'help' && <HelpPop />}
 
+      {viewOnly && <div className="admin-view-only">{accessText('Только просмотр','View only')} · <a href="/">{accessText('На главную','Home')}</a></div>}
       {toast && <div className="pop toast" role="status">{toast}</div>}
       {note && (
         <div key={note.at} className={`pop toast with-btn ${note.top ? '' : 'bottom'}`} role="status">

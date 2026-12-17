@@ -9,6 +9,22 @@ import type { Item } from '../src/model/types';
 const item = (id: string, patch: Partial<Item>): Item => ({ id, type: 'sticky', x: 0, y: 0, w: 100, h: 100, z: 0, ...patch });
 
 describe('accepted interface features', () => {
+  it('keeps the Render restriction log out of public switches and presets', async () => {
+    vi.stubGlobal('location', { hostname: 'plan-78i6.onrender.com' });
+    try {
+      vi.resetModules();
+      const labs = await import('../src/labs/labs');
+      expect(labs.ADMIN_LABS.map(l => l.id)).toEqual(['adminEvents']);
+      expect(labs.labOn('adminEvents')).toBe(true);
+      for (const list of [labs.SETTINGS_LABS, labs.PRESET_LABS]) {
+        expect(list.map(l => l.id)).not.toContain('adminEvents');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it('keeps local browser sync out of settings and presets even on the test port', async () => {
     vi.stubEnv('PLAN_LOCAL_SHELF_PORT', '5191');
     vi.stubEnv('VITE_SYNC_URL', '');

@@ -15,6 +15,8 @@ const DICT: Record<string, string> = {
   'Интервал': 'Spacing',
   'Межстрочный интервал': 'Line spacing',
   'В параметрах обычного текста можно менять расстояние между строками с шагом 0,1.': 'Adjust line spacing in increments of 0.1 in the settings for text objects.',
+  'Журнал ограничений': 'Restriction log',
+  'Показывает администратору последние заморозки и снятые ограничения в разделе «О программе».': 'Shows recent freezes and restored access to administrators on the About page.',
   'Список дел': 'To-do list',
   'Сделать': 'To do',
   'Подпункт': 'Subitem',

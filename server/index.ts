@@ -5,6 +5,9 @@
  * board in memory and saves it to DATA_DIR/<board>.bin. In production it also
  * serves the built web app from dist/, so one process is the whole service.
  */
+import { Access } from './access';
+import { endpoint, MB } from '../src/labs/accessTypes';
+import { privateRoom } from './feedback';
 import { assistantHandler } from './ai/local';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -58,7 +61,9 @@ const fileFor = (name: string) => path.join(DATA_DIR, `${name}.bin`);
 function save(room: Room): void {
   if (room.saveTimer) { clearTimeout(room.saveTimer); room.saveTimer = null; }
   const tmp = fileFor(room.name) + '.tmp';
-  fs.writeFileSync(tmp, Y.encodeStateAsUpdate(room.doc));
+  const bytes = Y.encodeStateAsUpdate(room.doc);
+  access?.measure(room.doc, bytes.byteLength);
+  fs.writeFileSync(tmp, bytes);
   fs.renameSync(tmp, fileFor(room.name));
   room.deferred.saved();
 }
@@ -120,6 +125,7 @@ setInterval(() => rooms.forEach((r) => autoPoint(r, AUTO_POINT_EVERY)), 60_000).
 
 function send(room: Room, conn: WebSocket, msg: Uint8Array): void {
   if (conn.readyState !== WebSocket.OPEN) { close(room, conn); return; }
+  if (access && conn.bufferedAmount > 100 * MB) { conn.close(4008); return; }
   conn.send(msg, (err) => { if (err) close(room, conn); });
 }
 
@@ -143,6 +149,7 @@ function drop(room: Room): void {
 
 /** A board for Claude (see mcp.ts): one there is, here or saved; let go after if no one's on it. */
 const useBoard: UseBoard = (name, fn) => {
+  if (access && (access.policy.settings.paused || access.policy.settings.readOnly || privateRoom(name))) return null;
   if (!rooms.has(name) && !fs.existsSync(fileFor(name))) return null;
   const room = getRoom(name);
   room.board ??= new Board(room.doc);
@@ -180,6 +187,7 @@ function onConnection(conn: WebSocket, roomName: string): void {
 
   conn.on('message', (data: ArrayBuffer) => {
     try {
+      if (access && !access.accept(conn,room.doc,data)) { conn.close(4003); return; }
       const decoder = decoding.createDecoder(new Uint8Array(data));
       const type = decoding.readVarUint(decoder);
       if (type === MSG_SYNC) {
@@ -192,7 +200,8 @@ function onConnection(conn: WebSocket, roomName: string): void {
         awarenessProtocol.applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(decoder), conn);
       }
     } catch (err) {
-      console.error(`[${roomName}] bad message`, err);
+      if (access) conn.close(1007);
+      else console.error(`[${roomName}] bad message`, err);
     }
   });
 
@@ -228,7 +237,8 @@ const TYPES: Record<string, string> = {
 function history(req: http.IncomingMessage, res: http.ServerResponse, url: URL): boolean {
   const m = /^\/history\/([A-Za-z0-9_-]{1,64})(?:\/([^/]+))?\/?$/.exec(url.pathname);
   if (!m) return false;
-  const [, board, id] = m, headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, DELETE' };
+  if (access && !access.history(req,m[1])) { res.writeHead(403); res.end(); return true; }
+  const [, board, id] = m, headers = access ? { 'cache-control':'no-store' } : { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, DELETE' };
   const json = (data: unknown) => { res.writeHead(200, { ...headers, 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
   const fail = (code: number) => { res.writeHead(code, headers); res.end(); };
   if (req.method === 'OPTIONS') { fail(204); return true; }
@@ -250,9 +260,22 @@ function history(req: http.IncomingMessage, res: http.ServerResponse, url: URL):
   return true;
 }
 
+const access = (SERVE_APP && process.env.RENDER === 'true') || process.env.PLAN_ACCESS === '1'
+  ? new Access(DATA_DIR, rooms, getRoom) : null;
 const handleAI = SERVE_APP ? assistantHandler() : null;
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
+  let url: URL, decodedPath: string;
+  try {
+    url = new URL(req.url ?? '/', 'http://localhost');
+    decodedPath = decodeURIComponent(url.pathname);
+    if (decodedPath.includes('\0')) throw new Error();
+  } catch {
+    res.writeHead(400); res.end(); return;
+  }
+  if (access && url.pathname.startsWith(endpoint)) {
+    void access.http(req,res,url.pathname).catch(() => { if (!res.headersSent) res.writeHead(500); res.end(); });
+    return;
+  }
   if (handleAI && url.pathname.startsWith('/__plan_ai/')) {
     void handleAI(req,res,url.pathname.slice('/__plan_ai'.length)).catch(()=>res.destroy());
     return;
@@ -270,19 +293,23 @@ const server = http.createServer((req, res) => {
     res.end('Plan sync server. Open the app at http://localhost:5173');
     return;
   }
-  let file = path.normalize(path.join(DIST, decodeURIComponent(url.pathname)));
-  if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  let file = path.normalize(path.join(DIST, decodedPath));
+  if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
   const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
   const cache = file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
   res.writeHead(200, { 'content-type': type, 'cache-control': cache });
   fs.createReadStream(file).pipe(res);
 });
 
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, ...(access && { maxPayload: 100 * MB }) });
 server.on('upgrade', (req, socket, head) => {
   const m = /^\/ws\/([A-Za-z0-9_-]{1,64})\/?(?:\?.*)?$/.exec(req.url ?? '');
   if (!m) { socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, m[1]));
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.on('error', () => ws.terminate());
+    if (access && !access.connect(req,ws,m[1])) { ws.close(4003); return; }
+    onConnection(ws, m[1]);
+  });
 });
 
 function shutdown(): void {
