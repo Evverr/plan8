@@ -147,11 +147,11 @@ describe('frame title plaque', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
     expect(fillColor!('blue', false, true)).toBe('rgb(238, 247, 255)');
-    expect(fillColor!('blue', true)).toBe('rgb(23, 27, 31)');
-    expect(fillColor!('blue', true, true)).toBe('rgb(27, 31, 34)');
+    expect(fillColor!('blue', true)).toBe('rgb(24, 28, 33)');
+    expect(fillColor!('blue', true, true)).toBe('rgb(21, 24, 27)');
     expect(fillColor!('gray', true, true)).toBe('#1C2027');
     expect(fillColor!('graphite', true, true)).toBe('#181C22');
-    expect(strokeColor!('gray', true)).toBe('rgb(75, 86, 98)');
+    expect(strokeColor!('gray', true)).toBe('rgb(54, 62, 71)');
     expect(fillColor!('#E0572E', false)).toBe('rgb(246, 205, 192)');
   });
 

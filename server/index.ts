@@ -9,6 +9,8 @@ import { Access } from './access';
 import { endpoint, MB } from '../src/labs/accessTypes';
 import { privateRoom } from './feedback';
 import { assistantHandler } from './ai/local';
+import { addonAssistant } from './ai/addon';
+import { loadAddons, serveRoute } from './addons';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -262,7 +264,14 @@ function history(req: http.IncomingMessage, res: http.ServerResponse, url: URL):
 
 const access = (SERVE_APP && process.env.RENDER === 'true') || process.env.PLAN_ACCESS === '1'
   ? new Access(DATA_DIR, rooms, getRoom) : null;
-const handleAI = SERVE_APP ? assistantHandler() : null;
+const addons = SERVE_APP ? await loadAddons(ROOT, process.env) : null;
+const handleAI = !SERVE_APP ? null : addons?.ai ? addonAssistant(addons.ai) : assistantHandler();
+const indexFile = path.join(DIST, 'index.html');
+const addonHead = (addons?.favicon ? `<link rel="icon" href="${addons.favicon}">` : '') +
+  (addons?.profile && !access ? '<meta name="plan-profile" content="external">' : '');
+const brandedIndex = addonHead
+  ? fs.readFileSync(indexFile, 'utf8').replace('</head>', addonHead + '</head>')
+  : null;
 const server = http.createServer((req, res) => {
   let url: URL, decodedPath: string;
   try {
@@ -293,12 +302,18 @@ const server = http.createServer((req, res) => {
     res.end('Plan sync server. Open the app at http://localhost:5173');
     return;
   }
+  const route = addons?.routes.get(url.pathname);
+  if (route) {
+    void serveRoute(route, req, res, url);
+    return;
+  }
   let file = path.normalize(path.join(DIST, decodedPath));
-  if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, 'index.html');
+  if (!file.startsWith(DIST + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = indexFile;
   const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
   const cache = file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache';
   res.writeHead(200, { 'content-type': type, 'cache-control': cache });
-  fs.createReadStream(file).pipe(res);
+  if (file === indexFile && brandedIndex !== null) res.end(brandedIndex);
+  else fs.createReadStream(file).pipe(res);
 });
 
 const wss = new WebSocketServer({ noServer: true, ...(access && { maxPayload: 100 * MB }) });

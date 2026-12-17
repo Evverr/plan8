@@ -8,6 +8,7 @@ import { DOODLES, doodle, doodlePicture } from '../src/canvas/doodles';
 import { FOLDER_PALETTE, newEntry, readFolders, readShelf, writeFolders, writeShelf, type BoardEntry } from '../src/shelf/boards';
 import { addTemplates, type Template } from '../src/shelf/templates';
 import previousRu from '../src/shelf/starter/previous-ru.json';
+import previousEn from '../src/shelf/starter/previous-en.json';
 
 let lang: 'ru' | 'en';
 vi.mock('../src/i18n/english', async original => ({
@@ -44,7 +45,9 @@ function checkWelcome(entries: BoardEntry[]) {
     const objects = board.get('welcome19~welcome29')!, feedback = board.get('welcome23~welcome29')!;
     const home = board.get('welcome34')!, caption = board.get('welcome35')!;
     expect(button.x).toBe(feedback.x + feedback.w / 2 + 12);
-    expect(button.y).toBe((home.y + caption.y + caption.h) / 2);
+    expect(button.y).toBe(feedback.y + feedback.h + 62.5);
+    expect(home.y).toBe(618);
+    expect(caption.y).toBe(648);
     for (const line of [home, caption]) {
       expect(line.x + line.w / 2).toBe(objects.x + objects.w / 2);
       expect(line.ta).toBe('center');
@@ -54,8 +57,14 @@ function checkWelcome(entries: BoardEntry[]) {
     expect(captions).toHaveLength(10);
     expect(captions.filter(i => i.text?.endsWith('.'))).toHaveLength(0);
     expect(items.find(i => i.id === 'welcome23~welcome9')?.text).toBe(lang === 'ru'
-      ? 'интересно, кто будет пользоваться \nи что захочет добавить' : 'What would you like to see next?');
-    expect(items.find(i => i.id === 'welcome2')?.text).toMatch(/\.\s[\s\S]+!$/);
+      ? 'интересно, кто будет пользоваться \nи что захочет добавить' : 'How do you use Plan, and what\nwould you like us to add?');
+    expect(items.some(i => i.id === 'welcome8')).toBe(false);
+    expect(board.get('welcome16')).toMatchObject({ fs: 36, y: 71 });
+    expect(board.get('welcome3')).toMatchObject({ w: 127, h: 34 });
+    expect(board.get('welcome2')).toMatchObject({ fs: 16, lh: 1.3, to: 0.79 });
+    expect(board.get('welcome2')?.text?.split('\n')).toHaveLength(3);
+    expect(board.get('welcome2')?.text).not.toMatch(/[.!]$/);
+    expect(feedback).toMatchObject({ shadowY: 6, shadowBlur: 6 });
     const linked = visible.filter(i => i.links?.length);
     expect(linked).toHaveLength(5);
     for (const i of linked) {
@@ -103,8 +112,8 @@ describe('bundled web boards', () => {
     const board = new Board();
     try {
       board.replaceAll(t.items, t.links, t.title);
-      board.update('welcome34', { x: language === 'ru' ? 582 : 568, ta: language === 'ru' ? undefined : 'center' });
-      board.update('welcome35', { x: 495 });
+      board.update('welcome34', { x: language === 'ru' ? 582 : 568, y: 630, ta: language === 'ru' ? undefined : 'center' });
+      board.update('welcome35', { x: 495, y: 660 });
       const saved = board.getDataVersion();
       for (const target of ['ru', 'en'] as const) {
         board.setPresentation(starterView(new Set(board.items.keys()), target));
@@ -140,6 +149,27 @@ describe('bundled web boards', () => {
     }
   });
 
+  it.each(['ru', 'en'] as const)('keeps Projects third after creating a board from a shared Hello link (%s)', async language => {
+    lang = language;
+    const projects = { id: 'early', title: 'Проекты', defaultTitle: 'Проекты', parent: null,
+      color: FOLDER_PALETTE.gray.color, created: 10, opened: 10 };
+    const board = newEntry('mine', { title: 'New', folder: projects.id }, 11);
+    writeFolders([projects]);
+    writeShelf([board]);
+    await addTemplates(500);
+    const installed = readFolders();
+    expect(installed.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
+    expect(installed[2]).toEqual(projects);
+    expect(readShelf()!.find(b => b.id === board.id)).toEqual(board);
+
+    const manual = [projects, installed[1], installed[0], installed[3]];
+    writeFolders(manual);
+    await addTemplates(600);
+    expect(readFolders()).toEqual(manual);
+    installStarters(700, 'add');
+    expect(readFolders()).toEqual(manual);
+  });
+
   it.each(['ru', 'en'] as const)('creates the %s set once with working links and no private content', async language => {
     lang = language;
     await addTemplates(500);
@@ -147,12 +177,16 @@ describe('bundled web boards', () => {
     await addTemplates(600);
     expect(readShelf()).toEqual(first);
     expect(first.map(b => b.title)).toEqual(names[lang]);
-    expect(first.map(b => b.items)).toEqual([36, 36, 48, 103, 36, 20, 44, 40]);
+    expect(copy(first[2]).items.find(i => i.id === 'objects47')).toMatchObject({
+      text: lang === 'ru' ? 'Объекты и задачи' : 'Objects and tasks', to: 0.95,
+    });
+    expect(first.map(b => b.items)).toEqual([36, 36, 48, 104, 36, 20, 44, 40]);
     expect(new Set(first.map(b => b.id)).size).toBe(8);
     expect(first[0].opened).toBeGreaterThan(first[1].opened);
     const folders = readFolders();
     expect(folders.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
-    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([4, 2, 0, 0]);
+    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([4, 2, 0, 1]);
+    expect(first[0].folder).toBe(folders[3].id);
     expect(first.filter(b => b.folder === folders[1].id).map(b => b.title)).toEqual(names[lang].slice(4, 6));
     expect(first.map(copy).flatMap(t => t.links)).toHaveLength(92);
     const notes = first.map(copy).flatMap(t => t.items.filter(i => i.type === 'sticky'));
@@ -194,11 +228,14 @@ describe('bundled web boards', () => {
     }
     const rails = panels.items.filter(i => i.color === 'panel-surface');
     expect(rails.map(i => Math.min(i.w, i.h))).toEqual([30, 30, 30, 30]);
+    expect(panels.items.find(i => i.id === 'panels-menu-ring')).toMatchObject({
+      type: 'ellipse', sc: 'blue', color: 'none', w: 42, h: 42, x: 2165, y: -261,
+    });
     const frame = basics.items.find(i => i.id === 'basics3')!;
     expect(frame).toMatchObject({ type: 'frame', color: 'gray', rad: 60, fo: 0.59, hideFrameTitle: true });
     expect(new Set(frame.members)).toEqual(new Set(basics.items.filter(i => i !== frame && i.id !== 'basics11').map(i => i.id)));
     const background = basics.items.find(i => i.id === 'basics0-background')!;
-    expect(background).toMatchObject({ type: 'rect', color: '#55ACFB', fo: 0.18, sc: 'none', x: 407, y: 274, w: 753, h: 369 });
+    expect(background).toMatchObject({ type: 'rect', color: '#55ACFB', fo: 0.09, sc: 'none', x: 420, y: 294, w: 751, h: 349 });
     expect(background.gp).toBeUndefined();
     expect(background.z).toBeGreaterThan(frame.z);
     const figure = basics.items.filter(i => i.id.startsWith('basics0') && i !== background);
@@ -213,6 +250,29 @@ describe('bundled web boards', () => {
     expect(figure.find(i => i.id === 'basics0-outline')?.sc).toBe('panel-selection');
     expect(figure.find(i => i.id === 'basics0-dot')?.type).toBe('ellipse');
     expect(basics.links).toHaveLength(6);
+  });
+
+  it.each(['ru', 'en'] as const)('upgrades the three unopened %s guides without moving boards or breaking their links', async language => {
+    lang = language;
+    installStarters(500);
+    const entries = readShelf()!;
+    const originals = entries.map(copy);
+    const [welcome, basics, , panels] = entries.map(copy);
+    welcome.items.find(i => i.id === 'welcome36')!.id = 'welcome8';
+    basics.items.find(i => i.id === 'basics3')!.h = 1141;
+    panels.items = panels.items.filter(i => i.id !== 'panels-menu-ring');
+    const oldEntries = structuredClone(entries);
+    oldEntries[3].items = panels.items.length;
+    writeShelf(oldEntries);
+    for (const [idx, data] of [[0, welcome], [1, basics], [3, panels]] as const) {
+      storage.set(key(entries[idx]), JSON.stringify(data));
+    }
+    storage.set('planx-templates', '10-' + language);
+    await addTemplates(600);
+    expect(storage.get('planx-templates')).toBe('12-' + language);
+    expect(readShelf()).toEqual(entries);
+    expect(entries.map(copy)).toEqual(originals);
+    checkWelcome(entries);
   });
 
   it.each(['4-ru', '5-ru', '6-ru'])('refreshes only pending %s artwork in place and preserves its address and custom title', async version => {
@@ -263,6 +323,27 @@ describe('bundled web boards', () => {
     expect(pending.map(copy)).toEqual(originals);
     expect(storage.has(key(opened))).toBe(false);
     expect(readShelf()).toEqual(entries);
+  });
+
+  it.each(['ru', 'en'] as const)('moves only the existing %s welcome from the root into Temporary once', async language => {
+    lang = language;
+    installStarters(500);
+    const boards = readShelf()!, welcome = boards[0], temporary = readFolders()[3];
+    const own = newEntry('personal', { title: welcome.title, folder: null, color: welcome.color });
+    welcome.folder = null;
+    storage.delete(key(welcome)); // Already opened, no pending demo copy.
+    writeShelf([...boards, own]);
+    storage.set('planx-templates', '11-' + language);
+    await addTemplates();
+    expect(readShelf()).toEqual([{ ...welcome, folder: temporary.id }, ...boards.slice(1), own]);
+    writeShelf([...boards, own]);
+    await addTemplates();
+    expect(readShelf()).toEqual([...boards, own]);
+    welcome.folder = readFolders()[2].id;
+    writeShelf(boards);
+    storage.set('planx-templates', '11-' + language);
+    await addTemplates();
+    expect(readShelf()).toEqual(boards);
   });
 
   it('moves the existing SWOT demo into Templates once and leaves namesakes and later moves alone', async () => {
@@ -346,6 +427,33 @@ describe('bundled web boards', () => {
     expect(item.text).toBe('Своё название');
   });
 
+  it('translates earlier samples in place without taking over edited captions', () => {
+    installStarters(500);
+    const [welcome, , , panels] = readShelf()!.map(copy);
+    welcome.items.push({ id: 'welcome8', type: 'text', text: 'Нажмите на ссылку для знакомства с приложением',
+      x: 690, y: 190, z: 16, w: 313, h: 16 });
+    for (const [original, variants] of Object.entries(previousEn)) {
+      const { items } = panels.items.some(i => i.text === original) ? panels : welcome;
+      const ids = new Set(items.map(i => i.id));
+      const en = starterView(ids, 'en')!, ru = starterView(ids, 'ru')!;
+      const matches = items.filter(it => it.text === original);
+      expect(matches.length).toBeGreaterThan(0);
+      for (const item of matches) for (const old of variants) {
+        const current = { ...item }, legacy = { ...item, text: old };
+        en.item(current);
+        en.item(legacy);
+        expect(legacy.text).not.toBe(old);
+        expect(legacy.text).toBe(current.text);
+        ru.item(legacy);
+        expect(legacy.text).toBe(original);
+        const edited = { ...item, text: old + ' (edited)' };
+        ru.item(edited);
+        en.item(edited);
+        expect(edited.text).toBe(old + ' (edited)');
+      }
+    }
+  });
+
   it('recognizes old Welcome punctuation in both languages without editing custom captions', () => {
     installStarters(500);
     const welcome = copy(readShelf()![0]);
@@ -367,14 +475,17 @@ describe('bundled web boards', () => {
     expect(basics.text).toContain('tools and shortcuts');
     expect(panels.text).toContain('what each toolbar does');
     const original = card.text;
-    expect(original).toBe('в целом там все очевидно, но не помешает посмотреть');
-    for (const old of ['Возможно, вы найдёте что-то новое.', 'Возможно, вы найдёте что-то новое']) {
+    expect(original).toBe('рассмотрены основные панели, которые находятся в каждом файле');
+    for (const old of ['Возможно, вы найдёте что-то новое.', 'Возможно, вы найдёте что-то новое', 'в целом там все очевидно, но не помешает посмотреть']) {
       card.text = old;
       ru.item(card);
       expect(card.text).toBe(original);
     }
     en.item(card);
-    expect(card.text).toBe('A few tips you might have missed');
+    expect(card.text).toBe('Get to know the main toolbars\nand where to find them on any board');
+    card.text = 'A few tips you might have missed.';
+    en.item(card);
+    expect(card.text).toBe('Get to know the main toolbars\nand where to find them on any board');
     card.text += '.';
     ru.item(card);
     expect(card.text).toBe(original);
@@ -382,7 +493,7 @@ describe('bundled web boards', () => {
     const russian = slogan.text;
     slogan.text = 'A shared space to explore ideas and plan together.\nUse the tools here to bring your ideas to life.';
     en.item(slogan);
-    expect(slogan.text).toMatch(/life!$/);
+    expect(slogan.text).toMatch(/parts of your plan fit together$/);
     ru.item(slogan);
     expect(slogan.text).toBe(russian);
     for (const item of [slogan, card]) {
@@ -407,7 +518,7 @@ describe('bundled web boards', () => {
     storage.delete(key(entries[0]));
     storage.set('planx-templates', '8-ru');
     await addTemplates();
-    expect(storage.get('planx-templates')).toBe('10-ru');
+    expect(storage.get('planx-templates')).toBe('12-ru');
     expect(storage.has(key(entries[0]))).toBe(false);
     expect(readShelf()).toEqual(entries);
     const updated = copy(entries[2]).items;

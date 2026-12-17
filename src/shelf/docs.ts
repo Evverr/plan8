@@ -130,7 +130,7 @@ export function watchPreviews(root: HTMLElement, darkCanvas: boolean, done: () =
         const theme = dark ? readTheme() : (paper ??= lightTheme());
         const url = await pendingPreview(id, theme) ?? await readLocal(id, async board => {
           if (stale() || !board.items.size) return null;
-          const view = await viewForStarter(board, id);
+          const view = await viewForStarter(board);
           if (view) {
             board.setPresentation(view);
             await preparePictures(board.list());

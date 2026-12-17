@@ -57,8 +57,8 @@ describe('tasks', () => {
     });
     expect(paint!('blue', 'todo', true)).toEqual({
       strong: '#55ACFB',
-      tint: 'rgb(46, 60, 77)',
-      edge: 'rgba(85,172,251, 0.35)',
+      tint: 'rgb(45, 59, 75)',
+      edge: 'rgba(85,172,251, 0.34)',
     });
   });
 

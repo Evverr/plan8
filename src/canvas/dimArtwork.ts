@@ -1,3 +1,5 @@
+import { darkArtwork } from '../model/boardColors';
+
 type Artwork = HTMLImageElement | HTMLCanvasElement;
 const cache = new WeakMap<Artwork, HTMLCanvasElement>();
 
@@ -12,7 +14,7 @@ export function dimArtwork(source: Artwork): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!;
   ctx.drawImage(source, 0, 0);
   ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
+  ctx.fillStyle = 'rgba(0,0,0,' + (1 - darkArtwork) + ')';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   cache.set(source, canvas);
   return canvas;

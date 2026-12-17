@@ -4,7 +4,7 @@ import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 
 /**
  * "Стекло" (in "Настройки", kept per browser), on at first: the panels and popups, instead of plain
- * white (or dark), see-through at 89% with what's behind them blurred 12px (see labs.css).
+ * white (or dark), translucent at the theme’s density with what's behind them blurred 12px (see labs.css).
  */
 const KEY = 'planx-glass';
 let on = readJSON<boolean>(KEY) !== false;

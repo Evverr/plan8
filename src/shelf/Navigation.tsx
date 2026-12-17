@@ -1,5 +1,6 @@
 import { AdminSection } from '../labs/admin';
 import { nickname, nicknameOnly, saveNickname } from '../labs/nicknameProfile';
+import { externalProfile } from '../labs/profileSource';
 import { offlineApp } from '../offline';
 import { AiSettings } from './AiSettings';
 import { HelpContent } from '../ui/HelpPop';
@@ -37,6 +38,7 @@ export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullR
   </main>;
   if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} onAddStarters={offlineApp ? undefined : onAddStarters} />;
   if (page === 'profile') {
+    if (externalProfile) return <ProfileDialog page name="" onRename={() => {}} onClose={() => {}} />;
     if (nicknameOnly) return <ProfileDialog page name={nickname()} onRename={saveNickname} onClose={() => {}} />;
     const me = readJSON<{ name?: string; defaultName?: boolean }>('planx-me') ?? {};
     return <ProfileDialog page name={me.defaultName ? '' : me.name ?? ''} onRename={(name) => writeJSON('planx-me', { ...me, defaultName: false, name: name.slice(0, 24) })} onClose={() => {}} />;

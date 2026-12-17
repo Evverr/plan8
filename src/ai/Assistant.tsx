@@ -307,7 +307,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const bytes=()=>new TextEncoder().encode(JSON.stringify(payload)).length;
       while(history.length&&bytes()>63000) history.shift();
       if(bytes()>63000) throw new Error('Слишком много данных. Выдели меньше объектов или сократи запрос.');
-      const reply=await ask(payload,signal,provider.id);
+      const reply=await ask(payload,signal,provider.id,boardId);
       // Independent creation and text-only replies cannot overwrite edited objects.
       if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
       current();

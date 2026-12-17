@@ -11,19 +11,19 @@ export class Requests {
   stop() { this.active?.abort(); }
 }
 
-async function post(path:string,secret:string,body:unknown,signal:AbortSignal) {
+async function post(path:string,secret:string,body:unknown,signal:AbortSignal,boardId?:string) {
   const response=await fetch('/__plan_ai/'+path,{method:'POST',signal,redirect:'error',
-    headers:{'Content-Type':'application/json','X-Plan-Session':secret},body:JSON.stringify(body)});
+    headers:{'Content-Type':'application/json','X-Plan-Session':secret,...(boardId && {'X-Plan-Board':boardId})},body:JSON.stringify(body)});
   if(!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Помощник выключен на этом сервере.');
   const data=await response.json();
   if(!response.ok) throw new Error(data.error || 'Не удалось связаться с помощником.');
   return data;
 }
-export async function ask(input:unknown,signal:AbortSignal,providerId:string):Promise<{message:string;actions:unknown[]}> {
-  const {secret,id}=await post('session','start',{},signal);
+export async function ask(input:unknown,signal:AbortSignal,providerId:string,boardId?:string):Promise<{message:string;actions:unknown[]}> {
+  const {secret,id}=await post('session','start',{},signal,boardId);
   if(id!==providerId) throw new Error('Помощник изменился. Обнови страницу.');
-  return post('ask',secret,input,signal);
+  return post('ask',secret,input,signal,boardId);
 }
 
 export type ProviderInfo={id:string;label:string;model?:string};
@@ -36,8 +36,8 @@ export function assistantTitle(provider: ProviderInfo): string {
   return name ? `AI · ${name}` : 'AI';
 }
 
-export async function getProvider(signal:AbortSignal):Promise<ProviderInfo|null> {
-  const response=await fetch('/__plan_ai/config',{signal,redirect:'error',cache:'no-store'});
+export async function getProvider(signal:AbortSignal,boardId?:string):Promise<ProviderInfo|null> {
+  const response=await fetch('/__plan_ai/config',{signal,redirect:'error',cache:'no-store',headers:boardId ? {'X-Plan-Board':boardId} : {}});
   if(!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
   const info=await response.json();
   return typeof info?.id==='string' && typeof info.label==='string' ? info : null;

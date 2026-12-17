@@ -11,12 +11,12 @@
   --button-border: rgba(0, 0, 0, .12);
 }
 :root[data-theme="dark"], :root[data-dark-panels] :is(.tf-link, .params-link-address, .search-pop) {
-  --field-border: #555d6a; --field-ink: var(--ink); --field-placeholder: rgba(231, 234, 240, .4);
+  --field-border: #555d6a; --field-ink: var(--ink); --field-placeholder: rgba(231, 234, 240, .1);
   --button-border: rgba(255, 255, 255, .16);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --field-border: #555d6a; --field-ink: var(--ink); --field-placeholder: rgba(231, 234, 240, .4);
+    --field-border: #555d6a; --field-ink: var(--ink); --field-placeholder: rgba(231, 234, 240, .1);
     --button-border: rgba(255, 255, 255, .16);
   }
 }

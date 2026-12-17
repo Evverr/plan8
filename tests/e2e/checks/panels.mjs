@@ -148,6 +148,33 @@ export const checks = {
     expect((await camera()).z, 'short click resets again').toBe(1);
   },
 
+  async 'the cat stays on the zoom bar with an external profile'(p) {
+    await p.cdp('Page.enable');
+    const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive')
+          document.head.insertAdjacentHTML('beforeend', '<meta name="plan-profile" content="external">');
+      });
+      const request = window.fetch;
+      window.fetch = (url, options) => url === '/whoami'
+        ? Promise.resolve(Response.json({ id: '20', name: 'Test User', photo: '/avatar?id=20' }))
+        : request(url, options);
+    ` });
+    try { await p.reload(); }
+    finally { await p.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
+    await p.waitForPanels();
+    expect(await p.ev('planx.conn.me.photo'), 'profile loaded').toBe('/avatar?id=20');
+    const shows = id => p.ev(`import('/src/emoji/emoji.ts').then(m =>
+      document.querySelector('.zoom .avatar.me > img')?.getAttribute('src') === m.emojiUrl('${id}'))`);
+    expect(await shows('emoji-67'), 'cat at rest').toBe(true);
+    await p.mouse('mouseMoved', ...await p.at('.zoom .avatar.me'));
+    await sleep(100);
+    expect(await shows('emoji-70'), 'cat on hover').toBe(true);
+    await p.mouse('mouseMoved', 500, 360);
+    await sleep(100);
+    expect(await shows('emoji-67'), 'cat after hover').toBe(true);
+  },
+
   async 'the cat hides the rails but keeps the frame toolbar usable'(p) {
     await p.waitForPanels();
     await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('panelOver', true))");

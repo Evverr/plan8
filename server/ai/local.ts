@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { AssistantError } from './protocol';
+import { AssistantError, AssistantLimitError } from './protocol';
 import { aiSettings, SettingsError } from './settings';
 
 export function allowed(h:IncomingHttpHeaders,port:number,secret:string) {
@@ -17,7 +17,7 @@ function localHost(host:string|undefined,port:number) {
 export function assistantHandler(env=process.env) {
   const stores=new Map<number,ReturnType<typeof aiSettings>>();
   let secret=randomBytes(32).toString('hex');
-  let active=0;
+  const ask=createAskHandler();
   return async(req:IncomingMessage,res:ServerResponse,path:string)=>{
     res.setHeader('Content-Type','application/json');
     res.setHeader('Cache-Control','no-store');
@@ -64,6 +64,15 @@ export function assistantHandler(env=process.env) {
     if(!engine) return reply(403,{error:'Помощник недоступен.'});
     if(session) return reply(200,{secret,id:engine.info.id});
     if(path!=='/ask') return reply(404,{error:'Нет такого действия.'});
+    return ask(req,res,engine.propose);
+  };
+}
+
+// Both assistant modes keep the same input limits, cancellation and concurrency cap.
+export function createAskHandler() {
+  let active=0;
+  return async (req:IncomingMessage,res:ServerResponse,propose:(input:unknown,signal:AbortSignal)=>Promise<unknown>)=>{
+    const reply=(status:number,data:unknown)=>{res.statusCode=status;res.end(JSON.stringify(data));};
     if(active>=4) return reply(429,{error:'Уже выполняются четыре запроса. Дождись завершения одного из них.'});
     active++;
     const controller=new AbortController();
@@ -78,9 +87,10 @@ export function assistantHandler(env=process.env) {
       const input=JSON.parse(body);
       if(typeof input?.prompt!=='string' || !input.prompt.trim() || input.prompt.length>4000)
         return reply(400,{error:'Введи запрос до 4000 символов.'});
-      reply(200,await engine.propose(input,controller.signal));
+      reply(200,await propose(input,controller.signal));
     } catch(e) {
-      reply(502,{error:e instanceof AssistantError ? e.message : 'Не удалось получить ответ помощника. Доска не изменилась.'});
+      reply(e instanceof AssistantLimitError ? 429 : 502,
+        {error:e instanceof AssistantError ? e.message : 'Не удалось получить ответ помощника. Доска не изменилась.'});
     } finally { active--; }
   };
 }

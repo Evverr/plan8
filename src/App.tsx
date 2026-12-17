@@ -11,6 +11,8 @@ import { Board } from './model/board';
 import { Editor } from './editor/editor';
 import { instanceBounds } from './canvas/geometry';
 import { nicknameInitial, nicknameOnly } from './labs/nicknameProfile';
+import { externalProfile } from './labs/profileSource';
+import { ExternalAvatar } from './labs/ExternalAvatar';
 import { Connection, newBoardId } from './collab/connection';
 import { CursorReplies } from './collab/CursorReplies';
 import { FormulaHost } from './labs/formula/FormulaHost';
@@ -147,7 +149,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
 
   const ui = useSyncExternalStore(editor.subscribeUI, editor.getUI);
   useSyncExternalStore(board.subscribe, board.getVersion);
-  useSyncExternalStore(conn.subscribe, () => `${conn.status}|${conn.peers().length}|${conn.me.name}`);
+  useSyncExternalStore(conn.subscribe, () => `${conn.status}|${conn.peers().length}|${conn.me.name}|${conn.participantVersion}`);
 
   const [pop, setPop] = useState<Pop>(null);
   useEscape(!!pop, () => setPop(null));
@@ -160,14 +162,14 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
     function refresh() {
       controller?.abort();
       controller=new AbortController();
-      getProvider(controller.signal).then(setProvider).catch(()=>{});
+      getProvider(controller.signal, boardId).then(setProvider).catch(()=>{});
     }
     const changed=(e:StorageEvent)=>{ if(e.key==='planx-ai-settings-change') refresh(); };
     refresh();
     window.addEventListener('focus',refresh);
     window.addEventListener('storage',changed);
     return ()=>{controller.abort();window.removeEventListener('focus',refresh);window.removeEventListener('storage',changed);};
-  },[]);
+  },[boardId]);
   const ai=useConversations(board,boardId);
   const [dialog, setDialog] = useState<'profile' | 'settings' | 'ai' | null>(null);
   const [chatEntry,setChatEntry]=useState<'star'|'menu'|'switch'>('menu');
@@ -465,7 +467,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   const labs = useLabs();
   const boardAction = boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
     ? 'demo' : labs.welcomeButton && welcomeButtonPosition(board);
-  useEffect(() => showStarter(board, boardId), [board, boardId, locale, labs.starterLanguage]);
+  useEffect(() => showStarter(board, boardId), [board, boardId, locale]);
   panelDragSession.current.remember = usePanelSteps(labs.panelUndo ? editor : null, panelDragSession.current.key);
   const zoomHold = useZoomLock(editor, labs.zoomLock);
   // «Панели без сдвига» (src/labs): popups come in by fading alone (styles/moves.css, data-pops).
@@ -851,7 +853,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
           <button key={p.id} className={`avatar follow ${following?.id === p.id ? 'following' : ''}`} style={{ borderColor: following?.id === p.id ? p.color : undefined }}
             title={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`} aria-label={following?.id === p.id ? `Перестать следовать за ${p.name}` : `Следовать за ${p.name}`}
             onClick={() => window.dispatchEvent(new CustomEvent('planx:follow', { detail: p.id }))}>
-            {nicknameOnly
+            {externalProfile ? <ExternalAvatar name={p.name} photo={labs.participantPhotos ? p.photo : undefined} /> : nicknameOnly
               ? <span className="nickname-badge" style={{ backgroundColor: p.color }} translate="no">{nicknameInitial(p.name)}</span>
               : <img src={catFor(p.id)} alt="" draggable={false} />}
           </button>

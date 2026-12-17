@@ -25,7 +25,12 @@
 .nickname-badge { display: grid; place-items: center; border-radius: 50%; color: #171717; font: var(--weight-medium) var(--panel-type-menu)/1 var(--ui); }
 .avatar .nickname-badge { width: 100%; height: 100%; pointer-events: none; }
 .nickname-profile .nickname-badge { flex: 0 0 64px; height: 64px; font-size: 30px; }
-.nickname-profile .profile-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.external-avatar { position: relative; overflow: hidden; }
+.avatar .external-avatar { font-size: var(--panel-type-small); }
+.nickname-badge.external-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: var(--surface); opacity: 0; }
+.nickname-badge.external-avatar img.loaded { opacity: 1; }
+.external-profile .external-avatar { flex: 0 0 88px; height: 88px; font-size: 30px; }
+:is(.nickname-profile, .external-profile) .profile-top > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .nickname-profile .form-grid { grid-template-columns: minmax(0, 1fr); }
 .profile-avatar-button { position: relative; display: block; width: 88px; height: 88px; border: 0; padding: 0; border-radius: 50%; background: #343942; cursor: pointer; }
 .profile-avatar-button span { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / 20%); opacity: 0; transition: opacity .15s; }

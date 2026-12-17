@@ -1,4 +1,5 @@
 import { interfaceText } from '../i18n/english';
+import { navigate } from '../route';
 import { headerTitle } from './header';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
@@ -60,6 +61,11 @@ export function goToItem(ed: Editor, id: string, hash = '', source?: Item | null
 
 /** Navigate within this board in place. Open other boards and external links in a new tab. */
 export function openUrl(ed: Editor, url: string, source?: Item | null): void {
+  // The welcome footer returns to the root shelf, even from inside a folder.
+  if (source?.id === 'welcome34' && url === '?') {
+    navigate(location.pathname);
+    return;
+  }
   const fragment = source ? localDocFragment(source, url) : null;
   if (source && fragment !== null) {
     if (labOn('docLinks')) followFragment(ed, source, fragment);

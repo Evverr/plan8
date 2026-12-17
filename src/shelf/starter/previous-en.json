@@ -1,0 +1,14 @@
+{
+  "Онлайн-доска для анализа и совместного планирования. \nЗдесь можно воспользоваться многочисленными инструментами, \nдля наглядного представления ваших планов": ["A shared whiteboard for exploring ideas and planning together.\nUse sticky notes, diagrams and mind maps to help\nyour team bring those ideas to life!","A shared space to explore ideas and plan together.\nUse the tools here to bring your ideas to life!"],
+  "Основные действия с объектами, чтобы сразу стало понятно, как работать в приложении": ["Get to know the tools and shortcuts you’ll use every day"],
+  "Нажмите на ссылку для знакомства с приложением": ["Choose a link below to explore Plan"],
+  "первые шаги, после которых приложение покажется знакомым": ["A slice of watermelon\nto catch your eye","Try them out as you go"],
+  "Интерфейс, базовая информация о возможностях, хороший старт для освоения приложения": ["Find your way around the canvas and see what each toolbar does"],
+  "рассмотрены основные панели, которые находятся в каждом файле": ["You might discover a useful tool you’ve never tried before","A few tips you might have missed"],
+  "Объекты, которые отличаются от базовых наличием вложенной логики и функциональности": ["Explore objects with built-in tools, from task lists to calendars"],
+  "здесь показаны возможности приложения по кастомизации": ["You’ll be able to create your own\ncustom objects in the future","Try combining them on a board"],
+  "Здесь можно оставить фидбек и пожелания, что-то будет реализовано в ближайшем будущем": ["Share an idea or tell us what would make Plan work better for you"],
+  "интересно, кто будет пользоваться \nи что захочет добавить": ["What would you like to see next?"],
+  "Там файлы, папки, общие настройки": ["Boards, folders and settings"],
+  "Основное меню для файлов, настройки интерфейса и шаринга": ["File and interface settings are in the main menu"]
+}
