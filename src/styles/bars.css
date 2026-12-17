@@ -147,13 +147,42 @@
 .paint-fill.none { background: linear-gradient(135deg, transparent 44%, var(--danger) 44%, var(--danger) 56%, transparent 56%) !important; box-shadow: inset 0 0 0 1px var(--line); border: 0; }
 /* The logo reaches the separator and fills the bar's height. Preserve the grip in menu setup
    and leave space for other controls if the logo has been moved away from the left edge. */
-.logo.to-shelf { align-self: stretch; display: flex; align-items: center; border: 0; background: none; color: inherit; cursor: pointer;
+.logo.to-shelf { align-self: stretch; display: flex; align-items: center; border: 0; background: none; color: inherit; text-decoration: none; cursor: pointer;
   margin: calc(-1 * var(--s6)) calc(-1 * var(--s8)) calc(-1 * var(--s6)) min(0px, calc(14px - var(--s20))); padding: 0 var(--s15) 0 max(0px, calc(var(--s20) - 14px)); }
 :root:not([data-customize]) .topbar > .logo.to-shelf:first-child {
   margin-left: calc(-1 * var(--s20)); padding-left: var(--s20);
 }
 .topbar .logo.to-shelf + .sep { margin-left: 0; }
 .logo.to-shelf::after { left: auto; right: calc(var(--s15) - var(--s2) - var(--s5)); top: calc(50% - 0.4em - 1px); }
+/* The logo and the text toolbar share the same back chevron at every panel scale. */
+.logo.to-shelf > span::before, .tfmt .pi-back {
+  width: var(--s24); height: var(--s24);
+  /* The glyph spans 14 of 24 SVG units. Reduce its visible height by 1px at any panel size. */
+  --chevron-size: calc(100% - 24px / 14);
+  -webkit-mask: url('../../assets/icon-set/chevron-to-the-left-l-solid.svg') center / var(--chevron-size) no-repeat;
+  mask: url('../../assets/icon-set/chevron-to-the-left-l-solid.svg') center / var(--chevron-size) no-repeat;
+}
+/* Keep the original text metrics for the title, hit area and hover motion at every panel scale. */
+.logo.to-shelf > span { position: relative; pointer-events: none; -webkit-text-fill-color: transparent; }
+.logo.to-shelf > span::after {
+  content: ""; position: absolute; inset: 0; background: currentColor;
+  -webkit-mask: url('../shelf/assets/plan-wordmark.svg') center / contain no-repeat;
+  mask: url('../shelf/assets/plan-wordmark.svg') center / contain no-repeat;
+}
+/* Slide the word and its dot together, keeping the whole home button still. */
+@media (hover: hover) {
+  .logo.to-shelf > span::before {
+    content: ""; position: absolute; left: calc(-1 * var(--s21) - 1px); top: 50%; transform: translateY(-50%);
+    opacity: 0; background: var(--fmt-on-ink);
+  }
+  .logo.to-shelf:hover > span::before { opacity: .78; }
+  .topbar .logo.to-shelf:hover + .sep { opacity: 0; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .logo.to-shelf > span, .logo.to-shelf::after { transition: transform .2s ease-out; }
+  .logo.to-shelf > span::before, .topbar .logo.to-shelf + .sep { transition: opacity .2s ease-out; }
+  .logo.to-shelf:hover > span, .logo.to-shelf:hover::after { transform: translateX(8px); }
+}
 /* A green dot by the top right of "Plan", 5px across, 2px off it and its top 1px over the letters':
    every 20 seconds it comes for 2, fading in and out. */
 .logo { position: relative; }

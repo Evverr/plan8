@@ -10,7 +10,7 @@
   --field-placeholder: rgba(51, 51, 51, .2);
   --button-border: rgba(0, 0, 0, .12);
 }
-:root[data-theme="dark"] {
+:root[data-theme="dark"], :root[data-dark-panels] :is(.tf-link, .params-link-address, .search-pop) {
   --field-border: #555d6a; --field-ink: var(--ink); --field-placeholder: rgba(231, 234, 240, .4);
   --button-border: rgba(255, 255, 255, .16);
 }
@@ -36,7 +36,7 @@
 .btn.primary.danger::before { background: linear-gradient(to bottom, #F4594E, #ED1717); }
 
 /* Shared heading for canvas panels. Keep the same insets in popups and the discussion panel. */
-:is(.pop, .discussion):has(> .panel-heading) {
+:is(.pop, .discussion, .tf-link):has(> .panel-heading) {
   --panel-heading-height: 48px;
   padding-top: var(--panel-heading-height);
 }
@@ -59,17 +59,17 @@
 .input-compact { --field-height: var(--button-height); --field-padding-y: 5px; }
 
 /* Standard form fields only: toolbar editors, sliders, checkboxes and inline layer names keep their geometry. */
-:is(.input-compact, .shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
+:is(.input-compact, .shelf-input, .tf-link input, .form-grid input, .form-grid select, .form-grid textarea,
   .namepop input, .icon-pick input, .confirm .confirm-input, .swap-pop input,
   .comment-writer textarea, .wish-form textarea, .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name)) {
   width: 100%; box-sizing: border-box; height: var(--field-height, 40px); padding: var(--field-padding-y, 8px) 14px;
   border: 1px solid var(--field-border); border-radius: 8px; background: var(--surface); color: var(--field-ink);
   font: var(--weight-medium) var(--type-body)/21px var(--ui); box-shadow: none; outline: none;
 }
-:is(.input-compact, .shelf-input, .form-grid input, .form-grid textarea, .namepop input, .icon-pick input,
+:is(.input-compact, .shelf-input, .tf-link input, .form-grid input, .form-grid textarea, .namepop input, .icon-pick input,
   .confirm .confirm-input, .swap-pop input, .comment-writer textarea, .wish-form textarea,
   .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name))::placeholder { color: var(--field-placeholder); opacity: 1; }
-:is(.input-compact, .shelf-input, .form-grid input, .form-grid select, .form-grid textarea,
+:is(.input-compact, .shelf-input, .tf-link input, .form-grid input, .form-grid select, .form-grid textarea,
   .namepop input, .icon-pick input, .confirm .confirm-input, .swap-pop input,
   .comment-writer textarea, .wish-form textarea, .labs-pop input:not([type="range"], [type="checkbox"], [type="radio"], .layer-name)):focus {
   border-color: color-mix(in srgb, var(--field-border) 80%, #333); box-shadow: none; outline: none;

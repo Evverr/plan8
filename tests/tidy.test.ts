@@ -1,10 +1,46 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/model/types';
-import { dropSlot, gapLines, gridCols, gridOrder, gridPlaces } from '../src/labs/tidy';
+import { dropSlot, existingGrid, gapLines, gridCols, gridOrder, gridPlaces } from '../src/labs/tidy';
 
 const s = (id: string, x: number, y: number, w = 100, h = 100): Item => ({ id, type: 'sticky', x, y, w, h, z: 0 });
 
 describe('laying out in a grid', () => {
+  it.each([[2, 6], [6, 2], [3, 5]])('fits a noisy grid of %i columns by %i rows without changing reading order', (cols, rows) => {
+    const items = Array.from({ length: cols * rows }, (_, i) =>
+      s(String(i), i % cols * 150 + i % 7 - 3, Math.floor(i / cols) * 125 + i % 9 - 4));
+    const grid = existingGrid([...items].reverse())!;
+    expect(grid.cols).toBe(cols);
+    expect(grid.items).toEqual(items);
+    expect(Math.abs(grid.gx - 50)).toBeLessThan(5);
+    expect(Math.abs(grid.gy - 25)).toBeLessThan(5);
+  });
+
+  it('keeps a missing cell through spacing changes and places handles between real tracks', () => {
+    const items = [s('a', 0, 4), s('c', 300, -4), s('d', -2, 130), s('e', 150, 130), s('f', 302, 130)];
+    const g = existingGrid(items)!;
+    expect(g.slots).toEqual([0, 2, 3, 4, 5]);
+    const places = gridPlaces(g.items, g.cols, 20, 40, { x: 0, y: 0 }, g);
+    expect(places.get('c')).toEqual({ x: 240, y: 0 });
+    expect(places.get('e')).toEqual({ x: 120, y: 140 });
+    const moved = g.items.map(i => ({ ...i, ...places.get(i.id) }));
+    expect(gapLines(moved, { ...g, ids: moved.map(i => i.id), gx: 20, gy: 40 }).map(l => l.at)).toEqual([110, 230, 120]);
+  });
+
+  it('recognises aligned centres for different sizes', () => {
+    const items = [s('a', 0, 0), s('b', 180, 0), s('c', 30, 150, 40), s('d', 160, 150, 140)];
+    const g = existingGrid(items)!;
+    expect(g.anchor.x).toBe(.5);
+    const at = gridPlaces(g.items, g.cols, g.gx, g.gy, { x: 0, y: 0 }, g);
+    expect(at.get('a')!.x + 50).toBe(at.get('c')!.x + 20);
+    expect(at.get('b')!.x + 50).toBe(at.get('d')!.x + 70);
+  });
+
+  it('uses the compact fallback for a stack or diagonal', () => {
+    const diagonal = Array.from({ length: 6 }, (_,i) => s(String(i), i*120, i*120));
+    expect(existingGrid(diagonal)).toBeNull();
+    expect(existingGrid([s('a',0,0),s('b',2,3),s('c',150,0),s('d',0,150)])).toBeNull();
+  });
+
   it('reads a heap row by row, each left to right', () => {
     const heap = [s('c', 300, 0), s('a', 0, 10), s('e', 120, 260), s('b', 150, -20), s('d', 10, 240)];
     expect(gridOrder(heap, 3).map((i) => i.id).join('')).toBe('abcde');

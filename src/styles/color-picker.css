@@ -1,9 +1,7 @@
-/* Any colour: the picker in the app's popover style (12px corners, the popups' shadow, 12px in
-   from every edge), above the circle that opened it. Inside, as the browser's own: a saturation and
-   brightness square, the hue strip beside the colour, and the colour's code. */
+/* Custom colour above its swatch. Keep the numeric controls sized to the toolbar. */
 .cp-wrap { position: relative; display: flex; }
-.color-picker { position: absolute; bottom: calc(100% + var(--s22)); left: 50%; transform: translateX(-50%); z-index: 8; width: var(--e224); box-sizing: border-box;
-  display: flex; flex-direction: column; gap: var(--s12); padding: var(--s12); background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 12px rgba(0, 0, 0, .15);
+.color-picker { position: absolute; bottom: calc(100% + var(--s22)); left: 50%; transform: translateX(-50%); z-index: 8; width: calc(264px * var(--k)); max-width: calc(100vw - 16px); box-sizing: border-box;
+  display: flex; flex-direction: column; gap: var(--s16); padding: var(--s16); background: var(--surface); border-radius: var(--s12); box-shadow: 0 6px 12px rgba(0, 0, 0, .15);
   cursor: default; }
 .cp-square { position: relative; height: var(--e140); border-radius: var(--s6); cursor: crosshair;
   background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent) !important; background-blend-mode: normal; }
@@ -14,9 +12,16 @@
 .cp-hue { position: relative; flex: 1; height: var(--e10); border-radius: var(--s5); cursor: pointer;
   background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
 .cp-hue i { top: 50%; }
-.cp-code { display: flex; align-items: center; gap: var(--s8); font: var(--weight-medium) var(--panel-type-small)/1 var(--ui); color: var(--muted); }
-.cp-code input { flex: 1; min-width: 0; height: var(--e28); box-sizing: border-box; padding: 0 var(--s8); border: 1px solid var(--line); border-radius: var(--s6);
-  background: var(--bg); color: var(--ink); font: var(--weight-medium) var(--panel-type-small)/1 var(--ui); text-transform: uppercase; }
+.cp-code, .cp-hsb { display: flex; align-items: center; gap: var(--s8); font: var(--weight-medium) var(--panel-type-small)/1 var(--ui); color: var(--muted); }
+.cp-code input, .cp-hsb input { flex: 1; min-width: 0; height: var(--e38); box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--s6);
+  background: var(--surface); color: var(--ink); font: inherit; outline: none; }
+.cp-code input { padding: 0 var(--s8); font-size: calc(var(--panel-type-small) + 1px); text-transform: uppercase; }
+.cp-code input:focus, .cp-hsb input:focus { border-color: var(--accent); }
+.cp-hsb { margin-top: calc(-1 * var(--s6)); gap: var(--s12); }
+.cp-hsb label { display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--s6); cursor: text; }
+.cp-hsb span { width: var(--s10); }
+.cp-hsb input { padding: 0; font-size: calc(var(--panel-type-small) + 2px); text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; }
+.cp-hsb input::-webkit-inner-spin-button, .cp-hsb input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 /* No room over what it opens from: under it, falling (see ColorPicker). */
 .color-picker.under { bottom: auto; top: calc(100% + var(--s22)); }
 /* It comes in out of nothing alone, not moving, however it opens (see moves.css). */

@@ -20,15 +20,18 @@ const GRID = 24;
 const pathCache = new Map<string, Path2D>();
 
 /** Draws an icon scaled into the given square. "current" fills take `color`. */
-export function drawIcon(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, color: string): void {
-  const icon = ICON_BY_ID.get(id);
-  if (!icon) return;
+export function drawIcon(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, color: string,
+  art?: Pick<IconDef, 'id' | 'paths'>): void {
+  // Replacing a custom icon in the picker must immediately use the new glyph.
+  const icon = art?.id === id ? art : ICON_BY_ID.get(id);
+  if (!icon || !Array.isArray(icon.paths)) return;
   ctx.save();
   // (As seen through as it's drawn: each part's own opacity on top of that.)
   const seen = ctx.globalAlpha;
   ctx.translate(x, y);
   ctx.scale(size / GRID, size / GRID);
   for (const p of icon.paths) {
+    if (art === icon && typeof p?.d !== 'string') continue;
     let path = pathCache.get(p.d);
     if (!path) { path = new Path2D(p.d); pathCache.set(p.d, path); }
     ctx.globalAlpha = seen * (p.opacity ?? 1);

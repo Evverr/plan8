@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { PanelUndo, usePanelSteps } from '../labs/panelUndo';
+import { useContext, useLayoutEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 
 export interface PanelDragStart {
   pointer: { x: number; y: number };
@@ -12,7 +13,11 @@ export interface PanelDragVisual {
 }
 
 export interface PanelDragAnchor { cx: number; bottom: number }
-export interface PanelDragSession { key: string; anchor?: PanelDragAnchor }
+export interface PanelDragSession {
+  key: string;
+  anchor?: PanelDragAnchor;
+  remember?: (undo: () => void) => void;
+}
 
 const SLOP = 12, EDGE = 8;
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -80,6 +85,7 @@ interface Press {
  */
 export function useTransientPanelDrag<T extends HTMLElement>(ref: RefObject<T>, resetKey: string, canStart: () => boolean = () => true,
   session?: PanelDragSession) {
+  const rememberPopup = usePanelSteps(useContext(PanelUndo), resetKey);
   const offset = useRef({ x: 0, y: 0 });
   const active = useRef<Press | null>(null);
   const swallowClick = useRef(false);
@@ -111,6 +117,7 @@ export function useTransientPanelDrag<T extends HTMLElement>(ref: RefObject<T>, 
       || target.closest('input, textarea, select, [contenteditable="true"], [data-no-panel-drag]')) return;
     active.current?.cleanup();
     const rect = el.getBoundingClientRect();
+    const before = session?.anchor;
     const press: Press = {
       pointerId: e.pointerId,
       el,
@@ -138,7 +145,21 @@ export function useTransientPanelDrag<T extends HTMLElement>(ref: RefObject<T>, 
       press.cleanup();
       active.current = null;
       el.classList.remove('panel-user-dragging');
-      if (press.moved && session) session.anchor = panelDragAnchor(el.getBoundingClientRect());
+      const previous = press.start.offset;
+      if (press.moved && (previous.x !== offset.current.x || previous.y !== offset.current.y)) {
+        if (session) {
+          session.anchor = panelDragAnchor(el.getBoundingClientRect());
+          // The same selection may now have a different toolbar mounted.
+          session.remember?.(() => { session.anchor = before; });
+        } else {
+          rememberPopup(() => {
+            offset.current = previous;
+            el.style.setProperty('--panel-drag-x', previous.x + 'px');
+            el.style.setProperty('--panel-drag-y', previous.y + 'px');
+            el.classList.toggle('panel-user-moved', !!(previous.x || previous.y));
+          });
+        }
+      }
       if (press.moved) setTimeout(() => { swallowClick.current = false; }, 0);
     };
     press.cleanup = () => {
@@ -160,7 +181,11 @@ export function useTransientPanelDrag<T extends HTMLElement>(ref: RefObject<T>, 
 
   const restoreSession = () => {
     const el = ref.current, anchor = session?.anchor;
-    if (!el || !anchor) return;
+    if (!el || active.current) return;
+    if (!anchor) {
+      if (el.classList.contains('panel-user-moved')) reset();
+      return;
+    }
     const next = panelDragRestoreOffset(offset.current, el.getBoundingClientRect(), anchor, { width: innerWidth, height: innerHeight });
     offset.current = next;
     el.style.setProperty('--panel-drag-x', `${next.x}px`);

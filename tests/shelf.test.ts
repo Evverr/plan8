@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { undoShelfMove } from '../src/labs/shelfMove';
 import { ago, arrange, boardsInside, idFromLink, newEntry, pathTo, placeOf, rootFolderCount, plural, withInside, type FolderEntry } from '../src/shelf/boards';
 
 describe('the shelf of boards', () => {
@@ -52,6 +53,26 @@ describe('folders', () => {
   });
 
   const folders = [folder('work', null), folder('sprints', 'work'), folder('s42', 'sprints'), folder('home', null)];
+
+  it('undoes a mixed drag together and keeps later edits to the entries', () => {
+    const move = { to: 'work', folders: new Map([['sprints', null]]), boards: new Map([['doc', 'home']]) };
+    const boards = [newEntry('doc', { folder: 'work', title: 'Edited', pinned: true }), newEntry('new')];
+    const changed = folders.map(f => f.id === 'sprints' ? { ...f, title: 'Renamed' } : f);
+    const result = undoShelfMove(move, changed, boards);
+    expect(result).toEqual({
+      folders: [folders[0], { ...changed[1], parent: null }, folders[2], folders[3]],
+      boards: [{ ...boards[0], folder: 'home' }, boards[1]],
+    });
+    expect(undoShelfMove(move, folders, [{ ...boards[0], folder: 's42' }])).toBeNull();
+    expect(undoShelfMove(move, folders.slice(0, 3), boards)).toBeNull();
+  });
+
+  it('does not create a folder cycle or exceed the root limit on undo', () => {
+    const move = { to: 'work', folders: new Map([['sprints', 's42']]), boards: new Map<string, null>() };
+    expect(undoShelfMove(move, folders, [])).toBeNull();
+    const full = [...folders, folder('1', null), folder('2', null), folder('3', null)];
+    expect(undoShelfMove({ ...move, folders: new Map([['sprints', null]]) }, full, [])).toBe('limit');
+  });
 
   it('gives the path from the top down', () => {
     expect(pathTo('s42', folders).map((f) => f.id)).toEqual(['work', 'sprints', 's42']);

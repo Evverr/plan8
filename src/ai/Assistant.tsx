@@ -105,10 +105,10 @@ function removalDetails(editor:Editor, pending:ReturnType<typeof prepare>) {
   return details.join(', ')+(pending.removed>details.length?'…':'');
 }
 
-export default function Assistant({editor,boardId,profile,onClose,provider,target:pinned,minimized,onMinimize,onStatus,options,onSwitch,entry}:{
+export default function Assistant({editor,boardId,profile,onClose,provider,target:pinned,minimized,status,onMinimize,onStatus,options,onSwitch,entry}:{
   entry:'star'|'menu'|'switch';
   options:{id:string;label:string;status:Status}[]; onSwitch:(id:string)=>void;
-  minimized:boolean; onMinimize:()=>void; onStatus:(status:'idle'|'busy'|'ready')=>void;
+  minimized:boolean; status:Status; onMinimize:()=>void; onStatus:(status:Status)=>void;
   target?:Set<string>;
   provider:ProviderInfo;
   editor:Editor; boardId:string; profile:string; onClose:()=>void;
@@ -178,6 +178,13 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   const hidden=useRef(minimized);
   const backgroundResult=useRef<{selection:string[],pins:string[]}|null>(null);
   const unreadAnswer=useRef(false);
+  useLayoutEffect(()=>{
+    // Acknowledged from the rail. Don't reopen history or move the camera later.
+    if(minimized && status==='idle'){
+      unreadAnswer.current=false;
+      backgroundResult.current=null;
+    }
+  },[minimized,status]);
   useLayoutEffect(()=>{
     hidden.current=minimized;
     if(minimized) return;

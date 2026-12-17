@@ -183,9 +183,15 @@ export function reorderLayer(ed: Editor, id: string, boundary: number): void {
   ed.requestRender();
 }
 
-/** How many items each layer holds. */
-export function layerCounts(b: Board): Map<string, number> {
-  const at = placing(b), out = new Map<string, number>();
-  for (const it of b.list()) { const l = at(it); out.set(l, (out.get(l) ?? 0) + 1); }
-  return out;
+/** Use the same layer fallback for counts and selected items, including older boards. */
+export function layerSummary(b: Board, selection?: ReadonlySet<string>) {
+  const at = placing(b), counts = new Map<string, number>(), selected = new Set<string>();
+  for (const it of b.list()) {
+    const id = at(it);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    if (selection?.has(it.id)) selected.add(id);
+  }
+  return { counts, selected };
 }
+
+export const layerCounts = (b: Board) => layerSummary(b).counts;

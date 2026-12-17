@@ -8,6 +8,74 @@ const panelsRec = `(() => { window.__f = []; const t0 = performance.now(); const
 const panelsSeen = `window.__f.filter((v, i, a) => v.split('@')[0] !== (a[i - 1] ?? '').split('@')[0]).join(' ')`;
 
 export const checks = {
+  async 'panel undo: edge moves interleave with board edits and restore the previous edge'(p) {
+    await p.waitForPanels();
+    const before = await p.rect('.topbar');
+    await p.dragEdge('.topbar', 'left', 100, 720);
+    const moved = await p.rect('.topbar');
+    expect(moved.t > 600).toBe(true);
+    await p.ev("planx.board.add(planx.editor.newItem('rect',0,0,{id:'later'}))");
+    const rail = await p.rect('.tools');
+    await p.dragEdge('.tools','top',0,60);
+    expect((await p.rect('.tools')).t).toBeNear(rail.t + 60, 2);
+    await p.key('z','KeyZ',90,4);
+    await sleep(150); // Edge panels settle over 200ms; p.key only waits 150ms.
+    expect((await p.rect('.tools')).t).toBeNear(rail.t, 1);
+    expect(await p.ev("!!planx.board.get('later')")).toBe(true);
+    await p.key('z','KeyZ',90,2);
+    expect(await p.ev("!!planx.board.get('later')")).toBe(false);
+    expect((await p.rect('.topbar')).t).toBeNear(moved.t, 1);
+    await p.key('z','KeyZ',90,4);
+    await sleep(150);
+    const restored = await p.rect('.topbar');
+    expect(restored.l).toBeNear(before.l, 1);
+    expect(restored.t).toBeNear(before.t, 1);
+  },
+
+  async 'panel undo: a drag, T, a second drag and formatting unwind one step at a time'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e=planx.editor, {x,y}=e.toWorld(505,405);
+      e.board.add(e.newItem('rect',x,y,{id:'a',w:190,h:120,text:'Текст',fs:16}));
+      e.setSelection(['a']);
+    })()`);
+    await sleep(500);
+    const panel = '.panel-over:not(.gone):not(.leaving)', text = '.tfmt:not(.gone):not(.leaving)';
+    const undo = () => p.key('z','KeyZ',90,4);
+    const drag = async (q, dx, dy) => {
+      const a = await p.at(q);
+      await p.drag(a,[a[0]+dx,a[1]+dy]);
+      await sleep(200);
+    };
+    const initial = await p.rect(panel);
+    await drag(panel,70,-85);
+    const moved = await p.rect(panel);
+    expect(moved.l).toBeNear(initial.l+70,2);
+    await p.click(await p.at(panel+' button[aria-label="Текст и шрифт"]'));
+    await sleep(450);
+    const tf = await p.rect(text);
+    await drag(text,-45,60);
+    expect((await p.rect(text)).t).toBeNear(tf.t+60,2);
+    await p.ev('planx.editor.setTextStyle({fs:30})');
+    await undo();
+    expect(await p.ev("planx.board.get('a').fs")).toBe(16);
+    expect((await p.rect(text)).t).toBeNear(tf.t+60,2);
+    await undo();
+    expect((await p.rect(text)).t).toBeNear(tf.t,2);
+    await undo();
+    await sleep(550);
+    expect((await p.rect(panel)).l).toBeNear(moved.l,2);
+    await undo();
+    expect((await p.rect(panel)).l).toBeNear(initial.l,2);
+    expect((await p.rect(panel)).t).toBeNear(initial.t,2);
+    await p.click(await p.at(panel+' button[aria-label="Текст и шрифт"]'));
+    await sleep(450);
+    await p.escape();
+    await sleep(500);
+    await undo();
+    expect(await p.ev("!!planx.board.get('a')"), 'Escape leaves no stale T step').toBe(false);
+  },
+
   async 'zoom lock respects actual press duration if release arrives before the timer'(p) {
     await p.waitForPanels();
     const press = duration => p.ev(`(() => {

@@ -1,7 +1,103 @@
 // The shelf page ("Мои доски"): boards from elsewhere ("Доски извне", src/labs).
-import { expect, sleep, until } from '../lib.mjs';
+import { expect, openTab, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'board title stays in sync between tabs and survives a cancelled or failed save'(p) {
+    await p.waitForPanels();
+    const id = await p.ev("planx.board.setTitle('Мой план'); planx.conn.boardId");
+    const home = await openTab('http://localhost:5199/');
+    const card = () => home.ev(`document.querySelector('[data-shelf-item="board:${id}"] .book-name')?.textContent`);
+    try {
+      await until(async () => await card() === 'Мой план', 'the home tab shows the original title');
+      await home.ev(`import('/src/shelf/docs.ts').then(m => m.renameBoard('${id}', 'Другая вкладка'))`);
+      await until(() => p.ev("document.querySelector('#board-title').value === 'Другая вкладка'"), 'home rename on the live canvas', 4000);
+      await p.ev(`(async () => {
+        const { saveBoardFileAs } = await import('/src/collab/boardFile.ts');
+        window.showSaveFilePicker = async () => { throw new DOMException('Cancelled', 'AbortError'); };
+        if (await saveBoardFileAs(planx.editor)) throw Error('Cancelled');
+        window.showSaveFilePicker = async () => ({name:'Не записано.plnt',createWritable:async()=>({
+          write:async()=>{}, close:async()=>{throw Error('Write failed');}
+        })});
+        try { await saveBoardFileAs(planx.editor); } catch (error) { if (error.message !== 'Write failed') throw error; }
+      })()`);
+      expect(await p.ev('planx.board.title'), 'unchanged after unsuccessful saves').toBe('Другая вкладка');
+      await p.ev("planx.board.setTitle('Обновлено на холсте')");
+      await until(async () => await card() === 'Обновлено на холсте', 'the shelf receives the canvas rename');
+    } finally { await home.close(); }
+  },
+
+  async 'board name follows renames from the canvas, shelf and Save As'(p) {
+    const id = await p.ev('planx.conn.boardId');
+    const card = '[data-shelf-item="board:' + id + '"]';
+    const shelfTitle = () => p.ev(`JSON.parse(localStorage.getItem('planx-boards')).find(b => b.id === '${id}').title`);
+    const renameFromHome = async (selector, title) => {
+      await until(() => p.rect(selector), 'board card');
+      await p.ev(`document.querySelector('${selector}').parentElement.querySelector('.tile-more').click()`);
+      await p.ev(`[...document.querySelectorAll('.tile-menu button')].find(b => b.textContent === 'Переименовать').click()`);
+      await until(() => p.rect('.name-dialog input'), 'rename dialog');
+      await p.ev("document.querySelector('.name-dialog input').select()");
+      await p.cdp('Input.insertText', { text: title });
+      await until(() => p.ev(`(() => {
+        const button = document.querySelector('.name-dialog button.primary'), r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })()`), 'Save button ready', 3000);
+      await p.click(await p.at('.name-dialog button.primary'));
+      await until(() => p.ev(`document.querySelector('${selector} .book-name')?.textContent === '${title}'`), 'new title on the shelf', 3000);
+      await p.ev(`document.querySelector('${selector}').click()`);
+      await until(() => p.ev(`document.querySelector('#board-title')?.value === '${title}' && planx.conn.local.synced`), 'new title on first open', 3000);
+      expect(await p.ev('document.title'), 'browser tab').toBe(title + ' · Plan');
+    };
+    await p.waitForPanels();
+    await p.ev("document.querySelector('#board-title').select()");
+    await p.cdp('Input.insertText', { text: '  На холсте  ' });
+    await p.key('Enter','Enter',13);
+    expect(await shelfTitle(), 'immediate title on shelf').toBe('На холсте');
+    expect(await p.ev("document.querySelector('#board-title').value")).toBe('На холсте');
+    await p.ev("document.querySelector('.topbar .logo').click()");
+    await renameFromHome(card, 'На главной');
+    await sleep(1150);
+    expect(await shelfTitle(), 'the delayed item count keeps the new title').toBe('На главной');
+    await p.ev(`(async () => {
+      const { saveBoardFileAs } = await import('/src/collab/boardFile.ts');
+      window.showSaveFilePicker = async ({suggestedName}) => {
+        window.suggested = suggestedName;
+        return {name:'После сохранения.plnt',createWritable:async()=>({write:async()=>{}, close:async()=>{}})};
+      };
+      await saveBoardFileAs(planx.editor);
+    })()`);
+    expect(await p.ev('window.suggested')).toBe('На главной.plnt');
+    expect(await shelfTitle(), 'the saved filename reaches the shelf').toBe('После сохранения');
+    await p.ev("document.querySelector('.topbar .logo').click()");
+    await until(() => p.rect(card), 'home again');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      localStorage.setItem('planx-copy:pending', JSON.stringify({ title:'Шаблон',items:[],links:[] }));
+      s.updateEntry('pending',{title:'Шаблон',defaultTitle:'Шаблон'});
+    })()`);
+    await renameFromHome('[data-shelf-item="board:pending"]', 'Мой шаблон');
+  },
+
+  async 'board name stays editable without suggestions or hover tips, even when empty'(p) {
+    await p.waitForPanels();
+    const field = '.topbar .title-input';
+    await p.ev("planx.board.setTitle('')");
+    await until(() => p.ev("document.querySelector('#board-title').value === ''"), 'empty name');
+    const quiet = async () => {
+      await p.mouse('mouseMoved', ...await p.at(field));
+      await sleep(1100);
+      expect(await p.ev("!!document.querySelector('#board-title').closest('[title], [data-tip]')")).toBe(false);
+      expect(await p.rect('[role=tooltip]')).toBe(null);
+    };
+    await quiet();
+    await p.click(await p.at(field));
+    expect(await p.ev("document.activeElement.autocomplete")).toBe('off');
+    await p.cdp('Input.insertText', { text: 'Планы' });
+    await p.key('Enter', 'Enter', 13);
+    expect(await p.ev('planx.board.title')).toBe('Планы');
+    await p.mouse('mouseMoved', 500, 400);
+    await quiet();
+  },
+
   async 'board previews fit wide and tall content with eight pixels of space on the limiting sides'(p) {
     await p.waitForPanels();
     const margins = await p.ev(`(async () => {
@@ -67,7 +163,7 @@ export const checks = {
     const tile = `[data-shelf-item="board:${id}"] .page-thumbnail img`;
     const pictures = () => p.ev(`[document.querySelector('${tile}'), ...document.querySelectorAll('.fd-sheet img')]
       .map(img => img?.complete && img.naturalWidth ? img.src : '')`);
-    await until(async () => (await pictures()).filter(Boolean).length === 4, 'board and three templates');
+    await until(async () => (await pictures()).filter(Boolean).length === 6, 'board and five previews across the two starter folders');
     const light = await pictures();
     await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(true))");
     expect((await pictures()).join() === light.join(), 'dark panels leave the canvas light').toBe(true);
@@ -231,18 +327,26 @@ export const checks = {
     await sleep(250);
     expect(await opacity(), 'the first 4px above the count area stay inactive').toBe('0');
     await p.mouse('mouseMoved', front.l + 5, front.t + 6);
+    await sleep(400);
+    expect(await opacity(), 'a quick pass over the corner does not reveal the count').toBe('0');
+    await p.mouse('mouseMoved', ...await p.at(folder));
+    await sleep(100);
+    await p.mouse('mouseMoved', front.l + 5, front.t + 6);
+    expect(await p.ev(`getComputedStyle(document.querySelector('${total}')).transitionDelay`), 'one second before showing').toBe('1s');
+    await sleep(800);
+    expect(await opacity(), 'leaving the corner resets the delay').toBe('0');
     await until(async () => await opacity() === '0.5', 'count visible across the top left corner');
     await p.mouse('mouseMoved', front.l + 35, front.t + 40);
     await sleep(250);
     expect(await opacity(), 'inner edge of the corner still shows the count').toBe('0.5');
     await p.mouse('mouseMoved', ...await p.at(folder));
-    await until(async () => await opacity() === '0', 'count hidden after leaving its area within the folder');
+    await until(async () => await opacity() === '0', 'count hides without a delay on exit', 700);
   },
 
   async 'the initial loading screen shows the correct logo, slogan and progress before the app loads'(p) {
     for (const [lang, theme, title, ink] of [
       ['en', 'dark', 'SPACE FOR IDEAS', 'rgb(255, 255, 255)'],
-      ['ru', 'light', 'ПРОСТРАНСТВО ДЛЯ ИДЕЙ', 'rgb(51, 51, 51)'],
+      ['ru', 'light', 'ПРОСТРАНСТВО ДЛЯ ИДЕЙ', 'rgb(38, 38, 38)'],
     ]) {
       await p.ev(`localStorage.setItem('planx-locale','${lang}');localStorage.setItem('planx-theme','${theme}');window.__oldDocument=true`);
       // Hold the app entry point so only the initial HTML is available.
@@ -256,7 +360,7 @@ export const checks = {
           return {
             waiting: !document.querySelector('#root').childElementCount && !boot.getAnimations().length,
             logo: svg?.getBoundingClientRect().width === 144 && svg.getBBox().width > 0,
-            ink: svg && getComputedStyle(svg.querySelector('path[fill="currentColor"]')).fill,
+            ink: svg && getComputedStyle(svg.querySelector('#plan-word path')).fill,
             slogan: lines.map(el => el.textContent).join(),
             opacity: lines[0] && getComputedStyle(lines[0]).opacity,
             progress: !!bar.offsetHeight && getComputedStyle(bar, '::after').animationName === 'boot',
@@ -290,6 +394,77 @@ export const checks = {
     expect(state.join(), 'progress fades first, then the screen').toBe('800,none,0.5,1,0,1,0,0.5');
     await p.ev("document.querySelector('dialog.boot').getAnimations()[0].play()");
     await until(() => p.ev("!document.querySelector('dialog.boot').open"), 'initial screen closed');
+  },
+
+  async 'undo shelf moves of folders and boards without intercepting search undo'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-sort-trigger'), 'shelf ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      for (const id of ['a','b','c']) s.addFolder(id, { title: id });
+      s.writeShelf([s.newEntry('doc', { title: 'Document', folder: 'a' })]);
+    })()`);
+    const folder = id => '[data-shelf-item="folder:' + id + '"]';
+    const file = '[data-shelf-item="board:doc"]';
+    const order = () => p.ev("[...document.querySelectorAll('.book-cover[data-shelf-item]')].map(el => el.dataset.shelfItem.slice(7)).join()");
+    const where = () => p.ev("JSON.parse(localStorage.getItem('planx-boards')).find(b => b.id === 'doc').folder");
+    const undo = (modifier = 4) => p.key('z', 'KeyZ', 90, modifier);
+    await p.drag(await p.at(folder('b')), await p.at(folder('a')));
+    expect(await order(), 'nested folder').toBe('a,c');
+    await p.drag(await p.at(file), await p.at(folder('c')));
+    expect(await where(), 'board moved out of its source folder').toBe('c');
+    await p.ev("document.querySelector('.shelf-search input').focus()");
+    await p.cdp('Input.insertText', { text: 'Doc' });
+    await undo();
+    expect(await where(), 'search keeps its own undo').toBe('c');
+    await p.ev("document.querySelector('.shelf-search input').blur()");
+    await p.ev("document.querySelector('.search-clear')?.click(); document.activeElement.blur()");
+    await undo();
+    expect(await where(), 'Cmd+Z restores original folder').toBe('a');
+    expect(await order(), 'only one move undone').toBe('a,c');
+    await undo(2);
+    expect(await order(), 'Ctrl+Z restores original position').toBe('a,b,c');
+    const [ax, ay] = await p.at(folder('a')), [bx] = await p.at(folder('b'));
+    await p.drag(await p.at(folder('c')), [(ax + bx) / 2, ay]);
+    expect(await order(), 'swapped folders').toBe('a,c,b');
+    await undo();
+    expect(await order(), 'manual order restored').toBe('a,b,c');
+    await p.drag(await p.at(folder('a')), await p.at(folder('b')));
+    await p.click(await p.at('.shelf-toast .toast-undo'));
+    expect(await order(), 'undo via toast').toBe('a,b,c');
+    expect(await where(), 'nested contents stay inside').toBe('a');
+  },
+
+  async 'manual folder order survives board sorting and reload'(p) {
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.shelf-sort-trigger'), 'shelf ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      for (const id of ['a','b','c']) s.addFolder(id, { title: id });
+    })()`);
+    const order = () => p.ev("[...document.querySelectorAll('.book-cover[data-shelf-item]')].map(el => el.dataset.shelfItem.slice(7)).join()");
+    const synced = ids => p.ev(`import('/src/labs/labs.ts').then(l => !l.sharedShelfOn() ||
+      JSON.parse(localStorage.getItem('planx-shared-home-v1'))?.folders.map(f => f.id).join() === '${ids}')`);
+    await until(() => synced('a,b,c'), 'initial folders saved');
+    const folder = id => '[data-shelf-item="folder:' + id + '"]';
+    const [ax, ay] = await p.at(folder('a')), [bx] = await p.at(folder('b'));
+    await p.drag(await p.at(folder('c')), [(ax + bx) / 2, ay]);
+    expect(await order(), 'insert between folders').toBe('a,c,b');
+    await until(() => synced('a,c,b'), 'manual order saved');
+    await p.click(await p.at('.shelf-sort-trigger'));
+    await p.click(await p.at('.shelf-sort-menu .menu-item:nth-child(4) button'));
+    expect(await p.ev("localStorage.getItem('planx-shelf-sort')"), 'boards sorted by title').toBe('title');
+    expect(await order(), 'folder order independent of sort').toBe('a,c,b');
+    await p.cdp('Page.reload');
+    await until(() => p.ev("performance.getEntriesByType('navigation')[0]?.type === 'reload' && !!document.querySelector('.shelf-sort-trigger')"), 'shelf reloaded');
+    expect(await order(), 'saved order').toBe('a,c,b');
+    await p.ev(`document.querySelector('.book .tile-more').click()`);
+    await until(() => p.rect('.book .tile-menu'), 'folder menu');
+    await p.ev(`[...document.querySelectorAll('.book .tile-menu button')].find(b => b.textContent.includes('Переместить')).click()`);
+    await until(() => p.rect('.move-row'), 'move dialog');
+    expect(await p.ev("[...document.querySelectorAll('.move-row')].slice(1).map(el => el.textContent.trim()).join()"), 'same order in move dialog').toBe('a,c,b');
   },
 
   async 'touch drags boards and folders on the shelf without opening them or blocking scroll'(p) {
@@ -579,6 +754,11 @@ export const checks = {
   },
 
   async 'single board list: Safari can blur the checked sort option before click'(p) {
+    await p.waitForPanels();
+    await until(() => p.ev(`(() => {
+      const logo = document.querySelector('.topbar .logo'), r = logo.getBoundingClientRect();
+      return logo.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })()`), 'the logo is clickable');
     await p.click(await p.at('.topbar .logo'));
     const trigger = '.shelf-sort-trigger', menu = '.shelf-sort-menu:not(.gone)';
     const byTitle = menu + ' .menu-item:nth-child(4) button';
@@ -635,6 +815,43 @@ export const checks = {
     expect(await p.ev("document.querySelector('.shelf-sort-trigger').textContent.trim()"), 'active sort').toBe('По названию');
   },
 
+  async 'the board logo opens home on middle click and allows the native link menu'(p) {
+    await p.waitForPanels();
+    const original = await p.ev('location.href');
+    const home = await p.ev('location.origin + location.pathname');
+    const [x, y] = await p.at('.topbar .logo');
+    await p.mouse('mouseMoved', x, y);
+    await sleep(250);
+    await p.ev(`window.leftBoard = false;
+      window.addEventListener('planx:leave', () => { window.leftBoard = true; }, {once:true});
+      window.addEventListener('contextmenu', e => { window.logoMenu = e; }, {capture:true, once:true});`);
+    const press = async (button, buttons) => {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await p.cdp('Input.dispatchMouseEvent', { type, x, y, button, buttons: type === 'mousePressed' ? buttons : 0, clickCount: 1 });
+      }
+    };
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
+    const existing = new Set((await tabs()).map(t => t.targetId));
+    let opened;
+    try {
+      await press('middle', 4);
+      await until(async () => {
+        opened = (await tabs()).find(t => !existing.has(t.targetId) && t.url === home);
+        return !!opened;
+      }, 'home opened in a new tab');
+    } finally {
+      if (opened) {
+        await p.cdp('Target.closeTarget', { targetId: opened.targetId });
+        await until(async () => !(await tabs()).some(t => t.targetId === opened.targetId), 'home tab closed');
+      }
+    }
+    await press('right', 2);
+    expect(await p.ev("window.logoMenu?.target.closest('a[href]')?.href"), 'context menu targets home').toBe(home);
+    expect(await p.ev('window.logoMenu.defaultPrevented'), 'browser menu allowed').toBe(false);
+    expect(await p.ev('location.href'), 'still on this board').toBe(original);
+    expect(await p.ev('window.leftBoard'), 'no leave event').toBe(false);
+  },
+
   async 'one page for all: the shelf from a board by its logo, a board from the shelf, back by the browser, never loaded again'(p) {
     await p.ev(`planx.board.add(planx.editor.newItem('sticky', 0, 0, { id: 's', text: 'Здесь' }))`);
     const first = await p.ev('planx.conn.boardId ?? new URLSearchParams(location.search).get("board")');
@@ -642,6 +859,20 @@ export const checks = {
     await p.ev('window.stillHere = 1');
     const bar = await p.rect('.topbar'), sep = await p.rect('.topbar .logo + .sep');
     const x = (bar.l + sep.l) / 2, y = bar.t + bar.h / 2;
+    const word = '.topbar .logo.to-shelf > span';
+    const chevron = () => p.ev(`getComputedStyle(document.querySelector('${word}'), '::before').opacity`);
+    const separator = () => p.ev("getComputedStyle(document.querySelector('.topbar .logo + .sep')).opacity");
+    const title = await p.rect('.topbar .title-input');
+    const start = await p.rect(word);
+    expect(await chevron(), 'no chevron at rest').toBe('0');
+    await p.mouse('mouseMoved', x, y);
+    await until(async () => await chevron() === '0.78' && await separator() === '0', 'home chevron fades in and separator fades out');
+    expect((await p.rect(word)).l - start.l, 'logo slides right').toBe(8);
+    expect((await p.rect('.topbar .title-input')).l, 'title stays put').toBe(title.l);
+    expect((await p.rect('.topbar .logo + .sep')).l, 'separator stays put').toBe(sep.l);
+    await p.mouse('mouseMoved', x, bar.b + 20);
+    await until(async () => await chevron() === '0' && await separator() === '1', 'home chevron fades out and separator returns');
+    expect((await p.rect(word)).l, 'logo returns').toBe(start.l);
     for (const [cx, cy] of [[bar.l + 2, y], [sep.l - 2, y], [x, bar.t + 1], [x, bar.b - 1]]) {
       expect(await p.ev(`!!document.elementFromPoint(${cx}, ${cy})?.closest('.logo.to-shelf')`), 'logo reaches every edge').toBe(true);
     }
@@ -656,7 +887,7 @@ export const checks = {
     expect([await p.ev('location.search'), !!(await p.rect('.shelf-page')), await p.ev('window.stillHere')].join(), 'back to the shelf').toBe(',true,1');
   },
 
-  async 'the new board dialog opens a board by its address, and a board file dropped from the Finder opens'(p) {
+  async 'the new board dialog opens by address, a board file dropped from the Finder gets focus on home and inside folders'(p) {
     // Kept to this browser: no sync server for the boards opened here.
     await p.cdp('Page.enable');
     const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
@@ -680,21 +911,73 @@ export const checks = {
     // A board file brought from the Finder.
     await p.cdp('Page.navigate', { url: 'http://localhost:5199/' });
     await until(shelfReady, 'the shelf is ready for a file drop');
-    await p.ev(`(async () => {
+    const dropFile = (selector = '.shelf-page') => p.ev(`(async () => {
       const { encodeBoardFile } = await import('/src/collab/boardFile.ts');
       const Y = await import('/node_modules/.vite/deps/yjs.js'), { Board } = await import('/src/model/board.ts');
       const doc = new Y.Doc(), b = new Board(doc);
       b.replaceAll([{ id: 'x', type: 'sticky', x: 0, y: 0, w: 100, h: 100, z: 1, text: 'Из файла' }], [], 'Из Finder');
-      const file = new File([encodeBoardFile(doc)], 'Из Finder.plnt');
+      const file = new File([encodeBoardFile(doc)], 'Переименовано в Finder.PLNT');
       const dt = new DataTransfer(); dt.items.add(file);
-      const page = document.querySelector('.shelf-page');
+      const page = document.querySelector(${JSON.stringify(selector)});
       page.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
-      window.overlay = !!document.querySelector('.shelf-drop');
+      // React can commit dragover after the first animation frame.
+      const deadline = performance.now() + 1000;
+      while (!document.querySelector('.shelf-drop') && performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+      }
+      window.dropHint = document.querySelector('.shelf-drop')?.textContent;
+      window.folderLit = !!document.querySelector('.book.drop');
       page.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
     })()`);
-    await until(() => p.ev("location.search.startsWith('?board=') && !!window.planx?.board?.list().length"), 'imported board ready');
-    expect(await p.ev('location.search.startsWith("?board=")'), 'opened as a new board').toBe(true);
+    const importedFolder = () => p.ev(`import('/src/shelf/boards.ts').then(s =>
+      s.readShelf().find(b => b.id === new URLSearchParams(location.search).get('board')).folder ?? null)`);
+    const focused = () => p.ev(`document.activeElement.matches('.card-cover[data-imported]')`);
+    await dropFile();
+    await until(focused, 'the imported card has focus');
+    expect(await p.ev("document.activeElement.querySelector('.book-name').textContent"), 'renamed in Finder').toBe('Переименовано в Finder');
+    expect(await p.ev('location.search'), 'no automatic navigation').toBe('');
+    expect(await p.ev('window.dropHint')).toBe('Отпустите, чтобы добавить доску');
+    const ring = () => p.ev(`(() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle, s.outlineWidth, s.outlineOffset, s.outlineColor].join(); })()`);
+    const droppedRing = await ring();
+    expect(droppedRing.split(',').slice(0, 3).join(), 'visible focus outline').toBe('solid,2px,2px');
+    await p.cdp('Page.bringToFront');
+    await p.key('Tab', 'Tab', 9);
+    await p.key('Tab', 'Tab', 9, 8);
+    expect(await ring(), 'the same ring as keyboard focus').toBe(droppedRing);
+    await p.key('Enter', 'Enter', 13);
+    await until(() => p.ev("location.search.startsWith('?board=') && !!window.planx?.board?.list().length"), 'Enter opens the imported board');
     expect(await p.ev(`planx.board.list().map((i) => i.text).join()`), 'with what was in it').toBe('Из файла');
+    expect(await p.ev('planx.board.title'), 'the renamed file also sets the canvas title').toBe('Переименовано в Finder');
+    expect(await importedFolder(), 'a drop on the home page stays at the top').toBe(null);
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.addFolder('outer', { title: 'Проекты' });
+      s.addFolder('inner', { title: 'Макеты', parent: 'outer' });
+      history.back();
+    })()`);
+    const outer = '[data-shelf-item="folder:outer"]';
+    await until(() => p.rect(outer), 'a folder on the home page');
+    await dropFile(outer);
+    await until(focused, 'a board dropped onto a folder also gets focus in the home list');
+    expect(await p.ev('window.folderLit')).toBe(true);
+    expect(await p.ev(`import('/src/shelf/boards.ts').then(s =>
+      s.readShelf().find(b => 'board:' + b.id === document.activeElement.dataset.shelfItem).folder)`)).toBe('outer');
+    await p.key('Tab', 'Tab', 9);
+    expect(!!await focused(), 'Tab leaves the imported card').toBe(false);
+    await p.ev(`import('/src/route.ts').then(({navigate}) => navigate('/?folder=inner'))`);
+    await until(shelfReady, 'the nested folder is ready for a file drop');
+    await dropFile();
+    await until(focused, 'the new card gets focus inside the nested folder');
+    expect(await p.ev('location.search'), 'the open folder stays in view').toBe('?folder=inner');
+    expect(await p.ev('window.dropHint')).toBe('Отпустите, чтобы добавить доску');
+    expect(await ring(), 'the same focus ring as on home').toBe(droppedRing);
+    await p.key('Enter', 'Enter', 13);
+    await until(() => p.ev("location.search.startsWith('?board=') && !!window.planx?.board?.list().length"), 'Enter opens the board from the nested folder');
+    expect(await importedFolder(), 'the file belongs to the open nested folder').toBe('inner');
+    const importedId = await p.ev("new URLSearchParams(location.search).get('board')");
+    await p.ev('history.back()');
+    await until(() => p.rect(`[data-shelf-item="board:${importedId}"]`), 'the imported board appears inside the folder');
+    expect(await p.ev('location.search')).toBe('?folder=inner');
     await p.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   },
 };

@@ -49,12 +49,31 @@ export class Board {
   readonly undoManager: Y.UndoManager;
 
   private itemCache: Item[] | null = null;
+  private sharedItems?: Item[];
   private lastLineTime = 0;
   private itemIndex = new Map<string, Item>();
   private linkCache: Link[] | null = null;
   private mindEdges: Map<string, number> | null = null;
   private listeners = new Set<() => void>();
   private version = 0;
+  private dataVersion = 0;
+  private presentation?: { item: (it: Item) => void; title: (text: string) => string };
+
+  /** A local view of the snapshot. Changing it must not write into the shared document. */
+  setPresentation(view: Board['presentation']): void {
+    if (view === this.presentation) return;
+    this.presentation = view;
+    this.invalidate();
+  }
+
+  private invalidate = () => {
+    this.itemCache = null;
+    this.sharedItems = undefined;
+    this.linkCache = null;
+    this.mindEdges = null;
+    this.version++;
+    this.listeners.forEach((fn) => fn());
+  };
 
   constructor(doc: Y.Doc = new Y.Doc()) {
     this.doc = doc;
@@ -66,11 +85,8 @@ export class Board {
       captureTimeout: 0,
     });
     const changed = () => {
-      this.itemCache = null;
-      this.linkCache = null;
-      this.mindEdges = null;
-      this.version++;
-      this.listeners.forEach((fn) => fn());
+      this.dataVersion++;
+      this.invalidate();
     };
     this.items.observeDeep(changed);
     this.links.observeDeep(changed);
@@ -98,6 +114,7 @@ export class Board {
   }
 
   getVersion = (): number => this.version;
+  getDataVersion = (): number => this.dataVersion;
 
   /** All items, bottom to top. */
   list(): Item[] {
@@ -136,8 +153,25 @@ export class Board {
         };
         owners.forEach(place);
       }
+      const view = this.presentation;
+      if (view) {
+        this.sharedItems = out;
+        this.itemCache = out.map(item => {
+          const projected = { ...item };
+          view.item(projected);
+          this.itemIndex.set(item.id, projected);
+          return projected;
+        });
+      }
     }
     return this.itemCache;
+  }
+
+  /** Component sync writes to Yjs. Always measure the stored content, even when
+   * different tabs display different translations of the same instance. */
+  itemsForSync(): Item[] {
+    const items = this.list();
+    return this.sharedItems ?? items;
   }
 
   get(id: string): Item | undefined {
@@ -215,7 +249,8 @@ export class Board {
   }
 
   get title(): string {
-    return (this.meta.get('title') as string) ?? '';
+    const raw = (this.meta.get('title') as string) ?? '';
+    return this.presentation?.title(raw) ?? raw;
   }
 
   mindDefaults(): MindSettings {

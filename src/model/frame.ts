@@ -1,10 +1,10 @@
 import { angleOf, center, frameMemberIds, toLocal } from '../canvas/geometry';
-import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, type Item } from './types';
+import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, TEXT_COLORS, type Item } from './types';
 import { boardTones, darkFrame } from './boardColors';
+import { isDark } from './color';
 
 /**
- * Folding frames: a double click folds a frame into a bar the size of a mind map's central topic, its
- * title inside, with what it holds hidden (and still carried along), and unfolds the bar again.
+ * A folded frame shows its title in a bar and hides its contents while still carrying them along.
  * `fold` keeps its unfolded size.
  */
 export const FOLD_H = 72, FOLD_FS = 18, FOLD_PAD = 24, FOLD_ICON = 24, FOLD_RIGHT = 20, FOLD_TITLE_GAP = 20;
@@ -55,10 +55,19 @@ export function frameStrokeColor(color: string, dark: boolean): string {
   return dark ? rgb(base, channel => channel * boardTones(dark).accents) : base;
 }
 
+/** A coloured outline sets the plaque hue. The default grey outline should
+ * not override a coloured fill when the two are edited separately. */
+export function frameTitleKey(it: Pick<Item, 'color' | 'sc'>): string {
+  const stroke = frameStrokeKey(it);
+  return stroke === 'gray' && it.color && it.color !== 'none' ? it.color : stroke;
+}
+
 /** The upper row has a theme-aware, outlined title even while editing. */
-export function lightFrameTitle(it: Item, dark: boolean) {
-  const key = it.color ?? 'gray';
-  if (it.frameContrast || key === 'none' || !FILLS[key]) return null;
+function lightFrameTitle(it: Item, dark: boolean) {
+  const fill = it.color ?? 'gray';
+  if (it.frameContrast || fill === 'none' || !FILLS[fill]) return null;
+  const key = it.sc === 'none' ? fill : frameTitleKey(it);
+  if (!FILLS[key]) return null;
   const tint = key === 'gray' ? '#DCE2E9' : FILLS[key];
   if (dark) {
     const base = channels(frameFillColor(key, dark));
@@ -66,15 +75,25 @@ export function lightFrameTitle(it: Item, dark: boolean) {
     return {
       background: 'rgb(' + base.map((v, i) => Math.round(v * (1 - darkFrame.titleAccent) + accent[i] * darkFrame.titleAccent + darkFrame.titleLift)).join(', ') + ')',
       border: 'rgba(255, 255, 255, 0.15)',
-      text: '#FFFFFF',
     };
   }
   const amount = 0.48;
   return {
     background: rgb(tint, v => 255 * (1 - amount) + v * amount),
     border: 'rgba(0, 0, 0, 0.13)',
-    text: '#000000',
   };
+}
+
+/** Like mind nodes, choose ink before dimming a palette colour. Theme tokens
+ * and tinted plaques already include their theme adjustment. */
+export function frameTitlePaint(it: Item, theme: { dark: boolean; line: string; ink: string }) {
+  const light = lightFrameTitle(it, theme.dark);
+  const key = frameTitleKey(it);
+  const themed = light?.background ?? (key === 'none' ? theme.line : key === 'ink' ? theme.ink : undefined);
+  const base = themed ?? frameStrokeColor(key, false);
+  const text = isDark(base) ? '#FFFFFF' : light ? '#000000' : TEXT_COLORS.graphite;
+  const background = theme.dark && themed === undefined ? frameStrokeColor(key, true) : base;
+  return { background, text, border: light?.border };
 }
 
 /** One canvas unit divided by zoom is always one pixel on screen. */
@@ -145,11 +164,14 @@ export function frameTitleBox(it: Pick<Item, 'x' | 'y' | 'w'>, textWidth: number
 export const fittedFrameTitleWidth = (textWidth: number, availableWidth: number, zoom: number): number =>
   Math.min(availableWidth, textWidth + FRAME_TITLE_PAD * 2 * frameTitleScale(zoom));
 
-/** Special frames paint their own titles. The title being edited lives in the DOM. */
+/** Special frames paint their own titles. Only a visible plaque can receive a click. */
+export const hasFramePlaque = (it: Item): boolean => it.type === 'frame' && !!it.text && !it.hideFrameTitle
+  && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb;
+
+/** The title being edited lives in the DOM. */
 export function frontFrameTitles(items: Item[], editingId: string | null): Item[] {
   const hidden = new Set(items.filter((it) => it.hid).map((it) => it.id));
-  return items.filter((it) => it.type === 'frame' && !!it.text && it.id !== editingId && !it.hid && !(it.host && hidden.has(it.host))
-    && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb);
+  return items.filter((it) => hasFramePlaque(it) && it.id !== editingId && !it.hid && !(it.host && hidden.has(it.host)));
 }
 
 // Membership follows the centre on drop. An item straddling the top edge can therefore

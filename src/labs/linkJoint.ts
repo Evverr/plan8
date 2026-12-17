@@ -47,7 +47,7 @@ export function insertLineText(ed: Editor, link: Link): void {
   const spot = insertion(ed, link);
   if (!spot) return;
   ed.pickForLink = null;
-  const it = ed.newItem('text', 0, 0, { text: '', ta: 'center', lineLabel: true, w: 24 });
+  const it = ed.newItem('text', 0, 0, { text: '', ta: 'center', lineLabel: true, w: 24, fs: 20 });
   it.h = itemTextHeight(it);
   ed.board.beginGesture();
   ed.lineDraft = { id: it.id, link };

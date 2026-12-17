@@ -48,6 +48,22 @@ describe('deferred board sync', () => {
     expect(new DeferredUpdates(dir).size).toBe(0);
   });
 
+  it('keeps thousands of compact width changes out of handshakes until their first update arrives', () => {
+    const source = new Y.Doc({ gc: false }), doc = new Y.Doc();
+    const label = source.getMap('label'), queue = new DeferredUpdates(folder());
+    label.set('w', 100);
+    const first = Y.encodeStateAsUpdate(source), before = Y.encodeStateVector(source);
+    for (let i = 0; i < 5000; i++) label.set('w', i % 2 ? 146 : 84);
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(source, before));
+    queue.reconcile(doc);
+    expect(queue.size).toBe(1);
+    expect(doc.store.pendingStructs).toBeNull();
+    Y.applyUpdate(doc, first);
+    queue.reconcile(doc);
+    expect(queue.size).toBe(0);
+    expect(doc.getMap('label').get('w')).toBe(146);
+  });
+
   it('leaves small gaps and large complete updates to normal Yjs sync', () => {
     const [first, second] = split(), doc = new Y.Doc(), source = new Y.Doc();
     const q = new DeferredUpdates(folder());

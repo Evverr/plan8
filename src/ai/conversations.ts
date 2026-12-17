@@ -9,6 +9,10 @@ export const general='[]';
 export const contextId=(ids:Iterable<string>)=>JSON.stringify([...new Set(ids)].sort());
 const prefix='planx-ai-object:';
 
+export function markRead(chats:Chat[],id?:string):Chat[]{
+  return chats.map(c=>c.status==='ready' && (id===undefined || c.id===id) ? {...c,status:'idle'} : c);
+}
+
 export function chatKey(profile:string,board:string,provider:string,target?:Set<string>){
   // Retain existing board conversations. Never silently forward history to a different provider.
   return target?.size ? prefix+JSON.stringify([board,profile,provider,contextId(target)])
@@ -59,7 +63,7 @@ export function useConversations(board:Board,boardId:string){
     // the DOM would also trigger the shared exit animation and duplicate it.
     setChats(list=>{
       if(list.some(c=>c.id===id))
-        return list.map(c=>c.id===id&&c.status==='ready'?{...c,status:'idle'}:c);
+        return markRead(list,id);
       return [...list,{id,target:id===general?undefined:new Set<string>(JSON.parse(id)),status:'idle'}];
     });
     setActive(id);
@@ -73,5 +77,6 @@ export function useConversations(board:Board,boardId:string){
     ...chats.filter(c=>c.id!==general)].map(c=>({id:c.id,label:label(board,c),status:c.status}));
   return {chats,active,open,status,options,star:busy?.status??ready?.status??'idle',
     resume:ready?.id??busy?.id??general,
+    markAllRead:()=>setChats(list=>markRead(list)),
     close:(id:string)=>setChats(list=>list.filter(c=>c.id!==id))};
 }

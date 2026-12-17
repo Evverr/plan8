@@ -2,7 +2,7 @@ import type { Board } from '../model/board';
 import { mindJoints } from '../model/mindLinks';
 import { isOrdinaryFrame, type Item, type Link } from '../model/types';
 import type { Point, Rect } from '../canvas/geometry';
-import { FRAME_LABEL, center, fromLocal, hugsContents, instanceBounds, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
+import { center, frameLabelHeight, fromLocal, hugsContents, instanceBounds, nearestSide, pointInRect, frameMemberIds, toLocal } from '../canvas/geometry';
 import type { Scene, Theme } from '../canvas/renderer';
 import { frameButtons, type FrameButton } from '../model/frame';
 import { descendants, foldedAway } from '../model/mind';
@@ -20,7 +20,7 @@ function frameContentBounds(frame: Item, items: Item[]): Rect | null {
   const points: Point[] = [];
   for (const it of items) {
     if (it.id === frame.id) continue;
-    const label = it.type === 'frame' && !it.fold ? FRAME_LABEL : 0;
+    const label = it.fold ? 0 : frameLabelHeight(it);
     const corners = [
       { x: it.x, y: it.y - label },
       { x: it.x + it.w, y: it.y - label },
@@ -386,6 +386,12 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string, com
   // Out of sight (a component put away, what it holds, a folded frame's): takes nothing in, loses nothing,
   // or what's let go over the place it stood would go out of sight with it.
   const away = hiddenIn(board, items);
+  // A locked frame acts as a background. Freeze its existing tree, including any
+  // containers inside it. Never infer new children from overlap while locked.
+  const frozen = new Set(frames.filter(f => isOrdinaryFrame(f) && isLocked(f)).map(f => f.id));
+  for (const id of frozen) {
+    for (const child of board.get(id)?.members ?? []) frozen.add(child);
+  }
   let parents: Map<string, string> | undefined;
   const changed = new Set<string>();
   const area = (r: Rect) => r.w * r.h;
@@ -393,7 +399,7 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string, com
   for (const id of ids) {
     const it = board.get(id);
     // Mind map branches go wherever their node goes, what's in an instance where its component has it.
-    if (!it || it.host || (it.type === 'mind' && it.parent)) continue;
+    if (!it || frozen.has(id) || it.host || (it.type === 'mind' && it.parent)) continue;
     const moving = componentBoxes && hugsContents(it) ? instanceBounds(it, items) : it;
     const c = center(moving);
     const inside = it.type === 'frame' ? new Set(carried(board, [it], items).keys()) : new Set([id]);
@@ -408,7 +414,7 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string, com
     }
     const target = frames
       .filter(f => {
-        if (f.fold || f.inst || away.has(f.id) || inside.has(f.id)) return false;
+        if (f.fold || f.inst || frozen.has(f.id) || away.has(f.id) || inside.has(f.id)) return false;
         const rect = zone(f);
         if (rect === f) return pointInRect(toLocal(f, center(it)), f) && (it.type !== 'frame' || area(f) > area(it));
         return pointInRect(c, rect) && (it.type !== 'frame' || area(rect) > area(moving) || held.get(f.id)!.includes(id));

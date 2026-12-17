@@ -24,6 +24,27 @@ const setup = async () => {
 const pointer = (altKey = false): PointerEvent => ({ altKey, shiftKey: false, metaKey: false, ctrlKey: false } as PointerEvent);
 
 describe('frame resize around its contents', () => {
+  it('wraps a frame with its title off and a neighbouring object at the frame edge', async () => {
+    const { board, editor } = await setup();
+    const { instanceBounds } = await import('../src/canvas/geometry');
+    board.update(frame.id, { hideFrameTitle: true });
+    board.add({ ...content, id: 'side', x: 320 });
+    editor.setSelection([frame.id, 'side']);
+    expect(editor.makeComponent()).toBe(true);
+    const component = board.list().find(it => it.comp)!;
+    expect(instanceBounds(component, board.list())).toEqual({ x: 0, y: 0, w: 420, h: 200 });
+  });
+
+  it('reserves space above a nested frame only while its title is enabled', async () => {
+    const { board } = await setup();
+    const { clampFrameResize } = await import('../src/editor/frames');
+    const child = { ...board.get(content.id)!, type: 'frame' as const, text: 'Child' };
+    const height = (hideFrameTitle: boolean) =>
+      clampFrameResize(frame, [{ ...child, hideFrameTitle }], { w: 300, h: 100 }, 0, -1, false).h;
+    expect(height(true)).toBe(160);
+    expect(height(false)).toBe(190);
+  });
+
   it('fits the paper around distant objects, and grows ratios uniformly when necessary', async () => {
     const { board } = await setup();
     const { frameFormatOptions } = await import('../src/editor/frames');

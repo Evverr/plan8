@@ -1,7 +1,19 @@
-import {chatKey,contextId,forgetDeleted} from '../src/ai/conversations';
+import {chatKey,contextId,forgetDeleted,markRead} from '../src/ai/conversations';
 import {vi} from 'vitest';
 import { expect,it } from 'vitest';
 import { historyKey, Requests } from '../src/ai/session';
+it('marks one or all completed conversations read without interrupting other work',()=>{
+  const chats=[
+    {id:'[]',status:'ready' as const},
+    {id:'["a"]',target:new Set(['a']),status:'ready' as const},
+    {id:'["b"]',status:'busy' as const},
+    {id:'["c"]',status:'idle' as const},
+  ];
+  expect(markRead(chats,'[]').map(c=>c.status)).toEqual(['idle','ready','busy','idle']);
+  const read=markRead(chats);
+  expect(read.map(c=>c.status)).toEqual(['idle','idle','busy','idle']);
+  expect(read[1].target).toBe(chats[1].target);
+});
 it('separates local profiles and boards',()=>{
   expect(new Set([historyKey('a','b'),historyKey('b','a'),historyKey('a','a')]).size).toBe(3);
 });

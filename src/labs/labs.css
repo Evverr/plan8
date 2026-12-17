@@ -156,8 +156,25 @@
 .board-menu.context-menu { position: fixed; z-index: 40; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; }
 .board-menu.context-menu.plain { --menu-bottom-pad: var(--s9); }
 /* A rectangle's parameters, opened from the right click's menu. */
-.menu-row.card-emoji-toggle { padding-left: var(--s4); --menu-switch-gap: 56px; }
-.card-emoji-toggle > .menu-switch { margin-left: 0; }
+.params-list .menu-row:has(> .menu-switch) {
+  width: fit-content; max-width: 100%; padding-left: var(--s4); white-space: normal; align-items: center;
+  --menu-switch-gap: var(--s20); --menu-pad-r: var(--s8);
+}
+.params-list .menu-row:has(> .menu-switch) > .menu-switch { margin-left: 0; }
+.params-list .menu-row.card-emoji-toggle { --menu-switch-gap: 56px; }
+.params-list .frame-format-toggle { padding-left: var(--s4); }
+.params-list .menu-row:has(> .menu-switch)::before { right: calc(-1 * var(--s8)); border-radius: var(--s6); }
+.params-shared {
+  float: right; margin-left: var(--s8); padding: var(--s4) var(--s10); border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); cursor: pointer; font: var(--weight-medium) var(--panel-type-menu)/var(--s16) var(--ui);
+  transition: color .12s, background-color .12s;
+}
+.params-shared:hover, .params-shared[aria-pressed="true"] { color: var(--ink); }
+.params-shared[aria-pressed="true"] { background: var(--fmt-hover); }
+.params-shared + .params-title, .params-shared + :is(.params-item, .params-list) > .params-title {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--s16);
+}
+.params-body > .params-list + .params-list { margin-top: var(--s12); border-top: 1px solid var(--fmt-line); padding-top: var(--s12); }
 .params-title { padding: var(--s4) var(--s4) var(--s8); font-size: var(--panel-type-menu); font-weight: var(--weight-medium); color: var(--ink); }
 /* The colours in one row, edge to edge: the first circle under the label, the last at the right edge. */
 .params-colors { display: flex; flex-wrap: nowrap; justify-content: space-between; padding: 0 0 var(--s8); }
@@ -196,20 +213,22 @@
 }
 .shadow-link::after { content: ""; position: absolute; inset: 0; }
 .shadow-toggle { position: relative; margin-left: auto; }
+.params-geometry:not(:has(.params-rounding)) .shadow-control {
+  padding-left: 0; flex: 0 1 calc(50% + var(--s10) + var(--e24));
+  --menu-pad-l: var(--s14); --menu-pad-r: var(--s14);
+}
+.params-geometry:not(:has(.params-rounding)) .shadow-link { margin-left: 0; }
 .params-image-opacity { position: relative; margin-top: var(--s10); padding-top: var(--s14); }
 .params-image-opacity::before {
   content: ""; position: absolute; inset: var(--s3) var(--s4) auto; height: 1px; background: var(--fmt-line);
 }
 .params-image-opacity + .params-geometry { padding-top: var(--s10); }
-.params-image-opacity + .params-geometry .shadow-control {
-  /* Match the half-width opacity slider and the gap before its percentage. */
-  flex: 0 1 calc(50% + var(--s10) + var(--e24)); padding-left: 0;
-  --menu-pad-l: var(--s14); --menu-pad-r: var(--s14);
-}
-.params-image-opacity + .params-geometry .shadow-link { margin-left: 0; }
+.params-item:has(.image-theme-toggle) .params-geometry,
+.params-list .menu-row.image-theme-toggle:has(> .menu-switch) { width: min(100%, 260px); padding-right: var(--s4); }
+.params-item:has(.image-theme-toggle) .params-geometry .shadow-control { flex-basis: 100%; }
+.params-list .menu-row.image-theme-toggle > span:first-child { flex: 1; }
 .menu-row.shadow-control:has(.shadow-link[aria-expanded="true"])::before { background: var(--fmt-hover); }
-.menu-row.shadow-control:has(.shadow-toggle:hover)::before { background: transparent; }
-.params-image-opacity + .params-geometry .shadow-control:hover::before { background: var(--fmt-hover); }
+.params-geometry .shadow-control:hover::before { background: var(--fmt-hover); }
 .board-menu.params-child {
   position: fixed; inset: auto; z-index: 41; margin: 0; border: 0; color: var(--ink);
   --menu-pad-r: var(--s18);
@@ -235,6 +254,9 @@
 /* (as wide as the parameters, the same way in from either side) */
 .params-pop .params-list .params-item > .menu-line { margin: var(--s7) 0 calc(var(--s7) + var(--s16)); }
 .params-label { margin-bottom: var(--s6); font-size: var(--panel-type-small); color: var(--muted); }
+.params-link-address { display: flex; align-items: center; gap: var(--s8); }
+.params-link-address .input-compact { min-width: 0; }
+.params-link-address .btn { flex: none; }
 .params-inline { display: flex; align-items: center; gap: var(--s10); }
 .params-inline > .params-label { margin: 0; }
 .params-inline.params-geometry { flex-wrap: wrap; row-gap: var(--s12); }
@@ -259,6 +281,18 @@
 .params-text { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); margin-bottom: var(--s6); }
 .params-text :is(select, .params-size) { box-sizing: border-box; height: var(--e30, 30px); padding: 0 30px 0 var(--s6); border: 1px solid var(--btn-line); border-radius: var(--s6); background: var(--surface); color: var(--ink); font: inherit; line-height: calc(var(--e30, 30px) - 2px); cursor: pointer; }
 .params-text .params-size { min-width: calc(3ch + 38px); align-items: center; }
+.params-text:has(.params-spacing) { flex-wrap: nowrap; }
+.params-text:has(.params-spacing) > .select-field { flex: 1; }
+.params-text:has(.params-spacing) select { width: 100%; text-overflow: ellipsis; }
+.params-spacing { display: inline-flex; flex: none; align-items: center; gap: var(--s6); margin-left: var(--s4); }
+.params-spacing > span:first-child { color: var(--muted); font-size: var(--panel-type-small); }
+.params-spacing .number-field { width: calc(3ch + 34px); }
+.params-spacing .number-steps { width: 21px; }
+.params-text .params-spacing .number-field input.input-compact {
+  height: var(--e30, 30px); padding: 0 22px 0 var(--s6); border: 1px solid var(--btn-line); border-radius: var(--s6);
+  text-align: center; font: inherit; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.params-text .params-spacing .number-field input.input-compact:focus { border-color: var(--fmt-on-ink); }
 .params-text .tf-menu { position: fixed; inset: auto; margin: 0; transform: none; z-index: 41; border: 0; color: inherit; }
 .params-btn { width: var(--e30, 30px); height: var(--e30, 30px); display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--s6); background: none; cursor: pointer; color: var(--ink); }
 .params-btn:hover { background: var(--fmt-hover); }
@@ -419,6 +453,9 @@ canvas.placing-comment { cursor: none !important; }
   border-radius: 2px; background: #217AF7; pointer-events: none; }
 .layer-row:hover { background: #F1F3F6; }
 .layer-row.on, .layer-row.on:hover { background: #E6EFFF; }
+/* The destination stays solid even when the selection spans several layers. */
+.layer-row.active, .layer-row[data-has-selection] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.layer-row[data-has-selection]:not(.active) { outline-style: dashed; }
 :root:is([data-theme="dark"], [data-dark-panels]) .layer-row { background: var(--fmt-hover); }
 :root:is([data-theme="dark"], [data-dark-panels]) .layer-row.on { background: var(--fmt-on); }
 .layer-visibility { position: absolute; left: 7px; top: 9px; display: grid; place-items: center; width: var(--e24); height: var(--e24); padding: 0;
@@ -571,8 +608,10 @@ canvas.placing-comment { cursor: none !important; }
 :root[data-glass] .panel-shell { background-color: color-mix(in srgb, var(--panel-bg) 89%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
 /* The text panel's colour and highlight menus: a row of colours and opacity as in «Параметры». */
-.tf-menu.params-menu { display: block; width: round(calc(376px * var(--k)), 2px); padding: var(--s12) var(--s16) calc(var(--s12) + 6px); box-sizing: border-box; }
+.tf-menu.params-menu { display: block; width: max-content; max-width: calc(100vw - 24px); padding: var(--s12) var(--s16) calc(var(--s12) + 6px); box-sizing: border-box; }
 .tf-menu.params-menu .params-group { padding: 0; }
+.tf-menu.params-menu .params-colors { flex-wrap: wrap; justify-content: flex-start; gap: var(--s7); }
+.tf-menu.params-menu .sw { flex: none; }
 
 /* "Код": the block's language on its panel, the list rising over the panel as its other popups do
    (falling under it when the panel's opened down from over the block). */

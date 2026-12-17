@@ -22,7 +22,8 @@ export function toWork(): void {
 export const PAGE_TITLES: Record<HomePage, string> = { ai: 'Настройка AI', profile: 'Профиль', settings: 'Настройки', help: 'Помощь', about: 'О программе' };
 
 /** Existing page contents, now reached through the light header menu. */
-export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullReset }: {
+export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullReset, onAddStarters }: {
+  onAddStarters: () => void;
   page: HomePage; dark: boolean; onDark: () => void; softMenu: boolean; onSoftMenu: () => void; onFullReset: () => void;
 }) {
   if (page === 'ai') return <AiSettings />;
@@ -32,7 +33,7 @@ export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullR
     {offlineApp && <p>Приложение сделал папа для Артёма</p>}
     <button className="btn about-reset" aria-haspopup="dialog" onClick={onFullReset}>Полный сброс</button>
   </main>;
-  if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} />;
+  if (page === 'settings') return <SettingsDialog page dark={dark} onDark={onDark} onClose={() => {}} onAddStarters={offlineApp ? undefined : onAddStarters} />;
   if (page === 'profile') {
     if (nicknameOnly) return <ProfileDialog page name={nickname()} onRename={saveNickname} onClose={() => {}} />;
     const me = readJSON<{ name?: string; defaultName?: boolean }>('planx-me') ?? {};

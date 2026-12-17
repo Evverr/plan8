@@ -9,6 +9,24 @@ import type { Item } from '../src/model/types';
 const item = (id: string, patch: Partial<Item>): Item => ({ id, type: 'sticky', x: 0, y: 0, w: 100, h: 100, z: 0, ...patch });
 
 describe('accepted interface features', () => {
+  it('keeps local browser sync out of settings and presets even on the test port', async () => {
+    vi.stubEnv('PLAN_LOCAL_SHELF_PORT', '5191');
+    vi.stubEnv('VITE_SYNC_URL', '');
+    vi.stubGlobal('location', { protocol: 'http:', hostname: 'localhost', port: '5191' });
+    try {
+      vi.resetModules();
+      const labs = await import('../src/labs/labs');
+      expect(labs.sharedShelfOn()).toBe(true);
+      for (const list of [labs.LABS, labs.SETTINGS_LABS, labs.PRESET_LABS]) {
+        expect(list.map(lab => lab.id)).not.toContain('sharedShelf');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it('keeps the solid selected tool enabled without showing a setting for it', () => {
     expect(labOn('solidTool')).toBe(true);
     expect(SETTINGS_LABS.some((lab) => lab.id === 'solidTool')).toBe(false);
@@ -33,7 +51,7 @@ describe('accepted interface features', () => {
     expect(switches.has('headerMore')).toBe(false);
     expect(labOn('headerMore')).toBe(false);
     const enabled = ['tableLook', 'mindRingDrag', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy', 'multiLink'] as const;
-    const disabled = ['panelGlide', 'quickCreate', 'taskHeaderLink'] as const;
+    const disabled = ['panelGlide', 'quickCreate', 'taskHeaderLink', 'nearGuides'] as const;
     for (const id of [...enabled, ...disabled]) expect(switches.has(id)).toBe(true);
     for (const id of enabled) expect(labOn(id)).toBe(true);
     for (const id of disabled) expect(labOn(id)).toBe(false);

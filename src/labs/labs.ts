@@ -9,12 +9,21 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'sharedShelf' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'inlineText' | 'textLink' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'boardActionDemo' | 'welcomeButton' | 'starterLanguage' | 'lineSpacing' | 'cylinder' | 'sharedParams' | 'hsb' | 'panelUndo' | 'textContrast' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'pasteTypography' | 'inlineText' | 'textLink' | 'freezeTextLink' | 'linkAddress' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'imageTheme' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string; hintOn?: string }
 
 /** In the order they're listed in the menu. `icon` is from the board's icon set. */
 export const LABS: Lab[] = [
+  { id: 'welcomeButton', label: 'Кнопка «Создать доску»', icon: 'board',
+    hint: 'Через 3 секунды после открытия доски «Привет!» появится кнопка. Она создаёт пустую доску в папке «Проекты» и открывает её в текущей вкладке. Во встроенном Plan доска откроется в новой вкладке.' },
+  { id: 'starterLanguage', label: 'Переводить стартовые доски', icon: 'text',
+    hint: 'Доски сохраняют свой язык при смене языка интерфейса.',
+    hintOn: 'При смене языка интерфейса переводятся примеры на досках, включая стикеры, задачи и подписи. Ваши тексты сохраняются.' },
+  { id: 'lineSpacing', label: 'Межстрочный интервал', icon: 'text', hint: 'В параметрах обычного текста можно менять расстояние между строками с шагом 0,1.' },
+  { id: 'cylinder', label: 'Цилиндр', icon: 'database', hint: 'В меню «Фигуры» доступен цилиндр. Обводка меняет внешний контур и верхнюю дугу вместе.' },
+  { id: 'sharedParams', label: 'Общие параметры объектов', icon: 'palette', hint: 'Выберите несколько объектов и нажмите «Совпадающие» в параметрах, чтобы изменить общие свойства сразу у всех.' },
+  { id: 'hsb', label: 'Цвет в HSB', icon: 'palette', hint: 'В окне «Свой цвет» можно ввести оттенок в градусах, насыщенность и яркость в процентах.' },
   { id: 'mindLineStyle', label: 'Стиль новых веток', icon: 'path', hint: 'Если все линии с одной стороны узла перекрашены и оформлены одинаково, новая линия получит тот же стиль.' },
   { id: 'textOverview', label: 'Текст при отдалении', icon: 'zoom-out', hint: 'Когда буквы становятся слишком мелкими, вместо строк видны полоски той же длины. Так проще ориентироваться на доске.' },
   { id: 'lasso', label: 'Лассо', icon: 'path', hint: 'Нажмите L или выберите «Лассо» в меню по правому клику на холсте, объекте или линии. Обведите объекты. Повторный захват снимает выделение. Удерживайте Shift, чтобы только добавлять объекты к выделению. Достаточно коснуться объекта контуром. Если весь контур проходит внутри фрейма, сам фрейм останется вне выделения.' },
@@ -24,7 +33,7 @@ export const LABS: Lab[] = [
   { id: 'pdf', label: 'Экспорт в PDF', icon: 'file', hint: 'Скачать доску или выделенное PDF-файлом' },
   { id: 'mindLeftAlignment', label: 'Выравнивание слева в майнд-карте', icon: 'align-items-left', hint: 'В «Конфигурации» центральной темы выключите выравнивание левых ветвей справа, чтобы выровнять их по левому краю' },
   { id: 'mindLines', label: 'Линии майнд-карты', icon: 'path', hint: 'Выделите ветвь, чтобы настроить её линию или вставить в неё текст или объект. Переносите ветвь за узел, чтобы изменить структуру карты' },
-  { id: 'tidy', label: 'Авторасположение', icon: 'apps', hint: 'Располагает выделенные объекты по ровной сетке. Чтобы изменить расстояние между рядами или столбцами, потяните за маркеры.' },
+  { id: 'tidy', label: 'Авторасположение', icon: 'apps', hint: 'Выравнивает объекты по намеченным рядам и столбцам. Если сетка не видна, создаёт новую. Чтобы изменить расстояние между рядами или столбцами, потяните за маркеры.' },
   { id: 'align', label: 'Выравнивание', icon: 'align-items-left', hint: 'Выбрано несколько: кнопка на нижней панели, по краям и по центру' },
   { id: 'stylusOnly', label: 'Рисование только стилусом', icon: 'pen-nib', hint: 'Ручка, фломастер, смарт-рисование и ластик работают только со стилусом. В этих инструментах пальцами можно выбирать и перемещать объекты, а коротким касанием двумя пальцами — открывать контекстное меню. Остальные инструменты работают как обычно. Чтобы выделить область, выберите стрелку, удерживайте палец на пустом месте полсекунды и проведите по холсту.' },
   { id: 'formula', label: 'Формулы', icon: 'function', hint: 'В меню рисования создавайте формулы с помощью шаблонов, символов или LaTeX. Двойной клик открывает редактирование.' },
@@ -41,6 +50,7 @@ export const LABS: Lab[] = [
   { id: 'discussion', label: 'Обсуждение', icon: 'message', hint: 'Открывайте обсуждение доски кнопкой на дополнительной панели.' },
   { id: 'taskFull', label: 'Сразу раскрывать задачу полностью', icon: 'maximize', hint: 'При открытии задачи сразу видны все поля. У новой задачи на доске сначала открывается описание. Если настройка выключена, существующая задача тоже сначала открывается до описания.' },
   { id: 'codeBlock', label: 'Код', icon: 'code', hint: 'Кнопка на правой панели: блок кода с подсветкой, язык выбирается на панели блока' },
+  { id: 'imageTheme', label: 'Картинки в тёмной теме', icon: 'image', hint: 'В параметрах картинки можно включить адаптацию для тёмного холста. Чёрный станет белым, тёмно-серые оттенки станут светлее, а остальные цвета немного приглушатся.' },
   { id: 'imageCrop', label: 'Кроп картинки', icon: 'image', hint: 'Перетащите края рамки, чтобы обрезать картинку, или кружок слева внизу, чтобы скруглить углы. Нажмите Enter или Esc, чтобы применить изменения. Чтобы вернуть скрытые края, снова откройте кроп и растяните рамку.' },
   { id: 'tableMove', label: 'Перестановка в таблице', icon: 'table', hint: 'Двойной клик по таблице: над столбцом и слева от строки под курсором ползунок, потяните, чтобы переставить' },
   { id: 'zoomLock', label: 'Фиксация масштаба', icon: 'lock', hint: 'Удерживайте процент масштаба, чтобы зафиксировать его. Чтобы снять фиксацию, нажмите на процент. Доску можно перемещать в обоих режимах.' },
@@ -61,14 +71,18 @@ export const LABS: Lab[] = [
   { id: 'textPush', label: 'Сдвиг соседних текстовых блоков', icon: 'arrow-down-l', hint: 'Если под текстовым блоком есть другой блок на расстоянии до 16 пикселей, он сдвигается вслед за изменением высоты верхнего блока. Это работает и в экземплярах компонентов.' },
   { id: 'wishlist', label: 'Фидбек', icon: 'gift', hint: 'В меню главной: общий список пожеланий с реакциями' },
   { id: 'comments', label: 'Комментарии', icon: 'message', hint: 'Чтобы оставить комментарий на доске, нажмите кнопку на нижней панели или кликните правой кнопкой мыши' },
-  { id: 'boardImport', label: 'Доски извне', icon: 'upload', hint: 'На «Моих досках»: загрузить доску из файла или по адресу, перетащить файл из Finder' },
+  { id: 'boardImport', label: 'Доски извне', icon: 'upload', hint: 'Откройте доску из файла или по адресу. Чтобы добавить доску без открытия, перетащите файл на главную страницу, на папку на ней или в открытую папку.' },
   { id: 'csvImport', label: 'Импорт CSV', icon: 'import', hint: 'В меню «Файл» выберите «Импорт», чтобы создать новую доску из CSV Miro или Битрикс24. Объекты расположатся сеткой.' },
   { id: 'linkTool', label: 'Связи инструментом', icon: 'path', hint: 'Точки для связей не у выбранного; кнопка «Связи» на дополнительной панели включает режим связей: у выбранного точки как обычно, наведение на линию или предмет со связями подсвечивает его линии синим, а связанные предметы — рамкой' },
   { id: 'lineTool', label: 'Линии', icon: 'path', hint: 'Чтобы перенести связь на другой объект, потяните за линию со стороны нужного конца.' },
   { id: 'contextMenu', label: 'Контекстное меню объекта', icon: 'more-l', hint: 'Чтобы открыть список действий, коснитесь объекта двумя пальцами, щёлкните по нему правой кнопкой мыши или нажмите троеточие на панели.' },
-  { id: 'extendedStylePaste', label: 'Перенос стилей между объектами', icon: 'copy', hint: 'Между картинками или между фигурами стиль можно копировать всегда. Включите эту настройку, чтобы переносить совместимые параметры оформления между разными типами объектов.' },
+  { id: 'extendedStylePaste', label: 'Перенос стилей между объектами', icon: 'copy', hint: 'Стиль всегда можно копировать между фреймами, между картинками и между фигурами. Включите эту настройку, чтобы переносить совместимые параметры оформления между разными типами объектов.' },
   { id: 'objects', label: 'Объекты', icon: 'package', hint: 'Кнопка на левой панели (зажмите — меню объектов); первый — таймлайн' },
+  { id: 'textContrast', label: 'Автоконтраст текста в тёмной теме', icon: 'text', hint: 'Только на тёмном холсте цвет текста подстраивается под фон фигуры, стикера или фрейма. Выбранный вручную цвет сохраняется.' },
+  { id: 'pasteTypography', label: 'Шрифт при вставке', icon: 'text', hint: 'При вставке на холст или в обычный текст сохраняются шрифт и размер. Чтобы использовать оформление места вставки, удерживайте Shift при вставке с клавиатуры.' },
   { id: 'inlineText', label: 'Форматирование фрагментов', icon: 'text', hint: 'В обычном тексте выделите слово или фразу и измените размер, начертание или цвет на панели текста. Без выделения изменение применяется ко всему тексту.' },
+  { id: 'linkAddress', label: 'Адрес ссылки в параметрах', icon: 'link', hint: 'Нажмите правой кнопкой мыши на ссылку. Чтобы изменить подпись, выберите «Редактировать текст», а для смены адреса откройте «Параметры». В экземпляре компонента изменения касаются только этой копии.' },
+  { id: 'freezeTextLink', label: 'Заморозка ссылок', icon: 'link', hint: 'Нажмите на ссылку правой кнопкой мыши и откройте «Параметры». Замороженную ссылку можно выделять и перемещать как обычный текст.' },
   { id: 'textLink', label: 'Ссылка в тексте', icon: 'link', hint: 'Кнопка-цепочка на панели текста. Ссылку на части текста открывает клик, на всём элементе — Cmd+клик (Ctrl+клик)' },
   { id: 'multi', label: 'Групповое масштабирование', icon: 'group', hint: 'Потяните за общий угол выделения, чтобы изменить размер объектов пропорционально. Удерживайте Shift, чтобы менять ширину и высоту независимо. Кнопка «Т» доступна в обоих режимах.' },
   { id: 'clickThrough', label: 'Клик сквозь', icon: 'layers', hint: 'Медленный повторный клик по выбранному выбирает то, что под ним' },
@@ -87,9 +101,10 @@ export const LABS: Lab[] = [
   { id: 'lineGaps', label: 'Разрывы на пересечениях', icon: 'path', hint: 'При масштабе 100% отступ у пересечения составляет 3 пикселя с каждой стороны, у объектов — 8 пикселей. Если выключить разрывы в параметрах линии, у объектов останется 2 пикселя. При отдалении отступы уменьшаются.' },
   { id: 'tlLinks', label: 'Угловые линии на таймлайне', icon: 'line-elbow', hint: 'Связь идёт от правого края первого объекта к левому краю второго и поворачивает под прямыми углами. Если второй объект левее, линия проходит снизу.' },
   { id: 'call', label: 'Аудиозвонок', icon: 'phone-up', hint: 'Кнопка звонка на правой панели: все на доске, кто нажал, слышат друг друга. До трёх человек, следующий просится, и любой в звонке может его пустить' },
+  { id: 'panelUndo', label: 'Отмена действий с панелями', icon: 'undo-on', hint: 'Команда «Отменить» возвращает панель на прежнее место или закрывает настройки текста, открытые кнопкой «Т».' },
   { id: 'panelGlide', label: 'Плавный переход панели', icon: 'more-vertical-m', hint: 'При смене выделения панель перемещается к новому объекту. Общие кнопки остаются видны, новые появляются на месте. Работает, когда панель расположена над объектом.' },
   { id: 'quickCreate', label: 'Быстрое создание', icon: 'stress', hint: 'Кнопка с молнией в верхней панели открывает поле быстрого ввода.' },
-  { id: 'hideItem', label: 'Скрытие объектов', icon: 'crossed-eye', hint: 'Выберите «Скрыть объект» в меню «Действия». Чтобы снова показать объект, выделите его на прежнем месте щелчком или рамкой и откройте то же меню.' },
+  { id: 'hideItem', label: 'Скрытие объектов', icon: 'crossed-eye', hint: 'Чтобы вернуть скрытый объект, выделите его на прежнем месте щелчком или рамкой и выберите «Показать объект» в меню «Действия».' },
   { id: 'finishWithSubtasks', label: 'Завершать задачу с подзадачами', icon: 'circle-check', hint: 'Нажмите отметку выполнения рядом с заголовком задачи, чтобы отметить все её подзадачи выполненными.' },
   { id: 'taskCheck', label: 'Чекбокс у задачи', icon: 'circle-check', hint: 'В меню задачи пункт «Чекбокс»: снимите галку — кольца-прогресса слева нет, заголовок и всё под ним (описание, подзадачи, люди) встают на его место' },
   { id: 'tlDurations', label: 'Длительности на таймлайне', icon: 'timeline', hint: 'Задачи, свернутые фреймы и прямоугольники на таймлайне — отрезки времени: при смене шага остаются на своих днях от начала до конца (стикеры, иконки, текст и прочее — отметки: только свой день). Задача уже обычной — цветная полоска, название в ней с троеточием, совсем узкая — одна полоска' },
@@ -132,14 +147,18 @@ export const LABS: Lab[] = [
   { id: 'swap', label: 'Замена двойным кликом', icon: 'repeat', hint: 'Двойной клик по эмодзи или иконке: выбрать другую на её место, и в копии компонента тоже' },
 ];
 
+// This experiment belongs to one local test board only.
+export const ACTION_DEMO_ID = import.meta.env?.DEV ? 'e531dde947a5' : null;
+if (ACTION_DEMO_ID && typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === ACTION_DEMO_ID) {
+  LABS.push({ id: 'boardActionDemo', label: 'Кнопка на тестовой доске', icon: 'board',
+    hint: 'Кнопка на тестовой доске открывает новую пустую доску в той же папке. Исходная доска сохраняется.' });
+}
+
 export const localShelfAvailable = import.meta.env?.DEV && !offlineApp && !import.meta.env.VITE_SYNC_URL &&
   typeof location !== 'undefined' && location.protocol === 'http:' &&
   ['localhost', '127.0.0.1'].includes(location.hostname) && location.port === import.meta.env.PLAN_LOCAL_SHELF_PORT;
-if (localShelfAvailable) LABS.push({
-  id: 'sharedShelf', label: 'Общая главная', icon: 'home',
-  hint: 'Синхронизирует доски, папки, избранное и вид интерфейса между браузерами на этом компьютере.',
-});
-export const sharedShelfOn = () => localShelfAvailable && labOn('sharedShelf');
+// Local browser testing only. Respect an opt-out saved by the former switch.
+export const sharedShelfOn = () => localShelfAvailable && !readJSON<string[]>('planx-labs')?.includes('sharedShelf');
 
 /** Accepted features: kept on after a reload and no longer shown as experiments in settings. */
 export const BUILT_IN_LABS: readonly LabId[] = [
@@ -161,12 +180,11 @@ export const REMOVED_OFF_LABS: readonly LabId[] = ['quietPanel', 'headerMore'];
 const removedOff = new Set<LabId>(REMOVED_OFF_LABS);
 export const SETTINGS_LABS: Lab[] = LABS.filter((lab) => !builtIn.has(lab.id) && !removedOff.has(lab.id));
 
-// A preset cannot opt another browser in to sharing its local catalogue.
-export const PRESET_LABS = SETTINGS_LABS.filter(lab => lab.id !== 'sharedShelf');
+export const PRESET_LABS = SETTINGS_LABS;
 const KEY = 'planx-labs';
 
 /** Those that show up switched off, till they're switched on (which is kept apart, under ON_KEY). */
-const START_OFF: LabId[] = ['instantTips', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd', 'taskHeaderLink'];
+const START_OFF: LabId[] = ['instantTips', 'extendedStylePaste', 'panelGlide', 'quietPanel', 'multi', 'quickCreate', 'follow', 'laser', 'headerMore', 'stillPops', 'lineEnd', 'taskHeaderLink', 'nearGuides'];
 if (!offlineApp) START_OFF.push('stylusOnly');
 export const defaultLabOn = (id: LabId): boolean => !START_OFF.includes(id) && !removedOff.has(id);
 const ON_KEY = 'planx-labs-on';

@@ -19,9 +19,22 @@ import { navigate } from '../route';
  */
 export const MAGIC = 'PLANPLNT', VERSION = 1, HEAD = 14;
 
+/** Keep dots inside the name, removing only the final Plan extension. */
+export const boardFileTitle = (name: string) => name.trim().replace(/\.plnt$/i, '').trim();
+
 /** The board's document as a .plnt file. */
-export function encodeBoardFile(doc: Y.Doc): Uint8Array {
-  const body = Y.encodeStateAsUpdate(doc), out = new Uint8Array(HEAD + body.length), view = new DataView(out.buffer);
+export function encodeBoardFile(doc: Y.Doc, title?: string): Uint8Array {
+  let body = Y.encodeStateAsUpdate(doc);
+  // A new file name must not affect the live board until the write succeeds.
+  if (title && title !== doc.getMap('meta').get('title')) {
+    const snapshot = new Y.Doc();
+    try {
+      Y.applyUpdate(snapshot, body);
+      new Board(snapshot).setTitle(title);
+      body = Y.encodeStateAsUpdate(snapshot);
+    } finally { snapshot.destroy(); }
+  }
+  const out = new Uint8Array(HEAD + body.length), view = new DataView(out.buffer);
   out.set(new TextEncoder().encode(MAGIC), 0);
   out[8] = VERSION;
   out[9] = 0;
@@ -42,56 +55,64 @@ export function decodeBoardFile(bytes: Uint8Array): { update: Uint8Array } | { e
 /** Saves the board this is as a .plnt file named after it. */
 export function saveBoardFile(ed: Editor, name?: string): void {
   // ("Сохранить как…": under a name of its own.)
-  saveFile(new Blob([encodeBoardFile(ed.board.doc)], { type: 'application/octet-stream' }), fileName(ed, 'plnt', name));
+  saveFile(new Blob([encodeBoardFile(ed.board.doc, name)], { type: 'application/octet-stream' }), fileName(ed, 'plnt', name));
 }
 
 /** Saves the board through the browser's system "Save as" window. */
-export async function saveBoardFileAs(ed: Editor): Promise<boolean> {
-  type Picker = (o: object) => Promise<{ createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
-  if (offlineApp) return saveOnAndroid(new Blob([encodeBoardFile(ed.board.doc)], { type: 'application/octet-stream' }), fileName(ed, 'plnt'));
+export async function saveBoardFileAs(ed: Editor, name = ed.board.title): Promise<boolean> {
+  type Picker = (o: object) => Promise<{ name?: string; createWritable: () => Promise<{ write: (b: Blob) => Promise<void>; close: () => Promise<void> }> }>;
+  const board = ed.board, original = board.title, suggestedName = fileName(ed, 'plnt', name);
+  if (offlineApp) return saveOnAndroid(new Blob([encodeBoardFile(board.doc, name)], { type: 'application/octet-stream' }), suggestedName);
   const pick = (window as unknown as { showSaveFilePicker?: Picker }).showSaveFilePicker;
-  if (!pick) { saveBoardFile(ed); return true; }
+  if (!pick) { saveBoardFile(ed, name); return true; }
   let handle: Awaited<ReturnType<Picker>>;
   try {
     handle = await pick({
-      suggestedName: fileName(ed, 'plnt'),
+      suggestedName,
       types: [{ description: 'Доска Plan', accept: { 'application/octet-stream': ['.plnt'] } }],
     });
   } catch (e) {
     if ((e as Error).name === 'AbortError') return false;
     throw e;
   }
+  const chosen = boardFileTitle(handle.name ?? suggestedName);
+  const bytes = encodeBoardFile(board.doc, chosen);
   const writable = await handle.createWritable();
-  await writable.write(new Blob([encodeBoardFile(ed.board.doc)], { type: 'application/octet-stream' }));
+  await writable.write(new Blob([bytes], { type: 'application/octet-stream' }));
   await writable.close();
+  if (chosen && chosen !== name && board.title === original) board.setTitle(chosen);
   return true;
 }
 
-/** Opens a .plnt file as a new board: put into this browser's copy of it (the server gets it when it's
- *  opened), on the shelf, and gone to. Gives back why not, when it can't be. */
-export async function openBoardFile(file: File): Promise<string | null> {
+/** Import into this browser, then show the new board on the shelf or open it by default. */
+export async function openBoardFile(file: File, folder: string | null = null, onImported?: (id: string) => void): Promise<string | null> {
   const got = decodeBoardFile(new Uint8Array(await file.arrayBuffer()));
   if ('error' in got) return got.error;
-  return openNewBoard(board => Y.applyUpdate(board.doc, got.update));
+  return openNewBoard(board => {
+    Y.applyUpdate(board.doc, got.update);
+    const title = boardFileTitle(file.name);
+    if (title && title !== board.title && (board.title || board.items.size || board.links.size)) board.setTitle(title);
+  }, folder, onImported);
 }
 
 /** Give every imported file its own local document and shelf entry before opening it. */
-export async function openNewBoard(populate: (board: Board) => void): Promise<string | null> {
+export async function openNewBoard(populate: (board: Board) => void, folder: string | null = null,
+  onImported: (id: string) => void = id => navigate(boardUrl(id))): Promise<string | null> {
   const id = newBoardId(), doc = new Y.Doc(), local = new IndexeddbPersistence(`planx-${id}`, doc);
   try {
     await local.whenSynced;
     const board = new Board(doc);
     populate(board);
     if (!board.list().length && !board.title) return 'В файле пустая доска';
-    updateEntry(id, { title: board.title, items: board.list().length });
-    // A moment for it to be stored.
+    // Let the local document settle before the shelf starts reading its preview.
     await new Promise((r) => setTimeout(r, 300));
+    updateEntry(id, { title: board.title, items: board.list().length, folder });
   } catch {
     return 'Не получилось прочитать файл';
   } finally {
     await local.destroy();
     doc.destroy();
   }
-  navigate(boardUrl(id));
+  onImported(id);
   return null;
 }

@@ -6,7 +6,9 @@ import * as Y from 'yjs';
 // Yjs normally buffers out-of-order edits briefly. A large orphaned tail,
 // however, gets merged into every handshake and every subsequent gap.
 // Keep that tail durably beside the board until a missing clock advances.
-const LARGE_GAP = 256 * 1024;
+// A repeated width change can take just three bytes. Even a 96 KB tail
+// makes Yjs decode and merge over 30,000 pending operations per edit.
+const LARGE_GAP = 8 * 1024;
 type Clocks = [number, number][];
 interface RecordOnDisk { missing: Clocks; data: string }
 

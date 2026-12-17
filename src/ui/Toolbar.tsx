@@ -96,6 +96,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     lastShape.current = tool;
     writeText(SHAPE_KEY, tool);
   }
+  if (lastShape.current === 'cylinder' && !labs.cylinder) lastShape.current = 'star';
   const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'star';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
   const lastObject = useRef<Tool>('timeline');

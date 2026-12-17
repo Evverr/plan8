@@ -6,7 +6,7 @@ import { searchIcons, iconLabel } from '../icons/icons';
 import { currentLocale, subscribeLocale } from '../i18n/english';
 import { onEmojiLoad } from '../emoji/emoji';
 import { IconSections, pickerOrder, RecentEmoji, rememberEmoji, Tile } from '../ui/IconPicker';
-import { SHAPES } from '../ui/ShapePanel';
+import { SHAPES, shapeAvailable } from '../ui/ShapePanel';
 import { DOODLES, doodle } from '../canvas/doodles';
 import { PanelIcon } from '../ui/PanelIcon';
 import { isLocked } from './labs';
@@ -170,7 +170,7 @@ export function SwapPop({ editor }: { editor: Editor }) {
       )}
       {/* A game sticker: the others of its set. */}
       {kind === 'doodle' && <div className="icon-grid doodle-grid">{DOODLES.filter((d) => d.set === doodle(it.doodle)?.set).map((d) => tile(d.id, d.name, <Tile kind="doodle" id={d.id} />))}</div>}
-      {kind === 'shape' && <div className="icon-grid shape-grid">{SHAPES.map(([t, icon, label]) => tile(t, label.replace(/ \(.*\)$/, ''), <PanelIcon name={icon} />))}</div>}
+      {kind === 'shape' && <div className="icon-grid shape-grid">{SHAPES.filter(shapeAvailable).map(([t, icon, label]) => tile(t, label.replace(/ \(.*\)$/, ''), <PanelIcon name={icon} />))}</div>}
     </div>
   );
 }

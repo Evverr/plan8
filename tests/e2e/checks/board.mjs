@@ -1,4 +1,4 @@
-// Things on the board: frames folding by double click, table lines, the selection and text panels, clearing.
+// Things on the board: folding frames, table lines, the selection and text panels, clearing.
 import { expect, inFreshTab, sleep, until } from '../lib.mjs';
 
 /** Puts items on the board through the app's own handle (window.planx), and gives back their ids;
@@ -21,6 +21,43 @@ const dblClick = async (p, [x, y]) => {
 };
 
 export const checks = {
+  async 'box selection includes an ordinary frame and its contents for shared parameters'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = {x:0,y:0,z:1}; e.camChanged();
+      b.add(e.newItem('frame',240,220,{id:'f',w:480,h:310,text:'Project',members:['a','b','fixed']}));
+      b.add(e.newItem('rect',300,290,{id:'a',w:100,h:100,color:'red'}));
+      b.add(e.newItem('rect',490,290,{id:'b',w:110,h:100,color:'blue'}));
+      b.add(e.newItem('rect',620,415,{id:'fixed',w:70,h:75,color:'orange',lock:true}));
+      e.setSelection([]);
+    `);
+    const selected = () => p.ev('[...planx.editor.selection].sort().join()');
+    await p.mouse('mousePressed',190,170);
+    await p.mouse('mouseMoved',265,405);
+    expect(await selected(), 'only the frame at its empty edge').toBe('f');
+    await p.mouse('mouseMoved',440,410);
+    expect(await selected(), 'partial selection').toBe('a');
+    await p.mouse('mouseMoved',770,560);
+    expect(await selected(), 'whole frame preview').toBe('a,b,f');
+    await p.mouse('mouseMoved',265,405);
+    expect(await selected(), 'shrinking back to the edge drops the contents').toBe('f');
+    await p.mouse('mouseMoved',770,560);
+    await p.mouse('mouseReleased',770,560);
+    expect(await selected(), 'whole frame on release').toBe('a,b,f');
+    await sleep(250);
+    for (const type of ['mousePressed','mouseReleased'])
+      await p.cdp('Input.dispatchMouseEvent',{type,x:320,y:320,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+    await sleep(230);
+    await p.click(await p.row('Параметры'));
+    await p.click(await p.at('.params-shared'));
+    await p.click(await p.at('.params-pop [aria-label="Заливка: green"]'));
+    expect(await p.ev("['a','b','f','fixed'].map(id=>planx.board.get(id).color).join()"), 'only selected objects change').toBe('green,green,green,orange');
+    await p.escape();
+    await p.ev('planx.editor.setSelection([])');
+    await p.click([240,400]);
+    expect(await selected(), 'a click still picks only the frame').toBe('f');
+  },
+
   async 'box selection starts on a locked background and skips locked objects'(p) {
     await p.waitForPanels();
     await put(p, `
@@ -58,6 +95,57 @@ export const checks = {
     for (const [x,y] of [[980,120],[980,660],[125,660],[125,120]]) await p.mouse('mouseMoved',x,y);
     await p.mouse('mouseReleased',125,120);
     expect(await selected(), 'lasso skips both locked objects too').toBe('a,b');
+  },
+
+  async 'text contrast: a component and its copy follow the fill behind the words'(p) {
+    await p.waitForPanels();
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(true))");
+    await put(p, `
+      b.transact(() => {
+        b.add(e.newItem('frame', X, Y, { id:'source', comp:true, w:280, h:120, members:['bg','words'], z:0 }));
+        b.add(e.newItem('rect', X, Y, { id:'bg', w:280, h:120, color:'#FFFFFF', z:1 }));
+        b.add(e.newItem('text', X+25, Y+40, { id:'words', w:220, h:50, text:'Example', fs:32, z:2 }));
+        b.add(e.newItem('frame', X+350, Y, { id:'copy', inst:'source', w:280, h:120, members:[], z:3 }));
+      });
+      e.setSelection([]);`);
+    await until(() => p.ev("!!planx.board.get('copy~words')"), 'text in instance');
+    const ink = (id, light) => put(p, `
+      e.render();
+      const t = b.get('${id}'), pos = e.toScreen(t), k = e.canvas.width / e.canvas.clientWidth;
+      const pixels = e.canvas.getContext('2d').getImageData(pos.x*k,pos.y*k,180*k,40*k).data;
+      return pixels.some((v,i) => i%4 === 0 && (${light} ? v > 240 : v < 60));`);
+    expect(await ink('words', false), 'dark text in component').toBe(true);
+    expect(await ink('copy~words', false), 'dark text in instance').toBe(true);
+    await put(p, "b.update('copy~bg', { color:'#111111' })");
+    expect(await ink('copy~words', true), 'light text after instance override').toBe(true);
+    expect(await ink('words', false), 'source unaffected').toBe(true);
+    expect(await p.ev("planx.board.get('copy~words').tc"), 'no saved color override').toBe(undefined);
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await sleep(200);
+    expect(await ink('copy~words', true), 'no auto contrast on a light canvas').toBe(false);
+    await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(true))");
+    await sleep(200);
+    expect(await ink('copy~words', true), 'dark panels alone do not enable auto contrast').toBe(false);
+    await put(p, "b.update('copy~words', { tc:'#FFFFFF' })");
+    expect(await ink('copy~words', true), 'manual white still works on a light canvas').toBe(true);
+  },
+
+  async 'Show all: right click switches themes without fitting the board'(p) {
+    await p.waitForPanels();
+    await put(p, 'e.zoomCenter(2)');
+    const theme = () => p.ev('document.documentElement.dataset.theme');
+    const original = await theme(), before = await p.ev('JSON.stringify(planx.editor.cam)');
+    const [x, y] = await p.at('.zoom .fit');
+    for (const expected of [original === 'dark' ? 'light' : 'dark', original]) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await p.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
+      }
+      await sleep(150);
+      expect(await theme(), 'toggle on right click').toBe(expected);
+      expect(await p.ev('JSON.stringify(planx.editor.cam)'), 'camera unchanged').toBe(before);
+    }
+    await p.click([x, y]);
+    expect(await theme(), 'left click keeps the theme').toBe(original);
   },
 
   async 'opening a board: fit all items again after zooming and panning'(p) {
@@ -165,8 +253,49 @@ export const checks = {
     }
   },
 
+  async 'sticky author: hide and restore the original byline from the note settings'(p) {
+    await p.waitForPanels();
+    const resetCamera = () => put(p, 'e.cam = {x:0,y:0,z:1}; e.camChanged(); e.setSelection([]);');
+    await resetCamera();
+    await put(p, `b.add(e.newItem('sticky',220,260,{id:'note',w:180,h:160,text:'Plan',stickyAuthor:'Writer'}));
+      b.add(e.newItem('sticky',220,450,{id:'other',w:180,h:160,text:'Second',stickyAuthor:'Other'}))`);
+    const drawn = () => p.ev(`(() => {
+      const e = planx.editor, ctx = e.canvas.getContext('2d'), original = ctx.fillText, authors = [];
+      ctx.fillText = function(s, ...args) {
+        if (s === 'Writer' || s === 'Other') authors.push(s);
+        original.call(this, s, ...args);
+      };
+      try { e.render(); } finally { ctx.fillText = original; }
+      return authors.sort().join();
+    })()`);
+    const params = async (label, author, checked) => {
+      for (const type of ['mousePressed','mouseReleased']) {
+        await p.cdp('Input.dispatchMouseEvent', {type, x:350, y:330, button:'right', buttons:type==='mousePressed'?2:0, clickCount:1});
+      }
+      await sleep(240);
+      await p.click(await p.row(label));
+      const toggle = '.params-pop .menu-row[role="menuitemcheckbox"]';
+      await until(() => p.rect(toggle), 'author switch');
+      await sleep(220);
+      expect(await p.ev(`document.querySelector('${toggle}').getAttribute('aria-checked')`), 'switch state').toBe(String(checked));
+      await p.click(await p.row(author));
+    };
+    expect(await drawn(), 'both visible').toBe('Other,Writer');
+    await params('Параметры', 'Автор', true);
+    expect(await drawn(), 'only one hidden').toBe('Other');
+    expect(await p.ev("planx.board.get('note').stickyAuthor"), 'attribution kept').toBe('Writer');
+    await p.reload();
+    await until(() => p.ev("!!planx.board.get('note')?.hideStickyAuthor"), 'saved author visibility');
+    await resetCamera();
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await sleep(250);
+    expect(await drawn(), 'hidden after reload').toBe('Other');
+    await params('Settings', 'Author', false);
+    expect(await drawn(), 'original restored').toBe('Other,Writer');
+  },
+
   async 'fixed screen controls: sticky text centres on the whole note with an author, including while typing'(p) {
-    await put(p, `b.add(e.newItem('sticky', X, Y, { id:'note', w:180, h:160, text:'Centre', stickyAuthor:'Writer', va:undefined }))`);
+    await put(p, `b.add(e.newItem('sticky', X, Y, { id:'note', w:180, h:160, text:'Centre', stickyAuthor:'Writer' }))`);
     for (const dark of [false, true]) {
       await p.ev(`import('/src/labs/theme.ts').then(m => m.setDarkTheme(${dark}))`);
       await sleep(150);
@@ -710,7 +839,7 @@ export const checks = {
     expect(bi, 'made a task in its place').toBe('task,Позвонить,Вечером,todo,,0');
   },
 
-  async 'a frame folds into a bar on a double click, shows what it holds in a popup, and unfolds on another'(p) {
+  async 'a frame folds and unfolds from the panel, ignores double clicks on its body and keeps title editing'(p) {
     const ids = await put(p, `
       const f = e.newItem('frame', X, Y, { w: 400, h: 300, members: [] }), s = e.newItem('sticky', X + 60, Y + 60), o = e.newItem('sticky', X + 600, Y + 60);
       b.add(f); b.add(s); b.add(o); b.update(f.id, { members: [s.id] });
@@ -718,9 +847,17 @@ export const checks = {
       return { f: f.id, s: s.id, o: o.id };`);
     await sleep(200);
     const twice = async (at) => { await p.mouse('mouseMoved', ...at); for (const _ of [0, 1]) { await p.mouse('mousePressed', ...at); await p.mouse('mouseReleased', ...at); } await sleep(300); };
-    // On an empty spot inside it.
+    const toggle = async () => {
+      const control = '.bar.panel:not(.gone) [data-key="fold"]';
+      await until(() => p.rect(control), 'frame fold button');
+      await p.click(await p.at(control));
+      await sleep(300);
+    };
     const o = await origin(p);
     await twice(await screen(p, o.x + 300, o.y + 220));
+    expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'body double click keeps it open').toBe(false);
+    expect(await p.ev('planx.editor.editingId'), 'body does not edit the title').toBe(null);
+    await toggle();
     expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'folded').toBeTruthy();
     expect(await p.ev(`planx.editor.shown().some((i) => i.id === '${ids.s}')`), 'its sticky out of sight').toBeFalsy();
     expect(await p.ev(`planx.editor.shownLinks()[0].from`), 'the link starts at the bar').toBe(ids.f);
@@ -737,6 +874,9 @@ export const checks = {
     await p.ev(`planx.editor.setFolded('${ids.f}', true)`);
     await sleep(400);
     await twice(await screen(p, bar.x + 40, bar.y + bar.h / 2));
+    expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'bar double click keeps it folded').toBe(true);
+    expect(await p.ev('planx.editor.editingId'), 'bar does not edit the title').toBe(null);
+    await toggle();
     const f = await p.ev(`planx.board.get('${ids.f}')`);
     expect(!!f.fold, 'unfolded').toBeFalsy();
     expect(f.w, 'its size back').toBe(400);
@@ -745,6 +885,33 @@ export const checks = {
     await twice(await screen(p, o.x + 20, o.y - 12));
     expect(await p.ev('planx.editor.editingId'), 'the title open for typing').toBe(ids.f);
     expect(await p.ev(`!!planx.board.get('${ids.f}').fold`), 'not folded').toBeFalsy();
+  },
+
+  async 'a locked frame leaves dragged, created and pasted items free on top'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = {x:0,y:0,z:1}; e.camChanged();
+      b.add(e.newItem('frame',200,150,{id:'back',w:540,h:420,members:undefined}));
+      b.add(e.newItem('sticky',240,200,{id:'inside',w:80,h:80}));
+      b.add(e.newItem('sticky',850,320,{id:'free',w:80,h:80}));
+      e.setSelection(['back']);
+    `);
+    const lock = '.panel:not(.gone) button[aria-label^="Закрепить"]';
+    await until(() => p.rect(lock), 'frame lock');
+    await p.click(await p.at(lock));
+    const contents = () => p.ev("planx.board.get('back').members?.join()");
+    expect(await contents(), 'lock remembers the old frame contents').toBe('inside');
+    await p.drag([890,360], [530,360]);
+    expect(await p.ev("planx.board.get('free').x"), 'dropped over frame').toBeNear(490, 2);
+    await p.drag([530,360], [610,440]);
+    expect(await p.ev("planx.board.get('free').x"), 'still movable').toBeNear(570, 2);
+    await put(p, `
+      e.addItem(e.newItem('rect',350,220,{id:'new',w:60,h:60}));
+      e.pointerAt = {x:400,y:450};
+      e.pasteHere(JSON.stringify({items:[b.get('new')],links:[]}));
+    `);
+    expect(await p.ev("planx.board.list().filter(i=>i.type==='rect' && i.x===370).length"), 'pasted over frame').toBe(1);
+    expect(await contents(), 'only original content belongs to the frame').toBe('inside');
   },
 
   async 'a frame stays below its contents and rejects nested frames'(p) {
@@ -993,7 +1160,7 @@ export const checks = {
     expect((await p.ev(`planx.board.get('${id}').cells`)).join(','), 'what was typed kept').toBe('a,b,,');
   },
 
-  async 'a component made of what\'s picked, its tick makes instances that follow it, but for what was changed in them'(p) {
+  async 'component exit: the tick restores the first instance and a duplicate follows the component except for overrides'(p) {
     const ids = await put(p, `const a = e.newItem('sticky', X, Y, { text: 'Привет' }), c = e.newItem('rect', X + 200, Y, { text: 'Кнопка' });
       b.add(a); b.add(c); e.setSelection([a.id, c.id]); return { a: a.id, c: c.id };`);
     await p.itemMenu('Сделать компонентом');
@@ -1007,7 +1174,7 @@ export const checks = {
     await sleep(200);
     const inst = await p.ev(`planx.board.list().find((i) => i.inst === '${comp.id}')`);
     const copy = (k) => p.ev(`planx.board.get('${inst.id}~${k}')`);
-    // Its tick puts the component away, the instance picked; brought back, its tick makes another.
+    // The first tick creates an instance. Editing that same component reuses it.
     expect(await p.ev(`(() => { const c = planx.board.get('${comp.id}'); return !!c.stowed && !planx.editor.shown().some((i) => i.id === c.id); })()`), 'the component put away').toBe(true);
     expect(await p.ev(`[...planx.editor.selection].join()`), 'the instance picked').toBe(inst.id);
     await p.ev(`planx.editor.goToComponent('${inst.id}')`);
@@ -1016,11 +1183,14 @@ export const checks = {
     expect(!back.stowed, 'brought back').toBe(true);
     await p.click(await screen(p, back.x + back.w, back.y + 30));
     await sleep(200);
+    expect(await p.ev(`planx.board.get('${comp.id}').stowed && !planx.board.get('${inst.id}').stowed`), 'tick restores original instance').toBe(true);
+    expect(await p.ev(`planx.board.list().filter(i => i.inst === '${comp.id}').length`), 'no extra instance on exit').toBe(1);
+    expect(await p.ev(`[...planx.editor.selection].join()`), 'original instance selected').toBe(inst.id);
+    await p.key('d', 'KeyD', 68, 4);
+    await until(() => p.ev(`planx.board.list().filter(i => i.inst === '${comp.id}').length === 2`), 'duplicate instance');
     expect(await p.ev(`planx.board.list().filter((i) => i.inst === '${comp.id}').length`), 'a second instance').toBe(2);
     expect(await p.ev(`planx.board.list().filter((i) => i.inst === '${comp.id}').every((i) => i.w === ${comp.w})`), 'as big as the component unfolded').toBe(true);
     expect((await copy(ids.a))?.text, 'a copy of the sticky in the instance').toBe('Привет');
-    // The second stands where the first does (both where the component was): moved aside, to click the first.
-    await p.ev(`(() => { const i = planx.board.list().find((i) => i.inst === '${comp.id}' && i.id !== '${inst.id}'); planx.board.update(i.id, { x: i.x + 800 }); })()`);
     // Changed in the component, changed in the instance; a change undone, undone there too.
     await p.ev(`planx.editor.setSelection([]); planx.board.update('${ids.a}', { text: 'Новое', color: 'pink' })`);
     await sleep(100);
@@ -1188,23 +1358,26 @@ export const checks = {
     expect(`${l.from === ids.a} ${l.to === ids.c}`, 'turned round onto its own start').toBe('true true');
   },
 
-  async 'Cmd+Enter is done with a component being changed, as its tick; Esc is not'(p) {
+  async 'component exit: Escape finishes a new component and Cmd+Enter restores its instance after editing'(p) {
     await put(p, `const a = e.newItem('sticky', X, Y, { text: 'Привет' }); b.add(a); e.setSelection([a.id]); return {};`);
     await p.itemMenu('Сделать компонентом');
     await sleep(100);
-    // Its title being typed in: Esc only done with the typing.
     await p.escape();
     await sleep(200);
     let c = await p.ev(`planx.board.list().filter((i) => i.comp).pop()`);
-    expect(`${!!c.stowed} ${await p.ev(`planx.board.list().filter((i) => i.inst === '${c.id}').length`)}`, 'esc: still being changed').toBe('false 0');
+    const instances = () => p.ev(`planx.board.list().filter(i => i.inst === '${c.id}').map(i => i.id)`);
+    const first = await instances();
+    expect(c.stowed, 'Escape finished the component').toBe(true);
+    expect(first.length, 'one instance on exit').toBe(1);
     await p.escape();
-    await sleep(100);
-    expect(await p.ev(`!!planx.board.get('${c.id}').stowed`), 'esc again: still').toBe(false);
-    await p.ev(`planx.editor.setSelection(['${c.id}'])`);
+    expect((await instances()).join(), 'another Escape leaves the instance alone').toBe(first[0]);
+    await p.ev(`planx.editor.goToComponent('${first[0]}')`);
+    await until(() => p.ev(`!planx.board.get('${c.id}').stowed`), 'editing again');
     await p.key('Enter', 'Enter', 13, 4);
     await sleep(200);
     c = await p.ev(`planx.board.get('${c.id}')`);
-    expect(`${!!c.stowed} ${await p.ev(`planx.board.list().filter((i) => i.inst === '${c.id}').length`)}`, 'cmd+enter: an instance in its place').toBe('true 1');
+    expect(c.stowed, 'Cmd+Enter finished the component').toBe(true);
+    expect((await instances()).join(), 'Cmd+Enter restores the same instance').toBe(first[0]);
   },
 
   async 'an instance detached from its component leaves its items, as they were, with no frame, and they stay so'(p) {
@@ -1256,7 +1429,8 @@ export const checks = {
     expect(now !== was && now.startsWith('?board='), 'a new board opened').toBe(true);
     await sleep(800);
     expect(await p.ev(`planx.board.list().filter((i) => i.type === 'sticky').map((i) => i.text).sort().join()`), 'just like it').toBe('Купить молоко,Позвонить Ёжику');
-    expect(await p.ev('planx.board.title'), 'its name too').toBe('Доска для файла');
+    expect(await p.ev('planx.board.title'), 'the file name overrides the stored title').toBe('x');
+    expect(await p.ev("document.querySelector('#board-title').value"), 'top bar').toBe('x');
   },
 
   async 'Save As suggests the board title and writes a board to the chosen file'(p) {
@@ -1283,7 +1457,7 @@ export const checks = {
     const a = await p.at('.tools [data-key="oval"]');
     await p.mouse('mouseMoved', ...a); await p.mouse('mousePressed', ...a); await sleep(400); await p.mouse('mouseReleased', ...a); await sleep(200);
     const tools = await p.ev(`[...document.querySelectorAll('.shape-panel .shape-choices [data-key]')].map(el => el.dataset.key)`);
-    expect(tools.join(','), 'twelve shapes followed by the line tool').toBe('rect,ellipse,cloud,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,arrow,cross,nib');
+    expect(tools.join(','), 'thirteen shapes followed by the line tool').toBe('rect,ellipse,cloud,cylinder,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,arrow,cross,nib');
     const fits = await p.ev(`(() => {
       const list = document.querySelector('.shape-choices'), r = list.getBoundingClientRect();
       const buttons = [...list.querySelectorAll('button.fb')];
@@ -1297,6 +1471,50 @@ export const checks = {
     await p.ev(`(() => { const i = document.querySelector('.shape-menu input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '12'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     expect(await p.ev(`planx.board.list().map((i) => i.rad).join()`), 'the selected rounder').toBe('12,12');
     expect(await p.ev(`JSON.parse(localStorage.getItem('planx-shape-style')).rad`), 'and new ones too').toBe(12);
+  },
+
+  async 'cylinder draws an empty body and a top rim with one shared stroke'(p) {
+    await p.waitForPanels();
+    await p.ev('planx.editor.cam = {x:0,y:0,z:1}; planx.editor.camChanged()');
+    const shapes = '.tools [data-key="oval"] button';
+    await p.click(await p.at(shapes));
+    await p.click(await p.at('.shape-panel button[aria-label="Цилиндр"]'));
+    await p.drag([400, 250], [640, 450]);
+    const item = await p.ev("planx.board.list().find(it=>it.shape==='cylinder')");
+    expect([item.w, item.h, item.text, item.color, item.sc].join(), 'drawn without a caption').toBe('240,200,,yellow,yellow');
+    await p.ev('planx.editor.setSelection([])');
+    const sample = patch => p.ev(`(() => {
+      const { editor:e, board:b } = planx;
+      b.update('${item.id}', ${JSON.stringify(patch)});
+      e.render();
+      const c=e.canvas, k=c.width/c.clientWidth, ctx=c.getContext('2d');
+      const pixel=(x,y)=>Array.from(ctx.getImageData(Math.round(x*k), Math.round(y*k), 1, 1).data).join();
+      return [pixel(520,250), pixel(520,290), pixel(520,350), pixel(520,270)];
+    })()`);
+    const [edge, rim, body, lid] = await sample({sc:'#3366DD',sw:6});
+    expect(edge === rim && rim !== body && body === lid, 'stroke covers both arcs without changing the fill').toBe(true);
+    const [, off, fill] = await sample({sc:'none'});
+    expect(off, 'no extra line with the stroke disabled').toBe(fill);
+    const [outer, inner] = await sample({color:'none', sc:'#224488', sw:4});
+    expect(inner, 'rim remains on a hollow cylinder').toBe(outer);
+  },
+
+  async 'old shape presets gain the cylinder once without disturbing the custom order'(p) {
+    await p.waitForPanels();
+    const orders = await p.ev(`(async () => {
+      const { applyPanelOrders, panelOrders } = await import('/src/ui/sortable.ts');
+      const key = 'planx-order-shapes', original = panelOrders(), shapes = original[key];
+      const legacy = [...shapes.filter(k => !['cloud','cylinder','nib'].includes(k)), 'cloud', 'nib'];
+      applyPanelOrders({ ...original, [key]:legacy });
+      const migrated = panelOrders()[key];
+      const custom = ['cylinder', ...legacy];
+      applyPanelOrders({ ...original, [key]:custom });
+      const saved = panelOrders()[key];
+      applyPanelOrders(original);
+      return [migrated.join(), [...legacy.slice(0,-1),'cylinder','nib'].join(), saved.join(), custom.join()];
+    })()`);
+    expect(orders[0], 'added beside cloud').toBe(orders[1]);
+    expect(orders[2], 'custom position kept').toBe(orders[3]);
   },
 
   async 'shapes start with a star and keep the last choice after reload'(p) {
@@ -2057,11 +2275,12 @@ export const checks = {
     const a = await p.ev(`(() => { const r = planx.editor.canvas.getBoundingClientRect(), s = planx.editor.toScreen({ x: 400, y: 300 }); return [r.left + s.x, r.top + s.y]; })()`);
     await p.drag(a, [a[0] + 380, a[1] + 120]);
     await sleep(300);
+    expect(await p.ev("planx.board.list().find(i => i.type === 'text').fs"), 'new text box size').toBe(16);
     await p.cdp('Input.insertText', { text: 'Длинный текст, который должен переноситься по строкам внутри рамки нужной ширины.' });
     await sleep(200);
     expect(await p.ev(`(() => { const t = planx.board.list().find((i) => i.type === 'text'); return [t.x, t.y, t.w, t.h].join(); })()`), 'the box: its width, lines wrapping, its height').toBe('400,300,380,120');
     // More than fits: as it is, the text showing past it.
-    await p.cdp('Input.insertText', { text: ' Ещё и ещё строки, чтобы текст точно не поместился в рамку такой высоты.' });
+    await p.cdp('Input.insertText', { text: ' Ещё и ещё строки, чтобы текст точно не поместился в рамку такой высоты.'.repeat(4) });
     await sleep(200);
     expect(await p.ev(`planx.board.list().find((i) => i.type === 'text').h`), 'more than fits: as it is').toBe(120);
     await p.escape();
@@ -2083,6 +2302,7 @@ export const checks = {
     const free = () => p.ev(`planx.board.list().find(i => i.type === 'text' && i.id !== '${id}')`);
     const empty = await free();
     expect(empty.autoWidth, 'a click makes free text').toBe(true);
+    expect(empty.fs, 'new free text size').toBe(16);
     expect(empty.w, 'minimum width before typing').toBe(24);
     await p.cdp('Input.insertText', { text: 'Строка' });
     await sleep(100);
@@ -2094,11 +2314,33 @@ export const checks = {
     expect(typed.h, 'still one line').toBe(short.h);
   },
 
+  async "the board menu's New board opens a blank board in another tab"(p) {
+    const original = await p.ev('location.href');
+    await p.ev("planx.board.add(planx.editor.newItem('sticky', 0, 0, { id: 'keep' })); true");
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
+    const existing = new Set((await tabs()).map(t => t.targetId));
+    await p.menu('Файл', 'Создать новый');
+    let opened;
+    try {
+      await until(async () => {
+        opened = (await tabs()).find(t => !existing.has(t.targetId) && t.url.includes('?board='));
+        return !!opened;
+      }, 'new board tab');
+      const id = new URL(opened.url).searchParams.get('board');
+      expect(opened.url !== original && !!id, 'fresh board address').toBe(true);
+      await until(() => p.ev(`JSON.parse(localStorage.getItem('planx-boards')).some(b => b.id === ${JSON.stringify(id)} && b.items === 0)`), 'blank board on shelf');
+      expect(await p.ev('location.href'), 'original address stays put').toBe(original);
+      expect(await p.ev("!!planx.board.get('keep')"), 'original contents stay put').toBe(true);
+    } finally {
+      if (opened) await p.cdp('Target.closeTarget', { targetId: opened.targetId });
+    }
+  },
+
   async 'the board menu\'s «Недавнее»: the ten boards opened here last, not this one; a press opens one'(p) {
     await p.ev(`(async () => { const s = await import('/src/shelf/boards.ts'); const now = Date.now(); s.writeShelf([...Array(12).keys()].map((i) => s.newEntry('b' + i, { title: 'Доска ' + i, opened: now - i * 1000 }, now))); })()`);
     await p.submenu('Файл');
     expect(await p.ev(`[...document.querySelectorAll('.board-menu[aria-label="Файл"] > .menu-item > .menu-row')].map(b => b.textContent).join(',')`), 'file actions')
-      .toBe('Сохранить как…,Загрузить доску,Недавнее,Импорт,Экспорт');
+      .toBe('Сохранить как…,Создать новый,Загрузить доску,Недавнее,Импорт,Экспорт');
     await p.mouse('mouseMoved', ...await p.row('Недавнее'));
     await sleep(300);
     expect(await p.ev(`[...document.querySelectorAll('.board-menu[aria-label="Недавнее"] .menu-row')].map((b) => b.textContent).join(',')`), 'ten, the latest first')
@@ -2212,6 +2454,26 @@ export const checks = {
     await sleep(400);
     const r = await p.rect('.color-picker');
     expect(r.t >= 8 && r.b <= 792, `on the screen (${r.t}…${r.b})`).toBe(true);
+    const channels = () => p.ev(`[...document.querySelectorAll('.cp-hsb input')].map(i => i.value).join()`);
+    const enter = async (selector, text) => {
+      await p.click(await p.at(selector));
+      await p.ev('document.activeElement.select()');
+      await p.cdp('Input.insertText', { text });
+      await p.key('Enter', 'Enter', 13);
+    };
+    await enter('.cp-code input', '#ff0000');
+    expect(await channels(), 'HEX updates HSB').toBe('0,100,100');
+    await enter('.cp-hsb [aria-label="Оттенок"]', '240');
+    await enter('.cp-hsb [aria-label="Насыщенность"]', '50');
+    await enter('.cp-hsb [aria-label="Яркость"]', '80');
+    expect(await p.ev("document.querySelector('.cp-code input').value"), 'HSB updates HEX').toBe('#6666cc');
+    expect(await p.ev("planx.board.get('r').color"), 'painted shape').toBe('#6666cc');
+    await enter('.cp-hsb [aria-label="Яркость"]', '0');
+    expect(await channels(), 'black retains hue and saturation').toBe('240,50,0');
+    await enter('.cp-hsb [aria-label="Яркость"]', '108');
+    expect(await channels(), 'bounded brightness').toBe('240,50,100');
+    await p.click(await p.at('.cp-square'));
+    expect(await channels(), 'square updates saturation and brightness').toBe('240,50,50');
     await p.ev(`(async () => (await import('/src/labs/labs.ts')).setLab('panelOver', false))()`);
   },
 
@@ -2301,12 +2563,13 @@ export const checks = {
       b.add(e.newItem('mind', 700, 400, { id: 'm', w: 160, h: 48, text: 'Тема' })); e.setSelection([]); })()`);
     await sleep(200);
     const at = async (x, y) => { await p.mouse('mouseMoved', x, y); await sleep(50); return p.ev(`planx.editor.canvas.style.cursor`); };
-    expect([await at(170, 126), await at(340, 330), await at(780, 131), await at(780, 424)].join(), 'task title, empty code, sticker, mind map text').toBe(',,,');
+    const stickerText = [780, 180]; // The default label is centred in the 160 × 160 note.
+    expect([await at(170, 126), await at(340, 330), await at(...stickerText), await at(780, 424)].join(), 'task title, empty code, sticker, mind map text').toBe(',,,');
     // Picked, a second click on its text types in it (the arrow over it all the same).
-    await p.click([780, 131]);
+    await p.click(stickerText);
     await sleep(450);
-    expect(await at(780, 131), 'the sticker picked').toBe('');
-    await p.click([780, 131]);
+    expect(await at(...stickerText), 'the sticker picked').toBe('');
+    await p.click(stickerText);
     await sleep(200);
     expect(await p.ev('planx.editor.editingId'), 'typed in on a second click').toBe('s');
     await p.key('Escape', 'Escape', 27);
@@ -2422,6 +2685,15 @@ export const checks = {
       .toBe('cat:10,capybara:10,bright:27,doodle:15,objects:10,volume:14,people:4');
     const love = '.doodle-grid[data-set="doodle"] button[aria-label="Любовь"]';
     await p.ev(`document.querySelector('${love}').scrollIntoView({block:'center'})`);
+    const picture = love + ' .pick-doodle';
+    const size = (await p.rect(picture)).w;
+    const tile = await p.rect(love);
+    await p.mouse('mouseMoved', ...await p.at(love));
+    await until(async () => (await p.rect(picture)).w === size * 1.5, 'doodle grows on hover', 2000);
+    expect(await p.ev(`getComputedStyle(document.querySelector('${love}')).backgroundColor`), 'no hover tile').toBe('rgba(0, 0, 0, 0)');
+    expect((await p.rect(love)).w, 'tile keeps its size').toBe(tile.w);
+    await p.mouse('mouseMoved', 800, 400);
+    await until(async () => (await p.rect(picture)).w === size, 'doodle shrinks on leave', 2000);
     await p.click(await p.at(love));
     await sleep(300);
     const it = await p.ev(`(() => { const i = planx.board.list().find((x) => x.doodle); return i && i.type + ' ' + i.doodle; })()`);

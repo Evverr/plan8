@@ -38,7 +38,7 @@ describe('canvas palette', () => {
 
   it('gives folders eight shelf colours and board cards the light palette with a single grey', () => {
     expect(FOLDER_COLORS.map(({ color }) => color)).toEqual(['#3985E4', '#EEAD30', '#E95581', '#8C65CF', '#4AAE83', '#6E788E', '#C68E4D', '#F05A5A']);
-    expect(PAGE_COLORS).toEqual(keys.map((key, i) => [key, light[i]]).slice(1));
+    expect(PAGE_COLORS).toEqual(keys.map((key, i) => [key, light[i]]).slice(1, 8));
     expect(CARD_COLORS).toEqual(['#C6E4FE', '#D6F5D7', '#FCE2C6', '#DBDBDB', '#FAC8EE', '#FFEEC3', '#D6CAFD', '#C5F5F3', '#FACCC4']);
   });
 
@@ -46,6 +46,8 @@ describe('canvas palette', () => {
     expect(pageColor('#FFE27A')).toBe('#FFEEC3');
     expect(pageColor('#A6D4FF')).toBe('#C6E4FE');
     expect(pageColor('#d1faf8')).toBe('#C5F5F3');
+    expect(pageColor('purple')).toBe('#D6CAFD');
+    expect(pageColor('pink')).toBe('#FAC8EE');
     for (const gray of ['graphite', '#B5B5B5', '#C4C8D0']) expect(pageColor(gray)).toBe('#DBDBDB');
     expect(folderColor('#E6A72D')).toBe('#EEAD30');
     expect(folderColor('#4786D4')).toBe('#3985E4');

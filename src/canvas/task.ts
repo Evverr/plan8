@@ -1,3 +1,4 @@
+import { linkFrozen } from '../labs/freezeTextLink';
 import type { Item, Person, TaskStatus } from '../model/types';
 import { darkTask } from '../model/boardColors';
 import { FILLS, itemWeight, MARK_COLORS, STRONG_COLORS, TEXT_COLORS } from '../model/types';
@@ -290,7 +291,7 @@ export function taskPaint(color: string | undefined, _status: TaskStatus, dark: 
 /** `px`: the screen's pixels in a unit of the board (for the shadow, which the canvas doesn't scale). */
 export interface TaskLook { surface: string; ink: string; muted: string; dark: boolean; z: number; px: number;
   /** Links in its description: their blue, and where each piece of one was drawn, to be clicked. */
-  linkInk?: string; onLink?: (r: Rect & { url: string }) => void }
+  linkInk?: string; onLink?: (r: Rect & { url: string; index: number }) => void }
 
 /** A square box, 18 across from x, y: ticked, filled with `color` and a white tick; else outlined in grey. */
 function drawBox(ctx: CanvasRenderingContext2D, bx: number, by: number, on: boolean, color: string, look: TaskLook): void {
@@ -600,15 +601,16 @@ function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typin
       for (let c = 0; c + 1 < cuts.length; c++) {
         const piece = line.slice(cuts[c], cuts[c + 1]), px = lx + ctx.measureText(line.slice(0, cuts[c])).width, pw = ctx.measureText(piece).width;
         const link = on.find((k) => k.s - at <= cuts[c] && k.e - at >= cuts[c + 1]);
+        if (link) look.onLink?.({ x: px, y: ly, w: pw, h: lh, url: link.url, index: links.indexOf(link) });
+        const active = link && !linkFrozen(link.frozen);
         ctx.fillStyle = link ? linkInk : ink;
         ctx.globalAlpha = alpha;
         ctx.fillText(piece, px, mid);
-        if (dl.under && !link) ctx.fillRect(px, mid + dl.fs * 0.42, pw, rule);
+        if (dl.under && !active) ctx.fillRect(px, mid + dl.fs * 0.42, pw, rule);
         if (dl.strike) ctx.fillRect(px, mid + dl.fs * 0.04 - rule / 2, pw, rule);
-        if (link) {
+        if (active) {
           ctx.globalAlpha = alpha * 0.4;
           ctx.fillRect(px, mid + dl.fs * 0.55, pw, rule);
-          look.onLink?.({ x: px, y: ly, w: pw, h: lh, url: link.url });
         }
       }
       ctx.globalAlpha = 1;

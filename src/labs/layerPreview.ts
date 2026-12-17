@@ -22,7 +22,8 @@ export function renderLayerPreview(editor: Editor, layerId: string): string | nu
   const links = editor.board.linkList().filter((link) => ids.has(link.from) && ids.has(link.to));
   const byId = new Map(items.map((it) => [it.id, it]));
   drawScene(ctx, {
-    items, links, get: (id) => byId.get(id) ?? editor.board.get(id),
+    // Component frames only draw editor controls. Keep their children and link endpoints.
+    items: items.filter(it => !it.comp), links, get: (id) => byId.get(id) ?? editor.board.get(id),
     cam: { x: (WIDTH - bounds.w * z) / 2 - bounds.x * z, y: (HEIGHT - bounds.h * z) / 2 - bounds.y * z, z },
     theme: lightTheme(), width: WIDTH, height: HEIGHT, dpr: 1, noBackground: true,
     selection: new Set(), editingId: null, marquee: null, linkPreview: null, peers: [], showHandle: false,

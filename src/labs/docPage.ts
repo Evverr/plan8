@@ -1,3 +1,4 @@
+import { linkFrozen } from './freezeTextLink';
 import { PAGE, pageMargins, type Item, type TextAlign } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { font, fontOf, LINE_HEIGHT } from '../canvas/text';
@@ -194,7 +195,7 @@ export function docLines(it: Item): DocLine[] {
 /** Draws page `n` of it: each line piece by piece in its own style, a heading's bigger and bold, links
  *  blue and underlined (`onLink` noting where, to be Cmd+clicked). */
 export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, look: {
-  ink: string; link: string; tint: (c: string) => string; onLink?: (r: { x: number; y: number; w: number; h: number; url: string }) => void;
+  ink: string; link: string; tint: (c: string) => string; onLink?: (r: { x: number; y: number; w: number; h: number; url: string; index: number }) => void;
   /** The blue of the tool picked on the rail (--fmt-on-ink): a ticked box filled with it. */
   on?: string;
   /** How much of it shows, its page turning (pageSwipe.ts). */
@@ -274,6 +275,7 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
     // (A ticked one's box as bright as ever: only its text faint.)
     if (l.box) { const a = ctx.globalAlpha; if (l.box === 'done') ctx.globalAlpha = alpha; drawBox(ctx, markX, mid, l.size, l.box === 'done', ink, look.on ?? '#0080FF'); ctx.globalAlpha = a; }
     for (const p of pieces) {
+      const active = p.link && !linkFrozen(p.link.frozen);
       const color = p.link ? look.link : p.r.c ? look.tint(p.r.c) : ink;
       // Code: on a rounded grey of its own.
       if (p.r.m) {
@@ -289,11 +291,11 @@ export function drawDocPage(ctx: CanvasRenderingContext2D, it: Item, n: number, 
       ctx.fillText(p.t, x, base);
       if (p.r.u || it.fu) ctx.fillRect(x, base + p.px * 0.06, p.w, rule);
       if (p.r.x || it.fx || done) ctx.fillRect(x, base - p.px * 0.32 - rule / 2, p.w, rule);
-      if (p.link) {
+      if (p.link) look.onLink?.({ x, y: top, w: p.w, h: tall, url: p.link.url, index: links.indexOf(p.link) });
+      if (active) {
         ctx.globalAlpha = alpha * faint * 0.4;
         ctx.fillRect(x, base + fm.fontBoundingBoxDescent - rule, p.w, rule);
         ctx.globalAlpha = alpha * faint;
-        look.onLink?.({ x, y: top, w: p.w, h: tall, url: p.link.url });
       }
       x += p.w;
     }

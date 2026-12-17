@@ -1,3 +1,5 @@
+import { linkFrozen, toggleLinkFreeze } from './freezeTextLink';
+import { changeLinkAddress, instanceLinkAt, normalUrl } from './textLink';
 import { useEscape } from '../ui/useEscape';
 import { MONTH_NAMES, readMonth, switchMonth } from '../model/calendar';
 import { interfaceText } from '../i18n/english';
@@ -5,10 +7,12 @@ import { offlineApp } from '../offline';
 import { opacityKey } from '../editor/opacity';
 import { canUnframe, frameFormatOptions, membersOf } from '../editor/frames';
 import { NumberField } from '../ui/NumberField';
+import { LineSpacing } from './LineSpacing';
 import { device } from '../device';
-import { penWidth, restyleLine } from '../labs/paths';
+import { parameters as itemParameters, sharedGroups, sharedValue, type ParamGroup } from './sharedParams';
+import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
 import { chooseTip, hasTip, linkHeads, tipPercent, tipTypes, type TipSide } from './lineTips';
-import { PenWidth, WidthSlider } from '../ui/PenWidth';
+import { WidthSlider } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
 import { FRAME_RADIUS, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -16,13 +20,16 @@ import type { Editor } from '../editor/editor';
 import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { boxOf, hugsContents, instanceBounds, linkShape, center, hitItem, cornerCount, changeCornerCount, MAX_CORNERS, starRound } from '../canvas/geometry';
-import { linkInTextAt } from '../canvas/renderer';
-import { alignOf, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, FILLS, fillable, HAS_FONT, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, strokable, type Item, type LinkStyle } from '../model/types';
+import type { TextLink } from '../model/textLinks';
+import { linkRectAt } from '../canvas/renderer';
+import { alignOf, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, EDITABLE, FILLS, fillable, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, type Item, type LinkStyle } from '../model/types';
 import { naturalTextSize, fitHeight, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { FontSizeDrop } from '../ui/FormatDrop';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
-import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill, mindRoot, mindWays } from '../model/mind';
-import { swatchStyle } from '../ui/ColorChoices';
+import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill, mindWays } from '../model/mind';
+import { standaloneText, textContrastOn, textPalette } from './textContrast';
+import { useDarkTheme } from './theme';
+import { swatchStyle, textSwatch } from '../ui/ColorChoices';
 import { todoSwatches, LIGHT_SWATCHES } from '../model/types';
 import { ColorPicker } from '../ui/ColorPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
@@ -32,7 +39,7 @@ import { richPickedPart } from './RichEditor';
 import { selectedTextAnchor } from './docLinks';
 import { insertLineText, moveMindInserts } from './linkJoint';
 import { isLocked, labOn } from './labs';
-import { shadowSettings, SHADOW_LIMIT, supportsShadow } from './shapeShadow';
+import { shadowSettings, SHADOW_LIMIT } from './shapeShadow';
 import { zoomToItems } from './zoomKeys';
 import { attachPageSwipe, holdMenu } from './pageSwipe';
 import { TL_FONTS, TL_STEPS, tlLeast } from '../canvas/timeline';
@@ -43,7 +50,7 @@ import { setPageFormat } from './docObjects';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
+interface Open { part?: TextLink & { itemId: string }; x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
 
 /** Anchor parameters to the visible selection, regardless of which menu opened them. */
 function besideSelection(editor: Editor, el: HTMLElement, panel?: DOMRect): boolean {
@@ -172,19 +179,21 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       // Pressed on a «Документ» of several pages: not till the button's let go unswiped («Листать документ правой кнопкой»).
       if (holdMenu(() => open(e))) return;
       const r = canvas.getBoundingClientRect(), w = editor.toWorld(e.clientX - r.left, e.clientY - r.top);
-      const hit = hitItem(editor.shown(), w, editor.cam.z);
+      const direct = hitItem(editor.shown(), w, editor.cam.z);
+      const linkedCopy = instanceLinkAt(editor, direct, w);
+      const hit = linkedCopy ?? direct;
       // Only a direct context click can release a hidden lock, even with regular menus disabled.
       const owner = hit?.host && !isLocked(hit) ? editor.board.get(hit.host) : hit ?? undefined;
       const unlockId = !labOn('lockIcon') && isLocked(owner) ? owner?.id : undefined;
       if (!menu && !unlockId) return;
       // The same visible connector as a normal click opens its own menu.
-      const link = unlockId ? null : editor.linkAt(w, hit);
+      const link = unlockId || linkedCopy ? null : editor.linkAt(w, hit);
       // Lasso starts with the selection from before the right click, including comments.
-      const id = link?.id ?? unlockId ?? (hit ? (hit.host && !editor.selection.has(hit.id) ? hit.host : hit.id) : null);
-      const beforePick = id && !editor.selection.has(id)
+      const id = link?.id ?? unlockId ?? linkedCopy?.id ?? (hit ? (hit.host && !editor.selection.has(hit.id) ? hit.host : hit.id) : null);
+      const beforePick = id && (!editor.selection.has(id) || (linkedCopy && editor.selection.size > 1))
         ? { items: editor.selection, comments: editor.selectedComments }
         : undefined;
-      if (id && beforePick) editor.setSelection([id]);
+      if (id && beforePick) editor.setSelection([id], !linkedCopy);
       editor.stopEditing();
       placed.current = null;
       if (link) {
@@ -198,9 +207,13 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         return;
       }
       // On a link (in text, or the item's own): the way to it first.
-      const own = id ? hit?.url : picked.length === 1 ? picked[0].url : undefined;
-      const url = labOn('textLink') ? linkInTextAt(w) ?? own ?? null : null;
-      setAt({ x: e.clientX, y: e.clientY, w, beforePick, unlockId, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
+      const own = id ? hit : picked.length === 1 ? picked[0] : undefined;
+      const rect = hit?.links?.length ? linkRectAt(w, hit.id) : null;
+      const range = rect && hit?.links?.[rect.index];
+      const part = range ? { ...range, itemId: rect.itemId } : undefined;
+      const frozen = linkFrozen(part ? part.frozen : own?.urlFrozen);
+      const url = labOn('textLink') && !frozen ? part?.url ?? own?.url ?? null : null;
+      setAt({ x: e.clientX, y: e.clientY, w, part, beforePick, unlockId, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
     };
     // From its button on a panel: the same menu, by the panel, closed again by it. What's being typed
     // in is what it's for; the typing, and so the text panel, goes on till a row's pressed.
@@ -216,7 +229,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const w = it ? center(it) : editor.toWorld(from.x, from.y);
       placed.current = null;
       const part = it?.type === 'page' && typing === it.id && labOn('docLinks') ? richPickedPart(it.id) : null;
-      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger,
+      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && !linkFrozen(it?.urlFrozen) && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger,
         textAnchor: part ? selectedTextAnchor(part) : undefined });
     };
     window.addEventListener('contextmenu', open);
@@ -228,7 +241,12 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   useEffect(() => {
     if (!at) return;
     // (A press on its button is left to the button.)
-    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.('.item-menu')) setAt(null); };
+    const away = (e: Event) => {
+      if (ref.current?.contains(e.target as Node) || (e.target as Element).closest?.('.item-menu')) return;
+      // Commit the draft before removing the input, which would skip its blur handler.
+      ref.current?.querySelector<HTMLInputElement>('.params-spacing input:focus')?.blur();
+      setAt(null);
+    };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('wheel', away, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('wheel', away, true); };
@@ -315,7 +333,15 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   const pasteStyle = style?.paste && row('Вставить стиль', run(style.paste));
   const ai = onAI && editor.selection.size > 0 && row('Использовать AI', run(onAI));
   const copy = row('Копировать', run(() => editor.copy()));
-  const copyFirst = !!ai && !at.url && !labOn('comments');
+  const one = editor.selection.size === 1 ? editor.selectedItems()[0] : undefined;
+  const target = at.part ? editor.board.get(at.part.itemId) : one;
+  const editLabel = labOn('textLink') && labOn('linkAddress') && target && (at.part || target.url)
+    && EDITABLE.includes(target.type) && target.type !== 'table' && !target.todo && !target.nt && !target.form
+    && !target.poll && !target.opinion && !isLocked(target) && !isLocked(target.host ? editor.board.get(target.host) : undefined)
+    ? row('Редактировать текст', run(() => editor.startEditing(target.id, target.type === 'task' && at.part ? 0 : null, at.part ?? 'all')))
+    : null;
+  const linkMenu = !!at.url || !!editLabel;
+  const copyFirst = !!ai && !linkMenu && !labOn('comments');
   const parameters = <>
     <div className="menu-line" />
     {row('Параметры', () => setAt({ ...at, params: true }))}
@@ -327,7 +353,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
     return (
       <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
-        {at.params ? <>{gripBar}<div className="params-body"><LinkParams editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
+        {at.params ? <>{gripBar}<div className="params-body"><LinkParamList editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
           {insert ? <>
             {row('Вставить текст', run(() => insertLineText(editor, link)))}
             {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
@@ -357,7 +383,6 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   );
   const params = paramItems(editor);
   // An instance picked (or something in one): its component brought out in its place.
-  const one = editor.selection.size === 1 ? editor.selectedItems()[0] : undefined;
   const inOne = one?.host ? editor.board.get(one.host) : one, editInst = inOne?.inst && !inOne.inst.startsWith('@') ? inOne.id : null;
   const tidy = labOn('tidy') && editor.selection.size > 1 && !hasTidyButton(editor, editor.selectedItems(), labOn('align'));
   // A component picked (itself, being changed, or something in it), or its first instance (the one it
@@ -365,6 +390,9 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   // ("Объекты").
   const all = editor.board.list(), main = inOne?.inst ? all.find((c) => c.id === inOne.inst && c.comp) : undefined;
   const action = editInst && main && !main.obj && componentActionFor(main, editInst, all);
+  // A measured height alone isn't a user edit. Don't offer a whole-copy reset on a child.
+  const canResetCopy = action && one?.id === editInst && !isLocked(one)
+    && all.some(i => i.host === editInst && i.ovr?.some(k => k !== 'h'));
   const snug = one?.comp && one.air && !one.fold ? instanceBounds({ ...one, air: undefined }, all) : null;
   const canFit = one && snug && (Math.abs(snug.x - one.x) > 0.5 || Math.abs(snug.y - one.y) > 0.5
     || Math.abs(snug.w - one.w) > 0.5 || Math.abs(snug.h - one.h) > 0.5);
@@ -374,7 +402,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
     return (
       <div ref={ref} className="board-menu context-menu params-pop" role="dialog" aria-label="Параметры" style={comes} onContextMenu={(e) => e.preventDefault()}>
         {gripBar}
-        <div className="params-body"><ParamsList editor={editor} items={params} /></div>
+        <div className="params-body"><ParamsList editor={editor} items={params} part={at.part} /></div>
       </div>
     );
   }
@@ -394,14 +422,15 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         <BoardVisibilityRows />
       </> : <>
         {copyFirst && <>{copy}{ai}<div className="menu-line" /></>}
-        {at.url && <>
-          {row('Перейти по ссылке', run(() => openUrl(editor, at.url!, one)))}
+        {linkMenu && <>
+          {at.url && row('Перейти по ссылке', run(() => openUrl(editor, at.url!, one)))}
+          {editLabel}
           {ai}
           <div className="menu-line" />
         </>}
         {labOn('comments') && <>
           {row('Комментарий', run(() => startComment(at.commentAt ?? at.w, editor.selectedItems()[0])))}
-          {!at.url && ai}
+          {!linkMenu && ai}
           <div className="menu-line" />
         </>}
         {ai && lasso}
@@ -425,13 +454,13 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         {/* (Not for a component or an instance of one picked alone: it's one already, as on the panel.) */}
         {editor.canMakeComponent() && row('Сделать компонентом', run(() => editor.makeComponent()))}
         {editInst && action && row(action.label, run(() => editor.goToComponent(editInst)))}
+        {editInst && canResetCopy && row('Сбросить изменения', run(() => editor.resetCopy(editInst)))}
         {one && canFit && row('Ограничить по содержимому', run(() => editor.fitComponent(one.id)))}
         {toObjects && row('Добавить в объекты', run(() => editor.askObject(toObjects.id)))}
         {tidy && row('Авторасположение', run(() => { startTidy(editor); editor.requestRender(); }))}
-        {/* «Скрыть объект» (src/labs): out of sight, or (all of them hidden) in sight again. */}
-        {labOn('hideItem') && editor.selectedItems().length > 0 && (editor.selectedItems().every((i) => i.hid)
-          ? row('Показать объект', run(() => editor.setHidden(false)))
-          : row('Скрыть объект', run(() => editor.setHidden(true))))}
+        {/* Keep a way to recover objects hidden on older boards. */}
+        {labOn('hideItem') && editor.selectedItems().some(i => i.hid) &&
+          row('Показать объект', run(() => editor.setHidden(false)))}
         <div className="menu-line" />
         {row('Удалить', run(() => editor.deleteSelection()))}
         {params.length > 0 && parameters}
@@ -465,7 +494,23 @@ function TipPreview({ start, end, startTip, endTip, tipScale }: ReturnType<typeo
 const tipLabels = { start: 'Начало линии', end: 'Конец линии' };
 
 /** A line's parameters: its colour (any too) and opacity, dashed or not, its arrowheads, the way it runs. */
-export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
+function SharedFilter({ active, onChange }: { active: boolean; onChange: (next: boolean) => void }) {
+  return <button type="button" className="params-shared" aria-pressed={active}
+    onClick={() => onChange(!active)}>Совпадающие</button>;
+}
+
+function LinkParamList({ editor, ids }: { editor: Editor; ids: string[] }) {
+  // Links already open with all selected lines editable together.
+  const [shared, setShared] = useState(true);
+  if (ids.length < 2 || !labOn('sharedParams')) return <LinkParams editor={editor} ids={ids} />;
+  return <>
+    <SharedFilter active={shared} onChange={setShared} />
+    {shared ? <LinkParams editor={editor} ids={ids} /> : ids.map((id, i) =>
+      <LinkParams key={id} editor={editor} ids={[id]} index={i + 1} />)}
+  </>;
+}
+
+export function LinkParams({ editor, ids, index }: { editor: Editor; ids: string[]; index?: number }) {
   const [, redraw] = useState(0);
   const [side, setSide] = useState<TipSide>('end');
   // While open, the links are drawn in their colours, not the selection's blue.
@@ -486,7 +531,11 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
     edit(k => editor.board.updateLink(k.id, patch));
   const tipsPreview = linkHeads(l);
   const { start, end } = tipsPreview;
-  const heads = (s: boolean, e: boolean) => set({ heads: s && e ? 'both' : s ? 'start' : e ? undefined : 'none' });
+  const heads = (s: boolean, e: boolean) => edit(k => {
+    const existing = linkHeads(k);
+    const a = s !== start ? s : existing.start, b = e !== end ? e : existing.end;
+    editor.board.updateLink(k.id, { heads: a && b ? 'both' : a ? 'start' : b ? undefined : 'none' });
+  });
   const btn = (icon: PanelIconName, label: string, on: boolean, fn: () => void) => (
     <button className={`params-btn ${on ? 'on' : ''}`} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
   );
@@ -497,10 +546,11 @@ export function LinkParams({ editor, ids }: { editor: Editor; ids: string[] }) {
   };
   return (
     <div className="params-list">
-      <div className="params-title">{links.length > 1 ? `Линии: ${links.length}` : 'Линия'}</div>
+      <div className="params-title">{links.length > 1 ? `Линии: ${links.length}` : 'Линия'}{index && ` ${index}`}</div>
       <ColorRow editor={editor} label="Цвет" colors={Object.fromEntries(STRONG_SWATCHES)}
-        current={!l.color || l.color === 'gray' ? 'gray' : l.color === 'ink' ? 'graphite' : l.color} opacity={l.lo ?? 1}
-        onColor={(c) => set({ color: c === 'gray' && !l.mind ? undefined : c })} onOpacity={(v) => set({ lo: v })} />
+        current={sharedValue(links, k => k.color === 'ink' ? 'graphite' : k.color ?? 'gray')} opacity={l.lo ?? 1}
+        mixedOpacity={links.some(k => (k.lo ?? 1) !== (l.lo ?? 1))}
+        onColor={c => edit(k => editor.board.updateLink(k.id, { color: c === 'gray' && !k.mind ? undefined : c }))} onOpacity={(v) => set({ lo: v })} />
       {/* How thick: from a hair to 8 px. */}
       <div className="params-group line-thickness">
         <div className="params-label">Толщина</div>
@@ -595,35 +645,64 @@ export function paramItems(editor: Editor): Item[] {
   return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter((it) => (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar);
 }
 
-function CalendarParams({ editor, it, set }: { editor: Editor; it: Item; set: (patch: Partial<Item>) => void }) {
+type Apply = (change: (item: Item) => void) => void;
+type SetParam = (patch: Partial<Item> | ((it: Item) => Partial<Item>)) => void;
+
+function LinkAddress({ address, part, page, set }: { address: string; part?: TextLink; page: boolean; set: SetParam }) {
+  const [draft, setDraft] = useState(address);
+  const url = normalUrl(draft, page);
+  const canApply = !!url && url !== address && !/^(javascript|data|vbscript):/i.test(url);
+  const save = () => {
+    if (canApply) set(it => changeLinkAddress(it, part, address, url));
+  };
+  return (
+    <div className="params-group">
+      <div className="params-label">Адрес ссылки</div>
+      <div className="params-link-address">
+        <input className="input-compact" type="url" aria-label="Адрес ссылки" placeholder="Вставьте ссылку"
+          value={draft} autoComplete="off" spellCheck={false} onChange={e => setDraft(e.target.value)}
+          onKeyDown={e => {
+            if (e.key !== 'Escape') e.stopPropagation();
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) save();
+          }} />
+        <button className="btn primary" disabled={!canApply} onClick={save}>Применить</button>
+      </div>
+    </div>
+  );
+}
+
+function CalendarParams({ editor, it, apply }: { editor: Editor; it: Item; apply: Apply }) {
   const { year, month } = readMonth(it.calendar!);
-  const choose = (y: number, m: number) => {
-    if (year === y && month === m) return;
-    const title = editor.board.list().find(h => h.hd && h.tie === it.id);
+  const choose = (monthIndex?: number, yearStep = 0) => {
+    const titles = editor.board.list().filter(h => h.hd && h.tie);
     editor.cells = [];
     editor.cellAnchor = null;
     editor.pickedLines = [];
-    editor.board.transact(() => {
-      set(switchMonth(it, y, m));
+    apply(item => {
+      const before = readMonth(item.calendar!);
+      const y = before.year + yearStep, m = monthIndex ?? before.month;
+      if (y < 1000 || y > 9999 || (before.year === y && before.month === m)) return;
+      const title = titles.find(h => h.tie === item.id);
+      editor.board.update(item.id, switchMonth(item, y, m));
       if (title) editor.board.update(title.id, { text: MONTH_NAMES[m] });
     });
     editor.emit();
   };
   return <div className="params-group calendar-month">
     <div className="calendar-year">
-      <button className="params-btn" aria-label="Предыдущий год" disabled={year <= 1000} onClick={() => choose(year - 1, month)}><PanelIcon name="chevron-left" /></button>
+      <button className="params-btn" aria-label="Предыдущий год" disabled={year <= 1000} onClick={() => choose(undefined, -1)}><PanelIcon name="chevron-left" /></button>
       <span aria-live="polite">{year}</span>
-      <button className="params-btn" aria-label="Следующий год" disabled={year >= 9999} onClick={() => choose(year + 1, month)}><PanelIcon name="chevron-left" /></button>
+      <button className="params-btn" aria-label="Следующий год" disabled={year >= 9999} onClick={() => choose(undefined, 1)}><PanelIcon name="chevron-left" /></button>
     </div>
     <div className="doc-formats doc-ratios" role="group" aria-label="Месяц">
       {MONTH_NAMES.map((name, i) => <button key={name} className={`params-btn${month === i ? ' on' : ''}`}
-        aria-pressed={month === i} onClick={() => choose(year, i)}>{name}</button>)}
+        aria-pressed={month === i} onClick={() => choose(i)}>{name}</button>)}
     </div>
   </div>;
 }
 
 /** Each item's parameters, one after another under its name, a line between. */
-function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
+function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; part?: Open['part'] }) {
   const [, redraw] = useState(0);
   // The list expands a card into editable parts, but the selection belongs to the whole card.
   useLayoutEffect(() => {
@@ -639,31 +718,79 @@ function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
       editor.requestRender();
     };
   }, [editor, editor.selection]);
+  const [shared, setShared] = useState(false);
+  const selected = editor.selectedItems();
+  const canShare = labOn('sharedParams') && selected.length > 1;
+  const together = canShare && shared;
+  const get = (id: string) => editor.board.get(id);
+  const groups = items.map(item => {
+    const it = get(item.id) ?? item;
+    const emoji = it.type === 'emoji' && it.host && editor.cardParts(get(it.host));
+    return { targets: [it], keys: itemParameters(it, get, !!emoji) };
+  });
+  // A single selected instance may supply several controls, but is still one object.
+  const parts = new Map<string, ParamGroup[]>();
+  if (together) for (const group of groups) {
+    const it = group.targets[0];
+    const owner = it.host && editor.selection.has(it.host) ? it.host : it.id;
+    if (!parts.has(owner)) parts.set(owner, []);
+    parts.get(owner)!.push(group);
+  }
+  const rows = together ? sharedGroups(selected.map(it => parts.get(it.id) ?? [])) : groups;
   return (
     <div className="params-list">
-      {items.map((it, i) => {
-        const now = editor.board.get(it.id) ?? it;
-        const host = now.type === 'emoji' && now.host ? editor.board.get(now.host) : undefined;
-        const card = editor.cardParts(host) ? host : undefined;
-        const set = (patch: Partial<Item>) => {
-          const align = patch.mindLeftAlign;
-          if (align && now.type === 'mind' && !now.parent) {
-            const moves = alignMindLeft(now.id, editor.board.list(), align);
-            editor.board.transact(() => {
-              editor.board.update(it.id, patch);
-              moveMindInserts(editor, moves);
-              moves.forEach((point, id) => editor.board.update(id, point));
-            });
+      {canShare && <SharedFilter active={together} onChange={setShared} />}
+      {together && <div className="params-title">{interfaceText('Объекты')} · {selected.length}</div>}
+      {!rows.length && <div className="params-group params-label">Нет общих параметров</div>}
+      {rows.map(({ targets, keys }, i) => {
+        const now = targets[0];
+        const range = part?.itemId === now.id ? now.links?.find(l => l.s === part.s && l.e === part.e) : undefined;
+        const address = together ? undefined : part ? range?.url : now.url;
+        const canFreeze = address && labOn('freezeTextLink');
+        const frozen = !!(range ? range.frozen : now.urlFrozen);
+        const apply: Apply = change => {
+          editor.board.transact(() => {
+            for (const target of targets) {
+              const item = get(target.id);
+              if (item) change(item);
+            }
+          });
+          redraw(n => n + 1);
+        };
+        const set: SetParam = change => apply(item => {
+          const patch = typeof change === 'function' ? change(item) : change;
+          if (patch.mindLeftAlign && item.type === 'mind' && !item.parent) {
+            const moves = alignMindLeft(item.id, editor.board.list(), patch.mindLeftAlign);
+            editor.board.update(item.id, patch);
+            moveMindInserts(editor, moves);
+            moves.forEach((point, id) => editor.board.update(id, point));
           } else if ('color' in patch || 'fo' in patch || 'sc' in patch || 'so' in patch || 'sw' in patch || 'tc' in patch || 'to' in patch) {
-            editor.updateAppearance(now, patch);
-          } else editor.board.update(it.id, patch);
-          redraw((n) => n + 1);
+            editor.updateAppearance(item, patch);
+          } else editor.board.update(item.id, patch);
+        });
+        const text = (patch: Partial<Item>) => {
+          if (targets.length > 1 || (now.type === 'text' && ('fs' in patch || 'lh' in patch))) {
+            // The editor remeasures each text object after updating the selection.
+            editor.setTextStyle(patch, targets);
+            redraw(n => n + 1);
+          } else set(restyle(now, patch));
         };
         const snippet = now.text?.trim() ? ` «${now.text.trim().slice(0, 18)}${now.text.trim().length > 18 ? '…' : ''}»` : '';
         return (
-          <div key={it.id} className="params-item">
+          <div key={together ? `shared-${now.id}-${i}` : now.id} className="params-item">
             {i > 0 && <div className="menu-line" />}
-            <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>
+            {!together && <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>}
+            {address && labOn('linkAddress') && (
+              <LinkAddress key={address} address={address} part={range} page={now.type === 'page'} set={set} />
+            )}
+            {canFreeze && (
+              <div className="menu-item">
+                <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={frozen}
+                  onClick={() => set(item => toggleLinkFreeze(item, range))}>
+                  <span>Заморозить ссылку</span><Switch on={frozen} />
+                </button>
+              </div>
+            )}
             {now.opinion ? (
               <div className="menu-item">
                 <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!!now.opinionAvatars}
@@ -671,22 +798,17 @@ function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
                   <span>Юзерпики</span><Switch on={!!now.opinionAvatars} />
                 </button>
               </div>
-            ) : now.calendar ? <CalendarParams editor={editor} it={now} set={set} /> :
-            now.type === 'page' ? <SheetFormats editor={editor} it={now} set={set} /> :
-            <ItemParams editor={editor} it={now} set={set}
-              configureMind={patch => {
-                if (patch.mindLeftAlign) set(patch);
-                else { editor.board.configureMind(now.id, patch); redraw(n => n + 1); }
-              }}
-              onFill={c => { editor.setItemFill(now, c); redraw(n => n + 1); }} />}
-            {card && (
+            ) : now.calendar ? <CalendarParams editor={editor} it={now} apply={apply} /> :
+            keys.has('format') && !keys.has('frame') ? <SheetFormats editor={editor} targets={targets} apply={apply} /> :
+            <ItemParams editor={editor} targets={targets} keys={keys} set={set} text={text} apply={apply} />}
+            {keys.has('cardEmoji') && (
               <div className="menu-item">
-                <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!card.hideCardEmoji}
+                <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!get(now.host!)?.hideCardEmoji}
                   onClick={() => {
-                    editor.board.update(card.id, { hideCardEmoji: card.hideCardEmoji ? undefined : true });
-                    redraw(n => n + 1);
+                    const hide = get(now.host!)?.hideCardEmoji ? undefined : true;
+                    apply(item => editor.board.update(item.host!, { hideCardEmoji: hide }));
                   }}>
-                  <span>Показывать эмодзи</span><Switch on={!card.hideCardEmoji} />
+                  <span>Показывать эмодзи</span><Switch on={!get(now.host!)?.hideCardEmoji} />
                 </button>
               </div>
             )}
@@ -697,19 +819,23 @@ function ParamsList({ editor, items }: { editor: Editor; items: Item[] }) {
   );
 }
 
-function SheetFormats({ editor, it, set }: { editor: Editor; it: Item; set: (patch: Partial<Item>) => void }) {
-  const fitFrame = isOrdinaryFrame(it) ? frameFormatOptions(editor.board, it) : null;
-  const current = it.fold ?? it;
+function SheetFormats({ editor, targets, apply }: { editor: Editor; targets: Item[]; apply: Apply }) {
+  const fits = new Map(targets.map(it => [it.id, isOrdinaryFrame(it) ? frameFormatOptions(editor.board, it) : null]));
   const option = (format: { label: string; w: number; h: number }, dimensions?: string) => {
     const { label, w, h } = format;
-    const patch = fitFrame?.(format, !!dimensions);
-    const active = dimensions ? current.w === w && current.h === h : Math.abs(current.w * h - current.h * w) < 0.01;
+    const patches = new Map(targets.map(it => [it.id, fits.get(it.id)?.(format, !!dimensions)]));
+    const disabled = targets.some(it => patches.get(it.id) === null);
+    const active = targets.every(it => {
+      const current = it.fold ?? it;
+      return dimensions ? current.w === w && current.h === h : Math.abs(current.w * h - current.h * w) < 0.01;
+    });
     return <button key={label} className={`params-btn${active ? ' on' : ''}`} aria-pressed={active}
-      disabled={patch === null} title={patch === null ? 'Содержимое фрейма не помещается в этот формат' : undefined}
-      data-format={label} onClick={() => {
-        if (patch) set(patch);
-        else if (it.type === 'page') setPageFormat(editor.board, it, format);
-      }}>
+      disabled={disabled} title={disabled ? 'Содержимое фрейма не помещается в этот формат' : undefined}
+      data-format={label} onClick={() => apply(item => {
+        const patch = patches.get(item.id);
+        if (patch) editor.board.update(item.id, patch);
+        else if (item.type === 'page') setPageFormat(editor.board, item, format);
+      })}>
       {dimensions ? <>{label}<small>{dimensions}</small></> : <>
         <i aria-hidden="true" style={{ width: 22 * w / Math.max(w,h), height: 22 * h / Math.max(w,h) }} />
         {label}
@@ -768,16 +894,16 @@ function useFloatingPicker() {
   return { picking, setPicking, anchor, box, spot };
 }
 
-function ParamsFontSize({ size, onChange }: { size: number; onChange: (size: number) => void }) {
+function ParamsFontSize({ size, onChange }: { size?: number; onChange: (size: number) => void }) {
   const { picking, setPicking, anchor, box, spot } = useFloatingPicker();
   return (
-    <FontSizeDrop open={picking} value={size} floating={{ box, spot }} onPick={fs => {
+    <FontSizeDrop open={picking} value={size ?? 0} floating={{ box, spot }} onPick={fs => {
       onChange(fs);
       setPicking(false);
       anchor.current?.focus({ preventScroll: true });
     }}>
-      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${size}`}
-        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{size}</button>
+      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${size ?? '—'}`}
+        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{size ?? '—'}</button>
     </FontSizeDrop>
   );
 }
@@ -795,7 +921,8 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
       <div className={`params-colors ${twoRows ? 'two-rows' : ''}`}>
         {Object.entries(colors).map(([k, v]) => (
           <button key={k} className={`sw ${k === 'none' ? 'none' : ''} ${current === k ? 'on' : ''}`} style={swatchStyle(v || 'var(--ink)')}
-            aria-label={`${label}: ${k}`} onClick={() => onColor(k)} />
+            aria-label={colors === textPalette && k === 'ink' ? interfaceText('Цвет текста: авто')
+              : colors === textPalette && k === '#FFFFFF' ? interfaceText('Цвет текста: белый') : `${label}: ${k}`} onClick={() => onColor(k)} />
         ))}
         {none && <button className={`sw none ${current === 'none' ? 'on' : ''}`} aria-label={`${label}: нет`} onClick={() => onColor('none')} />}
         <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} aria-label={`${label}: свой цвет`}
@@ -808,7 +935,7 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
           <input type="range" min={0} max={100} value={pct} onKeyDown={e => opacityKey(e, onOpacity)} aria-label={penWidth ? 'Прозрачность, %' : `${label}: непрозрачность, %`} style={{ '--p': `${pct}%` } as React.CSSProperties}
             onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
             onChange={(e) => onOpacity(Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100)} />
-          {penWidth ? <span>{pct}%</span> : <i>{mixedOpacity ? '—' : `${pct}%`}</i>}
+          {penWidth ? <span>{mixedOpacity ? '—' : `${pct}%`}</span> : <i>{mixedOpacity ? '—' : `${pct}%`}</i>}
         </div>
         {penWidth && <div className="params-opacity">{penWidth}</div>}
       </div>
@@ -1029,25 +1156,42 @@ function MindWays({ it, set }: { it: Item; set: (patch: Partial<Item>) => void }
 /** An item's parameters: its fill and outline (or colour), each with its opacity, its text as the
  *  text panel sets it (font, size, style, alignment, list, colour), and a rectangle's or figure's
  *  rounding. */
-function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind: (patch: Partial<Item>) => void; editor: Editor; it: Item; set: (patch: Partial<Item>) => void; onFill: (color: string) => void }) {
+const inkStart = (it: Item) => it.inkHeads === 'start' || it.inkHeads === 'both';
+const inkEnd = (it: Item) => !!it.smartArrow || it.inkHeads === 'end' || it.inkHeads === 'both';
+const strokeKey = (it: Item) => isOrdinaryFrame(it) ? frameStrokeKey(it) : it.sc ?? (it.type === 'image' ? 'none' : 'gray');
+const strokeOpacity = (it: Item) => strokeKey(it) === 'none' ? 0 : isOrdinaryFrame(it) ? frameStrokeOpacity(it) : it.so ?? 1;
+const radius = (it: Item) => it.rad ?? (isOrdinaryFrame(it) ? FRAME_RADIUS : it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0);
+
+function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { editor: Editor; set: SetParam; text: (patch: Partial<Item>) => void; apply: Apply }) {
   const [tab, setTab] = useState<'color' | 'ways'>('color');
   const [formatsOpen, setFormatsOpen] = useState(false);
-  // Its text's parameters once it has some (not a new rectangle's).
-  const canFill = fillable(it) && (it.type !== 'mind' || !mindRoot(it, id => editor.board.get(id)).mnb), canStroke = strokable(it) && !it.hd, texted = HAS_FONT.includes(it.type) && it.type !== 'table' && !!it.text?.trim();
-  const corners = it.type === 'polygon' ? cornerCount(it) : undefined;
-  const frame = isOrdinaryFrame(it);
-  const rounding = frame || it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud');
-  const shadow = labOn('shapeShadow') && supportsShadow(it);
-  const image = it.type === 'image' && !it.doodle;
-  const countLabel = it.shape === 'star' ? 'Количество лучей' : 'Количество углов';
-  const cardShape = it.host && editor.cardParts(editor.board.get(it.host))?.shape.id === it.id;
-  const fills = it.todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES) : it.type === 'sticky' ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : it.type === 'mind' ? Object.fromEntries(MIND_FILLS) : FILLS;
-  const get = (id: string) => editor.board.get(id);
-  const fill = it.type === 'mind' ? displayedMindFill(it, get) : it.hd ? (it.color === 'ink' ? 'graphite' : it.color ?? 'blue') : it.color ?? (it.type === 'frame' ? 'gray' : undefined);
-  const stroke = frame ? frameStrokeKey(it) : it.sc ?? 'gray';
-  const own = it.type === 'icon' || it.type === 'formula' ? ICON_COLORS : it.type === 'ink' ? INK_COLORS : null;
-  const fs = it.fs ?? DEFAULTS[it.type].fs ?? 16, bold = itemWeight(it) >= 600, align = alignOf(it);
-  const text = (patch: Partial<Item>) => set(restyle(it, patch));
+  const it = targets[0], get = (id: string) => editor.board.get(id);
+  const same = <T,>(read: (item: Item) => T) => sharedValue(targets, read);
+  const ordinary = targets.every(t => standaloneText(t, get));
+  const dark = useDarkTheme();
+  const adaptive = textContrastOn(dark) && ordinary;
+  const canFill = keys.has('fill') || keys.has('iconFill'), texted = keys.has('text');
+  const corners = keys.has('corners') || keys.has('rays') ? cornerCount(it) : undefined;
+  const frame = keys.has('frame'), rounding = keys.has('rounding'), shadow = keys.has('shadow');
+  const image = targets.every(t => t.type === 'image' && !t.doodle);
+  const adaptToDark = image && targets.every(t => t.adaptToDark);
+  const countLabel = keys.has('rays') ? 'Количество лучей' : 'Количество углов';
+  const cardShape = targets.every(t => t.host && editor.cardParts(get(t.host))?.shape.id === t.id);
+  const todo = targets.every(t => t.todo), sticky = targets.every(t => t.type === 'sticky'), mind = targets.every(t => t.type === 'mind');
+  const fills = todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES)
+    : sticky ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : mind ? Object.fromEntries(MIND_FILLS)
+    : targets.some(t => t.type === 'sticky') ? Object.fromEntries(LIGHT_SWATCHES) : FILLS;
+  const fill = same(t => t.type === 'mind' ? displayedMindFill(t, get) : t.hd ? (t.color === 'ink' ? 'graphite' : t.color ?? 'blue') : t.color ?? (t.type === 'frame' ? 'gray' : undefined));
+  const stroke = same(t => strokeKey(t) === 'ink' ? 'graphite' : strokeKey(t));
+  const own = keys.has('color') ? targets.every(t => t.type === 'ink') ? INK_COLORS : ICON_COLORS : null;
+  const italic = targets.every(t => t.fi), underline = targets.every(t => t.fu), strike = targets.every(t => t.fx);
+  const list = same(t => t.ls);
+  const fs = same(t => t.fs ?? DEFAULTS[t.type].fs ?? 16), face = same(t => t.ff ?? DEFAULT_FONT);
+  const bold = targets.every(t => itemWeight(t) >= 600), align = same(alignOf);
+  const configureMind = (patch: Partial<Item>) => {
+    if (patch.mindLeftAlign) set(patch);
+    else apply(t => editor.board.configureMind(t.id, patch));
+  };
   // A timeline: its step, and the size of its months and day numbers (or growing as it's zoomed out).
   if (it.tl) return (
     <>
@@ -1055,7 +1199,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
         <div className="params-label">Шаг</div>
         <div className="labs-seg" role="radiogroup" aria-label="Шаг">
           {TL_STEPS.map((k) => (
-            <button key={k} role="radio" aria-checked={(it.ts ?? 1) === k} className={(it.ts ?? 1) === k ? 'on' : ''} onClick={() => editor.setTimelineStep(it.id, k)}>{k}x</button>
+            <button key={k} role="radio" aria-checked={(it.ts ?? 1) === k} className={(it.ts ?? 1) === k ? 'on' : ''} onClick={() => apply(t => editor.setTimelineStep(t.id, k))}>{k}x</button>
           ))}
         </div>
       </div>
@@ -1063,7 +1207,7 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
         <div className="params-label">Шрифт</div>
         <div className="labs-seg" role="radiogroup" aria-label="Шрифт">
           {TL_FONTS.map((k) => (
-            <button key={k} role="radio" aria-checked={(it.tfs ?? 1) === k} className={(it.tfs ?? 1) === k ? 'on' : ''} onClick={() => set({ tfs: k === 1 ? undefined : k, h: Math.max(it.h, tlLeast(k)) })}>{k}x</button>
+            <button key={k} role="radio" aria-checked={(it.tfs ?? 1) === k} className={(it.tfs ?? 1) === k ? 'on' : ''} onClick={() => set(t => ({ tfs: k === 1 ? undefined : k, h: Math.max(t.h, tlLeast(k)) }))}>{k}x</button>
           ))}
         </div>
       </div>
@@ -1078,44 +1222,52 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
     <button className={`params-btn ${on ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={on} onClick={() => text(patch)}><PanelIcon name={icon} /></button>
   );
   // A mind map's central topic: its colour, or which ways it grows ("Конфигурация").
-  const root = it.type === 'mind' && !it.parent;
+  const root = keys.has('mind');
   if (root && tab === 'ways') return <><MindTabs tab={tab} setTab={setTab} /><MindWays it={it} set={configureMind} /></>;
   return (
     <>
       {root && <MindTabs tab={tab} setTab={setTab} />}
-      {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={it.type === 'mind'} current={fill} opacity={fillOpacity(it)}
-        onColor={frame ? c => set(frameFillPatch(it, c)) : onFill} onOpacity={(v) => set({ fo: v ?? (it.type === 'mind' || it.type === 'frame' ? 1 : undefined) })} />}
-      {image && <ColorRow editor={editor} label="Обводка"
-        colors={STRONG_COLORS} none current={it.sc ?? 'none'} opacity={!it.sc || it.sc === 'none' ? 0 : it.so ?? 1}
-        onColor={sc => set({ sc, ...(it.so === 0 && sc !== 'none' && { so: undefined }) })}
-        onOpacity={so => set({ so, ...((!it.sc || it.sc === 'none') && so !== 0 && { sc: 'graphite' }) })}
-        penWidth={<WidthSlider editor={editor} label="Толщина обводки, px" value={it.sw ?? 2}
-          change={sw => set({ sw, ...((!it.sc || it.sc === 'none') && { sc: 'graphite', so: undefined }) })} />} />}
-      {canStroke && <ColorRow editor={editor} label="Обводка" colors={Object.fromEntries(it.todo ? todoSwatches(STRONG_SWATCHES) : STRONG_SWATCHES)} none
-        current={stroke === 'ink' ? 'graphite' : stroke} opacity={stroke === 'none' ? 0 : frame ? frameStrokeOpacity(it) : it.so ?? 1}
-        onColor={(c) => set(frame ? frameStrokePatch(it, c) : { sc: c === 'gray' && it.type !== 'mind' ? undefined : c, ...(it.sc === 'none' && c !== 'none' && { so: undefined }) })}
-        onOpacity={(v) => set({ so: frame ? v ?? 1 : v, ...(stroke === 'none' && v !== 0 && { sc: frame ? 'gray' : undefined }) })} />}
-      {own && <ColorRow editor={editor} label="Цвет" colors={own} current={(it.type === 'icon' || it.type === 'formula') && (!it.color || it.color === 'ink') ? 'graphite' : it.color ?? 'ink'} opacity={it.fo ?? 1} twoRows={it.type === 'ink'}
-        penWidth={it.type === 'ink' && it.sharp ? <PenWidth editor={editor} lines={[it]} set={set} /> : undefined}
-        onColor={(c) => set({ color: c })} onOpacity={(v) => set({ fo: v })} />}
-      {it.type === 'ink' && it.sharp && (
+      {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={mind} current={fill}
+        opacity={fillOpacity(it)} mixedOpacity={same(fillOpacity) === undefined}
+        onColor={c => apply(t => {
+          if (isOrdinaryFrame(t)) editor.updateAppearance(t, frameFillPatch(t, c));
+          else editor.setItemFill(t, c);
+        })}
+        onOpacity={v => set(t => ({ fo: v ?? (t.type === 'mind' || t.type === 'frame' ? 1 : undefined) }))} />}
+      {keys.has('stroke') && <ColorRow editor={editor} label="Обводка" colors={todo ? Object.fromEntries(todoSwatches(STRONG_SWATCHES)) : STRONG_COLORS} none
+        current={stroke} opacity={strokeOpacity(it)} mixedOpacity={same(strokeOpacity) === undefined}
+        onColor={c => set(t => {
+          if (isOrdinaryFrame(t)) return frameStrokePatch(t, c);
+          if (t.type === 'image') return { sc: c, ...(t.so === 0 && c !== 'none' && { so: undefined }) };
+          return { sc: c === 'gray' && t.type !== 'mind' ? undefined : c, ...(t.sc === 'none' && c !== 'none' && { so: undefined }) };
+        })}
+        onOpacity={v => set(t => ({ so: isOrdinaryFrame(t) ? v ?? 1 : v, ...(strokeKey(t) === 'none' && v !== 0 &&
+          { sc: t.type === 'image' ? 'graphite' : isOrdinaryFrame(t) ? 'gray' : undefined }) }))}
+        penWidth={keys.has('imageWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={it.sw ?? 2}
+          change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: 'graphite', so: undefined }) }))} />} />}
+      {own && <ColorRow editor={editor} label="Цвет" colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
+        opacity={it.fo ?? 1} mixedOpacity={same(t => t.fo ?? 1) === undefined} twoRows={own === INK_COLORS}
+        penWidth={keys.has('ink') && <WidthSlider editor={editor} value={Math.round(penWidth(it) * 10) / 10} label="Толщина линии, px"
+          change={width => set(t => withPenWidth(t, width))} />}
+        onColor={c => set({ color: c })} onOpacity={fo => set({ fo })} />}
+      {keys.has('ink') && (
         <LineOptions dash={!!it.inkDash} customStart={labOn('lineTips') && !!it.startTip} customEnd={labOn('lineTips') && !!it.endTip}
           gaps={!it.noGaps} toggleGaps={() => set({ noGaps: it.noGaps ? undefined : true })}
-          start={it.inkHeads === 'start' || it.inkHeads === 'both'}
-          end={!!it.smartArrow || it.inkHeads === 'end' || it.inkHeads === 'both'}
+          start={inkStart(it)} end={inkEnd(it)}
           toggleDash={() => set({ inkDash: it.inkDash ? undefined : true })}
-          heads={(start, end) => set({
-            ...(it.smartArrow ? restyleLine(it, penWidth(it)) : {}),
-            inkHeads: start && end ? 'both' : start ? 'start' : end ? 'end' : undefined,
+          heads={(start, end) => set(t => {
+            const a = start !== inkStart(it) ? start : inkStart(t), b = end !== inkEnd(it) ? end : inkEnd(t);
+            return { ...(t.smartArrow ? restyleLine(t, penWidth(t)) : {}),
+              inkHeads: a && b ? 'both' : a ? 'start' : b ? 'end' : undefined };
           })} />
       )}
-      {!canFill && !own && !texted && (
+      {keys.has('opacity') && (
         <div className={image ? 'params-group params-image-opacity' : 'params-group'}>
           <div className="params-label">{image ? 'Непрозрачность картинки' : 'Непрозрачность'}</div>
           <div className="params-opacity">
             <input type="range" min={0} max={100} value={Math.round((it.fo ?? 1) * 100)} onKeyDown={e => opacityKey(e, fo => set({ fo }))} aria-label={image ? 'Непрозрачность картинки, %' : 'Непрозрачность, %'} style={{ '--p': `${Math.round((it.fo ?? 1) * 100)}%` } as React.CSSProperties}
               onChange={(e) => set({ fo: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} />
-            <i>{Math.round((it.fo ?? 1) * 100)}%</i>
+            <i>{same(t => t.fo ?? 1) === undefined ? '—' : `${Math.round((it.fo ?? 1) * 100)}%`}</i>
           </div>
         </div>
       )}
@@ -1123,55 +1275,80 @@ function ItemParams({ editor, it, set, configureMind, onFill }: { configureMind:
         <div className="params-group">
           <div className="params-label">Текст</div>
           <div className="params-text">
-            <span className="select-field"><select aria-label="Шрифт" value={it.ff ?? DEFAULT_FONT} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
+            <span className="select-field"><select aria-label="Шрифт" value={face ?? ''} onChange={(e) => text({ ff: e.target.value === DEFAULT_FONT ? undefined : e.target.value })}>
+              {!face && <option value="" disabled>—</option>}
               {Object.entries(FONTS).map(([k, f]) => <option key={k} value={k}>{f.label}</option>)}
             </select></span>
             <ParamsFontSize size={fs} onChange={fs => text({ fs })} />
+            {ordinary && labOn('lineSpacing') && <LineSpacing editor={editor} targets={targets} onChange={lh => text({ lh })} />}
           </div>
           <div className="params-text">
             {toggle('bold', 'Жирный', bold, { fw: bold ? 500 : 700 })}
-            {toggle('italic', 'Курсив', !!it.fi, { fi: it.fi ? undefined : true })}
-            {toggle('underline', 'Подчёркнутый', !!it.fu, { fu: it.fu ? undefined : true })}
-            {toggle('strike', 'Зачёркнутый', !!it.fx, { fx: it.fx ? undefined : true })}
+            {toggle('italic', 'Курсив', italic, { fi: italic ? undefined : true })}
+            {toggle('underline', 'Подчёркнутый', underline, { fu: underline ? undefined : true })}
+            {toggle('strike', 'Зачёркнутый', strike, { fx: strike ? undefined : true })}
             <span className="params-gap" />
             {toggle('align-left', 'По левому краю', align === 'left', { ta: 'left' })}
             {toggle('align-center', 'По центру', align === 'center', { ta: 'center' })}
             {toggle('align-right', 'По правому краю', align === 'right', { ta: 'right' })}
             <span className="params-gap" />
-            {toggle('bulleted-list', 'Маркированный список', it.ls === 'bullet', { ls: it.ls === 'bullet' ? undefined : 'bullet' })}
-            {toggle('numbered-list', 'Нумерованный список', it.ls === 'number', { ls: it.ls === 'number' ? undefined : 'number' })}
+            {toggle('bulleted-list', 'Маркированный список', list === 'bullet', { ls: list === 'bullet' ? undefined : 'bullet' })}
+            {toggle('numbered-list', 'Нумерованный список', list === 'number', { ls: list === 'number' ? undefined : 'number' })}
           </div>
         </div>
       )}
-      {texted && <ColorRow editor={editor} label="Цвет текста" colors={Object.fromEntries(STRONG_SWATCHES)}
-        current={!it.tc || it.tc === 'ink' || it.tc === 'black' ? 'graphite' : it.tc} opacity={it.to ?? 1}
-        onColor={(c) => set({ tc: c })} onOpacity={(v) => set({ to: v })} />}
+      {texted && <ColorRow editor={editor} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
+        current={same(t => adaptive && (!t.tc || t.tc === 'ink') ? 'ink' : textSwatch(t.tc ?? 'ink').key ?? undefined)}
+        opacity={it.to ?? 1} mixedOpacity={same(t => t.to ?? 1) === undefined}
+        onColor={(c) => set({ tc: c === 'ink' ? undefined : c })} onOpacity={(v) => set({ to: v })} />}
+      {keys.has('author') && (
+        <div className="menu-item">
+          <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!it.hideStickyAuthor}
+            onClick={() => set({ hideStickyAuthor: it.hideStickyAuthor ? undefined : true })}>
+            <span>Автор</span><Switch on={!it.hideStickyAuthor} />
+          </button>
+        </div>
+      )}
       {(rounding || shadow) && (
         <div className="params-group params-inline params-geometry">
           {corners !== undefined && (
             <div className="params-inline params-count">
               <div className="params-label">{countLabel}</div>
-              <NumberField editor={editor} label={countLabel} min={3} max={MAX_CORNERS} value={corners}
-                onChange={value => set(changeCornerCount(it, value))} />
+              <NumberField editor={editor} label={countLabel} min={3} max={MAX_CORNERS} value={corners} mixed={same(cornerCount) === undefined}
+                onChange={value => set(t => changeCornerCount(t, value))} />
             </div>
           )}
           {rounding && (
             <div className="params-inline params-rounding">
               <div className="params-label">Скругление</div>
-              <NumberField editor={editor} label="Скругление углов" min={0} max={it.todo ? 24 : 200} unit="px" value={it.rad ?? (frame ? FRAME_RADIUS : it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0)}
+              <NumberField editor={editor} label="Скругление углов" min={0} max={targets.some(t => t.todo) ? 24 : 200} unit="px" value={radius(it)} mixed={same(radius) === undefined}
                 onChange={rad => set({ rad })} />
             </div>
           )}
           {shadow && <ShadowControl editor={editor} it={it} set={set} />}
         </div>
       )}
+      {image && labOn('imageTheme') && (
+        <div className="menu-item">
+          <button className="menu-row image-theme-toggle" role="menuitemcheckbox" aria-checked={adaptToDark}
+            onClick={() => set({ adaptToDark: adaptToDark ? undefined : true })}>
+            <span>Адаптировать под темную тему</span><Switch on={adaptToDark} />
+          </button>
+        </div>
+      )}
       {frame && <>
+        <div className="menu-item">
+          <button className="menu-row card-emoji-toggle frame-title-toggle" role="menuitemcheckbox" aria-checked={!it.hideFrameTitle}
+            onClick={() => set({ hideFrameTitle: it.hideFrameTitle ? undefined : true })}>
+            <span>Название</span><Switch on={!it.hideFrameTitle} />
+          </button>
+        </div>
         <div className="menu-item">
           <button className="menu-row frame-format-toggle" aria-expanded={formatsOpen} onClick={() => setFormatsOpen(open => !open)}>
             <span>Формат</span>
           </button>
         </div>
-        {formatsOpen && <SheetFormats editor={editor} it={it} set={set} />}
+        {formatsOpen && <SheetFormats editor={editor} targets={targets} apply={apply} />}
       </>}
     </>
   );

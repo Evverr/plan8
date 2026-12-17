@@ -1,6 +1,7 @@
 import { paintShadow } from '../labs/shapeShadow';
+import { darkPicture } from '../labs/imageTheme';
 import { dimArtwork } from './dimArtwork';
-import { doodle } from './doodles';
+import { doodlePicture } from './doodles';
 import type { Item } from '../model/types';
 
 /**
@@ -47,11 +48,9 @@ function formulaInk(img: HTMLImageElement, color: string) {
   return canvas;
 }
 
-/** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */
-export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false, outline?: string, formulaColor?: string): void {
-  // A game sticker, with its white outline.
-  const src = formulaColor ? it.formula?.mask : (it.doodle && doodle(it.doodle)?.outlined) || it.src || '';
-  if (!src || (formulaColor && !src.startsWith('data:image/png;base64,'))) return;
+function picture(it: Item, formula = false) {
+  const src = formula ? it.formula?.mask : (it.doodle && doodlePicture(it)) || it.src || '';
+  if (!src || (formula && !src.startsWith('data:image/png;base64,'))) return;
   let c = images.get(it.id);
   if (!c || c.src !== src) {
     const img = new Image();
@@ -60,6 +59,18 @@ export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder
     c = { src, img };
     images.set(it.id, c);
   }
+  return c;
+}
+
+/** A shelf thumbnail is saved after one paint and cannot redraw on image load. */
+export async function preparePictures(items: Item[]) {
+  await Promise.allSettled(items.filter(it => it.type === 'image').map(it => picture(it)?.img.decode()));
+}
+
+/** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */
+export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder: string, dark = false, outline?: string, formulaColor?: string): void {
+  const c = picture(it, !!formulaColor);
+  if (!c) return;
   if (!c.img.complete || !c.img.naturalWidth) {
     ctx.fillStyle = placeholder;
     ctx.fillRect(it.x, it.y, it.w, it.h);
@@ -72,7 +83,7 @@ export function drawPicture(ctx: CanvasRenderingContext2D, it: Item, placeholder
   }
   const crop = preview?.id === it.id ? preview.bounds(it) : null;
   const rad = crop ? 0 : it.rad ?? 0;
-  const image = dark && it.doodle ? dimArtwork(c.img) : c.img;
+  const image = !dark ? c.img : it.doodle ? dimArtwork(c.img) : it.adaptToDark ? darkPicture(c.img) : c.img;
   const part = it.imageCrop;
   const draw = (target: CanvasRenderingContext2D) => {
     if (rad) {

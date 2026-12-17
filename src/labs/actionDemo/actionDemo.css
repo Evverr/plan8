@@ -1,0 +1,87 @@
+/* Styles for the upstream Action Button without the Tailwind utilities. */
+.glass-action {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 999px;
+  padding-block: 0;
+  white-space: nowrap;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.glass-action:focus-visible { outline: 2px solid #3291ff; outline-offset: 2px; }
+.glass-action[aria-disabled="true"] { cursor: default; }
+.glass-action:disabled { opacity: .4; cursor: not-allowed; }
+.glass-action-sm { --glass-action-h: 32px; --glass-action-icon: 14px; height: 32px; padding-left: 16px; font-size: 13px; }
+.glass-action-md { --glass-action-h: 40px; --glass-action-icon: 16px; height: 40px; padding-left: 20px; font-size: 14px; }
+.glass-action-lg { --glass-action-h: 48px; --glass-action-icon: 18px; height: 48px; padding-left: 24px; font-size: 15px; }
+.glass-action-clear {
+  border: 1px solid rgb(0 0 0 / .1);
+  background: rgb(255 255 255 / .6);
+  color: #171717;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .05);
+  backdrop-filter: blur(12px);
+}
+.glass-action-clear[data-glass-tone="dark"] { color: white; }
+.glass-action-label {
+  position: relative;
+  display: inline-flex;
+  box-sizing: content-box;
+  overflow: hidden;
+  margin: -16px;
+  padding: 16px;
+}
+.glass-action-sizer { position: absolute; visibility: hidden; }
+.glass-action-gap { flex-shrink: 0; }
+.glass-action-label, .glass-action-gap, .glass-action-drop {
+  transition: width .3s cubic-bezier(.2, .8, .2, 1);
+}
+.glass-action-drop {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--glass-action-h);
+  height: var(--glass-action-h);
+  pointer-events: none;
+  transition-property: translate;
+}
+.glass-action-icon { display: flex; }
+.glass-action-icon svg { flex-shrink: 0; width: var(--glass-action-icon); height: var(--glass-action-icon); }
+.glass-action-divider {
+  position: absolute;
+  inset-block: 8px;
+  width: 1px;
+  background: currentColor;
+  opacity: .2;
+  pointer-events: none;
+}
+.glass-action-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-action-label, .glass-action-gap, .glass-action-drop { transition: none; }
+}
+
+.board-action-demo { position: fixed; display: flex; width: max-content; }
+@keyframes welcome-action-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .board-action-demo[data-welcome] { animation: welcome-action-in .4s ease-out; }
+}
+.board-action-demo .demo-create { background: #2D64FF; color: white; font-family: var(--ui); }
+.board-action-demo[data-finishing] { z-index: 10001; pointer-events: none; }
+.boot[data-board-action="below"] > div { transform: translateY(48px); }
+.boot[data-board-action="above"] > div,
+.boot[data-board-action="around"] > div { transform: translateY(-92px); }
+.boot[data-board-action="around"] > div > i { top: 128px; }

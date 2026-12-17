@@ -11,7 +11,7 @@ import { Board } from './model/board';
 import { Editor } from './editor/editor';
 import { instanceBounds } from './canvas/geometry';
 import { nicknameInitial, nicknameOnly } from './labs/nicknameProfile';
-import { Connection } from './collab/connection';
+import { Connection, newBoardId } from './collab/connection';
 import { CursorReplies } from './collab/CursorReplies';
 import { FormulaHost } from './labs/formula/FormulaHost';
 import { Toolbar } from './ui/Toolbar';
@@ -51,7 +51,7 @@ import { openBoardFile, openNewBoard, saveBoardFileAs } from './collab/boardFile
 import { useBar } from './ui/panels/bar';
 import type { Item, Link } from './model/types';
 import { Labs } from './labs/LabsLayer';
-import { hiddenLock, labOn, useLabs } from './labs/labs';
+import { ACTION_DEMO_ID, hiddenLock, labOn, useLabs } from './labs/labs';
 import { layoutCsv, readBoardCsv } from './labs/csvImport';
 import { morphFrom, morphPanel, selectionPanel } from './labs/textButton';
 import { FormFields } from './labs/FormFields';
@@ -63,9 +63,12 @@ import { joinDropped } from './labs/linkJoint';
 import { HelpPop } from './ui/HelpPop';
 import { useFollowing } from './labs/presence';
 import { readJSON, writeText } from './storage';
-import { nameOf, readShelf, updateEntry } from './shelf/boards';
+import { boardUrl, nameOf, readShelf, syncShelfTitle } from './shelf/boards';
 import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
+import { showStarter } from './labs/starterContent';
+import { welcomeButtonPosition } from './labs/actionDemo/welcome';
+import { PanelUndo, usePanelSteps } from './labs/panelUndo';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
 import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
 import { panelPresets } from './ui/panels/presets';
@@ -85,6 +88,7 @@ const PANEL_OUT = 80;
 const TYPABLE = ['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'];
 const DBL_WAIT = 300;
 
+const BoardAction = lazy(() => import('./labs/actionDemo'));
 const Assistant = lazy(() => import('./ai/Assistant'));
 
 export function App({ boardId }: { boardId: string }) {
@@ -92,6 +96,14 @@ export function App({ boardId }: { boardId: string }) {
   const board = useMemo(() => new Board(conn.doc), [conn]);
   const editor = useMemo(() => new Editor(board, { presence: conn }), [board, conn]);
   useEffect(() => () => conn.destroy(), [conn]);
+  const { panelUndo } = useLabs();
+  return <PanelUndo.Provider value={panelUndo ? editor : null}>
+    <BoardView boardId={boardId} conn={conn} board={board} editor={editor} />
+  </PanelUndo.Provider>;
+}
+
+function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Connection; board: Board; editor: Editor }) {
+  const [openedAt] = useState(() => performance.now());
   // Handy in the browser console and for end-to-end checks.
   useEffect(() => { Object.assign(window, { planx: { board, editor, conn } }); }, [board, editor, conn]);
 
@@ -118,7 +130,9 @@ export function App({ boardId }: { boardId: string }) {
     const item = new URLSearchParams(location.search).get('item');
     if (item && labOn('itemLinks')) goToItem(editor, item, location.hash);
   }))); }, [conn]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toShelf = () => {
+  const toShelf = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
     window.dispatchEvent(new Event('planx:leave'));
     navigate(location.pathname);
   };
@@ -314,10 +328,11 @@ export function App({ boardId }: { boardId: string }) {
     const name = params.get('title') ?? copy?.title;
     if (copy) {
       writeText(key, null);
-      board.replaceAll(copy.items, copy.links);
+      board.replaceAll(copy.items, copy.links, name);
+    } else if (name && !board.title) {
+      board.setTitle(name.slice(0, 30));
     }
-    if (!name) return;
-    if (!board.title) board.setTitle(name.slice(0, 30));
+    if (!copy && !name) return;
     board.undoManager.clear();  // the copy and its name are where this board starts, not something to undo
     params.delete('title');
     history.replaceState(null, '', `${location.pathname}?${params}`);
@@ -440,6 +455,10 @@ export function App({ boardId }: { boardId: string }) {
   // (Not a «Титул», src/labs/header.ts: its title and description look as they're set there, no text panel.)
   const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd && !selItems[0].todo || taskDesc) ? selItems[0] : asOne(selItems, id => board.get(id)) ?? undefined;
   const labs = useLabs();
+  const boardAction = boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
+    ? 'demo' : labs.welcomeButton && welcomeButtonPosition(board);
+  useEffect(() => showStarter(board, boardId), [board, boardId, locale, labs.starterLanguage]);
+  panelDragSession.current.remember = usePanelSteps(labs.panelUndo ? editor : null, panelDragSession.current.key);
   const zoomHold = useZoomLock(editor, labs.zoomLock);
   // «Панели без сдвига» (src/labs): popups come in by fading alone (styles/moves.css, data-pops).
   useEffect(() => { document.documentElement.dataset.pops = labs.stillPops ? 'still' : ''; }, [labs.stillPops]);
@@ -455,7 +474,11 @@ export function App({ boardId }: { boardId: string }) {
   const textModeRef = useRef(textMode);
   textModeRef.current = textMode;
   const tMode = labs.textButton && !!tItem && textMode?.id === tItem.id && !editing;
-  useEscape(tMode, () => morphPanel('.tfmt', 'panel', () => setTextMode(null)));
+  const closeTextPanel = () => morphPanel('.tfmt', 'panel', () => setTextMode(null));
+  useEscape(tMode, closeTextPanel);
+  useLayoutEffect(() => {
+    if (tMode && labs.panelUndo) return editor.addOutsideStep(closeTextPanel);
+  }, [editor, tMode, textMode, labs.panelUndo]);
   // Its text typed in (or being typed): the panel's for it while it stays picked.
   const [typedIn, setTypedIn] = useState<string | null>(null);
   useEffect(() => { if (ui.editingId) setTypedIn(ui.editingId); }, [ui.editingId]);
@@ -702,6 +725,9 @@ export function App({ boardId }: { boardId: string }) {
           });
           if (rest.length) void readFiles(rest, tooBig).then((pics) => editor.addPictures(pics, at));
         }} />
+      {boardAction && (
+        <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} /></Suspense>
+      )}
       <canvas ref={inkPreview} className="ink-preview" width={0} height={0} aria-hidden="true" />
 
       <header ref={topSort.ref} className={`bar topbar sortable ${docked ? 'docked' : ''} ${topSort.sorting ? 'sorting' : ''}`} {...topSort.container}
@@ -710,17 +736,19 @@ export function App({ boardId }: { boardId: string }) {
         onPointerMove={(e) => { if (!topSort.sorting) topBar.grip.onPointerMove(e); }}
         onPointerLeave={topBar.grip.onPointerLeave}>
         {topSort.renderFit({
-          logo: <button className="logo to-shelf" title="На главную" aria-label="На главную" onClick={toShelf}>Plan</button>,
+          logo: <a className="logo to-shelf" href={location.pathname} draggable={false} title="На главную" aria-label="На главную" onClick={toShelf}><span>Plan</span></a>,
           sep: <div className="sep" />,
           // The field is as wide as its text (the copy in data-text sizes it), up to 30 characters.
           title: (
-            <div className="title-fit" title="Название доски, можно изменить" data-text={(title || 'Без названия').slice(0, 30)}>
-              <input className="title-input" id="board-title" aria-label="Название доски" spellCheck={false} placeholder="Без названия" data-nosort
+            <div className="title-fit" data-text={(title || 'Без названия').slice(0, 30)}>
+              <input className="title-input" id="board-title" aria-label="Название доски" placeholder="Без названия" data-nosort
+                autoComplete="off" autoCorrect="off" spellCheck={false}
                 size={1} maxLength={30} value={title} onChange={(e) => setTitle(e.target.value)}
                 onBlur={() => { const next = title.trim();
+                  setTitle(next);
                   if (next !== displayTitle) {
-                    if (defaultTitle) updateEntry(boardId, { defaultTitle: undefined });
                     board.setTitle(next);
+                    if (defaultTitle) syncShelfTitle(boardId, next, true);
                   } }}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur(); }} />
             </div>
@@ -737,9 +765,17 @@ export function App({ boardId }: { boardId: string }) {
                 onSettings={() => { setMenuOpen(false); setDialog('settings'); }}
                 onShare={() => { setMenuOpen(false); void share(); }}
                 onClearBoard={() => { rememberBurger(); setMenuOpen(false); setPop('clear'); }}
+                onNewBoard={() => {
+                  setMenuOpen(false);
+                  const url = boardUrl(newBoardId());
+                  if (offlineApp) {
+                    window.dispatchEvent(new Event('planx:leave'));
+                    navigate(url);
+                  } else window.open(url, '_blank', 'noopener');
+                }}
                 onSaveBoardAs={() => {
                   setMenuOpen(false);
-                  void saveBoardFileAs(editor).then((saved) => { if (saved) setToast('Доска сохранена в файл'); })
+                  void saveBoardFileAs(editor, displayTitle).then((saved) => { if (saved) setToast('Доска сохранена в файл'); })
                     .catch(() => setToast('Не получилось сохранить файл'));
                 }}
                 onLoadBoard={() => { setMenuOpen(false); boardFileInput.current?.click(); }}
@@ -762,6 +798,12 @@ export function App({ boardId }: { boardId: string }) {
           ai: offlineApp ? undefined : <button className="ib" data-ai-status={ai.star}
             title={ai.star==='ready'?'AI · Ответ готов':ai.star==='busy'?'AI · Обдумываю…':'AI'}
             aria-label="AI" aria-haspopup="dialog" aria-expanded={dialog==='ai'} aria-disabled={!provider}
+            onContextMenu={e=>{
+              if(ai.star!=='ready') return;
+              e.preventDefault();
+              e.stopPropagation();
+              ai.markAllRead();
+            }}
             onClick={()=>{if(provider) openChat(ai.resume,'star');}}>
             <PanelIcon name={ai.star==='ready'?'ai-two-stars-solid':'ai-two-stars'} />
             {backgroundCount>1 && <span className="ai-process-count">{backgroundCount}</span>}
@@ -826,7 +868,8 @@ export function App({ boardId }: { boardId: string }) {
             : labs.zoomLock ? 'Масштаб 100%. Удерживайте, чтобы зафиксировать масштаб' : 'Масштаб 100%'}
           onContextMenu={e => e.preventDefault()} {...zoomHold}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
-        fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}><PanelIcon name="screen" /></button>,
+        fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}
+          onContextMenu={e => { e.preventDefault(); e.stopPropagation(); toggleTheme(); }}><PanelIcon name="screen" /></button>,
         comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on solid-on comment-active' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
           onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name={ui.tool === 'comment' ? 'note-comment-solid' : 'note-comment'} /></button> : undefined,
         // A component can't take the ref, so the dock button sits in a wrapper.
@@ -845,7 +888,7 @@ export function App({ boardId }: { boardId: string }) {
       {/* A basic sticker's panel once its text is being typed, not on just picking it. */}
       {panelItem && <TextPanel editor={editor} item={panelItem} leaving={!panelOn} after={performance.now() - overWent.current.at < PANEL_OUT} dock={tShape?.dock}
         session={panelDragSession.current}
-        onBack={tShape ? () => { if (tMode) morphPanel('.tfmt', 'panel', () => setTextMode(null)); } : undefined} />}
+        onBack={tShape ? () => { if (tMode) closeTextPanel(); } : undefined} />}
 
       {/* Hidden while typing, but for a mind map node, which opens for typing on a single click, and a task
           but its description (its text panel there), so it doesn't come and go as its parts are typed in. */}
@@ -920,7 +963,7 @@ export function App({ boardId }: { boardId: string }) {
 
       {provider && ai.chats.map(chat=>
         <Suspense key={JSON.stringify([boardId,conn.me.name,provider.id,chat.id])} fallback={null}>
-          <Assistant minimized={dialog!=='ai'||ai.active!==chat.id}
+          <Assistant minimized={dialog!=='ai'||ai.active!==chat.id} status={chat.status}
             onMinimize={()=>setDialog(null)} onStatus={status=>ai.status(chat.id,status)}
             entry={chatEntry} target={chat.target} options={ai.options} onSwitch={openChat}
             provider={provider} editor={editor} boardId={boardId} profile={conn.me.name}

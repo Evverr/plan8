@@ -19,6 +19,7 @@ import { presetMenuRows } from './panels/presetMenu';
 type DeletePreset = (id: string, anchor: DOMRect) => void;
 
 type FileActions = {
+  onNewBoard: () => void;
   onSaveBoardAs?: () => void; onLoadBoard?: () => void; onImport?: () => void;
   onExportPng?: () => void; onExportPdf?: () => void;
 };
@@ -64,12 +65,13 @@ export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDe
   );
 }
 
-function FileMenu({ onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf }: FileActions) {
+function FileMenu({ onNewBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf }: FileActions) {
   const { row } = useBoardMenuRow();
   const labs = useLabs();
   return (
     <div className="board-menu sub" role="menu" aria-label="Файл">
       {row('download', 'Сохранить как…', { onClick: onSaveBoardAs })}
+      {row(<PanelIcon name="plus" className="menu-icon" />, 'Создать новый', { onClick: onNewBoard })}
       {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
       {row('clock-l', 'Недавнее', { more: <Recent /> })}
       {labs.csvImport && row('import', 'Импорт', { onClick: onImport })}

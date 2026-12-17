@@ -26,7 +26,9 @@ describe('several picked at once', () => {
 
   it('each scaled from the top left, text along; an instance only moves', () => {
     expect(scaled(item('a', { x: 50, y: 20, fs: 16 }), { x: 0, y: 0 }, 2)).toEqual({ x: 100, y: 40, w: 200, h: 200, fs: 32 });
-    expect(scaled(item('t', { type: 'text', x: 10, y: 10, w: 200, h: 26 }), { x: 10, y: 10 }, 0.5)).toEqual({ x: 10, y: 10, w: 100, h: 13, fs: 10 });
+    const text = item('t', { type: 'text', x: 10, y: 10, w: 200, h: 26 });
+    expect(scaled(text, { x: 10, y: 10 }, 0.5)).toEqual({ x: 10, y: 10, w: 100, h: 13, fs: 8 });
+    expect(scaled({ ...text, fs: 20 }, { x: 10, y: 10 }, 0.5)).toEqual({ x: 10, y: 10, w: 100, h: 13, fs: 10 });
     expect(scaled(item('i', { type: 'frame', inst: 'c', x: 100, y: 0 }), { x: 0, y: 0 }, 1.5)).toEqual({ x: 150, y: 0 });
   });
 

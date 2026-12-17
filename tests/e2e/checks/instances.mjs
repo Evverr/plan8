@@ -25,6 +25,112 @@ const glyph = (p, at) => p.ev(`(() => { const e = planx.editor; e.render(); cons
 const twoStickers = `(() => { const e = planx.editor, b = planx.board; const a = e.newItem('sticky', 100, 100, { w: 160, h: 160, color: 'yellow', text: 'A' }), c = e.newItem('sticky', 300, 100, { w: 160, h: 160, color: 'yellow', text: 'B' }); b.add(a); b.add(c); return [a.id, c.id]; })()`;
 
 export const checks = {
+  async 'component links: first click opens a link without picking the parent or copy, dragging still moves it'(p) {
+    await p.waitForPanels();
+    const parent = await p.ev(`(() => {
+      const { editor: e, board: b } = planx;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      b.add(e.newItem('text', 180, 250, { id: 'caption', w: 260, h: 42, fs: 24, text: 'First    Second',
+        links: [{s: 0, e: 5, url: 'https://example.org/first'}, {s: 9, e: 15, url: 'https://example.org/second', frozen: true}] }));
+      b.add(e.newItem('text', 180, 365, { id: 'label', w: 185, h: 42, text: 'Whole', fs: 24, tc: 'blue', url: 'https://example.org/whole' }));
+      e.setSelection(['caption', 'label']); e.makeComponent(); e.stopEditing(); e.finishComponent();
+      const parent = [...e.selection][0];
+      b.add({...b.get(parent), id: 'copy', members: [], x: 580});
+      e.setSelection([]);
+      window.opened = [];
+      window.open = url => window.opened.push(url);
+      return parent;
+    })()`);
+    await until(() => p.ev("!!planx.board.get('copy~caption') && !!planx.board.get('copy~label')"), 'instance ready');
+    await p.waitForPanels();
+    const point = (id, dx = 16) => p.ev(`(() => {
+      const it = planx.board.get('${id}'), s = planx.editor.toScreen({ x: it.x + ${dx}, y: it.y + 15 });
+      return [s.x, s.y];
+    })()`);
+    const selection = () => p.ev('[...planx.editor.selection].join()');
+    const opened = () => p.ev('window.opened.splice(0).join()');
+    for (const id of [parent, 'copy']) {
+      const first = await point(id + '~caption'), whole = await point(id + '~label');
+      await p.mouse('mouseMoved', ...first);
+      await until(() => p.ev("planx.editor.canvas.style.cursor === 'pointer'"), 'link cursor', 2000);
+      await p.click(first);
+      expect(await opened(), 'range opens once').toBe('https://example.org/first');
+      expect(await selection(), 'no selection on link click').toBe('');
+      await p.click(whole);
+      expect(await opened(), 'whole linked text opens once').toBe('https://example.org/whole');
+      expect(await selection(), 'still no selection').toBe('');
+      const frozen = await point(id + '~caption', 116);
+      await p.mouse('mouseMoved', ...frozen);
+      await until(() => p.ev("planx.editor.canvas.style.cursor !== 'pointer'"), 'frozen link has no link cursor', 2000);
+      await p.click(frozen);
+      expect(await opened(), 'frozen link stays inactive').toBe('');
+      expect(await selection(), 'normal selection on frozen link').toBe(id);
+      await p.click(first);
+      expect(await opened(), 'link also works when already selected').toBe('https://example.org/first');
+      expect(await selection(), 'does not enter the component').toBe(id);
+      await p.ev('planx.editor.setSelection([])');
+    }
+    const from = await point('copy~caption'), before = await p.ev("planx.board.get('copy').x");
+    await p.drag(from, [from[0] + 65, from[1] + 35]);
+    expect(await opened(), 'no navigation on drag').toBe('');
+    expect(await p.ev("planx.board.get('copy').x") - before, 'copy moved').toBe(65);
+    await p.ev(`planx.editor.editComponentAt('${parent}')`);
+    await sleep(300);
+    const beforeClick = await selection();
+    await p.click(await point('label'));
+    expect(await opened(), 'link in the open component').toBe('https://example.org/whole');
+    expect(await selection(), 'no child selected on click').toBe(beforeClick);
+    await p.click(await point('caption', 72));
+    expect(await opened(), 'plain text between links does not navigate').toBe('');
+    expect(await selection(), 'plain text still selects the child').toBe('caption');
+  },
+
+  async 'free instance text follows the draft outline and finishes tight, manual widths stay put'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const { editor:e, board:b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.transact(() => {
+        b.add(e.newItem('frame', -1200, 220, { id:'source', comp:true, w:520, h:350, members:['free','manual','region'] }));
+        for (const [i,id] of ['free','manual','region'].entries()) {
+          b.add(e.newItem('text', -1060, 280+i*100, { id, text:'Текст', fs:20, w:130, h:30, ta:'center',
+            ...(i===0 ? {autoWidth:true} : i===2 ? {tb:true} : {}) }));
+        }
+        b.add(e.newItem('frame', 250, 220, { id:'copy', inst:'source', w:520, h:350, members:[] }));
+      });
+    })()`);
+    await until(() => p.ev("!!planx.board.get('copy~free')"), 'instance ready');
+    const edit = async (id, text) => {
+      await p.ev(`planx.editor.startEditing('copy~${id}')`);
+      await until(() => p.rect('textarea.text-edit'), 'editing '+id);
+      await p.cdp('Input.insertText', { text });
+      await until(() => p.ev(`document.querySelector('textarea.text-edit')?.value === ${JSON.stringify(text)}`), 'draft');
+      const r = await p.rect('textarea.text-edit');
+      if (id === 'free') {
+        expect(Math.abs((r.l+r.r)/2-455) < 1, 'draft stays centred').toBe(true);
+        const outline = await p.ev(`(() => {
+          const e = planx.editor, c = e.canvas, k = c.width / c.clientWidth;
+          e.render();
+          const pixels = c.getContext('2d').getImageData(Math.round(${r.r}*k),Math.round(288*k),Math.ceil(7*k),Math.ceil(8*k)).data;
+          for(let i=0;i<pixels.length;i+=4) if(pixels[i+2]-pixels[i]>55) return true;
+          return false;
+        })()`);
+        expect(outline, 'canvas outline follows the editor while typing').toBe(true);
+      } else expect(r.w, id+' draft width').toBe(130);
+      await p.escape();
+      await until(() => p.ev(`planx.board.get('copy~${id}').text === ${JSON.stringify(text)}`), 'committed');
+      return p.ev(`planx.board.get('copy~${id}')`);
+    };
+    for (const value of ['Длинное название компонента', 'Я']) {
+      const label = await edit('free', value);
+      const width = await p.ev(`import('/src/canvas/text.ts').then(m => m.textContentSize(planx.board.get('copy~free')).w)`);
+      expect(label.w, 'same width as ordinary text').toBe(width);
+      expect(label.x+label.w/2, 'same centre').toBe(455);
+    }
+    for (const id of ['manual','region']) expect((await edit(id,'Я')).w, id+' committed width').toBe(130);
+    expect(await p.ev("planx.board.get('free').text"), 'original untouched').toBe('Текст');
+  },
+
   async 'peer selection follows the visible card, component, instance and ordinary frame'(p) {
     await p.ev('planx.editor.cam = {x:0,y:0,z:1}; planx.editor.camChanged()');
     await fixture(p);
@@ -366,7 +472,8 @@ export const checks = {
     await p.ev("planx.board.undo()");
     expect(await colors(), 'undo restores the previous local colour').toBe('blue,orange,blue,blue,blue,blue,blue,green');
     await p.ev("planx.editor.editComponentAt('instance')");
-    await p.click(await p.at('.confirm .btn.primary'));
+    await until(async () => await selected(p) === 'source', 'the source opens directly');
+    expect(!!await p.rect('.confirm'), 'local overrides do not show a warning').toBe(false);
     await p.click([390,330]);
     expect(await selected(p), 'the actual source is open').toBe('a');
     await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
@@ -698,33 +805,57 @@ export const checks = {
     expect(await p.ev("planx.board.list().filter(i=>i.inst==='source').length"), 'no extra copies').toBe(2);
   },
 
-  async 'a component brought out at an instance changed in it says so once (unless told not to again)'(p) {
-    await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); localStorage.removeItem('planx-no-differs-note');
-      b.add(e.newItem('sticky', 300, 300, { id: 's', w: 100, h: 100 })); e.setSelection(['s']); e.makeComponent(); e.stopEditing();
-      const c = b.list().find((i) => i.comp); e.addInstance(c.id); })()`);
-    await sleep(200);
-    const inst = await p.ev(`planx.board.list().find((i) => i.inst).id`);
-    await p.ev(`planx.board.update('${inst}~s', { color: 'pink' })`);
-    await sleep(200);
-    const note = async () => plain(await p.ev(`document.querySelector('.confirm p')?.textContent ?? null`));
-    await p.ev(`planx.editor.editComponentAt('${inst}')`);
-    await sleep(150);
-    expect(await note(), 'said').toBe('Копия компонента редактировалась, поэтому она не совпадает с изначальным компонентом.');
-    expect(await p.ev(`[...document.querySelectorAll('.confirm .btn')].map((b) => b.textContent).join()`), 'its buttons').toBe('Сбросить изменения,Понятно');
-    await p.click(await p.at('.confirm-check input'));
-    await p.click(await p.at('.confirm .btn.primary'));
-    await p.ev(`planx.editor.finishComponent()`);
-    await p.ev(`planx.editor.editComponentAt('${inst}')`);
-    await sleep(150);
-    expect(await note(), 'not again once told so').toBe(null);
-    // «Сбросить изменения»: the instance as its component is again.
-    await p.ev(`planx.editor.finishComponent(); localStorage.removeItem('planx-no-differs-note')`);
-    await p.ev(`planx.editor.editComponentAt('${inst}')`);
-    await sleep(150);
-    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.confirm .btn')].find((b) => b.textContent === 'Сбросить изменения').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
-    await p.ev(`planx.editor.finishComponent()`);
-    await sleep(200);
-    expect(await p.ev(`(planx.board.get('${inst}~s').color ?? 'none') + ' ' + (planx.board.get('${inst}~s').ovr ?? 'no ovr')`), 'back as the component is').toBe(await p.ev(`(planx.board.get('s').color ?? 'none') + ' no ovr'`));
+  async 'reset changes belongs to the selected instance only, with no warning on its parent'(p) {
+    const { x, y } = await fixture(p);
+    await p.ev(`(() => {
+      const b = planx.board;
+      b.add({ ...b.get('instance'), id: 'copy', x: ${x + 420} });
+      b.update('source', { stowed: true, first: 'instance' });
+    })()`);
+    await p.waitForPanels();
+    const openMenu = async () => {
+      const pos = await p.ev(`planx.editor.toScreen({x:${x + 510}, y:${y + 80}})`);
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await p.cdp('Input.dispatchMouseEvent', { type, ...pos, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 });
+      await sleep(300);
+    };
+    const reset = (label = 'Сбросить изменения') => p.ev(`(() => {
+      const r = [...document.querySelectorAll('.context-menu .menu-row')].find(b => b.textContent.trim() === '${label}')?.getBoundingClientRect();
+      return r ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+    })()`);
+    const closeMenu = async () => { await p.escape(); await sleep(250); };
+    await p.ev("planx.board.update('instance~a', {color:'pink'})");
+    await openMenu();
+    expect(await selected(p), 'picked the second copy').toBe('copy');
+    expect(await reset(), 'unchanged copy').toBe(null);
+    await closeMenu();
+    await p.ev("planx.board.update('copy~a', {color:'green'}); planx.board.update('copy~b', {text:'Мой текст'})");
+    await openMenu();
+    expect(!!await reset(), 'right click').toBe(true);
+    await closeMenu();
+    await p.click(await p.at('.panel .item-menu'));
+    await sleep(300);
+    await p.click(await reset());
+    await sleep(250);
+    const state = () => p.ev(`(() => {
+      const b = planx.board;
+      return [b.get('a').color, b.get('instance~a').color, b.get('copy~a').color, b.get('copy~b').text].join();
+    })()`);
+    expect(await state(), 'only this copy reset').toBe('blue,pink,blue,Второй');
+    await openMenu();
+    expect(await reset(), 'removed after reset').toBe(null);
+    await closeMenu();
+    await p.ev('planx.board.undo()');
+    await sleep(300);
+    expect(await state(), 'undo the whole reset').toBe('blue,pink,green,Мой текст');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await openMenu();
+    expect(!!await reset('Reset changes'), 'English menu').toBe(true);
+    await closeMenu();
+    await p.ev("planx.editor.editComponentAt('copy')");
+    await sleep(250);
+    expect(await selected(p), 'parent opens').toBe('source');
+    expect(!!await p.rect('.confirm'), 'no warning for the changed first instance').toBe(false);
   },
 
   async 'a component is changed at its first instance, whichever instance asks; its first gone, the oldest left takes its place'(p) {

@@ -1,7 +1,7 @@
 import { useEscape } from '../ui/useEscape';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
-import type { Item } from '../model/types';
+import { isOrdinaryFrame, type Item } from '../model/types';
 import { createPortal } from 'react-dom';
 import { layerRoot } from './sideViewport';
 import { EmojiGrid, usePickerPosition } from './SwapPop';
@@ -9,7 +9,7 @@ import { PanelIcon } from '../ui/PanelIcon';
 import { labOn, myId } from './labs';
 import { readText, writeText } from '../storage';
 import { toggleReaction } from './overlays';
-import { shapeCols, startTidy, stopTidy, subscribeTidy, tidyMatches, tidyNow, type TidyShape } from './tidy';
+import { startTidy, stopTidy, subscribeTidy, tidyMatches, tidyNow, type TidyShape } from './tidy';
 import { holds } from './tidyMind';
 import { alignItems, type AlignTo } from './align';
 
@@ -31,10 +31,10 @@ const ALIGNS: Array<[AlignTo, 'align-items-left' | 'align-items-center' | 'align
   ['top', 'align-items-top', 'По верхнему краю'], ['middle', 'align-items-middle', 'По середине'], ['bottom', 'align-items-bottom', 'По нижнему краю'],
 ];
 
-/** «Авторасположение» in the three ways (as near square as they come, in a row, in a column), with the
+/** «Авторасположение» in the three ways (in a grid, in a row, in a column), with the
  *  ways to line up: each lit while what's picked is laid out so, a press again turning it off. */
 const TIDIES: Array<[TidyShape, 'apps' | 'columns', string, React.CSSProperties?]> = [
-  ['grid', 'apps', 'Авторасположение квадратом'], ['row', 'columns', 'Авторасположение по горизонтали'], ['col', 'columns', 'Авторасположение по вертикали', { transform: 'rotate(90deg)' }],
+  ['grid', 'apps', 'Авторасположение по сетке'], ['row', 'columns', 'Авторасположение по горизонтали'], ['col', 'columns', 'Авторасположение по вертикали', { transform: 'rotate(90deg)' }],
 ];
 
 /** "Выравнивание" on the selection panel: a button opening the six ways to line what's selected up,
@@ -50,7 +50,7 @@ export function AlignButton({ editor, tidy: withTidy }: { editor: Editor; tidy?:
     pop.style.transform = 'none';
     pop.style.left = `${Math.round(bar.getBoundingClientRect().left - wrap.getBoundingClientRect().left)}px`;
   });
-  const n = t?.ids.length ?? 0, shapeOn = (s: TidyShape) => on && t!.cols === shapeCols(s, n) && (s !== 'grid' || (t!.cols !== 1 && t!.cols !== n));
+  const shapeOn = (s: TidyShape) => on && (t!.cols === 1 ? s === 'col' : t!.cols === t!.ids.length ? s === 'row' : s === 'grid');
   const [open, setOpen] = useState(false);
   useEscape(open, () => setOpen(false));
   const ref = useRef<HTMLDivElement>(null);
@@ -94,7 +94,11 @@ export function LockButton({ editor, items }: { editor: Editor; items: Item[] })
       onClick={event => {
         const showHint = !locked && !labOn('lockIcon') && !lockHintShown && !readText(LOCK_HINT_KEY);
         const anchor = showHint ? event.currentTarget.getBoundingClientRect() : null;
-        editor.board.transact(() => items.forEach(i => editor.board.update(i.id, { lock: locked ? undefined : true })));
+        editor.board.transact(() => items.forEach(i => editor.board.update(i.id, {
+          lock: locked ? undefined : true,
+          // Older frames derived their contents from overlap. Remember only what is here now.
+          ...(!locked && isOrdinaryFrame(i) && !i.members && { members: editor.membersOf(i) }),
+        })));
         if (!locked) editor.setSelection([]);
         if (!anchor) return;
         lockHintShown = true;

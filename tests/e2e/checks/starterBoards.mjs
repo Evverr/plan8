@@ -1,0 +1,331 @@
+import { expect, inFreshTab, openTab, until } from '../lib.mjs';
+
+const readBoards = "JSON.parse(localStorage.getItem('planx-boards'))";
+
+async function startHome(p, lang) {
+  await p.waitForPanels();
+  await p.ev(`localStorage.setItem('planx-boards','[]');
+    localStorage.setItem('planx-folders','[]');
+    localStorage.removeItem('planx-templates');
+    localStorage.removeItem('planx-default-folders-v1');
+    localStorage.setItem('planx-locale','${lang}')`);
+  await p.cdp('Page.navigate', { url: 'http://localhost:5199/' });
+  await until(() => p.ev(`localStorage.getItem('planx-templates')==='10-${lang}'`), 'installed starter boards', 5000);
+  await until(() => p.rect('.shelf-all-boards .book-name'), 'new shelf');
+}
+
+async function switchTo(p, language) {
+  await p.click(await p.at('.home-language-button'));
+  await until(() => p.rect('.home-menu:not(.gone) [role=menuitemradio]'), 'language menu');
+  await p.click(await p.at('.home-menu:not(.gone) [lang=' + language + ']'));
+  await until(() => p.ev(`localStorage.getItem('planx-templates') === '10-${language}'`), 'translated set', 4000);
+}
+
+export const checks = {
+  'Capybara stickers switch artwork without changing the Components board': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const id = await p.ev(`${readBoards}.find(b => b.starter.key === 'components').id`);
+    await p.click(await p.at('[data-shelf-item="board:' + id + '"]'));
+    const art = () => p.ev(`import('/src/canvas/doodles.ts').then(m => m.doodlePicture(planx.board.get('components10')))`);
+    await until(async () => (await art())?.endsWith('/capybara/en/approved.png'), 'English example');
+    const raw = () => p.ev("JSON.stringify(planx.board.items.get('components10').toJSON())");
+    const saved = await raw();
+    await p.ev("window.dispatchEvent(new CustomEvent('planx:toggle-icons'))");
+    await until(() => p.rect('.pick-tabs'), 'picker');
+    await p.click(await p.at('.pick-tabs button:nth-child(2)'));
+    const loaded = dir => p.ev(`(() => {
+      const images = [...document.querySelectorAll('.doodle-grid[data-set="capybara"] img')];
+      return images.length === 10 && images.every(img => new URL('.', img.src).pathname.endsWith('/capybara/${dir}') && img.naturalWidth === 256);
+    })()`);
+    await until(() => loaded('en/'), 'all ten English images');
+    await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('starterLanguage',false))");
+    await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('ru'))");
+    await until(() => loaded(''), 'Russian picker');
+    expect((await art()).endsWith('/capybara/en/approved.png'), 'starter keeps its own language').toBe(true);
+    await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('starterLanguage',true))");
+    await until(async () => (await art())?.endsWith('/capybara/approved.png'), 'Russian example');
+    expect(await raw(), 'saved sticker unchanged').toBe(saved);
+  }),
+
+  'Welcome card translations never resize shared instances': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const id = await p.ev(`${readBoards}[0].id`);
+    await p.click(await p.at('[data-shelf-item="board:' + id + '"]'));
+    await until(() => p.ev("window.planx?.board.get('welcome1~welcome15')?.text === 'The basics'"), 'English card');
+    const result = await p.ev(`(async () => {
+      const { starterView } = await import('/src/labs/starterBoards.ts');
+      const { board, editor } = planx;
+      await document.fonts.ready;
+      editor.syncNow();
+      const ids = new Set(board.items.keys()), version = board.getDataVersion();
+      const cards = [];
+      for (const locale of ['ru', 'en', 'ru', 'en']) {
+        board.setPresentation(starterView(ids, locale));
+        editor.syncNow();
+        cards.push(board.get('welcome1~welcome15').text);
+      }
+      return { cards, writes: board.getDataVersion() - version };
+    })()`);
+    expect(result.cards.join('|'), 'language of the same card').toBe('Базовые действия|The basics|Базовые действия|The basics');
+    expect(result.writes, 'shared document changes when switching languages').toBe(0);
+  }),
+
+  'Welcome action creates numbered blank boards in Projects on every visit': inFreshTab(async p => {
+    await startHome(p, 'ru');
+    const welcome = await p.ev(`${readBoards}[0].id`);
+    const projects = await p.ev("JSON.parse(localStorage.getItem('planx-folders')).find(f => f.title === 'Проекты').id");
+    await p.ev(`document.addEventListener('animationstart', function watch(e) {
+      if (e.animationName !== 'welcome-action-in') return;
+      document.removeEventListener('animationstart', watch);
+      const host = e.target, gap = host.querySelector('.glass-action-gap');
+      window.welcomeGapAtStart = gap.style.width;
+      new MutationObserver((_, observer) => {
+        if (!parseFloat(gap.style.width)) return;
+        window.welcomeOpacityAtSplit = getComputedStyle(host).opacity;
+        observer.disconnect();
+      }).observe(gap, { attributes: true, attributeFilter: ['style'] });
+    })`);
+    const start = await p.ev('performance.now()');
+    await p.click(await p.at('[data-shelf-item="board:' + welcome + '"]'));
+    const button = '.board-action-demo .demo-create';
+    await until(() => p.rect(button), 'welcome button');
+    expect(await p.ev('performance.now()') - start >= 2950, 'wait three seconds before showing the button').toBe(true);
+    await until(() => p.ev('window.welcomeOpacityAtSplit'), 'arrow separates after the fade');
+    expect(await p.ev('window.welcomeGapAtStart'), 'arrow starts inside button').toBe('0px');
+    expect(await p.ev('window.welcomeOpacityAtSplit'), 'fully visible before separating').toBe('1');
+    await p.waitForPanels();
+    const setButton = on => p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('welcomeButton', ${on}))`);
+    await setButton(false);
+    await until(async () => !await p.rect(button), 'disabled welcome button');
+    await setButton(true);
+    await until(() => p.rect(button), 'enabled welcome button');
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
+    const count = (await tabs()).length;
+    const ids = new Set();
+    for (const name of ['Новая', 'Новая 2', 'Новая 3', 'New']) {
+      if (name === 'Новая 2') {
+        // Moving Projects must not create a second copy of the folder on the next visit.
+        await p.ev(`import('/src/shelf/boards.ts').then(m => m.updateFolder('${projects}', { parent: m.readFolders()[3].id }))`);
+        await p.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await p.reload();
+      }
+      if (name === 'New') await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+      const label = name === 'New' ? 'Create a board' : 'Создать доску';
+      await until(() => p.rect(button + '[data-state="idle"][aria-label="' + label + '"]'), label);
+      await until(() => p.ev("document.querySelector('.board-action-demo .glass-action-gap')?.offsetWidth > 0"), 'arrow released even with reduced motion');
+      await p.ev("planx.editor.cam = {x: -70, y: 50, z: 0.8}; planx.editor.camChanged()");
+      await until(async () => (await p.rect('.board-action-demo')).h === Math.round(48 * 0.84 * 0.8), 'button follows zoom');
+      const [x, y] = await p.at(button);
+      expect(x, '12px right of Feedback centre after zoom').toBeNear(-70 + 1106 * 0.8, 2);
+      expect(y, 'below Feedback').toBeNear(50 + 653.5 * 0.8, 2);
+      if (name === 'Новая') {
+        await p.mouse('mousePressed', x, y);
+        await p.mouse('mouseMoved', x + 45, y);
+        if (await p.rect(button + '[data-glass-ready]')) {
+          await until(async () => (await p.at(button))[0] > x + 5, 'follows pointer inside the label');
+        }
+        await p.mouse('mouseMoved', x - 200, y - 100);
+        await p.mouse('mouseReleased', x - 200, y - 100);
+        await until(async () => Math.abs((await p.at(button))[0] - x) < 1, 'spring back');
+        expect(!!await p.rect(button + '[data-state="idle"]'), 'release outside cancels').toBe(true);
+        expect(await p.ev(readBoards + '.length'), 'no accidental board').toBe(8);
+      }
+      const sweep = name === 'Новая' && await p.ev(`!!document.startViewTransition &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches && !!document.querySelector('${button}[data-glass-ready]')`);
+      await p.click([x, y]);
+      if (name === 'Новая') {
+        if (sweep) {
+          await until(() => p.rect('canvas[data-glass-gather]'), 'page pulls towards the button', 2000);
+          await until(() => p.rect('canvas[data-sweep-band]'), 'wave follows the pull', 3000);
+          // Inspect the old page actually used by the lens. An empty shell used to
+          // turn the whole picture grey, and missing SVG masks painted solid squares.
+          const [board, icon] = await p.ev(`(() => {
+            const picture = [...document.body.querySelectorAll(':scope > canvas[data-glass-skip]')]
+              .find(c => c.style.visibility === 'hidden' && c.width >= innerWidth);
+            const scale = picture.width / innerWidth;
+            const pixels = (x, y, w, h) => picture.getContext('2d')
+              .getImageData(x * scale, y * scale, w * scale, h * scale).data;
+            const board = pixels(innerWidth / 2 - 100, 80, 200, innerHeight - 160);
+            const r = document.querySelector('.tools .fb.solid-on .pi').getBoundingClientRect();
+            // White glyph on blue. Anti-aliasing varies by GPU, so check their contrast.
+            const red = pixels(r.x, r.y, r.width, r.height).filter((_, i) => i % 4 === 0);
+            return [new Set(new Uint32Array(board.buffer)).size, Math.max(...red) - Math.min(...red)];
+          })()`);
+          expect(board > 50, 'wave bends the board content').toBe(true);
+          expect(icon > 100, 'wave keeps the active tool icon').toBe(true);
+        }
+        await until(() => p.rect('dialog.boot[open]'), 'splash before navigation');
+        expect(await p.ev('planx.conn.boardId'), 'wait for splash').toBe(welcome);
+      }
+      await until(() => p.ev(`window.planx?.board.title === '${name}'`), name + ' in this tab', 9000);
+      const id = await p.ev('planx.conn.boardId');
+      ids.add(id);
+      const entry = await p.ev(`${readBoards}.find(b => b.id === '${id}')`);
+      expect(entry?.title, 'numbered title').toBe(name);
+      expect(entry.folder, 'Projects').toBe(projects);
+      expect(await p.ev('planx.board.list().length'), 'blank board').toBe(0);
+      expect((await tabs()).length, 'no additional tab').toBe(count);
+      await p.ev('history.back()');
+      await until(() => p.rect(button), 'back to welcome');
+    }
+    expect(ids.size, 'different boards').toBe(4);
+    expect(await p.ev('planx.conn.boardId'), 'returned to welcome').toBe(welcome);
+    expect(await p.ev('planx.board.list().length'), 'original items').toBe(36);
+  }),
+
+  'Welcome action in an iframe opens a new tab and leaves the embedded board in place': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const id = await p.ev(`${readBoards}[0].id`);
+    await p.ev(`window.embed = document.createElement('iframe');
+      embed.style.cssText = 'position:fixed;inset:0;border:0;width:100%;height:100%;z-index:20000';
+      embed.src = '/?board=${id}'; document.body.append(embed)`);
+    const rect = () => p.ev("embed.contentDocument.querySelector('.demo-create')?.getBoundingClientRect().toJSON()");
+    await until(async () => (await rect())?.width > 100 && !await p.ev("!!embed.contentDocument.querySelector('dialog.boot[open]')"), 'embedded Hello!');
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page');
+    const existing = new Set((await tabs()).map(t => t.targetId));
+    const created = async () => (await tabs()).filter(t => !existing.has(t.targetId));
+    try {
+      const r = await rect();
+      await p.click([r.x + r.width / 2, r.y + r.height / 2]);
+      await until(async () => (await created()).some(t => t.title === 'New · Plan'), 'new tab from embedded Hello!', 9000);
+      expect((await created()).length, 'one new tab').toBe(1);
+      expect(await p.ev('embed.contentWindow.planx.conn.boardId'), 'embedded welcome preserved').toBe(id);
+    } finally {
+      for (const tab of await created()) await p.cdp('Target.closeTarget', { targetId: tab.targetId });
+    }
+  }),
+
+  'English Hello links open populated boards, feedback and home in new tabs': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const entries = await p.ev(readBoards);
+    expect(entries.length, 'a clean browser').toBe(8);
+    const id = entries.find(b => b.title === 'Hello!').id;
+    const tile = '[data-shelf-item="board:' + id + '"]';
+    await until(() => p.rect(tile + ' .page-thumbnail img'), 'Welcome preview');
+    await p.click(await p.at(tile));
+    await until(() => p.ev("window.planx?.board?.title === 'Hello!'"), 'Hello!');
+    await p.waitForPanels();
+    await p.ev('document.fonts.ready.then(() => true)');
+    const labels = await p.ev(`planx.editor.shown().filter(i=>i.links?.length).map(i=>i.text)`);
+    expect(labels.sort().join(), 'all five visible links').toBe('Back home,Feedback,Objects,The basics,Toolbars');
+    expect(await p.ev("planx.editor.shown().some(i=>i.text === 'Hello! I’m')"), 'header visible on default layers').toBe(true);
+    // Record actual canvas clicks. Open each captured URL in its own controlled tab.
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page').length;
+    const before = await tabs();
+    await p.ev("window.open = (url, target, flags) => {window.opened = [new URL(url,location.href).href,target,flags]; return null;}");
+    for (const label of labels) {
+      const { x, y } = await p.ev(`(() => {
+        window.opened = null;
+        const i = planx.editor.shown().find(i=>i.text==='${label}' && i.links?.length);
+        return planx.editor.toScreen({ x:i.x+Math.min(i.w/2,32), y:i.y+i.h/2 });
+      })()`);
+      await p.click([x, y]);
+      const opened = await p.ev('window.opened');
+      expect(opened, label).toBeTruthy();
+      const [url, target, flags] = opened;
+      expect(target, 'open a new tab').toBe('_blank');
+      expect(flags, 'isolate the new tab').toBe('noopener');
+      const entry = entries.find(b => b.title === label);
+      const search = entry ? '?board=' + entry.id : label === 'Feedback' ? '?wishlist' : '';
+      expect(new URL(url).search, label + ' destination').toBe(search);
+      expect(new URL(url).origin, 'same installation').toBe('http://localhost:5199');
+      const next = await openTab(url);
+      try {
+        if (entry) {
+          await until(() => next.ev(`window.planx?.board?.title === '${label}' && planx.board.list().length === ${entry.items}`), label + ' loaded', 7000);
+          expect(await next.ev("planx.board.list().every(i => i.type !== 'sticky' || i.va === undefined)"), label + ' centered notes').toBe(true);
+          if (label === 'The basics' || label === 'Toolbars') {
+            expect(await next.ev("planx.board.list().filter(i => i.iconArt?.paths?.length).length"), label + ' editable icons')
+              .toBe(label === 'The basics' ? 9 : 33);
+            expect(await next.ev("planx.board.list().some(i => i.type === 'image' && !i.doodle)"), label + ' no screenshots').toBe(false);
+            if (label === 'The basics') {
+              expect(await next.ev("planx.board.get('basics3')?.type"), 'outer frame').toBe('frame');
+              expect(await next.ev("planx.board.get('basics3')?.text"), 'localized hidden title').toBe('Frame');
+              expect(await next.ev("planx.board.get('basics0-background')?.fo"), 'translucent inner backdrop').toBe(0.18);
+            }
+          }
+        } else {
+          const selector = search ? '.home-page-title' : '.shelf-all-boards .book-name';
+          await until(() => next.ev(`!!document.querySelector('${selector}')`), label, 5000);
+        }
+      } finally { await next.close(); }
+    }
+    await until(async () => await tabs() === before, 'all destination tabs closed');
+  }),
+
+  'translate an open Russian guide, preserve edits and reopen it in English': inFreshTab(async p => {
+    await startHome(p, 'ru');
+    const entries = await p.ev(readBoards);
+    const url = 'http://localhost:5199/?board=' + entries[1].id;
+    const sample = (tab, text) => until(() => tab.ev(`window.planx?.board.list().some(i =>
+      i.type === 'sticky' && i.text === '${text}')`), text + ' on the canvas', 6000);
+    const tabs = async () => (await p.cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page').length;
+    const count = await tabs();
+    const guide = await openTab(url);
+    try {
+      await sample(guide, 'Панель основных действий');
+      await guide.ev(`(() => {
+        const b = planx.board;
+        const own = b.list().find(i=>i.type === 'sticky' && i.text !== 'Панель основных действий');
+        b.update(own.id, { text:'Моя правка' });
+        window.stored = JSON.stringify(b.items.toJSON());
+      })()`);
+      await switchTo(p, 'en');
+      await sample(guide, 'The main toolbar');
+      expect(await guide.ev("planx.board.title"), 'translated title').toBe('The basics');
+      expect(await guide.ev("planx.board.list().some(i=>i.text==='Моя правка')"), 'user note').toBe(true);
+      await switchTo(p, 'ru');
+      await sample(guide, 'Панель основных действий');
+      expect(await guide.ev('JSON.stringify(planx.board.items.toJSON()) === window.stored'), 'stored content unchanged').toBe(true);
+    } finally { await guide.close(); }
+    await until(async () => await tabs() === count, 'Russian board closed');
+    await switchTo(p, 'en');
+    const reopened = await openTab(url);
+    try {
+      await sample(reopened, 'The main toolbar');
+      expect(await reopened.ev("planx.board.list().some(i=>i.text==='Моя правка')"), 'saved user note').toBe(true);
+    } finally { await reopened.close(); }
+    await until(async () => await tabs() === count, 'English board closed');
+  }),
+
+  'switch languages, then add an independent set without losing earlier boards': inFreshTab(async p => {
+    await startHome(p, 'ru');
+    const first = await p.ev(readBoards);
+    expect(first[0].title, 'in Russian').toBe('Привет!');
+    await switchTo(p, 'en');
+    expect(await p.ev(readBoards + '[0].title'), 'translated in place').toBe('Hello!');
+    await p.ev("import('/src/route.ts').then(m=>m.navigate('/?page=settings'))");
+    const add = '[data-action=add-starters]';
+    await until(() => p.rect(add), 'starter settings');
+    expect(await p.ev(`import('/src/labs/labs.ts').then(({ SETTINGS_LABS }) => {
+      const ids = [...document.querySelectorAll('.settings-row[data-setting]')].map(row => row.dataset.setting);
+      return ids.sort().join() === ['wheel-zoom', ...SETTINGS_LABS.map(lab => lab.id)].sort().join();
+    })`), 'home settings include every configurable switch exactly once').toBe(true);
+    expect(await p.ev("document.querySelector('[data-setting=welcomeButton] b').textContent"), 'localized welcome switch').toBe('“Create a board” button');
+    await p.ev("document.querySelector('[data-action=add-starters]').scrollIntoView({block:'center'})");
+    const toggle = '[data-setting=starterLanguage]';
+    expect(await p.ev("document.querySelector('[data-setting=starterLanguage] b').textContent"), 'localized setting').toBe('Translate starter boards');
+    await p.click(await p.at(toggle));
+    expect(await p.ev("document.querySelector('[data-setting=starterLanguage]').ariaChecked"), 'translation disabled').toBe('false');
+    await p.click(await p.at('.home-language-button'));
+    await p.click(await p.at('.home-menu:not(.gone) [lang=ru]'));
+    await until(() => p.ev("document.documentElement.lang === 'ru'"), 'Russian settings');
+    expect(await p.ev(readBoards + '[0].title'), 'disabled translation').toBe('Hello!');
+    await p.click(await p.at(toggle));
+    await until(() => p.ev(readBoards + "[0].title === 'Привет!'"), 'enable translation after switching');
+    await switchTo(p, 'en');
+    await p.click(await p.at(add));
+    await until(() => p.rect('.shelf-dialog .btn.primary'), 'confirm adding examples', 3500);
+    expect(await p.ev("document.querySelector('.shelf-dialog .btn.primary').textContent"), 'English confirmation').toBe('Add eight boards');
+    await p.click(await p.at('.shelf-dialog .btn.primary'));
+    await until(() => p.rect('.shelf-all-boards .book-name'), 'back on home');
+    const all = await p.ev(readBoards);
+    expect(all.length, 'eight more').toBe(16);
+    expect(new Set(all.map(b => b.id)).size, 'independent copies').toBe(16);
+    expect(all[0].id, 'original ID').toBe(first[0].id);
+    await switchTo(p, 'ru');
+    const after = await p.ev(readBoards);
+    expect(after[0].title, 'original language follows the interface').toBe('Привет!');
+    expect(after[8].title, 'manual copy follows the interface').toBe('Привет!');
+  }),
+};

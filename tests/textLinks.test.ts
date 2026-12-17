@@ -1,9 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { drawnLinks, remapLinks, setLink } from '../src/model/textLinks';
+import { drawnLinks, remapLinkLabel, remapLinks, setLink } from '../src/model/textLinks';
+import { toggleLinkFreeze } from '../src/labs/freezeTextLink';
+import type { Item } from '../src/model/types';
 
 const L = (s: number, e: number, url = 'u') => ({ s, e, url });
 
 describe('links on part of a text', () => {
+  it('keeps the entire new label linked, moving the next occurrence without changing it', () => {
+    const links = [{ ...L(0, 3), frozen: true }, L(4, 7)];
+    expect(remapLinkLabel('one two', 'one more two', links, links[0]))
+      .toEqual([{ ...L(0, 8), frozen: true }, L(9, 12)]);
+    expect(remapLinkLabel('one two', ' two', links, links[0])).toEqual([L(1, 4)]);
+    expect(remapLinkLabel('one two', 'x one two', links, links[1]))
+      .toEqual([{ ...L(2, 5), frozen: true }, L(6, 9)]);
+  });
+
+  it('keeps a frozen address on its range through edits and restores just that occurrence', () => {
+    const links = [L(0, 3), L(4, 7)], item = { links } as Item;
+    const frozen = toggleLinkFreeze(item, links[1]).links;
+    expect(frozen).toEqual([links[0], { ...links[1], frozen: true }]);
+    const moved = remapLinks('one two', 'a one two', frozen)!;
+    expect(moved[1]).toEqual({ ...L(6, 9), frozen: true });
+    expect(toggleLinkFreeze({ ...item, links: moved }, moved[1]).links).toEqual([L(2, 5), L(6, 9)]);
+    expect(toggleLinkFreeze({ ...item, links: moved }, links[1])).toEqual({});
+  });
+
   it('move with what is typed before them, stretch with what is typed in them, stay with what is typed after', () => {
     // "see docs here": "docs" is 4..8
     expect(remapLinks('see docs here', 'please see docs here', [L(4, 8)])).toEqual([L(11, 15)]);

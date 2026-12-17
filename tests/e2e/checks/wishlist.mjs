@@ -31,17 +31,21 @@ export const checks = {
     // Kept to this browser: the sync server (the dev one, if it's running) never sees the test's wishes.
     // (No WebSocket at all: blocking its address isn't enough for Chrome.)
     await p.cdp('Page.enable');
-    const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor() { this.readyState = 0; } send() {} close() {} };` });
+    const { identifier } = await p.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `window.WebSocket = class { constructor(url) { window.lastSocket = url; this.readyState = 0; } send() {} close() {} };` });
     await p.cdp('Page.navigate', { url: 'http://localhost:5199/' });
     await until(() => p.rect('.home-menu-button'), 'shelf ready');
     // (None kept in this browser from before: only the test's own.)
-    await p.ev(`new Promise((ok) => { const r = indexedDB.deleteDatabase('wishlist-planx'); r.onsuccess = r.onerror = r.onblocked = () => ok(); })`);
+    await p.ev(`new Promise((ok) => { const r = indexedDB.deleteDatabase('feedback-v1-planx'); r.onsuccess = r.onerror = r.onblocked = () => ok(); })`);
     await p.ev('window.__oldShelf = true');
     await p.cdp('Page.reload');
     await until(() => p.ev("!window.__oldShelf && !!document.querySelector('.home-menu-button')"), 'shelf after reload');
     await p.click(await at(p, '.home-menu-button'));
     await p.click(await p.row('Фидбек'));
     expect(await p.ev('location.search'), 'its own address').toBe('?wishlist');
+    await until(() => p.ev("indexedDB.databases().then(dbs => dbs.some(db => db.name === 'feedback-v1-planx'))"), 'clean feedback cache');
+    expect(await p.ev("new URL(window.lastSocket).pathname"), 'separate from the test feed').toBe('/ws/feedback-v1');
+    expect(await p.ev("document.querySelectorAll('.wish').length"), 'zero initial messages').toBe(0);
+    expect(await p.ev("!!document.querySelector('.wish-empty')"), 'empty feed').toBe(true);
     expect(await p.ev(`!!document.querySelector('.wish-form textarea')`), 'the form').toBe(true);
     expect(await p.ev("document.querySelector('.wish-form textarea').offsetHeight"), 'double feedback field height').toBe(168);
     const say = async (text) => {
