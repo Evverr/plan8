@@ -94,8 +94,8 @@ export class Access {
     if (route === 'login') return reply(p.login(u, data.key, res));
     if (route === 'session') {
       const refused = p.refused(u);
-      if (!refused && data.visible !== false) p.visit(u, data.name, data.working === true && !p.blocked(u,'all'));
-      const state: Status = { refused, announcement:p.blocked(u,'all') ? undefined : p.announcement, id:u.id, admin:u.admin, configured:p.configured, settings:p.settings, quotas:p.quotas,
+      const nickname = !refused && data.visible !== false ? p.visitSession(u,data) : undefined;
+      const state: Status = { refused, nickname, announcement:p.blocked(u,'all') ? undefined : p.announcement, id:u.id, admin:u.admin, configured:p.configured, settings:p.settings, quotas:p.quotas,
         blocks:u.admin ? [] : p.blocks(u.id) };
       if (!u.admin && p.surges.length) state.settings = { ...p.settings,
         ...Object.fromEntries(p.surges.map(b => [b.scope,false])) };

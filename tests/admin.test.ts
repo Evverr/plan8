@@ -111,6 +111,25 @@ it('filters and ranks visitors across pages, keeping totals and a pinned detail 
   expect(policy.report({filter:'frozen'})).toMatchObject({page:0,pages:0,visitors:[]});
 });
 
+it.each(['ru','en'])('assigns all 100 free %s words before suffixes across offline visits and restarts',locale=>{
+  vi.useFakeTimers();
+  const visitor = (i:number)=>({id:String(i),admin:false});
+  const names = Array.from({length:100},(_,i)=>policy.visitSession(visitor(i),{locale}));
+  expect(new Set(names).size).toBe(100);
+  expect(names.every(n=>locale==='ru' ? /^[А-ЯЁа-яё]+$/.test(n) : /^[A-Za-z]+$/.test(n))).toBe(true);
+  vi.advanceTimersByTime(31*60_000);
+  policy.activity.flush();
+  policy = new Admin(dir,key);
+  expect(policy.visitSession(visitor(0),{locale:'en'})).toBe(names[0]);
+  const seconds = Array.from({length:100},(_,i)=>policy.visitSession(visitor(100+i),{locale}));
+  expect(new Set(seconds)).toEqual(new Set(names.map(n=>n+' 2')));
+  expect(policy.visitSession(visitor(200),{locale})).toMatch(/ 3$/);
+  expect(policy.visitSession(visitor(0),{name:'Custom 77'})).toBe('Custom 77');
+  expect(policy.visitSession(visitor(201),{locale})).toBe(names[0]);
+  policy.visitSession(visitor(201),{name:names[0].toLowerCase()});
+  expect(policy.visitSession(visitor(202),{locale,preferred:names[0]})).toMatch(/ 3$/);
+});
+
 it('paginates feedback, rate limits authors and restricts moderation', () => {
   const feed = new Feedback(policy,new Y.Doc());
   const add = {action:'add',category:'general',text:'hello'};
@@ -250,6 +269,9 @@ it('keeps two guest browsers separate, revokes writes immediately and resumes wi
     expect((await control('change',{setting:'paused',value:false})).status).toBe(200);
     expect((await control('activity',{id})).data.today).toMatchObject({posts:1,visits:1});
     expect((await control('report')).data.unread).toBe(2);
+    const arrivals = await Promise.all(Array.from({length:12},()=>browser()('session',{locale:'ru'})));
+    expect(new Set(arrivals.map(r=>r.data.nickname)).size).toBe(12);
+    expect(arrivals.every(r=>/^[А-ЯЁа-яё]+$/.test(r.data.nickname))).toBe(true);
     expect((await control('logout',{all:true})).status).toBe(200);
     expect((await second('report')).status).toBe(403);
     expect((await control('report')).status).toBe(403);

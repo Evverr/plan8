@@ -11,7 +11,7 @@ export type Settings = Record<SwitchName, boolean>;
 export type Block = { scope: Scope; until: number; reason: 'manual' | 'rate' | 'repeat' | 'size' | 'surge' };
 export type Announcement = { id: string; text: string };
 export type Status = {
-  refused?: boolean; announcement?: Announcement;
+  refused?: boolean; nickname?:string; announcement?: Announcement;
   id: string; admin: boolean; configured: boolean; settings: Settings; quotas: Quotas; blocks: Block[];
   board?: 'create' | 'size' | 'sync';
 };

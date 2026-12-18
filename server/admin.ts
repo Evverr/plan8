@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ActivityLog } from './activity';
+import { freeNickname } from '../src/labs/nicknameWords';
 import { defaults, type Announcement, limits, operations, visitorsPerPage, type Scope, type Visitor, type Block, type Dashboard,
   type Operation, type Settings, type Quotas } from '../src/labs/accessTypes';
 
@@ -17,7 +18,7 @@ type State = {
   announcement?: Announcement;
   surges?: Block[]; settings: Settings; quotas: Quotas; events: Dashboard['events'];
   frozen: Record<string, { name: string; blocks: Block[] }>;
-  sessions: { proof: string; expires: number }[];
+  sessions: { proof: string; expires: number; name?:string }[];
 };
 
 // Single Render instance. The secret is never stored in the browser or in the state file.
@@ -103,7 +104,8 @@ export class Admin {
     if (!this.configured || typeof value !== 'string' || !equal(value, this.key)) return 403;
     const session = token();
     this.state.sessions = this.state.sessions.filter(s => s.expires > Date.now()).slice(-7);
-    this.state.sessions.push({ proof: this.proof(user.id, session), expires: Date.now() + 30 * day });
+    this.state.sessions.push({ proof: this.proof(user.id, session), expires: Date.now() + 30 * day,
+      name:this.activity.name(user.id) });
     this.set(res, 'admin', session, 30 * 86400);
     this.visitors.delete(user.id);
     this.activity.forget(user.id);
@@ -123,6 +125,24 @@ export class Admin {
     for (const [k, b] of this.counts) if (b.end <= now) this.counts.delete(k);
     for (const [id, v] of this.visitors) if (v.last < now - 30 * minute) this.visitors.delete(id);
     for (const id of Object.keys(this.state.frozen)) this.blocks(id);
+  }
+
+  private *occupiedNames() {
+    yield* this.activity.names();
+    for (const v of this.visitors.values()) if (v.name) yield v.name;
+    for (const f of Object.values(this.state.frozen)) if (f.name) yield f.name;
+    for (const s of this.state.sessions) if (s.name && s.expires>Date.now()) yield s.name;
+  }
+
+  // Choose and register synchronously so two first visits cannot claim the same free word.
+  visitSession(user:Principal, data:Record<string,unknown>) {
+    const manual = typeof data.name === 'string' ? data.name.trim().slice(0,24) : '';
+    const preferred = typeof data.preferred === 'string' ? data.preferred.trim().slice(0,24) : '';
+    if (user.admin) return manual || preferred || freeNickname(data.locale,this.occupiedNames());
+    const known = this.activity.name(user.id) || this.visitors.get(user.id)?.name || this.state.frozen[user.id]?.name;
+    const name = manual || known || freeNickname(data.locale,this.occupiedNames(),preferred);
+    this.visit(user,name,data.working === true && !this.blocked(user,'all'));
+    return name;
   }
 
   visit(user: Principal, name?: unknown, working?: boolean) {

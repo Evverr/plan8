@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { currentLocale, subscribeLocale } from '../i18n/english';
 import { endpoint, MB, type Scope, type Status } from './accessTypes';
-import { nickname, nicknameOnly } from './nicknameProfile';
+import { acceptNickname, nicknameRequest, nicknameOnly } from './nicknameProfile';
 
 export const tr = (ru: string, en: string) => currentLocale() === 'en' ? en : ru;
 export const useLanguage = () => useSyncExternalStore(subscribeLocale, currentLocale);
@@ -29,8 +29,9 @@ export async function refreshAccess() {
   try {
     const visible = !document.hidden;
     const working = visible && document.hasFocus() && Date.now()-lastInput < 60000;
-    const next = await api<Status>('session', { name:nickname(), board, visible, working });
+    const next = await api<Status>('session', { ...nicknameRequest(), locale:currentLocale(), board, visible, working });
     if (n !== generation || !next.id) return;
+    if (next.nickname) acceptNickname(next.nickname);
     if (JSON.stringify(current) !== JSON.stringify(next)) {
       current = next;
       listeners.forEach(fn => fn());
@@ -46,12 +47,14 @@ export function observeAccess() {
   document.addEventListener('visibilitychange',refreshAccess);
   const timer = window.setInterval(refreshAccess, 10000);
   window.addEventListener('focus', refreshAccess);
+  window.addEventListener('planx:nickname-edited',refreshAccess);
   window.addEventListener('popstate', refreshAccess);
   return () => {
     clearInterval(timer);
     for (const event of signals) window.removeEventListener(event,activity,true);
     document.removeEventListener('visibilitychange',refreshAccess);
     window.removeEventListener('focus', refreshAccess);
+    window.removeEventListener('planx:nickname-edited',refreshAccess);
     window.removeEventListener('popstate', refreshAccess);
   };
 }

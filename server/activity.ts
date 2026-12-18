@@ -75,6 +75,10 @@ export class ActivityLog {
     return id && this.has(id) ? id : undefined;
   }
   name(id:string) { return this.profiles.get(id)?.name; }
+  *names() {
+    this.prune();
+    for (const p of this.profiles.values()) if (p.name) yield p.name;
+  }
   rank(id:string, sort:unknown) {
     const profile = this.profiles.get(id);
     if (sort === 'visits' || sort === 'bytes') return profile?.total[sort] ?? 0;
