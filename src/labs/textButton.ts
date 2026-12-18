@@ -93,16 +93,24 @@ function grow(a: HTMLElement | null, r: DOMRect, to: 'tfmt' | 'panel', swap: () 
           Object.assign(shell.style, { left: `${q.left}px`, top: `${q.top}px`, width: `${q.width}px`, height: `${q.height}px` });
         }
         const late = t - t0 > 1000;
-        // Reveal the controls while the shell grows. Only the part already inside it can paint.
+        // Fade controls in during expansion, with a soft edge inside the moving shell.
+        // Let the fade recede into the padding as the shell reaches full width.
         const body = shell.getBoundingClientRect();
-        const inset = [body.top - q.top, q.right - body.right, q.bottom - body.bottom, body.left - q.left];
-        b.style.clipPath = inset.some(d => d > 0) ? `inset(${inset.map(d => Math.max(0, d) + 'px').join(' ')})` : '';
-        if (!shown) { shown = t; reveal(); }
+        const inset = [body.top - q.top, q.right - body.right, q.bottom - body.bottom, body.left - q.left].map(d => Math.max(0, d));
+        b.style.clipPath = inset.some(Boolean) ? `inset(${inset.map(d => d + 'px').join(' ')})` : '';
+        const [, right, , left] = inset;
+        const feather = Math.min(48, body.width / 3, (WIDEN + 30 - (t - since)) * 0.6);
+        b.style.maskImage = q.width > r.width && feather > 0
+          ? `linear-gradient(to right, transparent ${left}px, black ${left + feather}px, black ${q.width - right - feather}px, transparent ${q.width - right}px)`
+          : '';
+        // On double click the previous panel fades out for 80 ms, including SHIFT.
+        if (!shown && t - t0 >= 30) { shown = t; reveal(); }
         if (shown && ((t - since >= WIDEN && t - shown >= IN + 10) || late)) { finish(); return; }
         requestAnimationFrame(follow);
       };
       const finish = () => {
         b.style.clipPath = '';
+        b.style.maskImage = '';
         b.style.transition = '';
         b.style.opacity = '';
         delete b.dataset.morph;

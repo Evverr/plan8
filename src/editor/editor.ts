@@ -1,4 +1,5 @@
 import { selectionPreview } from '../device';
+import { welcomeItems } from '../labs/actionDemo/welcome';
 import { LOCAL, type Board } from '../model/board';
 import type { Item, ItemType, Link, LinkStyle, Side } from '../model/types';
 import { cardLayout } from '../model/card';
@@ -312,6 +313,7 @@ export class Editor {
   private theme: Theme | null = null;
   // Local colour preview for this canvas only.
   previewScene: typeof drawScene | null = null;
+  welcomeOpacity = 1;
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -1263,8 +1265,9 @@ export class Editor {
     const editing = draft && draft.id === this.editingId ? this.board.get(draft.id) : undefined;
     const label = draft && editing && freeInstanceText(editing) ? this.instanceTextDraft(editing, draft.text) : undefined;
     const paint = this.theme.dark && this.previewScene ? this.previewScene : drawScene;
+    const items = this.homed(this.withTyped(glide ? this.shown().map(glide) : this.shown(), label));
     paint(this.ctx, {
-      items: this.homed(this.withTyped(glide ? this.shown().map(glide) : this.shown(), label)),
+      items: welcomeItems(items, this.welcomeOpacity),
       // (Only once it's going: taken hold of, it stays as it is till then.)
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),
       hotLink: g ? null : this.hotLink,

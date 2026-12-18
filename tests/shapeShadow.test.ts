@@ -1,11 +1,25 @@
 import { expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { boundsOf } from '../src/canvas/geometry';
-import { paintedBox, supportsShadow } from '../src/labs/shapeShadow';
+import { paintedBox, paintShadow, supportsShadow } from '../src/labs/shapeShadow';
 import { Board } from '../src/model/board';
 import { isShape, type Item } from '../src/model/types';
 
 const rect: Item = { id: 'r', type: 'rect', x: 10, y: 20, w: 80, h: 40, z: 1, sc: 'none' };
+
+it('saves a full-alpha shadow layer in Safari and restores the opacity from The Basics', () => {
+  let saved = 0, painted = 0;
+  const ctx = {
+    globalAlpha: 0.09,
+    save() { saved = this.globalAlpha; },
+    fill() { painted = this.globalAlpha; },
+    restore() { this.globalAlpha = saved; },
+  };
+  paintShadow(ctx as unknown as CanvasRenderingContext2D, { ...rect, shadow: true }, 1, 'fill');
+  expect(saved).toBe(1);
+  expect(painted).toBe(0.09);
+  expect(ctx.globalAlpha).toBe(0.09);
+});
 
 it('leaves legacy shapes alone and expands only the painted bounds for signed offsets and blur', () => {
   const shape = { ...rect, shadow: true, shadowX: -25, shadowY: 12, shadowBlur: 4 };

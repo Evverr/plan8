@@ -36,7 +36,9 @@
     {"id":"welcome1~welcome29","w":420,"h":164,"text":"","color":"#ffffff","sc":"none","so":0.25,"type":"frame","x":923,"y":227,"z":187.66666666666669,"nm":7,"members":[],"from":"welcome29","host":"welcome1","hideFrameTitle":true,"shadow":true,"shadowY":6,"shadowBlur":6,"shadowOpacity":0.08,"rad":20},
     {"id":"welcome34","w":92,"h":21,"fs":16,"text":"На главную","type":"text","x":621,"y":618,"z":127.33333333333331,"autoWidth":true,"nm":23,"ta":"center","links":[{"s":0,"e":10,"url":"?"}],"gp":["welcome-footer"]},
     {"id":"welcome35","w":237,"h":17,"fs":13,"text":"Там файлы, папки, общие настройки","type":"text","x":548.5,"y":648,"z":128.33333333333331,"autoWidth":true,"ff":"inter","ta":"center","gp":["welcome-footer"]},
-    {"id":"welcome36","w":26,"h":8,"color":"#787878","fs":16,"text":"","ta":"left","va":"top","rad":4,"sc":"none","type":"rect","x":887,"y":677,"z":140.83333333333334,"fo":0.03}
+    {"id":"welcome36","w":26,"h":8,"color":"#787878","fs":16,"text":"","ta":"left","va":"top","rad":4,"sc":"none","type":"rect","x":887,"y":677,"z":140.83333333333334,"fo":0.03},
+    {"id":"quovw8v99n0g","type":"text","text":"Поехали!","fs":14,"ta":"center","autoWidth":true,"x":871,"y":725,"w":64,"h":18,"z":190.33333333333337,"nm":24},
+    {"id":"p1lyc088677l","type":"image","doodle":"p-03-red-hair","x":848,"y":614,"w":108,"h":108,"z":191.33333333333337,"nm":1}
   ],"links":[
 
   ]},
@@ -86,7 +88,7 @@
     {"id":"basics-line4","from":"basics6","to":"basics13","style":"arc","fromSide":"top","toSide":"bottom","born":5},
     {"id":"basics-line5","from":"basics7","to":"basics14","fromSide":"right","toSide":"left","born":6,"color":"blue"}
   ]},
-  {"key":"objects","title":"Объекты","folder":null,"color":"#FFEEC3",
+  {"key":"objects","title":"Объекты","folder":"О приложении","color":"#FFEEC3",
   "items":[
     {"id":"objects0","w":391,"h":108,"color":"blue","fs":16,"text":"И не только ее, а еще и эту","ntag":true,"type":"task","x":267,"y":1015,"z":517,"nck":true,"nm":8,"tv":"full","oz":17,"desc":"Которая уже с описанием","keep":true},
     {"id":"objects1","w":1717,"h":409,"text":"Таймлайн","type":"frame","x":-183,"y":-408,"z":123.25,"tl":"2026-12-01","members":["objects3","objects4"]},
@@ -173,7 +175,7 @@
     {"id":"panels25","type":"text","text":"Правая панель","fs":48,"ta":"center","ff":"shantell","fi":true,"h":62,"w":535,"x":3740,"y":-219,"z":69,"nm":4},
     {"id":"panels26","type":"text","text":"находится справа","fs":24,"ta":"left","ff":"shantell","fi":true,"h":31,"w":249,"x":3866,"y":-144,"z":70,"nm":5,"to":0.65},
     {"id":"panels27","w":48,"h":9.1,"type":"ink","x":4104,"y":-133,"z":71,"color":"blue","sharp":true,"smartInk":false,"iw":48,"sw":3.3,"pts":[46.3102,1.6445,1.6885,7.4038],"ph":[86.6814,-3.0115,4.8663,6.4242,1.6885,7.4038,1.6885,7.4038],"inkHeads":"end","nm":2,"rot":-180,"born":3},
-    {"id":"panels28","w":28,"h":28,"type":"emoji","x":447,"y":785,"z":61,"emoji":"emoji-0"},
+    {"id":"panels28","w":28,"h":28,"type":"emoji","x":447,"y":820,"z":61,"emoji":"emoji-0"},
     {"id":"panels29","w":160,"h":160,"color":"#fdfdfd","fs":14,"text":"Мини комментарии, можно прикреплять к любым объектам","type":"sticky","x":2360,"y":1039,"z":62,"stickyAuthor":"Plan","ta":"center","nm":30},
     {"id":"panels30","w":160,"h":160,"color":"#dcd1ff","fs":14,"text":"Масштаб, в который поместится все что есть в проекте","type":"sticky","x":2645,"y":1133,"z":63,"stickyAuthor":"Plan","ta":"center","nm":31},
     {"id":"panels31","type":"text","text":"Верхняя панель","fs":48,"ta":"center","ff":"shantell","fi":true,"h":62,"w":535,"x":1936,"y":-857,"z":80,"nm":6},

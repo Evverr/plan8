@@ -17,7 +17,7 @@ export const checks = {
         const shell = document.querySelector('.panel-shell'), panel = document.querySelector('.tfmt');
         if (shell && panel) {
           const r = shell.getBoundingClientRect(), s = getComputedStyle(panel);
-          window.expansion.push({ width: r.width, opacity: +s.opacity, clipped: s.clipPath !== 'none' });
+          window.expansion.push({ width: r.width, opacity: +s.opacity, clipped: s.clipPath !== 'none', soft: s.maskImage !== 'none' });
         }
         if (shell || !panel) requestAnimationFrame(watch);
       };
@@ -32,6 +32,8 @@ export const checks = {
     const growing = frames.filter(f => f.width < final.w - 2);
     expect(growing.some(f => f.opacity > 0.05 && f.width < final.w * .9), 'buttons visible before expansion ends').toBe(true);
     expect(growing.every(f => !f.opacity || f.clipped), 'no buttons outside the shell').toBe(true);
+    expect(growing.every(f => !f.opacity || f.soft), 'soft reveal at the moving edges').toBe(true);
+    expect(await p.ev("getComputedStyle(document.querySelector('.tfmt')).maskImage"), 'mask removed after expansion').toBe('none');
     expect(await p.ev("getComputedStyle(document.querySelector('.tfmt')).clipPath"), 'no clipping on open menus').toBe('none');
   },
 

@@ -18,6 +18,7 @@ import type { Theme } from '../canvas/renderer';
 export interface Template { title: string; items: Item[]; links: Link[] }
 
 const DONE_KEY = 'planx-templates';
+export const OBJECTS_FOLDER_KEY = 'planx-objects-in-about-v1';
 export const STARTER_VERSION = '12-';
 const COPY_KEY = 'planx-copy:';
 export const TEMPLATES_FOLDER = 'Шаблоны';
@@ -254,12 +255,15 @@ export async function addTemplates(now = Date.now()): Promise<void> {
   const folders = readFolders();
   const folder = folders.find((f) => f.title === TEMPLATES_FOLDER && placeOf(f.parent, folders) === null);
   const temporary = folders.find(f => f.defaultTitle === 'Временное' && !f.parent && !f.trashedAt);
+  const moveObjects = !offlineApp && !!version && !readText(OBJECTS_FOLDER_KEY);
+  const about = folders.find(f => f.defaultTitle === 'О приложении' && !f.parent && !f.trashedAt);
   const saved = readShelf() ?? [];
   const boards = saved.map((b) => {
     // Move only the original demos from the root, once. Never infer identity from a board title.
-    if (refreshStarters && !b.folder && !b.trashedAt) {
+    if ((refreshStarters || moveObjects) && !b.folder && !b.trashedAt) {
       const meta = b.starter ?? readJSON<{ starter?: { key: string } }>(COPY_KEY + b.id)?.starter;
-      if (meta?.key === 'welcome' && temporary) return { ...b, folder: temporary.id };
+      if (moveObjects && meta?.key === 'objects' && about) return { ...b, folder: about.id };
+      if (refreshStarters && meta?.key === 'welcome' && temporary) return { ...b, folder: temporary.id };
       if (moveSwot && meta?.key === 'swot' && folder && !folder.trashedAt) return { ...b, folder: folder.id };
     }
     // Store named legacy colours as the exact shade already shown on this card.
@@ -268,6 +272,7 @@ export async function addTemplates(now = Date.now()): Promise<void> {
   });
   if (version) {
     if (boards.some((b, i) => b !== saved[i])) writeShelf(boards);
+    if (moveObjects) writeText(OBJECTS_FOLDER_KEY,'1');
     if (refreshStarters) {
       const { localizeStarters } = await import('../labs/starterBoards');
       localizeStarters(version.endsWith('-en') ? 'en' : 'ru', true);

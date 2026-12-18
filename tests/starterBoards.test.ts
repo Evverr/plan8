@@ -61,6 +61,8 @@ function checkWelcome(entries: BoardEntry[]) {
     expect(items.some(i => i.id === 'welcome8')).toBe(false);
     expect(board.get('welcome16')).toMatchObject({ fs: 36, y: 71 });
     expect(board.get('welcome3')).toMatchObject({ w: 127, h: 34 });
+    expect(board.get('p1lyc088677l')).toMatchObject({ doodle: 'p-03-red-hair', x: 848, y: 614, w: 108, h: 108 });
+    expect(board.get('quovw8v99n0g')).toMatchObject({ text: lang === 'ru' ? 'Поехали!' : 'Let’s go!', x: 871, y: 725 });
     expect(board.get('welcome2')).toMatchObject({ fs: 16, lh: 1.3, to: 0.79 });
     expect(board.get('welcome2')?.text?.split('\n')).toHaveLength(3);
     expect(board.get('welcome2')?.text).not.toMatch(/[.!]$/);
@@ -180,12 +182,14 @@ describe('bundled web boards', () => {
     expect(copy(first[2]).items.find(i => i.id === 'objects47')).toMatchObject({
       text: lang === 'ru' ? 'Объекты и задачи' : 'Objects and tasks', to: 0.95,
     });
-    expect(first.map(b => b.items)).toEqual([36, 36, 48, 104, 36, 20, 44, 40]);
+    expect(first.map(b => b.items)).toEqual([38, 36, 48, 104, 36, 20, 44, 40]);
+    expect(copy(first[3]).items.find(i => i.id === 'panels28')).toMatchObject({ emoji: 'emoji-0', x: 447, y: 820 });
     expect(new Set(first.map(b => b.id)).size).toBe(8);
     expect(first[0].opened).toBeGreaterThan(first[1].opened);
     const folders = readFolders();
     expect(folders.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
-    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([4, 2, 0, 1]);
+    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([5, 2, 0, 1]);
+    expect(first[2].folder).toBe(folders[0].id);
     expect(first[0].folder).toBe(folders[3].id);
     expect(first.filter(b => b.folder === folders[1].id).map(b => b.title)).toEqual(names[lang].slice(4, 6));
     expect(first.map(copy).flatMap(t => t.links)).toHaveLength(92);
@@ -342,6 +346,23 @@ describe('bundled web boards', () => {
     welcome.folder = readFolders()[2].id;
     writeShelf(boards);
     storage.set('planx-templates', '11-' + language);
+    await addTemplates();
+    expect(readShelf()).toEqual(boards);
+  });
+
+  it.each(['ru','en'] as const)('moves only the built-in %s Objects from the root once', async language => {
+    lang = language;
+    installStarters(500);
+    const boards = readShelf()!, sample = boards[2], about = readFolders()[0];
+    const own = newEntry('mine',{title:sample.title,folder:null,color:sample.color});
+    sample.folder = null;
+    storage.delete(key(sample));
+    storage.delete('planx-objects-in-about-v1');
+    writeShelf([...boards, own]);
+    await addTemplates();
+    expect(readShelf()![2]).toEqual({...sample,folder:about.id});
+    expect(readShelf()!.at(-1)).toEqual(own);
+    writeShelf(boards);
     await addTemplates();
     expect(readShelf()).toEqual(boards);
   });
