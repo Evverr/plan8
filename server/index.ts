@@ -10,7 +10,7 @@ import { endpoint, MB } from '../src/labs/accessTypes';
 import { privateRoom } from './feedback';
 import { assistantHandler } from './ai/local';
 import { addonAssistant } from './ai/addon';
-import { loadAddons, serveRoute } from './addons';
+import { applyAddonHead, loadAddons, serveRoute } from './addons';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -267,10 +267,9 @@ const access = (SERVE_APP && process.env.RENDER === 'true') || process.env.PLAN_
 const addons = SERVE_APP ? await loadAddons(ROOT, process.env) : null;
 const handleAI = !SERVE_APP ? null : addons?.ai ? addonAssistant(addons.ai) : assistantHandler();
 const indexFile = path.join(DIST, 'index.html');
-const addonHead = (addons?.favicon ? `<link rel="icon" href="${addons.favicon}">` : '') +
-  (addons?.profile && !access ? '<meta name="plan-profile" content="external">' : '');
-const brandedIndex = addonHead
-  ? fs.readFileSync(indexFile, 'utf8').replace('</head>', addonHead + '</head>')
+const externalProfile = addons?.profile && !access;
+const brandedIndex = addons?.favicon || externalProfile
+  ? applyAddonHead(fs.readFileSync(indexFile, 'utf8'), { favicon: addons?.favicon, profile: externalProfile })
   : null;
 const server = http.createServer((req, res) => {
   let url: URL, decodedPath: string;
