@@ -3869,6 +3869,7 @@ export const checks = {
     await p.ev(`planx.editor.cam = { x: 3000, y: 3000, z: 1 }; planx.editor.camChanged()`);
     await p.key('f', 'KeyF', 70, 2);
     expect(await p.ev(`document.activeElement?.id`), 'the field takes the keys').toBe('labs-search');
+    expect(await p.ev('document.activeElement.autocomplete'), 'board search opts out of browser history suggestions').toBe('off');
     await p.cdp('Input.insertText', { text: 'еж' });
     await sleep(200);
     expect(await p.ev(`document.querySelectorAll('.search-list li').length`), 'one found').toBe(1);
