@@ -188,7 +188,7 @@ export const BUILT_IN_LABS: readonly LabId[] = [
   'boardGrid', 'zoomKeys', 'zoomLock', 'customize', 'contextMenu',
   'lineTips', 'softEraser', 'frameAround', 'lasso', 'penScale', 'shapeShadow', 'formula', 'tidy',
   'hideItem', 'taskLines', 'taskFull', 'mindLines', 'mindLeftAlignment', 'tlNewTask', 'docMd', 'docLinks',
-  'todoList', 'calendar', 'csvImport', 'reactions', 'discussion',
+  'todoList', 'calendar', 'csvImport', 'reactions', 'discussion', 'hsb', 'cylinder',
 ];
 const builtIn = new Set<LabId>(BUILT_IN_LABS);
 

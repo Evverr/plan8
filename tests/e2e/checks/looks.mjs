@@ -85,6 +85,12 @@ export const checks = {
       expect((await p.rect(palette)).h, size + ' two-row palette height').toBe(h + extra);
       expect(await p.ev(`document.querySelectorAll('${palette} .ink-palette-row').length`), size + ' two shape rows').toBe(2);
       expect((await p.rect(palette + ' .sw')).w, size + ' colour swatch').toBe(swatch);
+      const diameter = size === 'l' ? 18 : 16;
+      const fill = await p.rect(palette + ' .paint-fill');
+      expect(fill.w, size + ' fill indicator width').toBe(diameter);
+      expect(fill.h, size + ' fill indicator height').toBe(diameter);
+      expect(await p.ev(`[...document.querySelectorAll('${palette} .sw')].every(el =>
+        el.clientWidth === ${diameter} && el.clientHeight === ${diameter})`), size + ' visible colour circles').toBe(true);
       const indicator = q => p.ev(`(() => {
         const s = getComputedStyle(document.querySelector('${q} .font-swatch'));
         return [s.width, s.height, s.backgroundColor].join();

@@ -56,7 +56,7 @@ describe('accepted interface features', () => {
       'boardGrid', 'zoomKeys', 'zoomLock', 'customize', 'contextMenu',
       'lineTips', 'softEraser', 'frameAround', 'lasso', 'penScale', 'shapeShadow', 'formula', 'tidy',
       'hideItem', 'taskLines', 'taskFull', 'mindLines', 'mindLeftAlignment', 'tlNewTask', 'docMd', 'docLinks',
-      'todoList', 'calendar', 'csvImport', 'reactions', 'discussion',
+      'todoList', 'calendar', 'csvImport', 'reactions', 'discussion', 'hsb', 'cylinder',
     ] as const;
     for (const id of accepted) {
       expect(labOn(id)).toBe(true);

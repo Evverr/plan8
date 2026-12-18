@@ -7,20 +7,58 @@ import type { FormulaDialog } from './FormulaDialog';
 
 type Session = { token: number; item?: Item; Dialog?: typeof FormulaDialog; error?: boolean };
 
+let readyDialog: typeof FormulaDialog | undefined;
+let loading: Promise<typeof FormulaDialog> | undefined;
+
+function loadDialog() {
+  return loading ??= import('./FormulaDialog').then(module => {
+    readyDialog = module.FormulaDialog;
+    return readyDialog;
+  }).catch(error => {
+    loading = undefined;
+    throw error;
+  });
+}
+
+function preloadFormulaDialog() {
+  if (loading) return;
+  // Let the board finish opening first. Only an explicit click should report a load error.
+  const boot = document.querySelector('dialog.boot[open]');
+  const preload = () => { void loadDialog().catch(() => {}); };
+  let cancel: (() => void) | undefined;
+  const schedule = () => {
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(preload, { timeout: 2000 });
+      cancel = () => cancelIdleCallback(id);
+    } else {
+      const id = window.setTimeout(preload, 500);
+      cancel = () => clearTimeout(id);
+    }
+  };
+  if (boot) boot.addEventListener('close', schedule, { once: true });
+  else schedule();
+  return () => {
+    boot?.removeEventListener('close', schedule);
+    cancel?.();
+  };
+}
+
 export function FormulaHost({ editor }: { editor: Editor }) {
   const [session, set] = useState<Session>();
   const layer = useRef<HTMLDivElement>(null);
   const request = useRef(0);
+  useEffect(preloadFormulaDialog, []);
   useEffect(() => {
     const open = async (event: Event) => {
       const { id } = (event as CustomEvent<{ id?: string }>).detail;
       const item = id ? editor.board.get(id) : undefined;
       if (id && !item?.formula) return;
       const token = ++request.current;
-      set({ token, item });
+      set({ token, item, Dialog: readyDialog });
+      if (readyDialog) return;
       try {
-        const { FormulaDialog } = await import('./FormulaDialog');
-        if (token === request.current) set({ token, item, Dialog: FormulaDialog });
+        const Dialog = await loadDialog();
+        if (token === request.current) set({ token, item, Dialog });
       } catch {
         if (token === request.current) set({ token, item, error: true });
       }

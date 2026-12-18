@@ -47,6 +47,9 @@ export function prepareAddons(addons: PlanAddons, mode?: string) {
 
 export async function loadAddons(root: string, env: NodeJS.ProcessEnv) {
   if (env.PLAN_ADDONS !== '1') return prepareAddons({});
+  // The Bitrix router reads its per-user daily limit at module initialization.
+  if (env.PLAN_AI === 'router' && env.BITRIX_API_KEY && !env.PLAN_AI_DAILY_LIMIT?.trim())
+    env.PLAN_AI_DAILY_LIMIT = '400';
   // Only this fixed, server-side entry point. A broken installation must fail at startup.
   const entry = pathToFileURL(join(root, 'plan-addons', 'index.ts'));
   const module = await import(entry.href);
