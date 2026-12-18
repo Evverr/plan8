@@ -1,4 +1,5 @@
 import { newBoardId } from '../collab/connection';
+import { rememberStarterSet } from './welcomeRoute';
 import { setDoodleLanguage } from '../canvas/doodles';
 import { currentLocale } from '../i18n/english';
 import type { Item } from '../model/types';
@@ -315,6 +316,7 @@ export function installStarters(now: number, mode: 'initial' | 'upgrade' | 'add'
     if (readText('planx-templates') !== version) return rollback();
   }
   writeText('planx-default-folders-v1', '1');
+  rememberStarterSet(ids);
   if (mode !== 'add') writeText(OBJECTS_FOLDER_KEY,'1');
   return true;
 }

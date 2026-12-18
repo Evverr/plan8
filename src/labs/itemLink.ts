@@ -10,6 +10,7 @@ import { docFragment, docLinkPage, localDocFragment } from './docLinks';
 import { pageCount, pageShown } from './docPage';
 import { slotOf } from './docObjects';
 import { jumpToPage } from './pageSwipe';
+import { embeddedLesson } from './welcomeRoute';
 
 /**
  * «Ссылка на объект»: an item's menu copies a link to it (this board's, `item=` its id), «Ссылка скопирована»
@@ -85,7 +86,7 @@ export function openUrl(ed: Editor, url: string, source?: Item | null): void {
       }
     } catch { /* not an address: as any */ }
   }
-  window.open(url, '_blank', 'noopener');
+  window.open(embeddedLesson(url, source), '_blank', 'noopener');
 }
 
 /** What an item is called after «Ссылка на» (in the accusative), with its name where it has one. */

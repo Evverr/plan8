@@ -13,6 +13,7 @@ import './i18n/english';
 import { keepMenusOnScreen } from './ui/onScreen';
 import { fadeOutPopups } from './ui/leaving';
 import { keepLinksHere } from './route';
+import { resolveWelcome } from './labs/welcomeRoute';
 import { homePageFromUrl } from './shelf/Navigation';
 import { FULL_RESET_KEY, runBrowserFullReset } from './shelf/fullReset';
 
@@ -124,6 +125,10 @@ async function start(): Promise<void> {
     await startSharedShelf();
   }
   if (import.meta.hot) import.meta.hot.dispose(stopTracking);
+  if (new URLSearchParams(location.search).has('welcome')) {
+    const destination = await resolveWelcome(new URL(location.href)).catch(() => undefined);
+    if (destination) history.replaceState(history.state, '', destination);
+  }
   keepMenusOnScreen();
   fadeOutPopups();
   keepLinksHere();

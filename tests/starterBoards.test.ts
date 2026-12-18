@@ -3,6 +3,7 @@ import { Board } from '../src/model/board';
 import { hiddenIn } from '../src/editor/frames';
 import { normalUrl } from '../src/labs/textLink';
 import { installStarters, localizeStarters, starterView } from '../src/labs/starterBoards';
+import { embeddedLesson, installedGuide, resolveWelcome } from '../src/labs/welcomeRoute';
 import { nextBoardTitle, welcomeButtonPosition } from '../src/labs/actionDemo/welcome';
 import { DOODLES, doodle, doodlePicture } from '../src/canvas/doodles';
 import { FOLDER_PALETTE, newEntry, readFolders, readShelf, writeFolders, writeShelf, type BoardEntry } from '../src/shelf/boards';
@@ -91,6 +92,43 @@ function checkWelcome(entries: BoardEntry[]) {
 }
 
 describe('bundled web boards', () => {
+  it('recognises a locally installed set even if a shared Hello was opened first', () => {
+    lang = 'ru';
+    const shared = newEntry('shared', { title: 'Привет!', starter: { key: 'welcome', language: lang } });
+    writeShelf([shared]);
+    expect(installedGuide([shared])).toBeUndefined();
+    installStarters(100);
+    const entries = readShelf()!;
+    const ids = installedGuide(entries)!;
+    expect(ids.welcome).toBe(entries[1].id);
+    storage.delete('planx-welcome-set');
+    storage.delete(key(entries[1]));
+    expect(installedGuide(entries)).toEqual(ids);
+    entries.forEach(b => storage.delete(key(b)));
+    expect(installedGuide(entries)).toEqual(ids);
+    expect(installedGuide(entries.map(b => b.id === ids.panels ? { ...b, trashedAt: 200 } : b))).toBeUndefined();
+  });
+
+  it('only redirects the three local lessons out of an embedded welcome', async () => {
+    lang = 'en';
+    installStarters(100);
+    const ids = installedGuide(readShelf()!)!;
+    vi.stubGlobal('location', { search: '?board=' + ids.welcome });
+    Object.assign(window, { top: {}, self: window });
+    const card = copy(readShelf()![0]).items.find(i => i.id === 'welcome11~welcome15')!;
+    for (const k of ['panels', 'basics', 'objects']) {
+      expect(embeddedLesson('?board=' + ids[k], card)).toBe('?welcome=' + k);
+    }
+    for (const url of ['?', '?wishlist', '?board=custom', 'https://example.com/?board=' + ids.panels]) {
+      expect(embeddedLesson(url, card)).toBe(url);
+    }
+    expect(embeddedLesson('?board=' + ids.panels, { ...card, id: 'other' })).toBe('?board=' + ids.panels);
+    Object.assign(window, { top: window });
+    expect(embeddedLesson('?board=' + ids.panels, card)).toBe('?board=' + ids.panels);
+    expect(await resolveWelcome(new URL('https://example.com/?welcome&board=shared'))).toBeUndefined();
+    expect(await resolveWelcome(new URL('https://example.com/?welcome=custom'))).toBeUndefined();
+  });
+
   it('moves an untouched legacy home link without moving a customized caption or editing the document', () => {
     installStarters(500);
     const t = copy(readShelf()![0]);

@@ -30,6 +30,32 @@ async function clickWelcomeLink(p, label) {
 }
 
 export const checks = {
+  'public Hello opens a personal set before visiting home and reuses it on a second visit': inFreshTab(async p => {
+    await p.ev("localStorage.setItem('planx-locale','ru'); localStorage.setItem('planx-boards','[]')");
+    const visit = async () => {
+      await p.cdp('Page.navigate', { url: 'http://localhost:5199/?welcome' });
+      await until(() => p.ev("window.planx?.board.title === 'Привет!' && planx.board.list().length === 38"), 'personal welcome');
+      return p.ev('planx.conn.boardId');
+    };
+    const id = await visit();
+    const entries = await p.ev(readBoards);
+    expect(entries.length, 'one complete set').toBe(8);
+    expect(entries.find(b => b.starter.key === 'welcome').id, 'personal welcome').toBe(id);
+    for (const [label, key] of [['Панели', 'panels'], ['Базовые действия', 'basics'], ['Объекты', 'objects']]) {
+      const entry = entries.find(b => b.starter.key === key);
+      const link = await p.ev(`planx.editor.shown().find(i => i.text === '${label}' && i.links?.length).links[0].url`);
+      expect(link, label).toBe('?board=' + entry.id);
+      const lesson = await openTab('http://localhost:5199/' + link);
+      try {
+        await until(() => lesson.ev(`window.planx?.board.title === '${label}' && planx.board.list().length === ${entry.items}`), label);
+      } finally { await lesson.close(); }
+    }
+    await p.cdp('Page.navigate', { url: 'about:blank' });
+    await until(() => p.ev("location.href === 'about:blank'"), 'left welcome');
+    expect(await visit(), 'kept the same local welcome').toBe(id);
+    expect(await p.ev(readBoards + '.length'), 'no duplicate set').toBe(8);
+  }),
+
   'Capybara stickers switch artwork without changing the Components board': inFreshTab(async p => {
     await startHome(p, 'en');
     const id = await p.ev(`${readBoards}.find(b => b.starter.key === 'components').id`);
