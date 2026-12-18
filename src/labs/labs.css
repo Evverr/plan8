@@ -189,12 +189,12 @@
 /* Wide enough for a row of ten colours (the usual eight, none, any) in one line. */
 .board-menu.params-pop { width: round(calc(376px * var(--k)), 2px); --menu-pad-r: var(--s18); }
 /* Any colour, floating over the popup (fixed: not cut off by its scrolling), from the circle it opened from. */
-.params-group > .color-picker.floating { position: fixed; bottom: auto; transform: none; z-index: 41; --in-y: calc(-1 * var(--slide)); }
-.params-group > .color-picker.floating[popover] {
+.color-picker.floating { position: fixed; bottom: auto; transform: none; z-index: 41; --in-y: calc(-1 * var(--slide)); }
+.color-picker.floating[popover] {
   margin: 0; right: auto; border: 0; color: inherit;
   max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto;
 }
-.params-group > .color-picker.floating.above { --in-y: var(--slide); }
+.color-picker.floating.above { --in-y: var(--slide); }
 .params-group { padding: var(--s4) var(--s4) var(--s8); }
 .params-rounding .number-field { width: 60px; }
 .params-rounding .number-field input.input-compact[type="number"] { padding-inline: 6px 22px; }

@@ -1,5 +1,5 @@
 import { refreshAccess } from '../labs/access';
-import { nickname, nicknameColor, nicknameOnly, PEER_COLORS, saveNickname } from '../labs/nicknameProfile';
+import { nickname, nicknameColor, nicknameOnly, PEER_COLORS, saveNickname, subscribeNickname } from '../labs/nicknameProfile';
 import { observeOpinions } from '../labs/opinionProfile';
 import { externalProfile, portraitPath, profileSnapshot, subscribeProfile } from '../labs/profileSource';
 import { interfaceText } from '../i18n/english';
@@ -85,7 +85,7 @@ export class Connection implements Presence {
     if (offlineApp) this.status = 'offline';
     const aw = this.provider.awareness;
     aw.setLocalState({ user: this.me, cursor: null, selection: [] });
-    if (externalProfile) this.stopProfile = subscribeProfile(() => {
+    if (externalProfile || nicknameOnly) this.stopProfile = (externalProfile ? subscribeProfile : subscribeNickname)(() => {
       const me = loadMe();
       if (me.name === this.me.name && me.photo === this.me.photo) return;
       this.me = me;

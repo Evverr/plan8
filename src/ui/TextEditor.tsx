@@ -222,7 +222,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
       fontStyle: item.fi ? 'italic' : undefined,
       textAlign: alignOf(item),
       textDecoration: [item.fu && 'underline', item.fx && 'line-through'].filter(Boolean).join(' ') || undefined,
-      color: textColor || automatic || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)') || undefined,
+      color: textColor || automatic || autoInk(item, id => editor.board.get(id), 'var(--sticky-ink)', dark) || undefined,
     }),
     padding: plainFrame ? 0 : isFrame ? '0 4px' : 0,
     ...(mind && { width: item.w, height: item.h, boxSizing: 'border-box', paddingLeft: pad, paddingRight: padR, paddingBottom: padB, cursor: 'text' }),

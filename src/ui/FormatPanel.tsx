@@ -241,7 +241,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const md = rich && labs.docMd ? rich : null;
   const mixedStyle = rich?.mixedStyle || mixed?.has('fs') || mixed?.has('fw');
   const mixedColor = rich?.mixedColor || mixed?.has('tc');
-  const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id)) ?? 'ink';
+  const ink = rich?.color ?? item.tc ?? autoInk(item, id => editor.board.get(id), undefined, dark) ?? 'ink';
   const picked = !rich && item.type === 'page' ? pickedPart(editor, item) : inlinePart(editor, item);
   const runsOf = (p: Part) => item.type === 'text' ? editor.textRanges(item, p.text).rs : remapLinks(item.text ?? '', p.text, item.rs);
   const pickedFamily = picked && item.type === 'text' ? runFamily(runsOf(picked), picked.s, picked.e, item.ff ?? baseFont) : undefined;

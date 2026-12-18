@@ -329,6 +329,7 @@ server.on('upgrade', (req, socket, head) => {
 
 function shutdown(): void {
   rooms.forEach((r) => save(r));
+  access?.policy.activity.flush();
   process.exit(0);
 }
 process.on('SIGINT', shutdown);

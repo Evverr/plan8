@@ -5,7 +5,8 @@ function setup(hostname: string) {
   const values = new Map([['planx-me', JSON.stringify({name:'Old name'})],
     ['planx-profile', '{"email":"old@example.test"}'], ['planx-profile-avatar', 'old photo']]);
   const getItem = vi.fn((key: string) => values.get(key) ?? null);
-  vi.stubGlobal('localStorage', {getItem, setItem: (key: string, value: string) => values.set(key, value)});
+  vi.stubGlobal('localStorage', {getItem, setItem: (key: string, value: string) => values.set(key, value),
+    removeItem:(key:string)=>values.delete(key)});
   vi.stubGlobal('location', {hostname});
   return {values, getItem};
 }
@@ -21,7 +22,7 @@ describe('Render profile', () => {
     const profile = await import('../src/labs/nicknameProfile');
     expect(profile.nicknameOnly).toBe(true);
     const initial = profile.nickname();
-    expect(initial).toMatch(/^\S+ \d{2}$/);
+    expect(initial).toMatch(/^\p{L}+$/u);
     expect(profile.authorName()).toBe(initial);
     profile.saveNickname('  киви 42  ');
     profile.saveNickname('  ');
@@ -32,6 +33,30 @@ describe('Render profile', () => {
     expect(JSON.parse(values.get('planx-me')!)).toEqual({name:'Old name'});
     expect(getItem.mock.calls.flat()).not.toContain('planx-me');
     expect(values.get('planx-profile-avatar')).toBe('old photo');
+  });
+
+  it('accepts an assignment after offline startup but never replaces a manual or legacy name',async()=>{
+    const {values} = setup('plan8-lc87.onrender.com');
+    const profile = await import('../src/labs/nicknameProfile');
+    profile.nickname();
+    expect(profile.nicknameRequest().name).toBeUndefined();
+    const changed = vi.fn();
+    const stop = profile.subscribeNickname(changed);
+    profile.acceptNickname('Киви');
+    profile.acceptNickname('Киви');
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(profile.nicknameRequest()).toEqual({preferred:'Киви'});
+    stop();
+    vi.resetModules();
+    const again = await import('../src/labs/nicknameProfile');
+    expect(again.nickname()).toBe('Киви');
+    again.saveNickname('Киви');
+    expect(again.nicknameRequest()).toEqual({name:'Киви'});
+    again.acceptNickname('Комета');
+    expect(again.nickname()).toBe('Киви');
+    values.set('planx-nickname','Манго 99');
+    again.acceptNickname('Лайм');
+    expect(again.nickname()).toBe('Манго 99');
   });
 
   it('signs new sticky notes and reactions with the nickname instead of the legacy name', async () => {

@@ -400,7 +400,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
-        {rows('instantTips', 'stillPops', 'panelUndo', 'lockIcon', 'textOverview', 'boardActionDemo')}
+        {rows('instantTips', 'stillPops', 'panelUndo', 'lockIcon', 'textOverview', 'boardActionDemo', 'boardPreview')}
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
@@ -416,7 +416,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
         {rows('cursors', 'laser', 'follow')}
-        {admin && rows('adminEvents')}
+        {admin && rows('adminEvents', 'adminInsights')}
       </div>
       {onAddStarters && <>
         <Heading className="settings-title">Стартовые доски</Heading>

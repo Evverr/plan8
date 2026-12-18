@@ -14,7 +14,7 @@ import { audioProgress, clock } from './audio';
 import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindRoot, mindWay, displayedMindFill, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
 import type { Point, Rect } from './geometry';
 import type { Guide } from './guides';
-import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, FRAME_TITLE_GAP, FRAME_TITLE_H, fittedFrameTitleWidth, frameTitlePaint, frameAppearance, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frameTitleLayers, hasFramePlaque } from '../model/frame';
+import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, FRAME_TITLE_GAP, FRAME_TITLE_H, fittedFrameTitleWidth, frameTitlePaint, frameAppearance, frameStrokeKey, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frameTitleLayers, hasFramePlaque } from '../model/frame';
 import { COMPONENT_COLOR, firstInstance, instancePlus } from '../model/components';
 import { contrastInk, standaloneText, textContrastOn } from '../labs/textContrast';
 import { labOn } from '../labs/labs';
@@ -44,7 +44,7 @@ import { dotsAlways, dotsUnder } from '../labs/linkTool';
 import { drawnLinks } from '../model/textLinks';
 import { drawTimeline, taskDateRange } from './timeline';
 import { autoInk, isDark, objectFill, shade } from '../model/color';
-import { boardTones, darkStickyAuthor, linkInk, type BoardTones } from '../model/boardColors';
+import { boardTones, darkCanvas, darkSwatch, linkInk, type BoardTones, type PaletteRole, type PreviewColor } from '../model/boardColors';
 import cursorSvg from './cursor.svg?raw';
 import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
 import { mindRadius } from './mindMetrics';
@@ -64,10 +64,19 @@ export interface Theme {
   grad: [string, string, string]; grid: string;
   dark: boolean;
   tones: BoardTones;
+  /** Present only on the local dark-theme preview, never on exported scenes. */
+  previewColor?: PreviewColor;
+  previewFill?: (item: Item, get: (id: string) => Item | undefined) => string | undefined;
   /** What's picked: its frame, handle and link dots, in the blue of the tool picked on the rail. */
   pick: string;
   /** A table's header row made in a document, light or dark with the theme (cells filled 'doc', see docTableLook). */
   docHead?: string;
+}
+
+function tone(theme: Theme, role: PaletteRole, source: string, scale = theme.tones.accents) {
+  return theme.previewColor?.(role, source)
+    ?? (theme.dark && role === 'mindFill' ? darkSwatch(role, source) : undefined)
+    ?? shade(source, scale);
 }
 
 export function readTheme(): Theme {
@@ -76,10 +85,10 @@ export function readTheme(): Theme {
   const dark = root.dataset.theme ? root.dataset.theme === 'dark' : cs.colorScheme === 'dark';
   const v = (n: string) => cs.getPropertyValue(n).trim();
   return {
-    bg: v('--bg'), link: v('--link'), ink: v('--ink'), muted: v('--muted'), line: v('--line'), icon: v('--fmt-ink'),
-    accent: v('--accent'), frame: v('--frame'), surface: v('--surface'),
+    bg: dark ? darkCanvas.bg : v('--bg'), link: dark ? darkCanvas.link : v('--link'), ink: v('--ink'), muted: v('--muted'), line: v('--line'), icon: v('--fmt-ink'),
+    accent: v('--accent'), frame: v('--frame'), surface: dark ? darkCanvas.surface : v('--surface'),
     stickyInk: v('--sticky-ink'), shapeStroke: v('--shape-stroke'),
-    grad: [v('--grad-1'), v('--grad-2'), v('--grad-3')], grid: v('--grid'),
+    grad: dark ? [darkCanvas.bg, darkCanvas.bg, darkCanvas.bg] : [v('--grad-1'), v('--grad-2'), v('--grad-3')], grid: v('--grid'),
     dark, tones: boardTones(dark),
     pick: v('--fmt-on-ink') || SELECT_COLOR,
     docHead: v('--doc-head') || '#EEF0F7',
@@ -452,9 +461,13 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   // Its own text colour; with none, white on a dark fill, else the usual.
   const tc = it.tc && (it.tc.startsWith('#') ? it.tc : TEXT_COLORS[it.tc]);
   const adaptive = textContrastOn(s.theme.dark) && standaloneText(it, s.get);
+  const trial = !tc && (it.fo ?? 1) >= 0.5 && s.theme.previewFill?.(it, s.get);
+  const textColor = (hex: string) => s.theme.previewColor?.('text', hex) ?? (adaptive ? hex : shade(hex, s.theme.tones.text));
   const ink = it.url && it.tc === 'blue' ? linkInk(s.theme.dark)
-    : adaptive ? tc || contrastInk(it, s.items, s.theme, s.get)
-    : tc ? shade(tc, s.theme.tones.text) : autoInk(it, s.get, s.theme.stickyInk) ?? color;
+    : tc ? textColor(tc)
+    : adaptive ? contrastInk(it, s.items, s.theme, s.get)
+    : trial ? (isDark(trial, s.theme.dark) ? '#FFFFFF' : s.theme.stickyInk)
+    : autoInk(it, s.get, s.theme.stickyInk, s.theme.dark) ?? color;
   const mark = it.mk && (it.mk.startsWith('#') ? it.mk : MARK_COLORS[it.mk]);
   const rule = Math.max(1, l.size / 14);
   const total = layoutHeight(l);
@@ -487,7 +500,7 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       const left = align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x;
       if (mark) {
         ctx.globalAlpha = it.mo ?? 0.45;
-        ctx.fillStyle = mark;
+        ctx.fillStyle = s.theme.previewColor?.('mark', mark) ?? mark;
         ctx.fillRect(left - 2, y + lineHeight * 0.06, tw + 4, lineHeight * 0.88);
         ctx.globalAlpha = textAlpha;
       }
@@ -534,7 +547,7 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
         const active = p.link && !linkFrozen(p.link.frozen);
         const color = p.link ? linkInk(s.theme.dark)
           : adaptive && p.run?.c === 'ink' ? contrastInk(it, s.items, s.theme, s.get)
-          : own ? (adaptive ? own : shade(own, s.theme.tones.text)) : ink;
+          : own ? textColor(own) : ink;
         // (Code on a rounded grey of its own.)
         if (p.run?.m) {
           ctx.fillStyle = ink;
@@ -574,21 +587,27 @@ function strokeOf(it: Item, theme: Theme): string | null {
   if (sc === 'none') return null;
   if (sc === 'panel-selection') return theme.pick;
   if (it.smartShape && sc) return inkStrokeColor(sc, theme);
+  if (it.todo && sc && theme.previewColor) {
+    const stripe = theme.previewColor('stripe', sc.startsWith('#') ? sc : STROKE_COLORS[sc] ?? '');
+    if (stripe) return stripe;
+  }
   if (!sc || (sc === 'gray' && it.type !== 'frame')) return it.color === 'none' ? theme.ink : theme.shapeStroke;
   if (sc === 'ink') return theme.ink;
-  return shade(sc.startsWith('#') ? sc : STROKE_COLORS[sc] || theme.shapeStroke, theme.tones.accents);
+  const hex = sc.startsWith('#') ? sc : STROKE_COLORS[sc] || theme.shapeStroke;
+  return it.todo ? shade(hex, theme.tones.accents) : tone(theme, 'stroke', hex);
 }
 
 /** Gradient ends for stickers: every palette colour fades toward white. */
 const STICKY_GRADIENT: Record<string, [string, string]> = {};
 
-function stickyGradient(color: string): [string, string] {
-  if (STICKY_GRADIENT[color]) return STICKY_GRADIENT[color];
+function stickyGradient(color: string, dark: boolean): [string, string] {
+  const white = dark ? darkCanvas.stickerWhite : 0.35;
+  const key = color + '|' + white;
+  if (STICKY_GRADIENT[key]) return STICKY_GRADIENT[key];
   const hex = color.startsWith('#') ? color : FILLS[color] ?? FILLS.yellow;
   const n = parseInt(hex.slice(1), 16);
-  const white = 0.35;
   const light = [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * (1 - white) + 255 * white));
-  return (STICKY_GRADIENT[color] = [hex, `rgb(${light.join(',')})`]);
+  return (STICKY_GRADIENT[key] = [hex, `rgb(${light.join(',')})`]);
 }
 
 /**
@@ -601,7 +620,8 @@ function stickyGradient(color: string): [string, string] {
  */
 function drawSticky(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
   const { x, y, w, h } = it, t = DEFAULTS.sticky.w / 108;
-  const px = s.cam.z * s.dpr, dim = s.theme.tones.objects;
+  const trial = s.theme.previewFill?.(it, s.get);
+  const px = s.cam.z * s.dpr, dim = trial ? 1 : s.theme.tones.objects;
   // Fade over 8–10% of board zoom, independent of display density. Keep exports unchanged.
   const shadow = !s.live || s.cam.z >= 0.1 ? 1 : Math.max(0, (s.cam.z - 0.08) / 0.02);
   if (shadow > 0) {
@@ -623,7 +643,7 @@ function drawSticky(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
     ctx.restore();
   }
 
-  const [from, to] = stickyGradient(it.color ?? 'yellow');
+  const [from, to] = stickyGradient(trial ?? it.color ?? 'yellow', s.theme.dark);
   const g = ctx.createLinearGradient(x + w * 0.287, y + h * 0.102, x + w * 0.769, y + h * 1.296);
   g.addColorStop(0, shade(from, dim));
   g.addColorStop(0.412, shade(from, dim));
@@ -712,7 +732,8 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       ctx.globalAlpha = it.fo ?? 1;
       // A pad of them («Стопка стикеров», src/labs): in its holder, as a folded frame, more under its top one.
       if (it.pad) {
-        drawPadHolder(ctx, it, { surface: theme.surface, line: theme.line, glow: s.padGlow?.get(it.id) ?? 0, ink: theme.ink, z: cam.z }, shade(stickyGradient(it.color ?? 'yellow')[1], theme.tones.objects));
+        const trial = theme.previewFill?.(it, s.get);
+        drawPadHolder(ctx, it, { surface: theme.surface, line: theme.line, glow: s.padGlow?.get(it.id) ?? 0, ink: theme.ink, z: cam.z }, shade(stickyGradient(trial ?? it.color ?? 'yellow', theme.dark)[1], trial ? 1 : theme.tones.objects));
         drawSticky(ctx, { ...it, ...padSticker(it) }, s);
         ctx.globalAlpha = 1;
         break;
@@ -724,7 +745,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         ctx.font = font(STICKY_AUTHOR_SIZE);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(0,0,0,' + (theme.dark ? darkStickyAuthor : 0.22) + ')';
+        ctx.fillStyle = 'rgba(0,0,0,' + (theme.dark ? darkCanvas.author : 0.22) + ')';
         ctx.fillText(fitText(ctx, it.stickyAuthor, it.w - 2 * STICKY_AUTHOR_PAD),
           it.x + it.w / 2, it.y + STICKY_AUTHOR_PAD + STICKY_AUTHOR_LINE / 2 + 1);
         ctx.restore();
@@ -743,7 +764,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       if (it.form) { drawForm(ctx, it, theme, cam.z * s.dpr, s.hotPlus === `form:${it.id}`); break; }
       // A header («Титул в объектах», src/labs): its icon in its colour, its title and description.
       if (it.hd) {
-        const c = it.color ?? 'blue', ink = c.startsWith('#') ? shade(c, theme.tones.accents) : ICON_COLORS[c] ? shade(ICON_COLORS[c], theme.tones.accents) : theme.ink;
+        const c = it.color ?? 'blue', ink = c.startsWith('#') ? tone(theme, 'icon', c) : ICON_COLORS[c] ? tone(theme, 'icon', ICON_COLORS[c]) : theme.ink;
         // (Its icon as opaque as set on its panel.)
         // (Its «…», «Троеточие у титула»: muted, as a button.)
         // (A document's name over it, «Название документа»: no icon, a light grey, #777 on the light board.)
@@ -772,7 +793,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       const filled = !none && it.fo !== 0;
       if (filled) {
         ctx.globalAlpha = it.fo ?? 1;
-        ctx.fillStyle = objectFill(it, theme);
+        ctx.fillStyle = theme.previewFill?.(it, s.get) ?? objectFill(it, theme);
         paintShadow(ctx, it, cam.z * s.dpr, 'fill');
       }
       const line = strokeOf(it, theme);
@@ -820,7 +841,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       if (it.kb) {
         const now = performance.now(), lit = (i: number) => { const t = dropTurns.get(`${it.id}:${i}`); return t ? dotLit(t, now, DROP_FADE) : 0; };
         // (Its fill as a frame's: its own colour, how opaque, or none.)
-        const fill = it.color === 'none' ? null : it.color ? shade(it.color.startsWith('#') ? it.color : FILLS[it.color] ?? theme.surface, theme.tones.backgrounds) : theme.surface;
+        const fill = it.color === 'none' ? null : it.color ? tone(theme, 'kanban', it.color.startsWith('#') ? it.color : FILLS[it.color] ?? theme.surface, theme.tones.backgrounds) : theme.surface;
         const plusLight = (key: string) => {
           const turn = s.live && kanbanPlusTurns.get(key);
           return turn ? dotLit(turn, now, KANBAN_PLUS_FADE) : 0;
@@ -849,7 +870,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         break;
       }
       const kin = it.comp;
-      const look = frameAppearance(it, theme.dark);
+      const look = frameAppearance(it, theme.dark, theme.previewFill?.(it, s.get));
       // (A component hugs what it holds, as an instance does: its edge and its name there.)
       const hug = kin ? sceneBounds(it, s) : it;
       // (Hugging what it holds, or as stretched, with room of its own: «Ограничить по содержимому» then.)
@@ -892,7 +913,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       const color = it.color?.startsWith('#') ? it.color : ICON_COLORS[it.color ?? 'ink'];
       ctx.save();
       ctx.globalAlpha = it.fo ?? 1;
-      drawPicture(ctx, it, 'transparent', false, undefined, color ? shade(color, theme.tones.text) : theme.ink);
+      drawPicture(ctx, it, 'transparent', false, undefined, color ? tone(theme, 'formula', color, theme.tones.text) : theme.ink);
       ctx.restore();
       break;
     }
@@ -901,8 +922,8 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       ctx.globalAlpha = it.fo ?? 1;
       drawIcon(ctx, it.icon ?? '', it.x, it.y, Math.min(it.w, it.h), it.color === 'panel-selected' ? '#fff'
         : it.color === 'panel-icon' ? theme.icon
-        : it.color?.startsWith('#') ? shade(it.color, theme.tones.accents)
-        : ICON_COLORS[it.color ?? 'ink'] ? shade(ICON_COLORS[it.color ?? 'ink'], theme.tones.accents) : theme.ink, it.iconArt);
+        : it.color?.startsWith('#') ? tone(theme, 'icon', it.color)
+        : ICON_COLORS[it.color ?? 'ink'] ? tone(theme, 'icon', ICON_COLORS[it.color ?? 'ink']) : theme.ink, it.iconArt);
       ctx.globalAlpha = 1;
       break;
     case 'emoji':
@@ -913,12 +934,12 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       else {
         const color = !it.doodle && it.sc && it.sc !== 'none'
           ? (it.sc.startsWith('#') ? it.sc : STROKE_COLORS[it.sc]) : undefined;
-        drawPicture(ctx, it, theme.line, theme.dark, color ? shade(color, theme.tones.accents) : undefined);
+        drawPicture(ctx, it, theme.line, theme.dark, color ? tone(theme, 'stroke', color) : undefined);
       }
       ctx.restore();
       break;
     case 'task':
-      drawTaskCard(ctx, it, { surface: theme.surface, ink: theme.ink, muted: theme.muted, dark: theme.dark, z: cam.z, px: cam.z * s.dpr,
+      drawTaskCard(ctx, it, { previewColor: theme.previewColor, surface: theme.surface, ink: theme.ink, muted: theme.muted, dark: theme.dark, z: cam.z, px: cam.z * s.dpr,
         linkInk: linkInk(theme.dark), onLink: (r) => textLinkRects.push({ ...r, itemId: it.id }) }, editing ? s.editingCell : undefined, s.hotPlus);
       break;
     case 'table':
@@ -952,7 +973,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         drawDocPage(ctx, it, flip?.page ?? n, {
           fade: flip?.k,
           ink: theme.ink, on: theme.pick, link: linkInk(theme.dark), onLink: it.rot ? undefined : (r) => textLinkRects.push({ ...r, itemId: it.id }),
-          tint: (c) => shade(c.startsWith('#') ? c : TEXT_COLORS[c] || theme.ink, theme.tones.text),
+          tint: (c) => tone(theme, 'text', c.startsWith('#') ? c : TEXT_COLORS[c] || theme.ink, theme.tones.text),
         });
       }
       // Zoomed out past its letters (any in it): its lines as faint bars, where they are.
@@ -1111,24 +1132,24 @@ function drawMind(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: bo
     ctx.shadowBlur = 2 * k;
     ctx.shadowOffsetY = 1 * k;
     // Paint manual fills once so the node opacity also applies to the background.
-    ctx.fillStyle = automatic || !fill || key.toLowerCase() === '#ffffff' ? theme.surface : shade(fill, theme.tones.accents);
+    ctx.fillStyle = automatic || !fill || key.toLowerCase() === '#ffffff' ? theme.surface : tone(theme, 'mindFill', fill);
     ctx.fill();
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
-    if (automatic && fill && key !== 'none') { ctx.fillStyle = shade(fill, theme.tones.accents); ctx.fill(); }
+    if (automatic && fill && key !== 'none') { ctx.fillStyle = tone(theme, 'mindFill', fill); ctx.fill(); }
   }
   if (it.parent && strip) {
     ctx.save();
     ctx.clip();
-    ctx.fillStyle = shade(edge, theme.tones.accents);
+    ctx.fillStyle = tone(theme, 'mindEdge', edge);
     ctx.fillRect(it.x, it.y, 3, it.h);
     ctx.restore();
   }
   if (mindOutlineVisible(root, it, s.get)) {
     ctx.globalAlpha = it.so ?? 1;
     ctx.lineWidth = it.parent ? 1.5 : 3;
-    ctx.strokeStyle = shade(edge, theme.tones.accents);
+    ctx.strokeStyle = tone(theme, 'mindEdge', edge);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -1137,7 +1158,7 @@ function drawMind(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: bo
   if (s.mindMove?.target?.id === it.id) {
     ctx.setLineDash([6 / s.cam.z, 6 / s.cam.z]);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = shade(edge, theme.tones.accents);
+    ctx.strokeStyle = tone(theme, 'mindEdge', edge);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -1169,7 +1190,7 @@ function drawFoldBadge(ctx: CanvasRenderingContext2D, it: Item, s: Scene, way: W
   ctx.fillStyle = badgeColor;
   ctx.fill();
   ctx.font = font(10 * unit, 500);
-  ctx.fillStyle = isDark(badgeColor) ? '#FFFFFF' : TEXT_COLORS.graphite;
+  ctx.fillStyle = isDark(badgeColor, s.theme.dark) ? '#FFFFFF' : TEXT_COLORS.graphite;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(n), b.x, b.y + 0.5 * unit);
@@ -1201,7 +1222,9 @@ function branchLayers(s: Scene): Map<number, Branch[]> {
 }
 
 function branchInk(it: Item, s: Scene) {
-  return it.mindLineHex ? shade(it.mindLineHex, s.theme.tones.accents) : branchLineColor(branchColor(it, s.get), s.theme);
+  if (it.mindLineHex) return tone(s.theme, 'mindLine', it.mindLineHex);
+  const base = branchColor(it, s.get);
+  return s.theme.previewColor?.('branch', base) ?? branchLineColor(base, s.theme);
 }
 
 function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[], edges: Map<string, number>, changed: Set<string>, virtual: Set<string>, mixed: boolean) {
@@ -1314,7 +1337,9 @@ function paintFramePath(ctx: CanvasRenderingContext2D, it: Item, s: Scene, look:
   } else {
     ctx.lineWidth = folded ? 1 / cam.z : frameStrokeWidth(cam.z);
     ctx.globalAlpha = look.opacity;
-    ctx.strokeStyle = look.stroke === null ? 'transparent' : look.stroke === 'ink' ? theme.ink : look.stroke;
+    const key = frameStrokeKey(it);
+    const override = theme.previewColor?.('frameEdge', key.startsWith('#') ? key : STROKE_COLORS[key] ?? '');
+    ctx.strokeStyle = look.stroke === null ? 'transparent' : look.stroke === 'ink' ? theme.ink : override ?? look.stroke;
   }
   if (fill) ctx.stroke();
   else paintShadow(ctx, it, cam.z * s.dpr, 'stroke');
@@ -1326,7 +1351,7 @@ function drawFolded(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: 
   const { theme } = s;
   const onTimeline = s.items.some((f) => !!f.tl && f.members?.includes(it.id));
   const buttons = frameButtons(it, onTimeline);
-  const look = frameAppearance(it, theme.dark);
+  const look = frameAppearance(it, theme.dark, theme.previewFill?.(it, s.get));
   ctx.beginPath();
   ctx.roundRect(it.x, it.y, it.w, it.h, look.radius);
   paintFramePath(ctx, it, s, look, true);
@@ -1363,12 +1388,12 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
     ctx.globalAlpha = typeof f?.bgo === 'number' ? f.bgo : 1;
     // (A document's header grey, «Таблица в документе», as the theme has it: its own colour in each, not dimmed.
     // Those made with it before it went with the theme, #EEF0F7, so too.)
-    ctx.fillStyle = bg === 'doc' || bg.toUpperCase() === '#EEF0F7' ? theme.docHead ?? '#EEF0F7' : shade(bg.startsWith('#') ? bg : FILLS[bg] ?? FILLS.blue, theme.tones.backgrounds);
+    ctx.fillStyle = bg === 'doc' || bg.toUpperCase() === '#EEF0F7' ? theme.docHead ?? '#EEF0F7' : tone(theme, 'cells', bg.startsWith('#') ? bg : FILLS[bg] ?? FILLS.blue, theme.tones.backgrounds);
     ctx.fillRect(r.x, r.y, r.w, r.h);
   });
   ctx.globalAlpha = 1;
   // The grid in the table's line colour (like a shape's outline; the usual is the panels' line grey).
-  const lineOf = (c?: string) => c === 'none' ? null : c ? (c === 'ink' ? theme.ink : shade(c.startsWith('#') ? c : STROKE_COLORS[c] || theme.line, theme.tones.accents)) : theme.line;
+  const lineOf = (c?: string) => c === 'none' ? null : c ? (c === 'ink' ? theme.ink : tone(theme, 'grid', c.startsWith('#') ? c : STROKE_COLORS[c] || theme.line)) : theme.line;
   // The lines down between columns may have a colour and opacity of their own.
   const line = lineOf(it.sc), down = it.vc !== undefined ? lineOf(it.vc) : line;
   ctx.lineWidth = 1 / cam.z;
@@ -1450,7 +1475,7 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
 function inkStrokeColor(color: string, theme: Theme): string {
   const key = resolveInk(color, theme.dark);
   const c = key.startsWith('#') ? key : INK_COLORS[key] || STROKE_COLORS[key];
-  return key !== color ? c : c ? shade(c, theme.tones.accents) : theme.ink;
+  return key !== color ? c : c ? tone(theme, 'pen', c) : theme.ink;
 }
 
 export function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl, op, sharp, rawInk }: InkStroke, theme: Theme, nodes?: PathNode[], item?: Item) {
@@ -1599,7 +1624,9 @@ function linkArrow(ctx: CanvasRenderingContext2D, stroke: LinkStroke, color: str
 function linkLook(l: Link, theme: Theme): { color: string; dash: number[] } {
   const c = l.color && l.color !== 'gray' ? (l.color.startsWith('#') ? l.color : STROKE_COLORS[l.color] || (l.color === 'ink' ? theme.ink : '')) : '';
   return {
-    color: c ? shade(c, theme.tones.accents) : theme.link,
+    color: theme.previewColor?.(l.mind ? 'mindLine' : 'link', c || STROKE_COLORS.gray)
+      ?? (theme.dark && !l.mind && c ? darkSwatch('link', c) : undefined)
+      ?? (c ? shade(c, theme.tones.accents) : theme.link),
     dash: l.dash ? [8, 6] : [],
   };
 }
@@ -1654,13 +1681,14 @@ function drawBackground(ctx: CanvasRenderingContext2D, s: Scene) {
 
   const kind = gridKind();
   if (kind === 'none') return;
-  if (kind === 'dots') { drawGridDots(ctx, s); return; }
+  const opacity = theme.dark ? darkCanvas.grid : 1;
+  if (kind === 'dots') { drawGridDots(ctx, s, opacity); return; }
   // A plain grid: its lines all alike; ruled: only across, further apart, as on lined paper. Both half as
   // big again as the double grid's, the line between their steps as they're zoomed out too.
   if (kind === 'grid' || kind === 'ruled') {
     const step = gridStep(kind, cam.z);
     const px = step * cam.z;
-    ctx.fillStyle = `rgba(${theme.grid}, ${kind === 'ruled' ? 0.04 : 0.024})`;
+    ctx.fillStyle = `rgba(${theme.grid}, ${opacity * (kind === 'ruled' ? 0.04 : 0.024)})`;
     if (kind === 'grid') for (let i = Math.floor(-cam.x / px); i * px + cam.x < W; i++) ctx.fillRect(Math.round(i * px + cam.x), 0, 1, H);
     for (let j = Math.floor(-cam.y / px); j * px + cam.y < H; j++) ctx.fillRect(0, Math.round(j * px + cam.y), W, 1);
     return;
@@ -1669,7 +1697,7 @@ function drawBackground(ctx: CanvasRenderingContext2D, s: Scene) {
   const big = step * 4, px = step * cam.z;
   const firstX = Math.floor(-cam.x / cam.z / step), firstY = Math.floor(-cam.y / cam.z / step);
   for (const major of [false, true]) {
-    ctx.fillStyle = `rgba(${theme.grid}, ${major ? 0.032 : 0.016})`;
+    ctx.fillStyle = `rgba(${theme.grid}, ${opacity * (major ? 0.032 : 0.016)})`;
     for (let i = firstX; i * px + cam.x < W; i++) {
       const isMajor = Math.abs(Math.round(i * step / big) * big - i * step) < 1e-6;
       if (isMajor === major) ctx.fillRect(Math.round(i * px + cam.x), 0, 1, H);
@@ -1682,11 +1710,11 @@ function drawBackground(ctx: CanvasRenderingContext2D, s: Scene) {
 }
 
 const DOTS_R = 1;
-function drawGridDots(ctx: CanvasRenderingContext2D, s: Scene) {
+function drawGridDots(ctx: CanvasRenderingContext2D, s: Scene, opacity: number) {
   const { cam, theme, width: W, height: H } = s;
   const step = gridStep('dots', cam.z);
   const px = step * cam.z;
-  ctx.fillStyle = `rgba(${theme.grid}, ${gridDotsOpacity(theme.dark)})`;
+  ctx.fillStyle = `rgba(${theme.grid}, ${opacity * gridDotsOpacity(theme.dark)})`;
   ctx.beginPath();
   for (let i = Math.floor(-cam.x / px); i * px + cam.x < W + DOTS_R; i++) {
     for (let j = Math.floor(-cam.y / px); j * px + cam.y < H + DOTS_R; j++) {

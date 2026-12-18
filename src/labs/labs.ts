@@ -10,7 +10,7 @@ import { readJSON, readText, writeJSON, writeText } from '../storage';
  * while the accepted built-ins stay on and no longer have a switch. Everything they need lives in this
  * folder; the app asks labOn() where a feature changes what it does.
  */
-export type LabId = 'participantPhotos' | 'adminEvents' | 'boardActionDemo' | 'welcomeButton' | 'lineSpacing' | 'cylinder' | 'sharedParams' | 'hsb' | 'panelUndo' | 'textContrast' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'pasteTypography' | 'inlineText' | 'textLink' | 'freezeTextLink' | 'linkAddress' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'imageTheme' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
+export type LabId = 'boardPreview' | 'participantPhotos' | 'adminInsights' | 'adminEvents' | 'boardActionDemo' | 'welcomeButton' | 'lineSpacing' | 'cylinder' | 'sharedParams' | 'hsb' | 'panelUndo' | 'textContrast' | 'calendar' | 'opinion' | 'todoList' | 'formula' | 'mindLines' | 'mindLineStyle' | 'textOverview' | 'mindLeftAlignment' | 'lasso' | 'instantTips' | 'stylusOnly' | 'penScale' | 'shapeShadow' | 'export' | 'pdf' | 'tidy' | 'lock' | 'lockIcon' | 'search' | 'timer' | 'reactions' | 'laser' | 'follow' | 'cursors' | 'swap' | 'textPush' | 'wishlist' | 'clickThrough' | 'multi' | 'pasteTypography' | 'inlineText' | 'textLink' | 'freezeTextLink' | 'linkAddress' | 'objects' | 'contextMenu' | 'extendedStylePaste' | 'lineTool' | 'boardImport' | 'csvImport' | 'comments' | 'zoomBox' | 'align' | 'nib' | 'softEraser' | 'layers' | 'solidTool' | 'history' | 'panelOver' | 'zoomFade' | 'zoomLock' | 'zoomKeys' | 'tableMove' | 'textButton' | 'tableCut' | 'linkJoint' | 'tableLook' | 'imageCrop' | 'imageTheme' | 'boardGrid' | 'linkTool' | 'customize' | 'codeBlock' | 'taskFull' | 'discussion' | 'groups' | 'subDrag' | 'nearGuides' | 'textBox' | 'sideTabs' | 'edgeControls' | 'multiLink' | 'taskHeaderLink' | 'lineEnd' | 'lineGaps' | 'lineTips' | 'tlLinks' | 'call' | 'panelGlide' | 'quickCreate' | 'docx' | 'pollObject' | 'kanban' | 'docPage' | 'docLinks' | 'arrowCopy' | 'frameAround' | 'headerObject' | 'hideItem' | 'tlNewTask' | 'taskLines' | 'piles' | 'tlGrow' | 'finishWithSubtasks' | 'taskCheck' | 'tlDurations' | 'tlScale' | 'headerMore' | 'stillPops' | 'quietPanel' | 'itemLinks' | 'docMd' | 'mdFull' | 'pdfText' | 'mindRingDrag' | 'mindSpread' | 'mindOutline' | 'mindDblEdit' | 'rootPlus' | 'mindOut' | 'suggestCopy' | 'docTable' | 'docMargins' | 'docDrop' | 'stickyPad' | 'pageSwipe' | 'shelfSelection' | 'shelfTrash';
 
 export interface Lab { id: LabId; label: string; icon: string; hint: string; hintOn?: string }
 
@@ -145,6 +145,12 @@ export const LABS: Lab[] = [
   { id: 'swap', label: 'Замена двойным кликом', icon: 'repeat', hint: 'Двойной клик по эмодзи или иконке: выбрать другую на её место, и в копии компонента тоже' },
 ];
 
+if (import.meta.env?.DEV && !offlineApp && typeof location !== 'undefined' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+  LABS.push({ id: 'boardPreview', label: 'Настройка тёмной темы', icon: 'palette',
+    hint: 'На главной нажмите правой кнопкой мыши на слоган или откройте меню. На доске выберите «Интерфейс» в меню. Изменения видны только вам.' });
+}
+
 // This experiment belongs to one local test board only.
 export const ACTION_DEMO_ID = import.meta.env?.DEV ? 'e531dde947a5' : null;
 if (ACTION_DEMO_ID && typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === ACTION_DEMO_ID) {
@@ -156,6 +162,8 @@ export const localShelfAvailable = import.meta.env?.DEV && !offlineApp && !impor
   typeof location !== 'undefined' && location.protocol === 'http:' &&
   ['localhost', '127.0.0.1'].includes(location.hostname) && location.port === import.meta.env.PLAN_LOCAL_SHELF_PORT;
 export const ADMIN_LABS: Lab[] = nicknameOnly ? [
+  { id: 'adminInsights', icon: 'person', label: 'Карточка активности',
+    hint: 'В разделе «О программе» администратор может нажать на имя посетителя и посмотреть статистику его действий.' },
   { id: 'adminEvents', icon: 'history', label: 'Журнал ограничений',
     hint: 'Показывает администратору последние заморозки и снятые ограничения в разделе «О программе».' },
 ] : [];

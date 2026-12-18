@@ -1,7 +1,7 @@
 // Run the same Vite configuration Render receives with RENDER=true npm run e2e -- nickname:
 import { expect, until } from '../lib.mjs';
 
-export const checks = process.env.RENDER === 'true' ? {
+export const checks = process.env.RENDER === 'true' || process.env.PLAN_ACCESS === '1' ? {
   async 'Render shows only a nickname, including for browsers with an older profile'(p) {
     await p.waitForPanels();
     const board = await p.ev(`(() => {
@@ -16,7 +16,10 @@ export const checks = process.env.RENDER === 'true' ? {
     await until(() => p.rect('.nickname-profile .btn'), 'nickname profile');
     const shown = () => p.ev("document.querySelector('.profile-name').textContent");
     const initial = await shown();
-    expect(/^\S+ \d{2}$/.test(initial), 'new anonymous nickname').toBe(true);
+    expect(/^\p{L}+$/u.test(initial), 'new anonymous nickname').toBe(true);
+    if (process.env.PLAN_ACCESS === '1') {
+      expect(await p.ev("import('/src/labs/access.ts').then(m=>m.access().nickname)"),'server assignment').toBe(initial);
+    }
     await p.click(await p.at('.profile .btn'));
     expect(await p.ev("document.querySelectorAll('.profile :is(input,select,textarea,img)').length"), 'one text field').toBe(1);
     expect(await p.ev("document.querySelector('.profile label').textContent"), 'Russian label').toBe('Никнейм');

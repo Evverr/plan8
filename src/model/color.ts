@@ -1,6 +1,6 @@
 import type { Item } from './types';
 import { FILLS } from './types';
-import { textContrast, type BoardTones } from './boardColors';
+import { darkSwatch, textContrast, type BoardTones } from './boardColors';
 import { displayedMindFill, mindColorsVisible, mindRoot } from './mind';
 
 const shadeCache = new Map<string, string>();
@@ -42,12 +42,9 @@ export function luminance(color: string): number {
   return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
 }
 
-/** Below this relative luminance, automatic text switches to white. */
-export const WHITE_TEXT_LUMINANCE_THRESHOLD = textContrast.object;
-
 /** Whether text on this colour is white: on all but light ones (mid tones too, where white reads
  *  as well as dark does). */
-export const isDark = (color: string): boolean => luminance(color) < WHITE_TEXT_LUMINANCE_THRESHOLD;
+export const isDark = (color: string, dark = false): boolean => luminance(color) < (dark ? textContrast.object : textContrast.lightObject);
 
 /** The colour an item's text sits on: its fill, when it has one solid enough to matter. */
 export function fillUnder(it: Item, get?: (id: string) => Item | undefined): string | null {
@@ -58,7 +55,7 @@ export function fillUnder(it: Item, get?: (id: string) => Item | undefined): str
 }
 
 /** The text colour an item takes by itself, with none given it: white on a dark fill, else its usual (null). */
-export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkInk = '#333333'): string | null {
+export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkInk = '#333333', dark = false): string | null {
   if (it.tc) return null;
   // Card text and its background are separate items. Match ordinary shape contrast,
   // falling back to the canvas theme when the background is transparent.
@@ -67,12 +64,13 @@ export function autoInk(it: Item, get?: (id: string) => Item | undefined, darkIn
     if (card?.objectLayout?.frame.cardTemplate) {
       const shape = card.members?.map(get).find(part => part?.type === 'rect');
       const fill = shape && fillUnder(shape, get);
-      return fill ? (isDark(fill) ? '#FFFFFF' : darkInk) : null;
+      return fill ? (isDark(fill, dark) ? '#FFFFFF' : darkInk) : null;
     }
   }
   const bg = fillUnder(it, get);
   if (!bg) return null;
-  if (isDark(bg)) return '#FFFFFF';
+  const painted = dark && it.type === 'mind' ? darkSwatch('mindFill', bg) : undefined;
+  if (isDark(painted ?? bg, dark)) return '#FFFFFF';
   if (it.type === 'mind' && bg.toLowerCase() !== '#ffffff' && !mindColorsVisible(get ? mindRoot(it, get) : it)) return darkInk;
   return null;
 }

@@ -84,7 +84,7 @@
 /* An emoji's square; its picture is placed in it as in the Figma set, and may stick out of it. */
 .pick-emoji { position: relative; display: block; pointer-events: none; }
 .pick-emoji img { position: absolute; display: block; }
-:root[data-theme="dark"] :is(.icon-grid, .pick-ghost) :is(.pick-emoji img, .pick-doodle) { filter: brightness(84%); }
+:root[data-theme="dark"] :is(.icon-grid, .pick-ghost) :is(.pick-emoji img, .pick-doodle) { filter: brightness(89%); }
 /* An emoji or icon being dragged out of the picker: twice its size in the picker, under the pointer. */
 .pick-ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); color: var(--ink); filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .2)); }
 .pick-ghost .pick-emoji { width: 27px; height: 27px; }

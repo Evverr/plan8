@@ -7,7 +7,7 @@ import { isOrdinaryFrame, isShape, MARK_COLORS, STRONG_COLORS, type Item } from 
 import { labOn } from './labs';
 
 type Get = (id: string) => Item | undefined;
-type Colors = Pick<Theme, 'dark' | 'bg' | 'ink' | 'tones' | 'surface' | 'pick'>;
+type Colors = Pick<Theme, 'dark' | 'bg' | 'ink' | 'tones' | 'surface' | 'pick' | 'previewFill'>;
 
 // Use the canvas being drawn, including exports, independently of panel colours.
 export const textContrastOn = (dark: boolean) => dark && labOn('textContrast');
@@ -23,8 +23,10 @@ export function standaloneText(it: Item, get: Get) {
     !(it.host && get(it.host)?.objectLayout?.frame.cardTemplate);
 }
 
-function surface(it: Item, theme: Colors) {
-  if (it.color === 'none' || it.fo === 0 || it.fold) return null;
+function surface(it: Item, theme: Colors, get: Get) {
+  if (it.type === 'text' || it.color === 'none' || it.fo === 0 || it.fold) return null;
+  const trial = theme.previewFill?.(it, get);
+  if (trial) return trial;
   if (isOrdinaryFrame(it)) return frameAppearance(it, theme.dark).fill;
   if (!isShape(it) && it.type !== 'sticky') return null;
   return objectFill(it, theme);
@@ -42,10 +44,10 @@ function indexScene(items: Item[], theme: Colors, get: Get) {
   for (const [i, it] of items.entries()) {
     order.set(it.id, i);
     if (it.hid || (it.host && get(it.host)?.hid)) continue;
-    const color = surface(it, theme);
+    const color = surface(it, theme, get);
     if (color) layers.push({ it, i, box: boxOf(it), color: rgb(color), alpha: fillOpacity(it) });
   }
-  return { dark: theme.dark, bg: theme.bg, ink: theme.ink, order, layers, cache: new WeakMap<Item, string>() };
+  return { dark: theme.dark, bg: theme.bg, ink: theme.ink, previewFill: theme.previewFill, order, layers, cache: new WeakMap<Item, string>() };
 }
 const scenes = new WeakMap<Item[], ReturnType<typeof indexScene>>();
 
@@ -54,7 +56,7 @@ const scenes = new WeakMap<Item[], ReturnType<typeof indexScene>>();
 export function contrastInk(text: Item, items: Item[], theme: Colors, get: Get): string {
   if (!theme.dark) return theme.ink;
   let scene = scenes.get(items);
-  if (!scene || scene.dark !== theme.dark || scene.bg !== theme.bg || scene.ink !== theme.ink) {
+  if (!scene || scene.dark !== theme.dark || scene.bg !== theme.bg || scene.ink !== theme.ink || scene.previewFill !== theme.previewFill) {
     scene = indexScene(items, theme, get);
     scenes.set(items, scene);
   }

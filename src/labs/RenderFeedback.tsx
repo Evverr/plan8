@@ -7,7 +7,7 @@ export class RenderFeedback implements WishFeed {
   private timer?: number;
   private generation = 0;
   private current: Wish[] = [];
-  private query = { sort:'likes' as WishSort, category:'general', page:0 };
+  private query = { unread:false, sort:'likes' as WishSort, category:'general', page:0 };
   total = 0;
   error = '';
   subscribe(fn: () => void) {
@@ -17,8 +17,8 @@ export class RenderFeedback implements WishFeed {
   }
   destroy() { clearInterval(this.timer); this.listeners.clear(); this.generation++; }
   private notify() { this.listeners.forEach(fn => fn()); }
-  setPage(sort: WishSort, category:string, page:number) {
-    this.query = { sort, category, page };
+  setPage(sort: WishSort, category:string, page:number, unread = false) {
+    this.query = { sort, category, page, unread };
     void this.load();
   }
   list() { return this.current; }
@@ -47,6 +47,7 @@ export class RenderFeedback implements WishFeed {
     }
   }
   add(text:string,category = 'general') { return this.write('add',{ text,category,name:nickname() }); }
+  markRead() { return this.write('read',{ ids:this.current.map(w=>w.id) }); }
   react(id:string) { void this.write('like',{id}); }
   hide(id:string) { void this.write('hide',{id}); }
   remove(id:string) { void this.write('delete',{id}); }

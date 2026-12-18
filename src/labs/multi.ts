@@ -5,6 +5,7 @@ import { cellStyle, colsOf, rowsOf, withScale } from '../model/table';
 import { DEFAULT_FONT } from '../canvas/text';
 import { descLook } from '../canvas/task';
 import { autoInk } from '../model/color';
+import { darkThemeOn } from './theme';
 import { isLocked, labOn } from './labs';
 
 /**
@@ -23,7 +24,7 @@ function effective(it: Item, get?: Lookup) {
   return {
     fs: desc?.fs ?? it.fs ?? DEFAULTS[it.type].fs ?? 16, ff: it.ff ?? DEFAULT_FONT, fw: itemWeight(it),
     fi: !!it.fi, fu: !!it.fu, fx: !!it.fx, ta: desc?.align ?? alignOf(it), va: it.va, ls: it.ls,
-    tc: it.tc ?? autoInk(it, get) ?? 'ink', to: it.to ?? 1, mk: it.mk, mo: it.mo ?? 0.45,
+    tc: it.tc ?? autoInk(it, get, undefined, darkThemeOn()) ?? 'ink', to: it.to ?? 1, mk: it.mk, mo: it.mo ?? 0.45,
   };
 }
 

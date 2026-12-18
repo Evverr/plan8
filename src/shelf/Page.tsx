@@ -10,11 +10,10 @@ export const PAGE_COLOR_NAMES: Record<string, string> = {
 };
 
 // Keep the stored board colour independent of the current theme.
-const DARK_PAGE_COLORS: Record<string, string> = {
-  [LIGHT_COLORS.gray]: '#343434', [LIGHT_COLORS.red]: '#5A2718', [LIGHT_COLORS.orange]: '#4E3011',
-  [LIGHT_COLORS.yellow]: '#47380D', [LIGHT_COLORS.green]: '#2C472B', [LIGHT_COLORS.teal]: '#224441',
-  [LIGHT_COLORS.blue]: '#233A4E', [LIGHT_COLORS.purple]: '#392E62', [LIGHT_COLORS.pink]: '#532144',
-};
+const DARK_PAGE_COLORS: Record<string, string> = Object.fromEntries(
+  ['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink']
+    .map(name => [LIGHT_COLORS[name], 'var(--home-cover-' + name + ')']),
+);
 
 export function PagePreview({ color, thumb }: { color?: string; thumb: string | null }) {
   const light = pageColor(color);

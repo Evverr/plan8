@@ -44,7 +44,7 @@ describe('tasks', () => {
     expect(draw('done')).toEqual({ strokes: ['#fff'], fills: ['#0080FF'] });
   });
 
-  it('uses the new light-theme tint and edge while preserving the dark-theme look', () => {
+  it('uses the task surface and edge for each theme', () => {
     const paint = (taskCanvas as typeof taskCanvas & {
       taskPaint?: (color: string | undefined, status: 'todo' | 'doing' | 'done', dark: boolean) => { strong: string; tint: string; edge: string };
     }).taskPaint;
@@ -57,7 +57,7 @@ describe('tasks', () => {
     });
     expect(paint!('blue', 'todo', true)).toEqual({
       strong: '#55ACFB',
-      tint: 'rgb(45, 59, 75)',
+      tint: 'rgb(37, 51, 67)',
       edge: 'rgba(85,172,251, 0.34)',
     });
   });

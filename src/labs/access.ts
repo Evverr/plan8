@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { currentLocale, subscribeLocale } from '../i18n/english';
 import { endpoint, MB, type Scope, type Status } from './accessTypes';
-import { nickname, nicknameOnly } from './nicknameProfile';
+import { acceptNickname, nicknameRequest, nicknameOnly } from './nicknameProfile';
 
 export const tr = (ru: string, en: string) => currentLocale() === 'en' ? en : ru;
 export const useLanguage = () => useSyncExternalStore(subscribeLocale, currentLocale);
@@ -21,13 +21,17 @@ export async function api<T>(method: string, body: object = {}): Promise<T> {
 }
 
 let generation = 0;
+let lastInput = 0;
 export async function refreshAccess() {
   if (!nicknameOnly || (import.meta.env.DEV && import.meta.env.PLAN_ACCESS !== true)) return;
   const n = ++generation;
   const board = new URLSearchParams(location.search).get('board');
   try {
-    const next = await api<Status>('session', { name:nickname(), board });
+    const visible = !document.hidden;
+    const working = visible && document.hasFocus() && Date.now()-lastInput < 60000;
+    const next = await api<Status>('session', { ...nicknameRequest(), locale:currentLocale(), board, visible, working });
     if (n !== generation || !next.id) return;
+    if (next.nickname) acceptNickname(next.nickname);
     if (JSON.stringify(current) !== JSON.stringify(next)) {
       current = next;
       listeners.forEach(fn => fn());
@@ -37,19 +41,27 @@ export async function refreshAccess() {
 
 export function observeAccess() {
   if (!nicknameOnly || (import.meta.env.DEV && import.meta.env.PLAN_ACCESS !== true)) return;
+  const activity = () => { lastInput = Date.now(); };
+  const signals = ['pointerdown','keydown','wheel','touchstart'];
+  for (const event of signals) window.addEventListener(event,activity,{capture:true,passive:true});
+  document.addEventListener('visibilitychange',refreshAccess);
   const timer = window.setInterval(refreshAccess, 10000);
   window.addEventListener('focus', refreshAccess);
+  window.addEventListener('planx:nickname-edited',refreshAccess);
   window.addEventListener('popstate', refreshAccess);
   return () => {
     clearInterval(timer);
+    for (const event of signals) window.removeEventListener(event,activity,true);
+    document.removeEventListener('visibilitychange',refreshAccess);
     window.removeEventListener('focus', refreshAccess);
+    window.removeEventListener('planx:nickname-edited',refreshAccess);
     window.removeEventListener('popstate', refreshAccess);
   };
 }
 
 export function restricted(scope: Scope, s = current) {
   if (!s || s.admin) return false;
-  return s.settings.paused || s.blocks.some(b => b.scope === 'all' || b.scope === scope)
+  return !!s.refused || s.settings.paused || s.blocks.some(b => b.scope === 'all' || b.scope === scope)
     || ((scope === 'feedback' || scope === 'create' || scope === 'uploads') && (!s.settings[scope] || s.settings.readOnly));
 }
 export function warn(text: string) {
