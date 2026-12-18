@@ -1054,6 +1054,8 @@ export const checks = {
     await p.click(await p.at('button[aria-label="Связи"]'));
     await sleep(100);
     expect(await p.ev(`(() => { const b = document.querySelector('button[aria-label="Связи"]'); return [planx.editor.tool, b?.getAttribute('aria-pressed') === 'true'].join(); })()`), 'on, the cursor kept, the switch on blue').toBe('select,true');
+    await p.click(await p.at('.message-pop:not(.gone) .primary'));
+    await sleep(120);
     // The picked one's dots as ever: a link from its right dot.
     await p.ev(`planx.editor.setSelection(['${a}'])`);
     await sleep(100);

@@ -5,7 +5,7 @@ import type { Item } from '../model/types';
 import { readJSON, readText, writeText } from '../storage';
 import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, newEntry, readFolders, readShelf, rootFolderCount,
   writeFolders, writeShelf, writeThumb, type FolderEntry } from '../shelf/boards';
-import { legacyExamples, STARTER_VERSION, type Template } from '../shelf/templates';
+import { legacyExamples, OBJECTS_FOLDER_KEY, STARTER_VERSION, type Template } from '../shelf/templates';
 import originals from '../shelf/starter/boards.json';
 import translations from '../shelf/starter/en.json';
 import previousEnglish from '../shelf/starter/previous-en.json';
@@ -315,6 +315,7 @@ export function installStarters(now: number, mode: 'initial' | 'upgrade' | 'add'
     if (readText('planx-templates') !== version) return rollback();
   }
   writeText('planx-default-folders-v1', '1');
+  if (mode !== 'add') writeText(OBJECTS_FOLDER_KEY,'1');
   return true;
 }
 

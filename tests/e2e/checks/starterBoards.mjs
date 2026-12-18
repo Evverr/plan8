@@ -63,15 +63,17 @@ export const checks = {
       await document.fonts.ready;
       editor.syncNow();
       const ids = new Set(board.items.keys()), version = board.getDataVersion();
-      const cards = [];
+      const cards = [], captions = [];
       for (const locale of ['ru', 'en', 'ru', 'en']) {
         board.setPresentation(starterView(ids, locale));
         editor.syncNow();
         cards.push(board.get('welcome1~welcome15').text);
+        captions.push(board.get('quovw8v99n0g').text);
       }
-      return { cards, writes: board.getDataVersion() - version };
+      return { cards, captions, writes: board.getDataVersion() - version };
     })()`);
     expect(result.cards.join('|'), 'language of the same card').toBe('Базовые действия|The basics|Базовые действия|The basics');
+    expect(result.captions.join('|'), 'portrait caption').toBe('Поехали!|Let’s go!|Поехали!|Let’s go!');
     expect(result.writes, 'shared document changes when switching languages').toBe(0);
   }),
 
@@ -84,6 +86,14 @@ export const checks = {
       document.removeEventListener('animationstart', watch);
       const host = e.target, gap = host.querySelector('.glass-action-gap');
       window.welcomeGapAtStart = gap.style.width;
+      host.addEventListener('animationend', event => {
+        if (event.animationName !== 'welcome-action-in') return;
+        const start = performance.now();
+        requestAnimationFrame(function watchPair() {
+          if (planx.editor.welcomeOpacity > 0) window.pairDelay = performance.now() - start;
+          else requestAnimationFrame(watchPair);
+        });
+      });
       new MutationObserver((_, observer) => {
         if (!parseFloat(gap.style.width)) return;
         window.welcomeOpacityAtSplit = getComputedStyle(host).opacity;
@@ -94,10 +104,14 @@ export const checks = {
     await p.click(await p.at('[data-shelf-item="board:' + welcome + '"]'));
     const button = '.board-action-demo .demo-create';
     await until(() => p.rect(button), 'welcome button');
+    expect(await p.ev('planx.editor.welcomeOpacity'), 'portrait and caption hidden during button fade').toBe(0);
+    expect(await p.ev("planx.board.get('quovw8v99n0g').text"), 'welcome caption').toBe('Поехали!');
     expect(await p.ev('performance.now()') - start >= 2950, 'wait three seconds before showing the button').toBe(true);
     await until(() => p.ev('window.welcomeOpacityAtSplit'), 'arrow separates after the fade');
     expect(await p.ev('window.welcomeGapAtStart'), 'arrow starts inside button').toBe('0px');
     expect(await p.ev('window.welcomeOpacityAtSplit'), 'fully visible before separating').toBe('1');
+    await until(() => p.ev('planx.editor.welcomeOpacity === 1'), 'portrait and caption fade in', 3500);
+    expect(await p.ev('window.pairDelay >= 990'), 'one second after the button is fully visible').toBe(true);
     await p.waitForPanels();
     const setButton = on => p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('welcomeButton', ${on}))`);
     await setButton(false);
@@ -175,7 +189,7 @@ export const checks = {
     }
     expect(ids.size, 'different boards').toBe(4);
     expect(await p.ev('planx.conn.boardId'), 'returned to welcome').toBe(welcome);
-    expect(await p.ev('planx.board.list().length'), 'original items').toBe(36);
+    expect(await p.ev('planx.board.list().length'), 'original items').toBe(38);
   }),
 
   'Welcome action in an iframe opens a new tab and leaves the embedded board in place': inFreshTab(async p => {

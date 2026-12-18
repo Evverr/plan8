@@ -1,5 +1,6 @@
 import { useNumberDrag } from '../ui/useNumberDrag';
 import { useEscape } from '../ui/useEscape';
+import { readText, writeText } from '../storage';
 import { offlineApp } from '../offline';
 import { popupText } from '../ui/popupText';
 import { PanelHeading } from '../ui/PanelHeading';
@@ -46,6 +47,9 @@ import { drawPuffs, drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedF
 import { railLayoutNow } from '../ui/panels/railLayout';
 import { railAnchorFromButton, railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
 import './labs.css';
+
+const linksHintKey = 'planx-links-hint-v1';
+let linksHintShown = false;
 
 type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
 
@@ -374,7 +378,19 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     laser: { icon: 'crm-required-consent', title: 'Лазерная указка (K)', on: laserOn, onClick: () => setLaserOn(!laserOn) },
     call: { icon: 'phone-up', title: phone.title, on: phone.on || phone.shown, onClick: anchor => { setPop(null); phone.press(anchor); } },
     follow: { icon: 'meeting-point', title: 'Позвать всех ко мне', onClick: summon },
-    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи', on: dots, onClick: () => { setPop(null); toggleDots(editor); } },
+    links: { icon: dots ? 'path-solid' : 'path', title: 'Связи', on: dots, onClick: ({button}) => {
+      setPop(null);
+      toggleDots(editor);
+      if (dots || linksHintShown || readText(linksHintKey)) return;
+      linksHintShown = true;
+      writeText(linksHintKey, '1');
+      window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
+        anchor: new DOMRect(button.left, button.top, button.width, button.height),
+        beside: true, messageLayout: true, only: true,
+        text: 'Вы включили режим «Связи». В этом режиме подсвечиваются все связанные объекты, если навести курсор на них или на линии, которые их соединяют.\n\nДля обычной работы этот режим может мешать. Рекомендуем включать его только для отслеживания связанных объектов.',
+        action: 'Понятно', ok: () => {},
+      } }));
+    } },
     discussion: { icon: 'messenger', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview editor={editor} tool="code" zoom={editor.cam.z} /> },

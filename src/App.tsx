@@ -70,7 +70,7 @@ import { boardUrl, nameOf, readShelf, syncShelfTitle } from './shelf/boards';
 import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
 import { showStarter } from './labs/starterContent';
-import { welcomeButtonPosition } from './labs/actionDemo/welcome';
+import { hasWelcomePair, welcomeButtonPosition } from './labs/actionDemo/welcome';
 import { PanelUndo, usePanelSteps } from './labs/panelUndo';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
 import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
@@ -310,10 +310,8 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       enteringFullscreen.current = null;
     }
   };
-  const modifiedClick = device.apple ? 'Command+Клик' : 'Ctrl+Клик';
-  const exitTip = `${modifiedClick} – выйти из полноэкранного режима`;
-  const hideTip = `Скрыть панели, ${boardFullscreen ? exitTip : modifiedClick + ' – полноэкранный режим'}`;
-  const restoreTip = boardFullscreen ? `Вернуть панели, ${exitTip}` : 'Вернуть панели';
+  const hideTip = 'Скрыть панели';
+  const restoreTip = 'Показать панели';
   const [recorder, setRecorder] = useState(false);
   // (The audio note's button dropped on the board: where, on the screen.)
   const [recAt, setRecAt] = useState<{ x: number; y: number } | null>(null);
@@ -469,8 +467,19 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   const labs = useLabs();
   const canPreview = labs.boardPreview;
   useEffect(() => { if (!canPreview) setPreviewOpen(false); }, [canPreview]);
-  const boardAction = boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
+  const boardAction = restricted('create', policy) ? null : boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
     ? 'demo' : labs.welcomeButton && welcomeButtonPosition(board);
+  // Hide the pair before the first canvas paint, even while the button module is still loading.
+  const welcomePair = !!boardAction && boardAction !== 'demo' && hasWelcomePair(board);
+  useLayoutEffect(() => {
+    if (!welcomePair) return;
+    editor.welcomeOpacity = 0;
+    editor.requestRender();
+    return () => {
+      editor.welcomeOpacity = 1;
+      editor.requestRender();
+    };
+  }, [editor, welcomePair]);
   useEffect(() => showStarter(board, boardId), [board, boardId, locale]);
   panelDragSession.current.remember = usePanelSteps(labs.panelUndo ? editor : null, panelDragSession.current.key);
   const zoomHold = useZoomLock(editor, labs.zoomLock);
@@ -587,7 +596,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   const tShape = tMode ? { dock: textMode?.dock } : lastT.current;
   // Asked to say yes (and, with `input`, a name first).
   // `only`: a note with just its button (no «Отмена»); `check`: a box under it, its state given to `ok`.
-  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; messageLayout?: boolean; nearInstance?: string; anchor?: DOMRect; at?: { x: number; y: number } } | null>(null);
+  const [ask, setAsk] = useState<{ text: string; action: string; ok: (value?: string, checked?: boolean) => void; input?: string; placeholder?: string; maxLength?: number; only?: boolean; check?: string; alt?: string; altRun?: () => void; danger?: boolean; messageLayout?: boolean; nearInstance?: string; beside?: boolean; anchor?: DOMRect; at?: { x: number; y: number } } | null>(null);
   const askDialog = useRef<HTMLDivElement>(null);
   useEscape(!!ask, () => setAsk(null));
   const nearInstance = ask?.nearInstance ? board.get(ask.nearInstance) : undefined;
@@ -604,7 +613,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
     const place = () => {
       const width = dialog.offsetWidth, height = dialog.offsetHeight;
       const right = askAnchor.right + 8, left = askAnchor.left - width - 8;
-      const side = nearInstance && (right + width <= innerWidth - 8 ? right : left >= 8 ? left : undefined);
+      const side = nearInstance || ask?.beside ? (right + width <= innerWidth - 8 ? right : left >= 8 ? left : undefined) : undefined;
       const x = side ?? askAnchor.left + (askAnchor.width - width) / 2;
       const below = askAnchor.bottom + 8;
       const above = askAnchor.top - 8 - height;
@@ -616,7 +625,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [askAnchor, preferAbove, nearInstance]);
+  }, [askAnchor, preferAbove, nearInstance, ask?.beside]);
   const [askValue, setAskValue] = useState('');
   const [askChecked, setAskChecked] = useState(false);
   useEffect(() => {
@@ -632,7 +641,10 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   // (Not while a table cell's text panel's held over it, see heldCell: the table's would come and go.)
   const staysTyping = heldCell ? false : !editing ? !(taskDesc && panelOn) : editing.type === 'mind' || (editing.type === 'task' && ui.editingCell !== 0)
     // (And till the text panel's there for what's typed in: it turns into that, see below.)
-    || (textItem?.id === editing.id && !panelOn && freshEdit.current !== editing.id);
+    || (textItem?.id === editing.id && !panelOn && (freshEdit.current !== editing.id
+      // A second click can still count as fresh when the document panel has already appeared.
+      // Keep that panel for the handoff instead of fading it out and sliding a new one in.
+      || (editing.type === 'page' && !!selectionPanel()?.hasAttribute('data-seen'))));
   const overOn = labs.panelOver && staysTyping && !tMode, overShown = overOn && place === 'over' && selItems.length > 0;
   const overWent = useRef({ shown: false, at: 0 });
   // What's picked, and whether that's instead of something else picked just now (the panel over it
@@ -743,8 +755,8 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       {BoardColorsPop && canPreview && previewOpen && (
         <Suspense fallback={null}><BoardColorsPop editor={editor} locale={locale} onClose={() => setPreviewOpen(false)} /></Suspense>
       )}
-      {boardAction && !restricted('create', policy) && (
-        <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} /></Suspense>
+      {boardAction && (
+        <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} showPair={welcomePair} /></Suspense>
       )}
       <canvas ref={inkPreview} className="ink-preview" width={0} height={0} aria-hidden="true" />
 
@@ -887,11 +899,10 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
           onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button>,
         'zoom-out': <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button>,
         zoom: <button className={ui.zoomLocked ? 'zpct solid-on' : 'zpct'} aria-pressed={ui.zoomLocked}
-          title={ui.zoomLocked ? 'Масштаб зафиксирован. Нажмите, чтобы снять фиксацию'
-            : labs.zoomLock ? 'Масштаб 100%. Удерживайте, чтобы зафиксировать масштаб' : 'Масштаб 100%'}
+          title="Масштаб"
           onContextMenu={e => e.preventDefault()} {...zoomHold}>{Math.round(ui.cam.z * 100)}%</button>,
         'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
-        fit: <button className="ib fit" title="Показать всё (Shift+1)" aria-label="Показать всё" onClick={() => editor.fit()}
+        fit: <button className="ib fit" title="Показать всё (1)" aria-label="Показать всё" onClick={() => editor.fit()}
           onContextMenu={e => { e.preventDefault(); e.stopPropagation(); toggleTheme(); }}><PanelIcon name="screen" /></button>,
         comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on solid-on comment-active' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
           onClick={() => { setPop(null); setMinimap(false); editor.setTool(ui.tool === 'comment' ? 'select' : 'comment'); }}><PanelIcon name={ui.tool === 'comment' ? 'note-comment-solid' : 'note-comment'} /></button> : undefined,
@@ -963,7 +974,8 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       {/* Asked before something goes that takes more with it (a component's last instance). */}
       {ask && (
         <div ref={askDialog} key={askAnchor ? 'anchored' : 'regular'} className={ask.messageLayout ? 'pop confirm message-pop' : 'pop confirm'} role="alertdialog" aria-label="Подтверждение"
-          style={askAnchor ? { bottom: 'auto', maxWidth: 'calc(100vw - 16px)' } : ask.at ? {
+          style={askAnchor ? { bottom: 'auto', maxWidth: 'calc(100vw - 16px)',
+            ...(ask.beside && { width: 376, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', whiteSpace: 'pre-line' }) } : ask.at ? {
           left: Math.min(Math.max(8, ask.at.x + 8), innerWidth - 302),
           top: Math.min(Math.max(8, ask.at.y + 12), innerHeight - 180),
         } : undefined}>

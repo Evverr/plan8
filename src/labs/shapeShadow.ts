@@ -26,13 +26,19 @@ export function paintShadow(ctx: CanvasRenderingContext2D, it: Item, scale: numb
   if (!visibleShadow(it)) { draw(); return; }
   const { shadowColor, shadowBlur, shadowX, shadowY, shadowOpacity } = shadowSettings(it);
   const color = shadowColor.startsWith('#') ? shadowColor : STRONG_COLORS[shadowColor] ?? STRONG_COLORS.graphite;
+  // Safari drops the source opacity if it was already set when saving the shadow layer.
+  // Save at full alpha, then apply the item's opacity inside the layer.
+  const opacity = ctx.globalAlpha;
+  ctx.globalAlpha = 1;
   ctx.save();
   ctx.shadowColor = color + Math.round(shadowOpacity * 255).toString(16).padStart(2, '0');
   ctx.shadowBlur = shadowBlur * scale;
   ctx.shadowOffsetX = shadowX * scale;
   ctx.shadowOffsetY = shadowY * scale;
+  ctx.globalAlpha = opacity;
   draw();
   ctx.restore();
+  ctx.globalAlpha = opacity;
 }
 
 /** Include the soft edge in painting and export, keeping selection and hit testing on the shape. */
