@@ -570,7 +570,7 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
       data-rail-side={anchor ? railPopupPlacement(anchor, innerWidth).side : undefined} style={at}>
       <PanelHeading title="Поиск по доске" onClose={onClose} />
       <div className="search-field">
-        <input ref={input} id="labs-search" type="search" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
+        <input ref={input} id="labs-search" type="search" autoComplete="off" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
           onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} />
         {q && <button className="search-clear" type="button" aria-label="Очистить поиск"
           onClick={() => { setQ(''); setActive(0); input.current?.focus(); }}><PanelIcon name="cross" /></button>}

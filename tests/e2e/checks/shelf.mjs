@@ -416,6 +416,7 @@ export const checks = {
     await p.drag(await p.at(file), await p.at(folder('c')));
     expect(await where(), 'board moved out of its source folder').toBe('c');
     await p.ev("document.querySelector('.shelf-search input').focus()");
+    expect(await p.ev('document.activeElement.autocomplete'), 'home search opts out of browser history suggestions').toBe('off');
     await p.cdp('Input.insertText', { text: 'Doc' });
     await undo();
     expect(await where(), 'search keeps its own undo').toBe('c');
