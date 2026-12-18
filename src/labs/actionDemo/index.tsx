@@ -72,7 +72,7 @@ export default function BoardAction({ editor, conn, zoom, at, openedAt, showPair
     const timer = window.setTimeout(() => {
       const start = performance.now();
       const fade = () => {
-        const t = reduced ? 1 : Math.min(1, (performance.now() - start) / 400);
+        const t = reduced ? 1 : Math.min(1, (performance.now() - start) / 800);
         editor.welcomeOpacity = 1 - (1 - t) ** 3;
         editor.requestRender();
         if (t < 1) frame = requestAnimationFrame(fade);
