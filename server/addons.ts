@@ -53,6 +53,14 @@ export async function loadAddons(root: string, env: NodeJS.ProcessEnv) {
   return prepareAddons(module.default, env.PLAN_AI);
 }
 
+/** Keep a single tab icon, including when serving a client built before the default icon. */
+export function applyAddonHead(html: string, { favicon, profile }: Pick<PlanAddons, 'favicon' | 'profile'>) {
+  const icon = favicon ? `<link rel="icon" href="${favicon}">` : '';
+  const meta = profile ? '<meta name="plan-profile" content="external">' : '';
+  if (favicon) html = html.replace(/<link rel="icon"[^>]*>/, '');
+  return html.replace('</head>', icon + meta + '</head>');
+}
+
 export async function serveRoute(handler: Route, req: IncomingMessage, res: ServerResponse, url: URL) {
   res.setHeader('Cache-Control', 'no-store');
   try {

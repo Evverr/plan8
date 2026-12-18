@@ -2914,7 +2914,8 @@ export class Editor {
     const cell = this.editingCell;
     if (this.editingId === id) { this.editingId = null; this.editingCell = null; }
     if (it) {
-      let value = text.replace(/\s+$/, '');
+      // Trimming a file's final newline would turn opening and closing it into an edit and a refit.
+      let value = it.code ? text : text.replace(/\s+$/, '');
       const trimBox = !it.tb && (!it.host || freeInstanceText(it)) && ordinaryText(this, it);
       // (A document's: not past the place of a table put in its text, its last paragraph, «Таблица в документе».)
       const placed = it.type === 'page' ? Math.max(0, ...(it.rs ?? []).filter((r) => r.o).map((r) => r.s)) : 0;

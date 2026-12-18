@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
-import { loadAddons, prepareAddons, serveRoute, type PlanAddons } from '../server/addons';
+import { applyAddonHead, loadAddons, prepareAddons, serveRoute, type PlanAddons } from '../server/addons';
 import { addonAssistant, type AddonProvider } from '../server/ai/addon';
 import { propose } from '../server/ai/custom';
 import { AssistantLimitError } from '../server/ai/protocol';
@@ -43,6 +44,18 @@ it('accepts local icon paths and rejects foreign or unsafe markup', () => {
   expect(prepareAddons({ favicon: '/_gw/icon' }).favicon).toBe('/_gw/icon');
   for (const favicon of ['//other.host/icon', '/"><script>', 'data:image/png', '/a/../b', '/x\\y'])
     expect(() => prepareAddons({ favicon })).toThrow();
+});
+
+it('uses the Plan favicon unless a platform supplies its own icon', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const icons = (text: string) => [...text.matchAll(/<link rel="icon" href="([^"]+)"/g)].map(m => m[1]);
+  expect(icons(html)).toEqual(['/favicon.png']);
+  expect(icons(applyAddonHead(html, { profile: true }))).toEqual(['/favicon.png']);
+  const favicon = '/_gw/icon';
+  const branded = applyAddonHead(html, { favicon, profile: true });
+  expect(icons(branded)).toEqual([favicon]);
+  expect(branded).toContain('<meta name="plan-profile" content="external">');
+  expect(icons(applyAddonHead('<head></head>', { favicon }))).toEqual([favicon]);
 });
 
 it('requires a trusted origin and an authorization function for a selected provider', () => {

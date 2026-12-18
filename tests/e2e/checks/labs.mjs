@@ -2531,6 +2531,52 @@ export const checks = {
     expect(await p.ev(`planx.editor.lineFades.length`), 'gone once faded').toBe(0);
   },
 
+  async '"Файлы в документ": long source files stay bounded on the board and in the window'(p) {
+    const drop = (z) => p.ev(`(() => {
+      const ed = planx.editor;
+      ed.cam = { x: 0, y: 0, z: ${z} }; ed.camChanged();
+      const dt = new DataTransfer();
+      const html = '<img src="data:image/png;base64,' + 'A'.repeat(72000) + '">\\n' + '<p>Текст</p>\\n'.repeat(80);
+      dt.items.add(new File([html], 'long.html', { type: 'text/html' }));
+      ed.canvas.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, clientX: 600, clientY: 400, bubbles: true, cancelable: true }));
+    })()`);
+    const size = () => p.ev(`(() => { const it = planx.editor.selectedItems()[0]; return [it.w, it.h].join(); })()`);
+    const ready = () => until(() => p.ev("planx.editor.selectedItems()[0]?.code === 'html'"), 'dropped code');
+    await drop(0.25);
+    await ready();
+    expect(await size(), 'board limits at 25%').toBe('720,480');
+    await p.ev("planx.editor.startEditing(planx.editor.selectedItems()[0].id, null, 'end')");
+    await until(() => p.ev("!!document.querySelector('textarea.text-edit.code')"), 'editing the file');
+    await p.cdp('Input.insertText', { text: '!' });
+    expect(await size(), 'a real edit keeps the limits').toBe('720,480');
+    await p.key('Escape', 'Escape', 27);
+    await until(() => p.ev("planx.editor.selectedItems()[0]?.text.endsWith('!')"), 'stored edit');
+    expect(await size(), 'size after the edit').toBe('720,480');
+    await p.ev('planx.editor.setSelection([])');
+    await drop(3);
+    await ready();
+    expect(await p.ev(`(() => {
+      const ed = planx.editor, it = ed.selectedItems()[0];
+      return it.w * ed.cam.z <= 0.8 * ed.canvas.clientWidth + 1 && it.h * ed.cam.z <= 0.8 * ed.canvas.clientHeight + 1;
+    })()`), 'also fits the screen at 300%').toBe(true);
+  },
+
+  async '"Файлы в документ": closing code without edits preserves whitespace and manual dimensions'(p) {
+    const text = 'const data = "' + 'x'.repeat(200) + '";  \n\n';
+    await p.ev(`(() => {
+      const ed = planx.editor;
+      ed.cam = { x: 0, y: 0, z: 1 }; ed.camChanged();
+      planx.board.add(ed.newItem('rect', 100, 100, { id: 'c', code: 'js', text: ${JSON.stringify(text)}, w: 410, h: 225, fs: 14, ff: 'mono' }));
+      ed.startEditing('c', null, 'end');
+    })()`);
+    await until(() => p.ev("!!document.querySelector('textarea.text-edit.code')"), 'opened code');
+    await p.key('Escape', 'Escape', 27);
+    await until(() => p.ev('!planx.editor.editingId'), 'closed code');
+    const item = await p.ev("planx.board.get('c')");
+    expect(item.text, 'including trailing spaces and newlines').toBe(text);
+    expect([item.w, item.h].join(), 'no refit on close').toBe('410,225');
+  },
+
   async '"Файлы в документ": documents and editable code files dropped side by side'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 0.25 }; e.camChanged(); })()`);
     await p.ev(`(() => {

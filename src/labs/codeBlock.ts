@@ -184,7 +184,9 @@ const ensure = (f: string) => {
  *  than it is already, if it's bigger. */
 export function codeFit(it: Item, text: string, room?: { w: number; h: number }): { w: number; h: number } | null {
   const fs = sizeOf(it), lines = linesOf(text);
-  const least = Math.ceil(CODE_TOP + 3 * fs * CODE_LINE + CODE_BOTTOM);
+  // Keep files compact even on a zoomed-out board. A manual resize can still exceed these limits.
+  if (it.codeFile) room = { w: Math.min(room?.w ?? Infinity, 720), h: Math.min(room?.h ?? Infinity, 480) };
+  const least = it.codeFile ? CODE_NEW.h : Math.ceil(CODE_TOP + 3 * fs * CODE_LINE + CODE_BOTTOM);
   const maxW = room ? Math.max(it.w, room.w) : Infinity, maxH = room ? Math.max(it.h, room.h, least) : Infinity;
   const w = Math.max(it.w, Math.min(maxW, Math.ceil(lines.reduce((max, line) => Math.max(max, line.length), 0) * charWidth(fs) + CODE_LEFT + CODE_PAD + 2)));
   const h = Math.min(maxH, Math.ceil(CODE_TOP + lines.length * fs * CODE_LINE + CODE_BOTTOM));
@@ -336,20 +338,23 @@ export const CODE_NEW = { w: 480, h: Math.ceil(CODE_TOP + CODE_FS * CODE_LINE + 
 
 /** A new block of code centred on board point `c` (the «Код» tool clicked there), typed in. */
 export function addCodeAt(ed: Editor, c: { x: number; y: number }): void {
-  const it = newCodeBlock(ed, c, CODE_LANG, '');
+  const it = newCodeBlock(ed, c, CODE_LANG);
   ed.addItem(it);
   ed.setTool('select');
   ed.setSelection([it.id]);
   ed.startEditing(it.id, null, 'end');
 }
 
-/** Construct the same native item for the tool and a dropped source file. */
-export function newCodeBlock(ed: Editor, center: Point, language: string, text: string): Item {
+/** Only a dropped file supplies text, including the empty string for an empty file. */
+export function newCodeBlock(ed: Editor, center: Point, language: string, text?: string): Item {
   const it = ed.newItem('rect', center.x, center.y, {
-    ...CODE_NEW, code: language, text, fs: CODE_FS, ff: 'mono', ta: 'left', va: 'top', rad: CODE_RAD,
+    ...CODE_NEW, code: language, text: text ?? '', fs: CODE_FS, ff: 'mono', ta: 'left', va: 'top', rad: CODE_RAD,
   });
-  if (text) {
+  if (text !== undefined) {
+    it.codeFile = true;
     const room = { w: (ed.canvas?.clientWidth ?? 960) * 0.8 / ed.cam.z, h: (ed.canvas?.clientHeight ?? 720) * 0.8 / ed.cam.z };
+    // At high zoom even the tool's starting width can exceed the available screen space.
+    it.w = Math.min(it.w, room.w);
     Object.assign(it, codeFit(it, text, room));
   }
   it.x = Math.round(center.x - it.w / 2);
