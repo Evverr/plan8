@@ -3,7 +3,6 @@ import { observeAccess, refreshAccess } from './labs/access';
 import { AccessGate } from './labs/admin';
 import { createRoot } from 'react-dom/client';
 import { trackDevice } from './device';
-import { themeShortcut } from './labs/theme';
 import { localShelfAvailable } from './labs/labs';
 import { App } from './App';
 import { ShelfPage } from './shelf/ShelfPage';
@@ -28,10 +27,6 @@ upgradeDefaultTitles();
 
 /** The canvas or the home page, with profile, settings and help under the same header. */
 function Root() {
-  useEffect(() => {
-    window.addEventListener('keydown', themeShortcut, true);
-    return () => window.removeEventListener('keydown', themeShortcut, true);
-  }, []);
   // Keep the original loading screen available for the hidden preview in Help.
   useLayoutEffect(() => {
     const boot = document.querySelector<HTMLDialogElement>('dialog.boot');

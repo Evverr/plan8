@@ -163,7 +163,7 @@ export const checks = {
     const tile = `[data-shelf-item="board:${id}"] .page-thumbnail img`;
     const pictures = () => p.ev(`[document.querySelector('${tile}'), ...document.querySelectorAll('.fd-sheet img')]
       .map(img => img?.complete && img.naturalWidth ? img.src : '')`);
-    await until(async () => (await pictures()).filter(Boolean).length === 6, 'board and five previews across the two starter folders');
+    await until(async () => (await pictures()).filter(Boolean).length === 7, 'board and six previews across three starter folders');
     const light = await pictures();
     await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(true))");
     expect((await pictures()).join() === light.join(), 'dark panels leave the canvas light').toBe(true);
@@ -399,6 +399,7 @@ export const checks = {
   async 'undo shelf moves of folders and boards without intercepting search undo'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(() => p.rect('.shelf-sort-trigger'), 'shelf ready');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'starter installation complete before replacing folders');
     await p.ev(`(async () => {
       const s = await import('/src/shelf/boards.ts');
       s.writeFolders([]);
@@ -439,6 +440,7 @@ export const checks = {
   async 'manual folder order survives board sorting and reload'(p) {
     await p.click(await p.at('.topbar .logo'));
     await until(() => p.rect('.shelf-sort-trigger'), 'shelf ready');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'starter installation complete before replacing folders');
     await p.ev(`(async () => {
       const s = await import('/src/shelf/boards.ts');
       s.writeFolders([]);

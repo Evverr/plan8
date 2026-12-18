@@ -657,8 +657,8 @@ export const checks = {
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count').toBe(42);
-    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo']) {
+    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count including the local theme preview').toBe(43);
+    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo', 'boardPreview']) {
       expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
     }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>

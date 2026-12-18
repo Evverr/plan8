@@ -1,8 +1,7 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 async function toggleTheme(p) {
-  const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");
-  await p.key('Z', 'KeyZ', 90, mod | 1 | 8);
+  await p.ev("import('/src/labs/theme.ts').then(m => m.toggleTheme())");
   await sleep(200);
 }
 
@@ -21,34 +20,20 @@ async function openBoardPreview(p) {
 }
 
 export const checks = {
-  async 'theme shortcut toggles once on the canvas and home without running redo'(p) {
+  async 'theme changes only from the theme control on the canvas and home'(p) {
     await p.waitForPanels();
     const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");
-    const shortcut = mod | 1 | 8;
     const theme = () => p.ev('document.documentElement.dataset.theme');
-    await p.ev(`(async () => {
-      (await import('/src/labs/theme.ts')).setDarkTheme(false);
-      window.redos = 0;
-      planx.editor.redo = () => window.redos++;
-    })()`);
-    await p.key('Я', 'KeyZ', 90, shortcut);
-    expect(await theme(), 'physical Z in Russian layout').toBe('dark');
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await p.key('Я', 'KeyZ', 90, mod | 1 | 8);
+    expect(await theme(), 'no theme shortcut on canvas').toBe('light');
+    await toggleTheme(p);
+    expect(await theme(), 'theme control still works').toBe('dark');
     expect(await p.ev("localStorage.getItem('planx-theme')"), 'preference saved').toBe('dark');
-    await p.cdp('Input.dispatchKeyEvent', {type:'keyDown', code:'KeyZ', key:'Z', windowsVirtualKeyCode:90, modifiers:shortcut, autoRepeat:true});
-    await p.cdp('Input.dispatchKeyEvent', {type:'keyUp', code:'KeyZ', key:'Z', windowsVirtualKeyCode:90, modifiers:shortcut});
-    expect(await theme(), 'holding the keys does not toggle again').toBe('dark');
-    expect(await p.ev('window.redos'), 'no redo').toBe(0);
-    await p.key('Z', 'KeyZ', 90, mod | 8);
-    expect(await p.ev('window.redos'), 'ordinary redo still works').toBe(1);
-    expect(await theme(), 'redo keeps theme').toBe('dark');
     await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
     await until(() => p.ev("!!document.querySelector('.shelf-page')"), 'home');
-    await p.ev("document.querySelector('.shelf-search input').focus()");
-    await p.key('Z', 'KeyZ', 90, shortcut);
-    expect(await theme(), 'home with search focused').toBe('light');
-    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('themeShortcut', false))");
-    await p.key('Z', 'KeyZ', 90, shortcut);
-    expect(await theme(), 'disabled shortcut').toBe('light');
+    await p.key('Z', 'KeyZ', 90, mod | 1 | 8);
+    expect(await theme(), 'no theme shortcut on home').toBe('dark');
   },
 
   async 'local dark preview compares themes without changing the board'(p) {

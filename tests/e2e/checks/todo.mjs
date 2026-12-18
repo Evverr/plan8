@@ -923,13 +923,13 @@ export const checks = {
     await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(true))");
     await sleep(350);
     const darkPixel = (x, y) => p.ev(`Array.from(planx.editor.canvas.getContext('2d').getImageData(${x},${y},1,1).data).slice(0,3)`);
-    expect((await darkPixel(560,265)).join(), 'light yellow frame fill on dark board').toBe('27,29,30');
+    expect((await darkPixel(560,265)).join(), 'yellow list at 73% background brightness').toBe('29,31,32');
     const darkStripe = await darkPixel(401,265);
-    [78,39,27].forEach((value, i) => expect(darkStripe[i], 'dark stripe at 54%').toBeNear(value, 1));
+    [79,40,28].forEach((value, i) => expect(darkStripe[i], 'dark stripe at 54%').toBeNear(value, 1));
     expect((await list()).so, 'saved opacity unchanged').toBe(.75);
     await p.mouse('mouseMoved',436,278);
     await sleep(300);
     const highlighted = await darkPixel(560,278);
-    [34,36,37].forEach((value, i) => expect(highlighted[i], 'dark add row at 3%').toBeNear(value, 1));
+    [36,38,39].forEach((value, i) => expect(highlighted[i], 'dark add row at 3%').toBeNear(value, 1));
   },
 };
