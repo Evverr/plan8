@@ -50,7 +50,8 @@
 /* Too wide to sit beside the zoom panel: one bar's height (52px) and a gap higher. */
 .panel.raised { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 .panel.docked.raised { bottom: var(--s60); border-radius: var(--panel-radius); }
-.sw { width: var(--e26); height: var(--e26); border-radius: 50%; border: var(--s4) solid transparent; background-clip: padding-box !important; cursor: pointer; padding: 0; margin: 0 3.5px; }
+/* Keep at least 16px of colour without changing the button or the palette layout. */
+.sw { width: var(--e26); height: var(--e26); border-radius: 50%; border: min(var(--s4), (var(--e26) - 16px) / 2) solid transparent; background-clip: padding-box !important; cursor: pointer; padding: 0; margin: 0 3.5px; }
 /* (Its colour a circle 2 short of its old edge all round: a ring cut out of it, what's behind seen
    through it, on a dark panel or glass as on a white one.) */
 /* The picked one: on a light grey square with round corners (as a pressed button), the ring round its circle that grey. */
@@ -63,7 +64,9 @@
   content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: calc(32px * var(--k)); height: calc(32px * var(--k)); border-radius: calc(9px * var(--k)); pointer-events: none;
 }
-.sw.on::before { background: radial-gradient(circle at center, var(--surface) 0 calc(10.5px * var(--k)), var(--swatch-selection, rgb(224 227 230 / 50%)) calc(11.5px * var(--k))); }
+.sw.on::before {
+  min-width: 28px; min-height: 28px; --ring-scale: max(.9, var(--k));
+  background: radial-gradient(circle at center, var(--surface) 0 calc(10.5px * var(--ring-scale)), var(--swatch-selection, rgb(224 227 230 / 50%)) calc(11.5px * var(--ring-scale))); }
 .sw.on { outline: 0; }
 .sw-group, .sort-wrap { display: flex; align-items: center; }
 /* The group count and icon share one ungroup button. */
@@ -142,7 +145,7 @@
 .op-pop.palette-pop input[type="range"] { width: var(--e110); margin-right: var(--s10); }
 .op-pop > span { min-width: var(--e38); text-align: right; font-size: var(--panel-type-menu); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; color: var(--ink); }
 .paint-fill, .paint-stroke { width: var(--e18); height: var(--e18); border-radius: 50%; box-sizing: border-box; }
-.paint-fill { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.paint-fill { min-width: 16px; min-height: 16px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
 .paint-stroke { border: 2.5px solid; }
 .paint-fill.none { background: linear-gradient(135deg, transparent 44%, var(--danger) 44%, var(--danger) 56%, transparent 56%) !important; box-shadow: inset 0 0 0 1px var(--line); border: 0; }
 /* The logo reaches the separator and fills the bar's height. Preserve the grip in menu setup

@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { expect, it, vi } from 'vitest';
 import { applyAddonHead, loadAddons, prepareAddons, serveRoute, type PlanAddons } from '../server/addons';
 import { addonAssistant, type AddonProvider } from '../server/ai/addon';
@@ -16,10 +17,35 @@ const router: AddonProvider = {
 };
 
 it('does not require an installation or resolve a module unless enabled', async () => {
-  expect(await loadAddons('unused', { PLAN_AI: 'router' })).toEqual({ routes: new Map(), profile: false });
+  const env: NodeJS.ProcessEnv = { PLAN_AI: 'router', BITRIX_API_KEY: 'test' };
+  expect(await loadAddons('unused', env)).toEqual({ routes: new Map(), profile: false });
+  expect(env.PLAN_AI_DAILY_LIMIT).toBeUndefined();
   expect(prepareAddons({ providers: { router } }, 'off').ai).toBeUndefined();
   expect(prepareAddons({ providers: { router } }, 'router').ai).toEqual({ id: 'router', provider: router });
   expect(() => prepareAddons({}, 'router')).toThrow(/Unknown/);
+});
+
+it.each([
+  ['router', 'test', undefined, '400'],
+  ['router', 'test', '  ', '400'],
+  ['router', 'test', '1', '1'],
+  ['router', 'test', '0', '0'],
+  ['router', undefined, undefined, undefined],
+  ['cowork', 'test', undefined, undefined],
+])('sets the Bitrix daily limit before importing the provider (%s, %s, %s)', async (mode, key, limit, expected) => {
+  const env = { PLAN_ADDONS: '1', PLAN_AI: mode, BITRIX_API_KEY: key, PLAN_AI_DAILY_LIMIT: limit };
+  const entry = pathToFileURL('unused/plan-addons/index.ts').href;
+  const onImport = vi.fn(() => env.PLAN_AI_DAILY_LIMIT);
+  vi.doMock(entry, () => {
+    onImport();
+    return { default: { providers: { router } } };
+  });
+  try {
+    await loadAddons('unused', env);
+    expect(onImport).toHaveReturnedWith(expected);
+  } finally {
+    vi.doUnmock(entry);
+  }
 });
 
 it('only enables external profiles by explicit opt-in with both routes', () => {

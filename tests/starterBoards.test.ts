@@ -43,14 +43,21 @@ function checkWelcome(entries: BoardEntry[]) {
     const items = board.list(), hidden = hiddenIn(board, items);
     const visible = items.filter(i => !hidden.has(i.id));
     const button = welcomeButtonPosition(board)!;
+    const panels = board.get('welcome11~welcome29')!, basics = board.get('welcome1~welcome29')!;
     const objects = board.get('welcome19~welcome29')!, feedback = board.get('welcome23~welcome29')!;
+    expect(panels.y).toBe(basics.y);
+    expect(objects.y).toBe(feedback.y);
+    expect(panels.x).toBe(objects.x);
+    expect(basics.x).toBe(feedback.x);
+    expect(basics.x - panels.x - panels.w).toBe(28);
+    expect(objects.y - panels.y - panels.h).toBe(31);
     const home = board.get('welcome34')!, caption = board.get('welcome35')!;
     expect(button.x).toBe(feedback.x + feedback.w / 2 + 12);
     expect(button.y).toBe(feedback.y + feedback.h + 62.5);
     expect(home.y).toBe(618);
     expect(caption.y).toBe(648);
     for (const line of [home, caption]) {
-      expect(line.x + line.w / 2).toBe(objects.x + objects.w / 2);
+      expect(line.x + line.w / 2).toBe(667);
       expect(line.ta).toBe('center');
     }
     expect(visible.some(i => i.text === (lang === 'en' ? 'Hello! I’m' : 'Привет! Я'))).toBe(true);

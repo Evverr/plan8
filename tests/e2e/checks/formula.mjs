@@ -10,6 +10,24 @@ async function openFormula(p) {
 }
 
 export const checks = {
+  async 'board warms the formula editor without showing a loading popup on first use'(p) {
+    await until(() => p.ev("!!customElements.get('math-field')"), 'formula editor ready before first click', 6000);
+    expect(!!await p.rect('.formula-layer'), 'preloading stays invisible').toBe(false);
+    await p.ev(`window.formulaLoadingShown = false;
+      window.formulaObserver = new MutationObserver(records => {
+        for (const {addedNodes} of records) for (const node of addedNodes) {
+          if (node.matches?.('.formula-loading') || node.querySelector?.('.formula-loading')) window.formulaLoadingShown = true;
+        }
+      });
+      formulaObserver.observe(document.body, { childList:true, subtree:true })`);
+    try {
+      await openFormula(p);
+      expect(await p.ev('formulaLoadingShown'), 'no intermediate popup').toBe(false);
+    } finally {
+      await p.ev('formulaObserver.disconnect()');
+    }
+  },
+
   async 'formula tabs keep the dialog and footer in place even on short screens'(p) {
     await openFormula(p);
     for (const [width, height] of [[1200,800], [375,460]]) {
