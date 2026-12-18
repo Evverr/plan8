@@ -299,6 +299,10 @@ export class Board {
   }
 
   add(item: Item): void {
+    this.addNumbered(item.csvCreatedAt ? item : { ...item, csvCreatedAt: new Date().toISOString() });
+  }
+
+  private addNumbered(item: Item): void {
     this.transact(() => {
       // Its usual name told apart from the others of its kind already here (a copy's too): the next number.
       const kind = (t: unknown, tl: unknown, doodle: unknown) => `${t}|${!!tl}|${!!doodle}`, own = kind(item.type, item.tl, item.doodle);
@@ -500,7 +504,8 @@ export class Board {
     this.transact(() => {
       this.items.clear();
       this.links.clear();
-      items.forEach((it) => this.add(it));
+      // Opening a saved board must not give older items today's date.
+      items.forEach((it) => this.addNumbered(it));
       links.forEach((l) => this.addLink(l));
       if (title !== undefined) this.meta.set('title', title);
     });

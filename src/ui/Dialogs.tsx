@@ -404,7 +404,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate', 'hsb', 'cylinder')}
+        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate', 'hsb', 'cylinder', 'csvExport')}
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">

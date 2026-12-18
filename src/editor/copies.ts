@@ -31,6 +31,7 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
     return { ...it, ...hold, ...(whole && hosted(it) && { from: sourceId(it) }), id, x: it.x + offset, y: it.y + offset, z: it.type === 'frame' ? it.z : ++z, rx: undefined, ...(it.oz !== undefined && { oz: undefined }), ...(it.inst && { born: Date.now() }) };
   }).map((it) => {
     if (it.parent && map.has(it.parent)) it.parent = map.get(it.parent);
+    if (!whole) delete it.csvCreatedAt;
     if (it.type === 'ink' && it.sharp) delete it.born;
     if (whole) it.inst = mapped(it.inst);
     if (it.members) it.members = it.members.map((m) => map.get(m)).filter((m): m is string => !!m);
