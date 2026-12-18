@@ -30,6 +30,36 @@ async function clickWelcomeLink(p, label) {
 }
 
 export const checks = {
+  'embedded Hello opens all four headings from the last word on the first line': inFreshTab(async p => {
+    await startHome(p, 'ru');
+    const id = await p.ev(`${readBoards}[0].id`);
+    const here = 'http://localhost:5199/tests/e2e/portal.html';
+    await p.ev(`window.embed = document.createElement('iframe');
+      embed.style.cssText = 'position:fixed;inset:0;border:0;width:100%;height:100%;z-index:20000';
+      embed.src = '${here}?board=${id}'; document.body.append(embed)`);
+    await until(() => p.ev("embed.contentWindow.planx?.board.list().length===38 && !!embed.contentDocument.querySelector('.topbar')"), 'embedded welcome');
+    // A relative target would open against the portal base instead of this copy of Plan.
+    await p.ev(`embed.contentDocument.head.append(Object.assign(document.createElement('base'), {href:'/portal/'}));
+      embed.contentWindow.open = url => { window.opened = new URL(url, embed.contentDocument.baseURI).href; return null; };
+      embed.contentDocument.fonts.ready.then(() => true)`);
+    for (const [label, query] of [['Панели', '?welcome=panels'], ['Базовые действия', '?welcome=basics'],
+      ['Объекты', '?welcome=objects'], ['Пожелания', '?wishlist']]) {
+      const pt = await p.ev(`(async () => {
+        window.opened = null;
+        const win = embed.contentWindow, ed = win.planx.editor;
+        const i = ed.shown().find(it => it.from === 'welcome15' && it.text === '${label}');
+        const { textContentSize } = await win.loadText();
+        return ed.toScreen({ x: i.x + textContentSize(i).w - 3, y: i.y + i.h / 2 });
+      })()`);
+      await p.click([pt.x, pt.y]);
+      expect(await p.ev('window.opened'), label).toBe(here + query);
+    }
+    const lesson = await openTab(here + '?welcome=panels');
+    try {
+      await until(() => lesson.ev("window.planx?.board.title === 'Панели' && planx.board.list().length === 104"), 'nonempty local lesson');
+    } finally { await lesson.close(); }
+  }),
+
   'public Hello opens a personal set before visiting home and reuses it on a second visit': inFreshTab(async p => {
     await p.ev("localStorage.setItem('planx-locale','ru'); localStorage.setItem('planx-boards','[]')");
     const visit = async () => {

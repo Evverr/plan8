@@ -1,7 +1,9 @@
 import { newBoardId } from '../collab/connection';
 import { rememberStarterSet } from './welcomeRoute';
 import { setDoodleLanguage } from '../canvas/doodles';
+import { naturalTextSize } from '../canvas/text';
 import { currentLocale } from '../i18n/english';
+import { freeInstanceText } from '../model/components';
 import type { Item } from '../model/types';
 import { readJSON, readText, writeText } from '../storage';
 import { FOLDER_PALETTE, MAX_ROOT_FOLDERS, newEntry, readFolders, readShelf, rootFolderCount,
@@ -86,10 +88,15 @@ function present(it: Item, from: Item, to: Item) {
       });
     }
     if (englishLayout[it.id]) {
-      if (from.w !== to.w && it.w === from.w) it.w = to.w;
+      if (from.w !== to.w && it.w === from.w && (to.from !== 'welcome15' || freeInstanceText(it))) it.w = to.w;
       if (from.x !== to.x && it.x === from.x) it.x = to.x;
       if (from.ta !== to.ta && it.ta === from.ta) it.ta = to.ta;
     }
+  }
+  // Welcome card instances can be measured in a different language or fallback font.
+  // Fit the displayed heading locally, including copies whose text is already translated.
+  if (to.from === 'welcome15' && it.text === to.text && freeInstanceText(it)) {
+    it.w = Math.max(it.w, to.w, naturalTextSize(it).w);
   }
   if (it.desc && it.desc === from.desc) it.desc = to.desc;
   if (it.pq && it.pq === from.pq) it.pq = to.pq;

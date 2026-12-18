@@ -32,7 +32,7 @@ export interface Item {
   stickyAuthor?: string;
   /** Hiding the byline keeps the original attribution on the note. */
   hideStickyAuthor?: boolean;
-  /** Creation date as provided by a board CSV, including its original time zone if present. */
+  /** ISO creation time for new items, or the original date and time zone supplied by a CSV. Older boards may omit it. */
   csvCreatedAt?: string;
   color?: string;
   /** Font size in board units. */

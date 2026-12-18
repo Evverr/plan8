@@ -22,6 +22,7 @@ import { drawLabs, drawMarks, laser, LASER_FADE, lockAt, pillAt, toggleReaction 
 import { LabsPresence, useFollowing } from './presence';
 import { cameraFor, flyTo, stopFlight } from './camera';
 import { downloadPicture, pictureSize, renderPicture, type Background, type ExportOptions } from './exportPng';
+import { downloadCsv } from './exportCsv';
 import { downloadPdf } from './exportPdf';
 import { dragMindGap, drawMindTidy, mindGapAt, mindStretch, setHotMindGap, type MindGap } from './tidyMind';
 import { useRegisterRailItems, type RailItem } from '../ui/panels/RailItemsContext';
@@ -51,7 +52,7 @@ import './labs.css';
 const linksHintKey = 'planx-links-hint-v1';
 let linksHintShown = false;
 
-type LabPop = 'export' | 'pdf' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
+type LabPop = 'export' | 'pdf' | 'csvExport' | 'search' | 'timer' | 'layers' | 'history' | 'discussion';
 
 /** Popups that close on a press anywhere but in them (the cheat sheet has its own backdrop). */
 const AWAY = '.labs-pop, .discussion, [data-rail-source="labs"], .labs-rail, .labs-more, .history-pill, .confirm';
@@ -70,7 +71,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   // Follow the physical rail if resizing moves the button into its overflow menu.
   const anchored = !!popAnchor;
   useLayoutEffect(() => {
-    if (!anchored || !pop || pop === 'export' || pop === 'pdf') return;
+    if (!anchored || !pop || pop === 'export' || pop === 'pdf' || pop === 'csvExport') return;
     let frame = 0;
     const resize = () => {
       cancelAnimationFrame(frame);
@@ -145,7 +146,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     };
     const close = () => setPop(null);
     const follow = (e: Event) => presence.follow((e as CustomEvent<number>).detail);
-    const openExport = (e: Event) => setPop((e as CustomEvent<'export' | 'pdf'>).detail);
+    const openExport = (e: Event) => setPop((e as CustomEvent<'export' | 'pdf' | 'csvExport'>).detail);
     window.addEventListener('keydown', onKey);
     window.addEventListener('planx:close-popovers', close);
     window.addEventListener('planx:follow', follow);
@@ -428,6 +429,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       {phone.popup}
       {rightPanel && <LabsRail docked={docked} />}
       {pop === 'export' && <ExportPop editor={editor} format="png" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'Картинка сохранена' : 'На доске пока пусто'); }} />}
+      {pop === 'csvExport' && labs.csvExport && <CsvExportPop editor={editor} onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'CSV сохранён' : 'На доске пока пусто'); }} />}
       {pop === 'pdf' && <ExportPop editor={editor} format="pdf" onCancel={() => setPop(null)} onDone={(ok) => { setPop(null); setToast(ok ? 'PDF сохранён' : 'На доске пока пусто'); }} />}
       {pop === 'discussion' && <Discussion board={realBoard} placement={placement} onClose={() => setPop(null)} />}
       {pop === 'search' && <SearchPop editor={editor} anchor={popAnchor} onClose={() => setPop(null)} />}
@@ -463,6 +465,32 @@ function Choice<T extends string | number>({ value, options, onPick }: { value: 
       {options.map(([v, label]) => (
         <button key={String(v)} role="radio" aria-checked={v === value} className={v === value ? 'on' : ''} onClick={() => onPick(v)}>{label}</button>
       ))}
+    </div>
+  );
+}
+
+function CsvExportPop({ editor, onCancel, onDone }: { editor: Editor; onCancel: () => void; onDone: (ok: boolean) => void }) {
+  const selected = editor.selectedItems();
+  const table = editor.selection.size === 1 && selected[0]?.type === 'table' && !selected[0].calendar ? selected[0] : undefined;
+  const hasSelection = selected.length > 0 || editor.selectedLinks().length > 0;
+  type Scope = ExportOptions['what'] | 'table';
+  const [what, setWhat] = useState<Scope>(table ? 'table' : hasSelection ? 'selection' : 'all');
+  const choices: Array<[Scope, string]> = [['all', 'Вся доска']];
+  if (hasSelection) choices.unshift(['selection', 'Выделенное']);
+  if (table) choices.unshift(['table', 'Таблица']);
+  const source = what === 'table' ? table : what;
+  const empty = what === 'all' ? !editor.shown().length : !hasSelection || !source;
+  return (
+    <div className="pop labs-pop export-pop" role="dialog" aria-label="Экспорт в CSV">
+      <h3>Экспорт в CSV</h3>
+      <Choice value={what} onPick={setWhat} options={choices} />
+      <p className="muted">{empty ? 'На доске пока пусто' : what === 'table'
+        ? 'Строки и столбцы сохранятся как в таблице на доске.'
+        : 'В каждой строке — тип объекта, текст, описание, ссылка и дата создания.'}</p>
+      <div className="row">
+        <button className="btn" onClick={onCancel}>Отмена</button>
+        <button className="btn primary" disabled={empty} onClick={() => source && onDone(downloadCsv(editor, source))}>Скачать CSV</button>
+      </div>
     </div>
   );
 }

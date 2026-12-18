@@ -129,6 +129,37 @@ describe('bundled web boards', () => {
     expect(await resolveWelcome(new URL('https://example.com/?welcome=custom'))).toBeUndefined();
   });
 
+  it.each(['ru', 'en'] as const)('fits stock %s card links even when the saved font metrics differ', language => {
+    lang = language === 'ru' ? 'en' : 'ru';
+    installStarters(500);
+    const t = copy(readShelf()![0]);
+    lang = language;
+    localizeStarters();
+    const expected = copy(readShelf()![0]).items.filter(i => i.from === 'welcome15');
+    expect(expected).toHaveLength(4);
+    const board = new Board();
+    try {
+      board.replaceAll(t.items, t.links, t.title);
+      // Sync can measure the instances in another browser before Inter loads.
+      for (const card of expected) board.update(card.id, { w: 51 });
+      const saved = board.getDataVersion();
+      const view = starterView(new Set(board.items.keys()), language)!;
+      board.setPresentation(view);
+      for (const card of expected) {
+        const shown = board.get(card.id)!;
+        expect(shown.w).toBeGreaterThanOrEqual(card.w);
+        expect(shown).toMatchObject({ text: card.text, links: card.links, x: card.x, y: card.y, fs: card.fs });
+        expect(board.items.get(card.id)!.get('w')).toBe(51);
+      }
+      expect(board.getDataVersion()).toBe(saved);
+      for (const edit of [{ text: 'Custom' }, { autoWidth: false }, { localGeometry: { w: 51 } }]) {
+        const custom = { ...expected[0], w: 51, ...edit };
+        view.item(custom);
+        expect(custom.w).toBe(51);
+      }
+    } finally { board.doc.destroy(); }
+  });
+
   it('moves an untouched legacy home link without moving a customized caption or editing the document', () => {
     installStarters(500);
     const t = copy(readShelf()![0]);

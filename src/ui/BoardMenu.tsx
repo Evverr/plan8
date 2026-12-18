@@ -21,7 +21,7 @@ type DeletePreset = (id: string, anchor: DOMRect) => void;
 type FileActions = {
   onNewBoard: () => void;
   onSaveBoardAs?: () => void; onLoadBoard?: () => void; onImport?: () => void;
-  onExportPng?: () => void; onExportPdf?: () => void;
+  onExportPng?: () => void; onExportPdf?: () => void; onExportCsv?: () => void;
 };
 
 /** Each level keeps its own open row so moving into a submenu keeps its parents open. */
@@ -65,7 +65,7 @@ export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDe
   );
 }
 
-function FileMenu({ onNewBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf }: FileActions) {
+function FileMenu({ onNewBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPng, onExportPdf, onExportCsv }: FileActions) {
   const { row } = useBoardMenuRow();
   const labs = useLabs();
   return (
@@ -75,7 +75,7 @@ function FileMenu({ onNewBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPn
       {row('upload', 'Загрузить доску', { onClick: onLoadBoard })}
       {row('clock-l', 'Недавнее', { more: <Recent /> })}
       {labs.csvImport && row('import', 'Импорт', { onClick: onImport })}
-      {row('export', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} /> })}
+      {row('export', 'Экспорт', { more: <ExportMenu png={labs.export ? onExportPng : undefined} pdf={labs.pdf ? onExportPdf : undefined} csv={labs.csvExport ? onExportCsv : undefined} /> })}
     </div>
   );
 }
@@ -213,11 +213,12 @@ function Recent() {
   );
 }
 
-function ExportMenu({ png, pdf }: { png?: () => void; pdf?: () => void }) {
+function ExportMenu({ png, pdf, csv }: { png?: () => void; pdf?: () => void; csv?: () => void }) {
   return (
     <div className="board-menu sub plain" role="menu" aria-label="Экспорт">
       {png && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={png}><span>Экспорт в PNG</span></button></div>}
       {pdf && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={pdf}><span>Экспорт в PDF</span></button></div>}
+      {csv && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={csv}><span>Экспорт в CSV</span></button></div>}
     </div>
   );
 }

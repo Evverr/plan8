@@ -86,7 +86,9 @@ export function openUrl(ed: Editor, url: string, source?: Item | null): void {
       }
     } catch { /* not an address: as any */ }
   }
-  window.open(embeddedLesson(url, source), '_blank', 'noopener');
+  const target = embeddedLesson(url, source);
+  // Resolve against the running app even if the embedding page supplies a different base URL.
+  window.open(target.startsWith('?') ? new URL(target, location.href).href : target, '_blank', 'noopener');
 }
 
 /** What an item is called after «Ссылка на» (in the accusative), with its name where it has one. */

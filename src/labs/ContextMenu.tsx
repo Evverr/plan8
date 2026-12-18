@@ -17,6 +17,7 @@ import { firstInstance } from '../model/components';
 import { FRAME_RADIUS, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
+import { downloadCsv } from './exportCsv';
 import { styleActions } from '../editor/styleClipboard';
 import type { Point } from '../canvas/geometry';
 import { boxOf, hugsContents, instanceBounds, linkShape, center, hitItem, cornerCount, changeCornerCount, MAX_CORNERS, starRound } from '../canvas/geometry';
@@ -444,6 +445,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
             one there already, typed in again. */}
         {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.editItemTitle(one.id, interfaceText('Документ'))))}
         {one?.type === 'table' && !one.calendar && !one.inDoc && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Таблица'))))}
+        {one?.type === 'table' && !one.calendar && labOn('csvExport') && row('Экспорт в CSV', run(() => downloadCsv(editor, one)))}
         {one?.code && labOn('codeBlock') && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Код'))))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
         {one && labOn('itemLinks') && row(at.textAnchor ? 'Ссылка на текст' : 'Ссылка на объект', run(() => void copyItemLink(one, at.textAnchor)))}

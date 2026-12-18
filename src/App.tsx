@@ -816,6 +816,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
                 onLoadBoard={() => { setMenuOpen(false); boardFileInput.current?.click(); }}
                 onImport={() => { setMenuOpen(false); importFileInput.current?.click(); }}
                 onExportPng={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'export' })); }}
+                onExportCsv={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'csvExport' })); }}
                 onExportPdf={() => { setMenuOpen(false); window.dispatchEvent(new CustomEvent('planx:export', { detail: 'pdf' })); }}
                 onSave={savePanelPreset}
                 onApplyPreset={(id) => { panelPresets.apply(id); setMenuOpen(false); }}
