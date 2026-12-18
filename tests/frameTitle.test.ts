@@ -106,8 +106,8 @@ describe('frame title plaque', () => {
       for (const dark of [false, true]) {
         const { background, text } = frame.frameTitlePaint(plaque, { dark, line: '#CCCCCC', ink: '#333333' });
         expect(background).toBe(frame.frameStrokeColor(color, dark));
-        expect(text === '#FFFFFF').toBe(autoInk(mind) === '#FFFFFF');
-        expect(text === '#FFFFFF').toBe(color !== 'yellow');
+        expect(text === '#FFFFFF').toBe(autoInk(mind, undefined, undefined, dark) === '#FFFFFF');
+        expect(text === '#FFFFFF').toBe(color === 'green' || (color === 'teal' && !dark));
       }
     }
   });
@@ -147,9 +147,9 @@ describe('frame title plaque', () => {
     expect(fillColor).toBeTypeOf('function');
     expect(strokeColor).toBeTypeOf('function');
     expect(fillColor!('blue', false, true)).toBe('rgb(238, 247, 255)');
-    expect(fillColor!('blue', true)).toBe('rgb(24, 28, 33)');
-    expect(fillColor!('blue', true, true)).toBe('rgb(21, 24, 27)');
-    expect(fillColor!('gray', true, true)).toBe('#1C2027');
+    expect(fillColor!('blue', true)).toBe('rgb(26, 30, 35)');
+    expect(fillColor!('blue', true, true)).toBe('rgb(23, 26, 29)');
+    expect(fillColor!('gray', true, true)).toBe('#16191D');
     expect(fillColor!('graphite', true, true)).toBe('#181C22');
     expect(strokeColor!('gray', true)).toBe('rgb(54, 62, 71)');
     expect(fillColor!('#E0572E', false)).toBe('rgb(246, 205, 192)');

@@ -1,6 +1,6 @@
 import { angleOf, center, frameMemberIds, toLocal } from '../canvas/geometry';
 import { FILLS, FRAME_DEFAULT_FILL, STROKE_COLORS, TEXT_COLORS, type Item } from './types';
-import { boardTones, darkFrame } from './boardColors';
+import { boardTones, darkFrame, darkSwatch, type PreviewColor } from './boardColors';
 import { isDark } from './color';
 
 /**
@@ -63,7 +63,8 @@ export function frameTitleKey(it: Pick<Item, 'color' | 'sc'>): string {
 }
 
 /** The upper row has a theme-aware, outlined title even while editing. */
-function lightFrameTitle(it: Item, dark: boolean) {
+type TitlePaint = Pick<Item, 'color' | 'sc' | 'frameContrast'>;
+function lightFrameTitle(it: TitlePaint, dark: boolean) {
   const fill = it.color ?? 'gray';
   if (it.frameContrast || fill === 'none' || !FILLS[fill]) return null;
   const key = it.sc === 'none' ? fill : frameTitleKey(it);
@@ -86,14 +87,16 @@ function lightFrameTitle(it: Item, dark: boolean) {
 
 /** Like mind nodes, choose ink before dimming a palette colour. Theme tokens
  * and tinted plaques already include their theme adjustment. */
-export function frameTitlePaint(it: Item, theme: { dark: boolean; line: string; ink: string }) {
+export function frameTitlePaint(it: TitlePaint, theme: { dark: boolean; line: string; ink: string; previewColor?: PreviewColor }) {
   const light = lightFrameTitle(it, theme.dark);
   const key = frameTitleKey(it);
   const themed = light?.background ?? (key === 'none' ? theme.line : key === 'ink' ? theme.ink : undefined);
   const base = themed ?? frameStrokeColor(key, false);
-  const text = isDark(base) ? '#FFFFFF' : light ? '#000000' : TEXT_COLORS.graphite;
+  const source = light ? FILLS[it.sc === 'none' ? it.color ?? 'gray' : key] : STROKE_COLORS[key];
+  const trial = source && theme.previewColor?.('frameTitle', source);
+  const text = isDark(trial || base, theme.dark) ? '#FFFFFF' : light ? '#000000' : TEXT_COLORS.graphite;
   const background = theme.dark && themed === undefined ? frameStrokeColor(key, true) : base;
-  return { background, text, border: light?.border };
+  return { background: trial || background, text, border: light?.border };
 }
 
 /** One canvas unit divided by zoom is always one pixel on screen. */
@@ -128,11 +131,13 @@ export function frameStrokePatch(it: FramePaint, sc: string): Partial<Item> {
 
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'rad'>, dark: boolean): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'rad'>, dark: boolean, previewFill?: string): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = frameStrokeKey(it);
   const opacity = frameStrokeOpacity(it);
   return {
-    fill: it.color === 'none' ? null : frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
+    fill: it.color === 'none' ? null : previewFill
+      ?? (dark && !it.frameContrast ? darkSwatch('frame', FILLS[it.color ?? 'gray'] ?? '') : undefined)
+      ?? frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),
     opacity: dark && sc !== 'gray' && opacity === 0.3 ? darkFrame.outline : opacity,
     radius: Math.max(0, it.rad ?? FRAME_RADIUS),

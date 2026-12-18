@@ -4,7 +4,7 @@ import { offlineApp } from '../offline';
 import { currentLocale, interfaceText, subscribeLocale } from '../i18n/english';
 import { popupText } from '../ui/popupText';
 import { toggleTheme, useDarkTheme } from '../labs/theme';
-import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ColorChoices } from '../ui/ColorChoices';
 import { newBoardId } from '../collab/connection';
 import { readText, writeText } from '../storage';
@@ -36,6 +36,8 @@ import { restricted, tr as accessText } from '../labs/access';
 import { WishlistPage } from '../labs/WishlistPage';
 import { navigate } from '../route';
 import './shelf.css';
+
+const HomeColorsPop = import.meta.env.DEV ? lazy(() => import('../labs/BoardColorsPop')) : null;
 
 type Thing = { kind: 'board'; id: string } | { kind: 'folder'; id: string };
 
@@ -185,6 +187,9 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     });
   }, [locale]);
   const darkTheme = useDarkTheme();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const canPreview = labs.boardPreview && !page && !wish;
+  useEffect(() => { if (!canPreview) setPreviewOpen(false); }, [canPreview]);
   // Give the first click priority while the loading screen fades, only on arrival.
   const previewStart = useRef(performance.now() + 1000);
   useEffect(() => {
@@ -627,10 +632,15 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   };
 
   return (
+    <>
+    {HomeColorsPop && previewOpen && canPreview && (
+      <Suspense fallback={null}><HomeColorsPop shelf={selection.root} locale={locale} onClose={() => setPreviewOpen(false)} /></Suspense>
+    )}
     <div ref={selection.root} data-offline={offlineApp || undefined} className={`shelf-page ${selection.marquee ? 'is-selecting' : ''}`} {...dropZone} {...selection.handlers}>
       {selection.marquee && <div className="shelf-marquee" aria-hidden="true" style={{ left: selection.marquee.x, top: selection.marquee.y, width: selection.marquee.width, height: selection.marquee.height }} />}
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>{dropOnShelf ? 'Отпустите, чтобы добавить доску' : 'Отпустите, чтобы открыть доску'}</span></div>}
-      <HomeHeader query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
+      <HomeHeader onPreview={canPreview && darkTheme ? () => setPreviewOpen(true) : undefined}
+        query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
       {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu}
         onFullReset={() => setDialog({ kind: 'full-reset' })} onAddStarters={() => setDialog({ kind: 'add-starters' })} />
@@ -749,6 +759,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
         </div>
       )}
     </div>
+    </>
   );
 }
 

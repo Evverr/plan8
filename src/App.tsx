@@ -91,6 +91,7 @@ const PANEL_OUT = 80;
 const TYPABLE = ['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'];
 const DBL_WAIT = 300;
 
+const BoardColorsPop = import.meta.env.DEV ? lazy(() => import('./labs/BoardColorsPop')) : null;
 const BoardAction = lazy(() => import('./labs/actionDemo'));
 const Assistant = lazy(() => import('./ai/Assistant'));
 
@@ -361,6 +362,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   }, [boardId]);
   const displayTitle = nameOf({ title: board.title, defaultTitle }, '');
   const [title, setTitle] = useState(displayTitle);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   useEscape(menuOpen, () => setMenuOpen(false));
   const burger = useRef<HTMLButtonElement>(null);
@@ -465,6 +467,8 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   // (Not a «Титул», src/labs/header.ts: its title and description look as they're set there, no text panel.)
   const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd && !selItems[0].todo || taskDesc) ? selItems[0] : asOne(selItems, id => board.get(id)) ?? undefined;
   const labs = useLabs();
+  const canPreview = labs.boardPreview;
+  useEffect(() => { if (!canPreview) setPreviewOpen(false); }, [canPreview]);
   const boardAction = boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
     ? 'demo' : labs.welcomeButton && welcomeButtonPosition(board);
   useEffect(() => showStarter(board, boardId), [board, boardId, locale]);
@@ -736,6 +740,9 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
           });
           if (rest.length) void readFiles(rest, tooBig).then((pics) => editor.addPictures(pics, at));
         }} />
+      {BoardColorsPop && canPreview && previewOpen && (
+        <Suspense fallback={null}><BoardColorsPop editor={editor} locale={locale} onClose={() => setPreviewOpen(false)} /></Suspense>
+      )}
       {boardAction && !restricted('create', policy) && (
         <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} /></Suspense>
       )}
@@ -773,6 +780,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
               {menuOpen && <BoardMenu
                 dark={darkTheme}
                 onDark={toggleTheme}
+                onPreview={canPreview && darkTheme ? () => { setMenuOpen(false); setPreviewOpen(true); } : undefined}
                 onSettings={() => { setMenuOpen(false); setDialog('settings'); }}
                 onShare={() => { setMenuOpen(false); void share(); }}
                 onClearBoard={() => { rememberBurger(); setMenuOpen(false); setPop('clear'); }}

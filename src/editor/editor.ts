@@ -310,6 +310,8 @@ export class Editor {
 
   private ctx: CanvasRenderingContext2D | null = null;
   private theme: Theme | null = null;
+  // Local colour preview for this canvas only.
+  previewScene: typeof drawScene | null = null;
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -1260,7 +1262,8 @@ export class Editor {
     const draft = this.typed;
     const editing = draft && draft.id === this.editingId ? this.board.get(draft.id) : undefined;
     const label = draft && editing && freeInstanceText(editing) ? this.instanceTextDraft(editing, draft.text) : undefined;
-    drawScene(this.ctx, {
+    const paint = this.theme.dark && this.previewScene ? this.previewScene : drawScene;
+    paint(this.ctx, {
       items: this.homed(this.withTyped(glide ? this.shown().map(glide) : this.shown(), label)),
       // (Only once it's going: taken hold of, it stays as it is till then.)
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),

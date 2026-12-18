@@ -14,10 +14,12 @@ describe('accepted interface features', () => {
     try {
       vi.resetModules();
       const labs = await import('../src/labs/labs');
-      expect(labs.ADMIN_LABS.map(l => l.id)).toEqual(['adminEvents']);
+      expect(labs.ADMIN_LABS.map(l => l.id)).toEqual(['adminInsights','adminEvents']);
+      expect(labs.labOn('adminInsights')).toBe(true);
       expect(labs.labOn('adminEvents')).toBe(true);
       for (const list of [labs.SETTINGS_LABS, labs.PRESET_LABS]) {
         expect(list.map(l => l.id)).not.toContain('adminEvents');
+        expect(list.map(l => l.id)).not.toContain('adminInsights');
       }
     } finally {
       vi.unstubAllGlobals();

@@ -1,3 +1,4 @@
+import type { PreviewColor } from '../model/boardColors';
 import { interfaceText } from '../i18n/english';
 import type { Board } from '../model/board';
 import { LIGHT_COLORS, LIGHT_SWATCHES, KB, kanbanCol, kanbanLane, type Item } from '../model/types';
@@ -325,7 +326,7 @@ export function deleteStage(board: Board, f: Item, i: number): void {
 export const stageAt = (f: Item, i: number) => ({ x: columns(f)[i]?.x ?? f.x, y: f.y + PILL_Y + PILL_H / 2 });
 
 /** (`fill`: its own, as a frame's, none if null; `alpha`, how opaque.) */
-interface Look { dark?: boolean; surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
+interface Look { previewColor?: PreviewColor; dark?: boolean; surface: string; bg: string; line: string; ink: string; muted: string; fill?: string | null; alpha?: number }
 
 /** Draws it: the card, each stage's pill (its colour, its name) and how many are in it, a column under
  *  each (the cells), and the «+». */
@@ -375,7 +376,7 @@ export function drawKanban(ctx: CanvasRenderingContext2D, f: Item, get: (id: str
     ctx.beginPath();
     ctx.roundRect(c.x, py - PILL_H / 2, pw, PILL_H, PILL_H / 2);
     const dark = look.dark;
-    ctx.fillStyle = dark ? taskPaint(s.c, 'todo', true).tint : STAGE_TINTS[s.c] ?? STAGE_TINTS.gray;
+    ctx.fillStyle = dark ? look.previewColor?.('stage', STAGE_TINTS[s.c] ?? '') ?? taskPaint(s.c, 'todo', true).tint : STAGE_TINTS[s.c] ?? STAGE_TINTS.gray;
     ctx.fill();
     // (Under the pointer, a shade darker: it's taken by it.)
     if (hot === `stage:${i}`) { ctx.fillStyle = dark ? 'rgba(255,255,255,.09)' : 'rgba(0, 0, 0, .06)'; ctx.fill(); }

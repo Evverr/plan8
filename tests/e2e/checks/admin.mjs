@@ -16,7 +16,8 @@ export const checks = process.env.PLAN_ACCESS === '1' ? {
     };
     const refresh = () => p.ev("import('/src/labs/access.ts').then(m=>m.refreshAccess())");
     const go = url => p.ev("import('/src/route.ts').then(m=>m.navigate("+JSON.stringify(url)+"))");
-    const click = async s => { await until(()=>p.rect(s),s,4000); await p.click(await p.at(s)); };
+    const click = async s => { await until(()=>p.rect(s),s,4000); await p.ev("document.querySelector("+JSON.stringify(s)+").scrollIntoView({block:'center',behavior:'instant'})");
+      await p.click(await p.at(s)); };
     await p.waitForPanels();
     await until(()=>p.ev('planx.conn.provider.synced'),'board sync with visitor cookie',5000);
     await api('session',{name:'Control'});
@@ -24,6 +25,13 @@ export const checks = process.env.PLAN_ACCESS === '1' ? {
     const {visitors} = await api('report');
     expect(visitors.length,'one guest').toBe(1);
     const {id} = visitors[0];
+    await p.ev("planx.board.add(planx.editor.newItem('sticky',40,40,{text:'private'}))");
+    await until(async()=>(await api('activity',{id})).today.sticky===1,'tool usage for synced sticky');
+    await api('change',{announcement:'Testing Plan'});
+    await refresh();
+    await until(()=>p.ev("document.querySelector('.admin-broadcast')?.textContent.includes('Testing Plan')"),'guest announcement');
+    await click('.admin-broadcast button');
+    await api('change',{announcement:''});
     await go('/?page=about');
     expect(!!await p.rect('.plan-admin'),'private controls').toBe(false);
     await go('/?wishlist');
@@ -77,6 +85,11 @@ export const checks = process.env.PLAN_ACCESS === '1' ? {
     expect(await count(), 'no duplicate boards during pause').toBe(before);
     await api('change', {setting:'create', value:true});
     await refresh();
+    expect((await api('activity',{id})).today.posts,'visitor feedback count').toBe(1);
+    for (let n=1;n<=23;n++) {
+      await fetch(origin+'/__plan_access/session',{method:'POST',headers:{origin,'Content-Type':'application/json'},
+        body:JSON.stringify({name:'Guest '+n,visible:true})});
+    }
     await go('/?page=about&admin');
     await click('.admin-login input');
     await p.cdp('Input.insertText',{text:secret});
@@ -86,13 +99,38 @@ export const checks = process.env.PLAN_ACCESS === '1' ? {
     await until(()=>p.rect('[data-setting=adminEvents]'),'admin log switch');
     await go('/?page=about');
     await until(()=>p.rect('.admin-stats'),'admin controls after settings',4000);
+    const rows = ()=>p.ev("document.querySelectorAll('.admin-visitor').length");
+    expect(await rows(),'first page').toBe(20);
+    await click('.admin-pages > button:last-child');
+    await until(async()=>await rows()===3,'second page');
+    await click('.admin-find input');
+    await p.cdp('Input.insertText',{text:'Guest 21'});
+    await until(async()=>await rows()===1 && !await p.rect('.admin-pages'),'search across all pages');
+    await click('.admin-name');
+    await until(()=>p.rect('.admin-detail .admin-metrics'),'visitor card');
+    await click('.admin-detail .admin-period button:nth-child(2)');
+    await until(()=>p.rect('.admin-detail .admin-period button:nth-child(2)[aria-pressed=true]'),'week');
+    await click('.admin-visitor > button.btn');
+    await until(()=>p.rect('.admin-visitor .admin-block'),'visitor frozen');
+    await click('.admin-filters button:nth-child(3)');
+    await until(()=>p.ev("document.querySelector('.admin-filters [aria-pressed=true]').textContent.includes('Замороженные · 1')"),'frozen count');
+    await click('.admin-visitor > button.btn');
+    await until(async()=>await rows()===0,'unfrozen leaves filter');
+    await click('.admin-filters button:first-child');
+    await until(async()=>await rows()===1,'search retained');
+    await click('.admin-unread');
+    await until(()=>p.rect('.admin-new button:not(:disabled)'),'unread feedback');
+    await click('.admin-new button');
+    await until(async()=>(await api('report')).unread===0,'marked feedback read');
+    await go('/?page=about');
     await click('.plan-admin [role=switch]');
     await until(async ()=>(await api('report')).settings.paused,'global pause applied',4000);
     await api('change',{setting:'paused',value:false});
     await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('en'))");
     await sleep(250);
     expect(await p.ev("document.querySelector('.plan-admin h2').textContent"),'English dashboard').toBe('Administration');
-    await click('.plan-admin h2 + button');
+    await click('.admin-logout button');
+    await click('.admin-logout button.primary');
     await until(async()=>!!await p.rect('.about-page') && !(await p.rect('.plan-admin')),'signed out',5000);
   }
 } : {};

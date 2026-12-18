@@ -86,7 +86,9 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   useEffect(() => () => { if (!feed) wishes.destroy(); }, [feed, wishes]);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => wishes.subscribe(redraw), [wishes]);
-  const [category, setCategory] = useState(categories[0].id);
+  const [newOnly,setNewOnly] = useState(() => !!online && !!state?.admin && new URLSearchParams(location.search).has('unread'));
+  const unread = newOnly && !!state?.admin;
+  const [category, setCategory] = useState(unread ? '' : categories[0].id);
   const [drafts, setDrafts] = useState<Record<string,string>>({});
   const text = drafts[category] ?? '';
   const setText = (value:string) => setDrafts(old => ({...old, [category]:value}));
@@ -98,10 +100,10 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
   const discussion = mode === 'discussion';
   const title = discussion ? 'Сообщения' : SORT_OPTIONS.find(option => option.id === sort)!.label;
   const readAll = !discussion && category === '';
-  const selectCategory = (id: string) => { setCategory(id); setPage(0); };
+  const selectCategory = (id: string) => { setNewOnly(false); setCategory(id); setPage(0); };
 
   // A new wish is on the first page (by date, at its top).
-  useEffect(() => { online?.setPage(sort, category, page); }, [online, sort, category, page]);
+  useEffect(() => { online?.setPage(sort, category, page, unread); }, [online, sort, category, page, unread]);
   const add = async () => {
     if (readAll || disabled || sending || !text.trim()) return;
     if (online) {
@@ -152,12 +154,19 @@ export function WishlistPage({ feed, mode = 'wishlist' }: { feed?: WishFeed; mod
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); add(); } }} />
         <button className="btn primary" type="submit" disabled={readAll || disabled || sending || !text.trim()}>Отправить</button>
       </form>
+      {unread && online && <div className="admin-line admin-new" translate="no">
+        <b>{tr('Новые отзывы','Unread feedback')} · {count}</b>
+        <button type="button" className="btn" disabled={sending || !all.length} onClick={async()=>{
+          setSending(true);
+          try { if (await online.markRead()) setPage(0); } finally { setSending(false); }
+        }}>{tr('Отметить страницу прочитанной','Mark page as read')}</button>
+      </div>}
       <div className="wish-head" ref={heading}>
         <SortHeading title={title + (count ? ` · ${count}` : '')}
           label="Сортировка сообщений" options={SORT_OPTIONS} sort={sort}
           onSort={(value) => { setSort(value); setPage(0); }} />
       </div>
-      {!list.length && <p className="wish-empty">{discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
+      {!list.length && <p className="wish-empty">{unread ? tr('Нет новых отзывов','No unread feedback') : discussion ? 'Пока пусто. Начните обсуждение.' : 'Пока пусто. Напишите первое пожелание.'}</p>}
       <ul className="wish-list">
         {(online ? list : list.slice(at * PAGE, (at + 1) * PAGE)).map(renderWish)}
       </ul>

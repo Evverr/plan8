@@ -13,10 +13,13 @@ export class Feedback {
   constructor(private admin: Admin, private doc: Y.Doc) {
     this.all = doc.getMap('wishes');
   }
-  today() {
-    let n = 0;
-    this.all.forEach(m => { if (Number(m.get('at')) > Date.now() - 86400000) n++; });
-    return n;
+  stats() {
+    let today = 0, unread = 0;
+    this.all.forEach(m => {
+      if (Number(m.get('at')) > Date.now() - 86400000) today++;
+      if (!m.get('read') && !m.get('hid')) unread++;
+    });
+    return {today,unread};
   }
   handle(u: Principal, data: Record<string, unknown>) {
     const { action, id, category, page, sort } = data;
@@ -25,6 +28,7 @@ export class Feedback {
       const list: Wish[] = [];
       this.all.forEach((m,id) => {
         const hidden = !!m.get('hid');
+        if (u.admin && data.unread && (hidden || m.get('read'))) return;
         const cat = String(m.get('categoryV2') ?? 'general');
         if ((hidden && !u.admin) || (category && category !== cat)) return;
         const likes = m.get('likes') as Y.Map<boolean> | undefined;
@@ -35,6 +39,15 @@ export class Feedback {
       const start = Math.min(Math.max(0, Math.floor((list.length - 1) / 40)), Math.max(0, Math.trunc(Number(page) || 0))) * 40;
       return { total: list.length, items: list.slice(start, start + 40) };
     }
+    if (action === 'read') {
+      if (!u.admin) return 403;
+      if (!Array.isArray(data.ids) || data.ids.length > 40 || !data.ids.every(id => typeof id === 'string')) return 400;
+      const ids = data.ids;
+      this.doc.transact(() => {
+        for (const id of ids) this.all.get(id)?.set('read',true);
+      });
+      return 200;
+    }
     if (this.admin.blocked(u, 'feedback') || (!u.admin && this.admin.settings.readOnly)) return 403;
     if (action === 'add') {
       const text = typeof data.text === 'string' ? data.text.trim() : '';
@@ -44,12 +57,14 @@ export class Feedback {
       const post = new Y.Map<unknown>();
       this.doc.transact(() => {
         this.all.set(randomUUID(), post);
+        if (u.admin) post.set('read',true);
         post.set('text', text);
         post.set('by', typeof data.name === 'string' ? data.name.trim().slice(0,24) : '');
         post.set('at', Date.now());
         post.set('categoryV2', category);
         post.set('likes', new Y.Map<boolean>());
       });
+      if (!u.admin) this.admin.activity.count(u.id,{posts:1});
       return 200;
     }
     if (typeof id !== 'string') return 400;

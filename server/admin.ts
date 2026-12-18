@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { defaults, limits, operations, type Scope, type Visitor, type Block, type Dashboard,
+import { ActivityLog } from './activity';
+import { defaults, type Announcement, limits, operations, visitorsPerPage, type Scope, type Visitor, type Block, type Dashboard,
   type Operation, type Settings, type Quotas } from '../src/labs/accessTypes';
 
 const minute = 60_000;
@@ -13,6 +14,7 @@ const day = 86400_000;
 export type Principal = { id: string; admin: boolean };
 type Bucket = { n: number; end: number };
 type State = {
+  announcement?: Announcement;
   surges?: Block[]; settings: Settings; quotas: Quotas; events: Dashboard['events'];
   frozen: Record<string, { name: string; blocks: Block[] }>;
   sessions: { proof: string; expires: number }[];
@@ -27,8 +29,11 @@ export class Admin {
   private readonly visitors = new Map<string, Visitor>();
   private readonly counts = new Map<string, Bucket>();
   private denied = 0;
+  private incidents: number[] = [];
+  readonly activity: ActivityLog;
   private changed: () => void = () => {};
   constructor(dir: string, private key = '', private secure = true) {
+    this.activity = new ActivityLog(dir);
     this.file = path.join(dir, 'plan-access.json');
     this.configured = key.trim().length >= 32;
     const file = path.join(dir, 'plan-visitor.key');
@@ -38,6 +43,21 @@ export class Admin {
       settings: { ...defaults }, quotas: { feedback: 5, create: 10, uploads: 20, board: 50 },
       events: [], frozen: {}, sessions: [],
     };
+    this.state.settings = { ...defaults, ...this.state.settings };
+  }
+
+  get announcement() { return this.state.announcement; }
+  get recent() {
+    this.incidents = this.incidents.filter(at => at > Date.now() - minute);
+    return this.incidents.length;
+  }
+  private violation() {
+    this.denied++;
+    this.incidents.push(Date.now());
+    if (this.incidents.length > 1000) this.incidents.shift();
+  }
+  refused(u:Principal) {
+    return !u.admin && this.settings.closed && !this.activity.has(u.id);
   }
 
   get settings() { return this.state.settings; }
@@ -86,13 +106,14 @@ export class Admin {
     this.state.sessions.push({ proof: this.proof(user.id, session), expires: Date.now() + 30 * day });
     this.set(res, 'admin', session, 30 * 86400);
     this.visitors.delete(user.id);
+    this.activity.forget(user.id);
     this.save();
     return 200;
   }
 
-  logout(user: Principal, req: IncomingMessage, res: ServerResponse) {
+  logout(user: Principal, req: IncomingMessage, res: ServerResponse, all = false) {
     const proof = this.proof(user.id, this.read(req, 'admin'));
-    this.state.sessions = this.state.sessions.filter(s => s.proof !== proof);
+    this.state.sessions = all ? [] : this.state.sessions.filter(s => s.proof !== proof);
     this.set(res, 'admin', '', 0);
     this.save();
   }
@@ -104,8 +125,9 @@ export class Admin {
     for (const id of Object.keys(this.state.frozen)) this.blocks(id);
   }
 
-  visit(user: Principal, name?: unknown) {
-    if (user.admin) return;
+  visit(user: Principal, name?: unknown, working?: boolean) {
+    if (user.admin || this.refused(user)) return;
+    if (name !== undefined || !this.activity.has(user.id) || working !== undefined) this.activity.visit(user.id,name,working);
     let v = this.visitors.get(user.id);
     if (!v) {
       if (this.visitors.size >= 1500) this.prune();
@@ -147,7 +169,7 @@ export class Admin {
     if (this.blocked(u, op)) return false;
     const max = { create: 500, feedback: 300, uploads: 512 * 1024 * 1024 };
     if (this.allow('total:' + op, max[op], minute, amount)) return true;
-    this.denied++;
+    this.violation();
     if (this.settings.auto) {
       this.state.surges = [...this.surges, { scope: op, until: Date.now() + minute, reason: 'surge' }];
       this.record('', '', op, 'surge');
@@ -157,7 +179,7 @@ export class Admin {
 
   blocked(u: Principal, scope: Scope) {
     if (u.admin) return false;
-    return this.settings.paused || this.surges.some(b => b.scope === scope) || this.blocks(u.id).some(b => b.scope === 'all' || b.scope === scope) ||
+    return this.refused(u) || this.settings.paused || this.surges.some(b => b.scope === scope) || this.blocks(u.id).some(b => b.scope === 'all' || b.scope === scope) ||
       (scope === 'create' || scope === 'feedback' || scope === 'uploads') && !this.settings[scope];
   }
 
@@ -172,15 +194,17 @@ export class Admin {
   }
 
   excess(u: Principal, op: Operation, reason: 'rate' | 'size') {
-    this.denied++;
-    if (!this.visitors.has(u.id) || u.admin || !this.settings.auto || this.blocked(u, op)) return false;
+    if (u.admin || this.blocked(u, op)) return false;
+    this.violation();
+    this.activity.count(u.id,{violations:1});
+    if (!this.visitors.has(u.id) || !this.settings.auto) return false;
     if (this.allow(u.id + ':strikes', 2, 15 * minute)) this.freeze(u.id, op, reason, Date.now() + minute);
     else this.freeze(u.id, 'all', 'repeat', Date.now() + 15 * minute);
     return false;
   }
 
   private freeze(id: string, scope: Scope, reason: Block['reason'] | 'resume', until = 0) {
-    const name = this.visitors.get(id)?.name || this.state.frozen[id]?.name || '';
+    const name = this.visitors.get(id)?.name || this.activity.name(id) || this.state.frozen[id]?.name || '';
     const blocks = this.blocks(id).filter(b => b.scope !== scope && !(scope === 'all' && reason === 'resume'));
     if (reason !== 'resume') blocks.push({ scope, until, reason });
     else {
@@ -204,6 +228,13 @@ export class Admin {
   update(user: Principal, data: Record<string, unknown>) {
     if (!user.admin) return false;
     const { id, scope, freeze, setting, value, quota } = data;
+    if (typeof data.announcement === 'string') {
+      const text = data.announcement.trim();
+      if (text.length > 500) return false;
+      this.state.announcement = text ? { id:token().slice(0,16), text } : undefined;
+      this.save();
+      return true;
+    }
     if (data.resume === true && (scope === 'create' || scope === 'feedback' || scope === 'uploads') &&
         this.surges.some(b => b.scope === scope)) {
       this.state.surges = this.surges.filter(b => b.scope !== scope);
@@ -212,13 +243,14 @@ export class Admin {
       return true;
     }
     if (typeof setting === 'string' && Object.hasOwn(defaults, setting) && typeof value === 'boolean') {
+      if (setting === 'closed' && value) this.activity.flush();
       this.settings[setting as keyof Settings] = value;
     } else if (typeof quota === 'string' && Object.hasOwn(limits, quota) && typeof value === 'number' && Number.isInteger(value)) {
       const k = quota as keyof Quotas, [, min, max] = limits[k];
       if (value < min || value > max) return false;
       this.quotas[k] = value;
     } else if (typeof id === 'string' && /^[a-f0-9]{24}$/.test(id) && id !== user.id &&
-        (this.visitors.has(id) || this.state.frozen[id]) && typeof freeze === 'boolean' &&
+        (this.visitors.has(id) || this.activity.has(id) || this.state.frozen[id]) && typeof freeze === 'boolean' &&
         (scope === 'all' || operations.some(op => scope === op))) {
       this.freeze(id, scope as Scope, freeze ? 'manual' : 'resume');
       return true;
@@ -227,22 +259,50 @@ export class Admin {
     return true;
   }
 
-  report() {
+  report(query:Record<string,unknown> = {}) {
     this.prune();
+    const {history,visitorsToday} = this.activity.overview();
     const visitors = new Map(this.visitors);
+    for (const v of history) if (!visitors.has(v.id)) visitors.set(v.id,v);
     for (const [id, record] of Object.entries(this.state.frozen)) {
       if (!visitors.has(id)) visitors.set(id, { id, name: record.name, activity: {}, blocks: [], last: 0 });
     }
-    const list = [...visitors.values()].map(v => {
+    const search = typeof query.search === 'string' ? query.search.trim().toLowerCase() : '';
+    const counts = {all:0,online:0,frozen:0};
+    const cutoff = Date.now() - 45000;
+    let online = 0;
+    const list = [];
+    for (const v of visitors.values()) {
+      const connected = v.last > cutoff;
+      if (connected) online++;
+      if (search && !(v.name+' '+v.id).toLowerCase().includes(search)) continue;
+      const blocks = this.blocks(v.id);
+      counts.all++;
+      if (connected) counts.online++;
+      if (blocks.length) counts.frozen++;
+      if ((query.filter==='online' && !connected) || (query.filter==='frozen' && !blocks.length)) continue;
+      list.push({v,blocks,online:connected,rank:this.activity.rank(v.id,query.sort)});
+    }
+    list.sort((a,b)=>b.rank-a.rank || a.v.id.localeCompare(b.v.id));
+    const pages = Math.ceil(list.length / visitorsPerPage);
+    const page = Math.max(0,Math.min(pages-1,Number.isSafeInteger(query.page) ? Number(query.page) : 0));
+    const start = page * visitorsPerPage;
+    // Keep the expanded visitor in place during polling, only while still matching the filter.
+    if (typeof query.pin === 'string' && typeof query.slot === 'number' && Number.isInteger(query.slot)
+        && query.slot >= 0 && query.slot < visitorsPerPage) {
+      const at = list.findIndex(row=>row.v.id===query.pin);
+      if (at >= 0) list.splice(start+query.slot,0,list.splice(at,1)[0]);
+    }
+    const rows = list.slice(start,start+visitorsPerPage).map(({v,blocks,online}) => {
       const activity: Visitor['activity'] = {};
       for (const op of operations) {
         const b = this.counts.get(v.id + ':' + op);
         if (b) activity[op] = b.n;
       }
-      return { ...v, activity, blocks: this.blocks(v.id) };
+      return { ...v, activity, blocks, online };
     });
-    return { surges:this.surges, visitors: list.sort((a,b) => b.blocks.length - a.blocks.length || b.last - a.last),
-      online: list.filter(v => v.last > Date.now() - 45_000).length, settings: this.settings, quotas: this.quotas,
+    return { visitorsToday, announcement:this.announcement, surges:this.surges, visitors:rows,
+      counts, page, pages, online, settings: this.settings, quotas: this.quotas,
       events: this.state.events, denied: this.denied };
   }
 }

@@ -1,6 +1,309 @@
-import { expect, sleep } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
+
+async function toggleTheme(p) {
+  const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");
+  await p.key('Z', 'KeyZ', 90, mod | 1 | 8);
+  await sleep(200);
+}
+
+async function openBoardPreview(p) {
+  const menuRow = label => p.ev(`(() => {
+      const r = [...document.querySelectorAll('.board-menu .menu-row')].find(el => el.textContent.trim() === '${label}')?.getBoundingClientRect();
+      return r && [r.x + r.width/2, r.y + r.height/2];
+    })()`);
+
+  await p.click(await p.at('.menu-wrap > button'));
+  await p.mouse('mouseMoved', ...await menuRow('Интерфейс'));
+  await sleep(300);
+  await p.click(await menuRow('Настройка тёмной темы'));
+  await until(() => p.ev("!!document.querySelector('#bp-objects')"), 'preview sliders');
+  await sleep(200);
+}
 
 export const checks = {
+  async 'theme shortcut toggles once on the canvas and home without running redo'(p) {
+    await p.waitForPanels();
+    const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");
+    const shortcut = mod | 1 | 8;
+    const theme = () => p.ev('document.documentElement.dataset.theme');
+    await p.ev(`(async () => {
+      (await import('/src/labs/theme.ts')).setDarkTheme(false);
+      window.redos = 0;
+      planx.editor.redo = () => window.redos++;
+    })()`);
+    await p.key('Я', 'KeyZ', 90, shortcut);
+    expect(await theme(), 'physical Z in Russian layout').toBe('dark');
+    expect(await p.ev("localStorage.getItem('planx-theme')"), 'preference saved').toBe('dark');
+    await p.cdp('Input.dispatchKeyEvent', {type:'keyDown', code:'KeyZ', key:'Z', windowsVirtualKeyCode:90, modifiers:shortcut, autoRepeat:true});
+    await p.cdp('Input.dispatchKeyEvent', {type:'keyUp', code:'KeyZ', key:'Z', windowsVirtualKeyCode:90, modifiers:shortcut});
+    expect(await theme(), 'holding the keys does not toggle again').toBe('dark');
+    expect(await p.ev('window.redos'), 'no redo').toBe(0);
+    await p.key('Z', 'KeyZ', 90, mod | 8);
+    expect(await p.ev('window.redos'), 'ordinary redo still works').toBe(1);
+    expect(await theme(), 'redo keeps theme').toBe('dark');
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.ev("!!document.querySelector('.shelf-page')"), 'home');
+    await p.ev("document.querySelector('.shelf-search input').focus()");
+    await p.key('Z', 'KeyZ', 90, shortcut);
+    expect(await theme(), 'home with search focused').toBe('light');
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('themeShortcut', false))");
+    await p.key('Z', 'KeyZ', 90, shortcut);
+    expect(await theme(), 'disabled shortcut').toBe('light');
+  },
+
+  async 'local dark preview compares themes without changing the board'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async () => {
+      (await import('/src/labs/theme.ts')).setDarkTheme(true);
+      const { editor: e, board: b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('rect', 230, 240, { w:140, h:140, color:'#ff0000', sc:'none', text:'' }));
+      e.setSelection([]);
+      Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{ writeText:async t => window.previewCopy = t } });
+    })()`);
+    await sleep(300);
+    const original = await p.ev('JSON.stringify(planx.board.list())');
+    const pixel = () => p.ev(`(() => {
+      const c = planx.editor.canvas, d = c.width / c.clientWidth;
+      return c.getContext('2d').getImageData(300*d, 310*d, 1, 1).data[0];
+    })()`);
+    expect(await pixel(), 'initial dark fill').toBeNear(212);
+    await openBoardPreview(p);
+    const [x,y] = await p.at('.bp-head'), before = await p.rect('.board-preview');
+    await p.drag([x,y],[x-130,y+60]);
+    expect((await p.rect('.board-preview')).l, 'move by header').toBeNear(before.l-130);
+    await p.click(await p.at('#bp-objects'));
+    expect(await pixel(), 'slider redraw').toBeNear(128, 3);
+    const artwork = () => p.ev(`(async () => {
+      const { dimArtwork } = await import('/src/canvas/dimArtwork.ts');
+      const source = window.artSample ??= document.createElement('canvas');
+      const ctx = source.getContext('2d');
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, 1, 1);
+      return dimArtwork(source).getContext('2d').getImageData(0, 0, 1, 1).data[0];
+    })()`);
+    expect(await artwork(), 'original artwork').toBeNear(227);
+    await p.ev(`(async () => {
+      const { dimArtwork } = await import('/src/canvas/dimArtwork.ts');
+      planx.editor.underlays.add(() => {
+        window.artPixel = dimArtwork(window.artSample).getContext('2d').getImageData(0, 0, 1, 1).data[0];
+      });
+    })()`);
+    await p.click(await p.at('#bp-art'));
+    expect(await p.ev('window.artPixel'), 'cached artwork updates on the live canvas').toBeNear(128, 2);
+    expect(await artwork(), 'other draws retain the original palette').toBeNear(227);
+    await p.click(await p.at('label[for="bp-art"] + button'));
+    expect(await p.ev('window.artPixel'), 'reset a single field').toBeNear(227);
+    await p.click(await p.at('.bp-copy'));
+    expect(await p.ev('window.previewCopy'), 'only the changed slider').toBe('Тёмная тема Plan\nЦветные объекты · Яркость заливки — 83% → 50%');
+    await p.escape();
+    expect(await pixel(), 'original colours on close').toBeNear(212);
+    await openBoardPreview(p);
+    expect(await pixel(), 'saved draft on reopen').toBeNear(128, 3);
+    await p.click(await p.at('.bp-groups details:nth-child(3) summary'));
+    await p.click(await p.at('#bp-bg span'));
+    const enter = async (selector, text) => {
+      await p.click(await p.at(selector));
+      await p.ev('document.activeElement.select()');
+      await p.cdp('Input.insertText', { text });
+      await p.key('Enter', 'Enter', 13);
+    };
+    await enter('.cp-code input', '#ff0000');
+    await enter('.cp-hsb input[aria-label="Оттенок"]', '240');
+    expect(await p.ev("document.querySelector('#bp-bg').textContent"), 'HSB changes the background').toBe('#0000FF');
+    await p.escape();
+    expect(await p.rect('.color-picker'), 'Escape closes the colour picker').toBe(null);
+    expect(!!await p.rect('.board-preview'), 'preview still open').toBe(true);
+    const scroll = await p.ev("document.querySelector('.bp-groups').scrollTop = 120");
+    await toggleTheme(p);
+    expect(await pixel(), 'ordinary light colour').toBe(255);
+    expect(await p.ev("document.querySelector('.bp-groups').scrollTop"), 'scroll position in light mode').toBe(scroll);
+    expect(await p.ev("document.querySelector('#bp-bg').textContent"), 'keeps the dark colour draft').toBe('#0000FF');
+    await toggleTheme(p);
+    expect(await pixel(), 'dark preview resumes').toBeNear(128, 3);
+    expect(await p.ev("document.querySelector('#bp-bg').closest('details').open"), 'section stays open').toBe(true);
+    await p.click(await p.at('.bp-actions button'));
+    expect(await pixel(), 'reset colours').toBeNear(212);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await sleep(200);
+    expect(await p.ev("document.querySelector('label[for=bp-objects]').textContent"), 'English controls').toBe('Fill brightness');
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await sleep(300);
+    expect(!!await p.rect('.board-preview'), 'panel stays open in light mode').toBe(true);
+    await p.escape();
+    await until(() => p.ev("!document.querySelector('.board-preview')"), 'can close manually in light mode');
+    expect(await pixel(), 'ordinary light colour').toBe(255);
+    expect(await p.ev('JSON.stringify(planx.board.list())'), 'unchanged board').toBe(original);
+  },
+
+  async 'local dark preview palettes follow sliders, override and reset individual fills'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async () => {
+      (await import('/src/labs/theme.ts')).setDarkTheme(true);
+      const { editor: e, board: b } = planx;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      ['rect', 'frame', 'sticky'].forEach((type,i) =>
+        b.add(e.newItem(type, 130 + i*180, 200, { w:140, h:140, color:'blue', sc:'none', text:'' })));
+      e.setSelection([]);
+      Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{ writeText:async t => window.previewCopy = t } });
+    })()`);
+    await sleep(300);
+    const original = await p.ev('JSON.stringify(planx.board.list())');
+    const pixel = i => p.ev(`(() => {
+      const c = planx.editor.canvas, d = c.width / c.clientWidth;
+      return Array.from(c.getContext('2d').getImageData((190 + ${i}*180)*d, 230*d, 1, 1).data).slice(0,3).join(',');
+    })()`);
+    const click = async selector => {
+      await p.ev(`document.querySelector('${selector}').scrollIntoView({block:'center'})`);
+      await sleep(140);
+      await p.click(await p.at(selector));
+      await sleep(120);
+    };
+    const edit = async (id, text) => {
+      await click('#bp-fill-' + id);
+      await p.click(await p.at('.cp-code input'));
+      await p.ev('document.activeElement.select()');
+      await p.cdp('Input.insertText', { text });
+      await sleep(120);
+      await p.escape();
+    };
+    await openBoardPreview(p);
+    await click('.bp-groups details:has(.bp-palettes) summary');
+    expect(await p.ev("document.querySelectorAll('.bp-chip').length"), 'fills including cards').toBe(60);
+    await edit('shape-C6E4FE', '#ff0000');
+    await edit('frame-blue', '#00ff00');
+    await edit('sticky-C6E4FE', '#0000ff');
+    await click('#bp-objects');
+    expect(await pixel(0), 'shape is fixed').toBe('255,0,0');
+    expect(await pixel(1), 'frame is independent').toBe('0,255,0');
+    expect(await pixel(2), 'sticky is independent').toBe('0,0,255');
+    await p.click(await p.at('.bp-copy'));
+    expect(await p.ev("window.previewCopy.includes('Фреймы · #C6E4FE → #00FF00')"), 'copy palette').toBe(true);
+    await p.escape();
+    expect(await pixel(1), 'approved blue frame after close').toBe('24,29,35');
+    expect(await pixel(0), 'closing restores normal fill').toBe('164,189,211');
+    await openBoardPreview(p);
+    expect(await pixel(0), 'override restored from draft').toBe('255,0,0');
+    await click('.bp-groups details:has(.bp-palettes) summary');
+    await click('#bp-fill-shape-C6E4FE + .bp-auto');
+    expect(await pixel(0), 'reset to current brightness').toBe('99,114,127');
+    expect(await pixel(2), 'sticky remains fixed').toBe('0,0,255');
+    expect(await p.ev('JSON.stringify(planx.board.list())'), 'no board edits').toBe(original);
+  },
+
+  async 'local dark preview separates lines, mind nodes and lists'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async () => {
+      (await import('/src/labs/theme.ts')).setDarkTheme(true);
+      const e = planx.editor, b = planx.board;
+      e.cam = {x:0, y:0, z:1}; e.camChanged();
+      const draft = {
+        'fill-link-55ACFB':'#ff0000', 'fill-branch-55ACFB':'#00ff00', 'fill-mindFill-C6E4FE':'#2222FF',
+        'fill-todo-C6E4FE':'#123456', 'fill-stripe-55ACFB':'#abcdef',
+      };
+      localStorage.setItem('planx-local-dark-preview-v1', JSON.stringify(draft));
+      const add = (type,id,x,y,props={}) => b.add(e.newItem(type,x,y,{id,w:130,h:100,color:'blue',text:'',...props}));
+      add('rect','a',130,140); add('rect','b',480,140);
+      b.addLink({id:'link',from:'a',to:'b',color:'blue',lw:6});
+      add('mind','root',130,300,{hideMindColors:false,sc:'blue',fo:1});
+      add('mind','node',480,300,{parent:'root',fc:'blue',sc:'blue',fo:1});
+      add('rect','list',130,440,{todo:[],sc:'blue',sw:10,so:1,w:400,h:160,fo:1});
+      e.setSelection([]);
+    })()`);
+    await sleep(320);
+    const original = await p.ev('JSON.stringify(planx.board.list())');
+    await openBoardPreview(p);
+    const pixel = (x,y) => p.ev(`(() => {
+      const c=planx.editor.canvas, d=c.width/c.clientWidth;
+      return Array.from(c.getContext('2d').getImageData(${x}*d,${y}*d,1,1).data).slice(0,3).join(',');
+    })()`);
+    expect(await pixel(360,190), 'connector').toBe('255,0,0');
+    expect(await pixel(450,320), 'mind branch').toBe('0,255,0');
+    expect(await pixel(533,320), 'mind fill').toBe('34,34,255');
+    expect(await pixel(135,530), 'list stripe').toBe('171,205,239');
+    expect(await pixel(300,530), 'list background').toBe('18,52,86');
+    await p.ev("document.querySelectorAll('.bp-palettes').forEach(g => g.closest('details').open = true)");
+    await until(() => p.ev("!!document.querySelector('#bp-fill-frameTitle-C6E4FE')"), 'frame title palette');
+    expect(await p.ev("document.querySelector('#bp-fill-branch-55ACFB span').style.backgroundColor"), 'branch chip').toBe('rgb(0, 255, 0)');
+    expect(await p.ev("[...document.querySelectorAll('.bp-chip span')].every(el => el.style.backgroundColor !== '')"), 'all calculated samples').toBe(true);
+    await p.click(await p.at('.bp-tabs button:last-child'));
+    expect(await pixel(360,190), 'switching tabs keeps canvas preview').toBe('255,0,0');
+    await p.click(await p.at('.bp-tabs button:first-child'));
+    expect(await p.ev("!!document.querySelector('#bp-fill-stripe-55ACFB')"), 'open palettes restored after switching tabs').toBe(true);
+    await p.escape();
+    expect(await pixel(533,320), 'approved blue mind fill after close').toBe('55,79,98');
+    expect(await pixel(300,530), 'blue list keeps its own calculated fill').toBe('26,30,35');
+    expect(await p.ev('JSON.stringify(planx.board.list())'), 'no saved colour edits').toBe(original);
+  },
+
+  async 'local dark preview compares themes on home and shares board changes'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async () => {
+      (await import('/src/labs/theme.ts')).setDarkTheme(true);
+      localStorage.setItem('planx-local-dark-preview-v1', JSON.stringify({art: 75}));
+      Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{ writeText:async t => window.previewCopy = t } });
+      (await import('/src/route.ts')).navigate('/');
+    })()`);
+    await until(() => p.ev("!!document.querySelector('.shelf-page')"), 'home');
+    await sleep(400);
+    const open = async () => {
+      await p.click(await p.at('.home-menu-button'));
+      await p.ev("[...document.querySelectorAll('.home-menu .menu-row')].find(el => el.textContent.trim() === 'Настройка тёмной темы').click()");
+      await until(() => p.ev("!!document.querySelector('#bp-home-shelf')"), 'home palette');
+      await sleep(250);
+    };
+    const bg = () => p.ev("getComputedStyle(document.querySelector('.shelf-page')).backgroundColor");
+    const original = await bg();
+    await open();
+    expect(await p.ev("document.querySelectorAll('.bp-field').length"), 'settings on home').toBe(25);
+    await p.click(await p.at('#bp-home-shelf'));
+    await p.click(await p.at('.cp-code input'));
+    await p.ev('document.activeElement.select()');
+    await p.cdp('Input.insertText', { text: '#ff0000' });
+    await sleep(150);
+    expect(await bg(), 'live home colour').toBe('rgb(255, 0, 0)');
+    await p.click(await p.at('.cp-hsb input[aria-label="Яркость"]'));
+    await p.ev('document.activeElement.select()');
+    await p.cdp('Input.insertText', { text: '80' });
+    await sleep(150);
+    expect(await bg(), 'live HSB').toBe('rgb(204, 0, 0)');
+    await p.escape();
+    await p.click(await p.at('.bp-copy'));
+    expect(await p.ev('window.previewCopy'), 'one list for both views').toBe('Тёмная тема Plan\nЭмодзи и рисунки · Яркость иллюстраций — 89% → 75%\nМои доски · Фон главной — #16171C → #CC0000');
+    await p.escape();
+    expect(await bg(), 'restored on close').toBe(original);
+    const [x, y] = await p.at('.home-tagline');
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await p.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'right', clickCount: 1 });
+    }
+    await until(() => p.ev("!!document.querySelector('#bp-home-shelf')"), 'open by right-click on tagline');
+    await sleep(250);
+    expect(await p.ev("document.querySelector('.home-logo-dark').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true,cancelable:true}))"), 'logo keeps native menu').toBe(true);
+    const before = await p.rect('.board-preview'), [rx, ry] = await p.at('.bp-resize');
+    await p.drag([rx, ry], [rx-340, ry-80]);
+    const after = await p.rect('.board-preview');
+    expect(after.w, 'resized width').toBeNear(before.w+340, 2);
+    expect(after.h, 'resized height').toBeNear(before.h-80, 2);
+    await p.click(await p.at('.bp-tabs button:first-child'));
+    expect(await p.ev("document.querySelector('#bp-art').value"), 'same canvas draft').toBe('75');
+    expect(await bg(), 'home preview remains live').toBe('rgb(204, 0, 0)');
+    await toggleTheme(p);
+    expect(await bg(), 'ordinary light home background').toBe('rgb(245, 246, 247)');
+    expect((await p.rect('.board-preview')).w, 'keeps resized panel').toBe(after.w);
+    expect(await p.ev("document.querySelector('#bp-art').value"), 'keeps active tab').toBe('75');
+    await toggleTheme(p);
+    await p.click(await p.at('.bp-tabs button:last-child'));
+    expect(await bg(), 'draft restored').toBe('rgb(204, 0, 0)');
+    await p.click(await p.at('.bp-actions button'));
+    expect(await bg(), 'reset on home').toBe(original);
+    expect(await p.ev("localStorage.getItem('planx-local-dark-preview-v1')"), 'reset both views').toBe('{}');
+    await p.ev("import('/src/labs/theme.ts').then(m => m.setDarkTheme(false))");
+    await sleep(300);
+    expect(!!await p.rect('.board-preview'), 'panel stays open on light home').toBe(true);
+    await p.click(await p.at('.bp-head button'));
+    expect(await p.rect('.board-preview'), 'close button works in light mode').toBe(null);
+  },
+
   async 'dark panel colours follow the panel theme without dimming a light canvas'(p) {
     await p.waitForPanels();
     for (const [dark, panels] of [[false, false], [true, false], [false, true]]) {
@@ -24,7 +327,7 @@ export const checks = {
       const label = dark ? 'dark' : panels ? 'mixed' : 'light';
       expect(glass, label + ' glass density').toBe(dark || panels ? '77%' : '89%');
       expect(shadow.includes(dark || panels ? '0.16)' : '0.18)'), label + ' shadow').toBe(true);
-      expect(pixel, '84% brightness of artwork for dark canvas').toBeNear(214, 1);
+      expect(pixel, '89% brightness of artwork for dark canvas').toBeNear(227, 1);
     }
   },
 
@@ -103,7 +406,7 @@ export const checks = {
       for (const name of ['note','pad']) expect(rgb[name], label+' '+name).toBe(scaled([255,242,176], tones.objects));
       for (const name of ['rect','ellipse','polygon','card']) expect(rgb[name], label+' '+name).toBe(scaled([198,228,254], tones.objects));
       expect(rgb.edge, label+' outline').toBe(scaled([85,172,251], tones.accents));
-      expect(rgb.frame, label+' frame').toBe(dark ? '24,28,33' : '248,252,255');
+      expect(rgb.frame, label+' frame').toBe(dark ? '24,29,35' : '248,252,255');
       expect(await p.ev('JSON.stringify(planx.board.list())') === original, 'theme switch preserves saved colours').toBe(true);
     }
   },

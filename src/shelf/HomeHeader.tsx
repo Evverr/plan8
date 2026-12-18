@@ -57,9 +57,9 @@ function HeaderMenu({ language = false, children }: { language?: boolean; childr
   </div>;
 }
 
-export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled }: {
+export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled, onPreview }: {
   query: string; onQuery: (value: string) => void; searchRef: RefObject<HTMLInputElement>;
-  onHome: () => void; feedback: boolean; trashEnabled: boolean;
+  onHome: () => void; feedback: boolean; trashEnabled: boolean; onPreview?: () => void;
 }) {
   // The home background is plain now; clear a previously selected pattern during hot reload too.
   useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
@@ -79,6 +79,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onHome}><PanelIcon name="home" className="menu-icon" /><span>Домой</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><PanelIcon name="person" className="menu-icon" /><span>Профиль</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><Glyph id="service" className="menu-icon" /><span>Настройки</span></button></div>
+          {onPreview && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onPreview}><PanelIcon name="palette" className="menu-icon" /><span>Настройка тёмной темы</span></button></div>}
           {!offlineApp && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>}
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
           {feedback && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => navigate(`${location.pathname}?wishlist`)}><PanelIcon name="message" className="menu-icon" /><span>Фидбек</span></button></div>}
@@ -93,7 +94,11 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
           }}>
           <img className="home-logo home-logo-light" src={planLogo} alt="Plan" draggable={false} />
           <img className="home-logo home-logo-dark" src={planLogoDark} alt="" aria-hidden="true" draggable={false} />
-          <span className="home-tagline" aria-hidden="true">ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
+          <span className="home-tagline" aria-hidden="true" onContextMenu={onPreview && (e => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPreview();
+          })}>ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
         </a>
       </div>
       <div className="shelf-tools">

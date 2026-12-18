@@ -130,7 +130,7 @@ function picture(src?: string) {
   return img.complete && img.naturalWidth ? img : undefined;
 }
 
-function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, avatars: boolean, z: number, opacity = 1) {
+function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, avatars: boolean, z: number, opacity = 1, color = m.color) {
   const { x, y, r } = m;
   ctx.save();
   if (opacity < 1) ctx.globalAlpha *= opacity;
@@ -148,7 +148,7 @@ function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, avatars: boolean, 
   const img = avatars && picture(m.thumbnail);
   if (img) ctx.drawImage(img, x - .8 * r, y - .8 * r, 1.6 * r, 1.6 * r);
   else {
-    ctx.fillStyle = m.color;
+    ctx.fillStyle = color;
     ctx.fill();
     if (avatars) {
       ctx.fillStyle = m.color === STRONG_COLORS.purple ? '#fff' : '#222';
@@ -200,7 +200,7 @@ export function drawOpinion(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
   const markers = opinionMarkers(it, me, s.peers);
   const drag = s.opinionDrag?.id === it.id ? s.opinionDrag : undefined;
   const active = markers.find(m => drag ? m.id === drag.circleId : s.hotPlus === markerKey(it, m.id));
-  const draw = (m: Marker) => drawMarker(ctx, m, !!it.opinionAvatars, z, s.opinionRefills?.get(markerKey(it, m.id)));
+  const draw = (m: Marker) => drawMarker(ctx, m, !!it.opinionAvatars, z, s.opinionRefills?.get(markerKey(it, m.id)), s.theme.previewColor?.('opinion', m.color));
   for (const m of markers) if (m !== active) draw(m);
   if (active) {
     if (drag) {

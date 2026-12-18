@@ -7,7 +7,7 @@ import type { Editor } from '../editor/editor';
 import { interfaceText, currentLocale } from '../i18n/english';
 import { drawIcon, ICON_BY_ID } from '../icons/icons';
 import { luminance, shade } from '../model/color';
-import { boardTones, darkTodo, textContrast } from '../model/boardColors';
+import { boardTones, darkSwatch, darkTodo, textContrast } from '../model/boardColors';
 import { frameFillColor } from '../model/frame';
 import { FILLS, uid, type Item } from '../model/types';
 import { GLIDE_MS, glideLeft } from './kanban';
@@ -624,7 +624,8 @@ export function releaseTodo(ed: Editor, it: Item, g: TodoDrag) {
 
 // Palette colours use the light frame tint. White follows the board surface.
 function todoFill(color: Item['color'], dark: boolean) {
-  if (!color || color === 'none' || color.toLowerCase() === '#ffffff') return null;
+  if (!color || color.toLowerCase() === '#ffffff') return dark ? darkSwatch('todo', '#FFFFFF') : null;
+  if (color === 'none') return null;
   if (color.startsWith('#')) return shade(color, boardTones(dark).backgrounds);
   return FILLS[color] ? frameFillColor(color, dark) : null;
 }
@@ -637,7 +638,8 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
   const original = todoRows(it), originalLayout = todoLayout(original, it.w);
   const preview = drag?.preview, drop = preview?.drop;
   const rows = preview?.rows ?? original, layout = preview?.layout ?? originalLayout;
-  const fill = todoFill(it.color, theme.dark);
+  const key = it.color ?? '#ffffff';
+  const fill = theme.previewColor?.('todo', key.startsWith('#') ? key : FILLS[key] ?? '') ?? todoFill(it.color, theme.dark);
   const dark = todoDark(it, theme.dark, fill), h = Math.max(it.h, layout.height);
   ctx.save();
   ctx.translate(it.x, it.y);

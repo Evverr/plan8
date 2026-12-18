@@ -1,6 +1,6 @@
 import { linkFrozen } from '../labs/freezeTextLink';
 import type { Item, Person, TaskStatus } from '../model/types';
-import { darkTask } from '../model/boardColors';
+import { darkTask, type PreviewColor } from '../model/boardColors';
 import { FILLS, itemWeight, MARK_COLORS, STRONG_COLORS, TEXT_COLORS } from '../model/types';
 import { interfaceText as tr } from '../i18n/english';
 import { drawIcon } from '../icons/icons';
@@ -288,9 +288,16 @@ export function taskPaint(color: string | undefined, _status: TaskStatus, dark: 
 }
 
 /** `px`: the screen's pixels in a unit of the board (for the shadow, which the canvas doesn't scale). */
-export interface TaskLook { surface: string; ink: string; muted: string; dark: boolean; z: number; px: number;
+export interface TaskLook { previewColor?: PreviewColor; surface: string; ink: string; muted: string; dark: boolean; z: number; px: number;
   /** Links in its description: their blue, and where each piece of one was drawn, to be clicked. */
   linkInk?: string; onLink?: (r: Rect & { url: string; index: number }) => void }
+
+function cardPaint(it: Item, look: TaskLook) {
+  const paint = taskPaint(it.color, statusOf(it), look.dark);
+  const key = it.color ?? 'blue';
+  const tint = look.previewColor?.('task', key.startsWith('#') ? key : FILLS[key] ?? '');
+  return tint ? { ...paint, tint } : paint;
+}
 
 /** A square box, 18 across from x, y: ticked, filled with `color` and a white tick; else outlined in grey. */
 function drawBox(ctx: CanvasRenderingContext2D, bx: number, by: number, on: boolean, color: string, look: TaskLook): void {
@@ -444,7 +451,7 @@ export function drawTaskCard(ctx: CanvasRenderingContext2D, it: Item, look: Task
   const g = glideNow(it);
   if (!g) { glides.delete(it.id); drawCard(ctx, it, look, typing, hot); return; }
   redraw();
-  const { x, y } = it, { tint, edge } = taskPaint(it.color, statusOf(it), look.dark);
+  const { x, y } = it, { tint, edge } = cardPaint(it, look);
   const head = taskLayout(g.more).head;
   // Its body tinted as closed; over it, the one showing more as it is (what's under its header seen as
   // opened as it looks, in its size now); its header in its width now; its edge round all of it.
@@ -477,7 +484,7 @@ export function drawTaskCard(ctx: CanvasRenderingContext2D, it: Item, look: Task
 
 function drawCard(ctx: CanvasRenderingContext2D, it: Item, look: TaskLook, typing: number | null | undefined, hot: string | null = null): void {
   const ko = off(it);
-  const l = taskLayout(it), { x, y } = it, { strong, tint, edge } = taskPaint(it.color, statusOf(it), look.dark);
+  const l = taskLayout(it), { x, y } = it, { strong, tint, edge } = cardPaint(it, look);
   const bg = look.dark ? darkTask.surface : '#FFFFFF';
   // A bar (see compactTask): its tint and edge, round as far as it can be; its title in it, cut off.
   if (compactTask(it)) {

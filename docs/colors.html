@@ -284,21 +284,21 @@ const surface=['Общая поверхность','#FFFFFF','#1E222A'],ink=['О
 const backgrounds=['Яркость цвета фонов',100,54];
 const groups={
   objects:['Цветные объекты','points','Яркость RGB','Стикеры, стопки, фигуры и карточки используют один процент от исходного цвета. При 100% заливка совпадает с палитрой.',{
-    objects:['Яркость заливки',100,84],fade:['Белый в градиенте стикера',35,35],author:['Видимость автора',22,27]}],
+    objects:['Яркость заливки',100,83],fade:['Белый в градиенте стикера',35,47],author:['Видимость автора',22,25]}],
   frame:['Фреймы и списки','frame','Смешивание с основой','Палитра добавляет оттенок к тёмной основе. Итоговую яркость можно менять отдельно от оттенка. Так же работает фон списка дел из палитры.',{
-    scale:['Яркость фона',100,68],backgrounds,tint:['Цвет в обычном фрейме',12,14],base:['Тёмная основа','#FFFFFF','#15181D'],contrast:['Цвет в контрастном фрейме',30,29],title:['Цвет в заголовке',48,12],lift:['Осветление заголовка',0,8,40,' ед.'],outline:['Видимость обводки',30,31]}],
+    scale:['Яркость фона',100,73],backgrounds,tint:['Цвет в обычном фрейме',12,14],base:['Тёмная основа','#FFFFFF','#15181D'],contrast:['Цвет в контрастном фрейме',30,29],title:['Цвет в заголовке',48,12],lift:['Осветление заголовка',0,8,40,' ед.'],outline:['Видимость обводки',30,31]}],
   accents:['Линии и майнд-карты','shape-line','Яркость и смешивание','Множитель общий для обводок, цветных линий, значков на доске, рисунков пером и узлов майнда. Автоматические ветки смешиваются с фоном доски.',{
     accents:['Яркость акцентов',100,54],branch:['Фон в ветках майнда',50,67],pen:['Перо по умолчанию','#212121','#DBDBDB']}],
   text:['Текст и контраст','text','Порог светлоты','Цветной текст получает свой множитель. Автоматический текст становится белым, если светлота исходной заливки ниже порога. У майнда свой порог.',{
-    text:['Яркость цветного текста',100,76],threshold:['Порог для фигур и карточек',55,55],mind:['Порог для майнда',56,56],ink,darkInk:['Текст на светлой заливке','#333333','#333333']}],
+    text:['Яркость цветного текста',100,72],threshold:['Порог для фигур и карточек',55,55],mind:['Порог для майнда',56,55],ink,darkInk:['Текст на светлой заливке','#333333','#333333']}],
   canvas:['Холст и сетка','frame','Цвет и прозрачность','Цвет холста задаётся напрямую. Сетка рисуется поверх него. На примере показаны точки.',{
-    bg:['Фон доски','#F5F6F7','#14171C'],grid:['Точки',10,7,30],surface}],
+    bg:['Фон доски','#F5F6F7','#15161A'],grid:['Яркость сетки и точек',100,34,300],objectSurface:['Фон объектов','#FFFFFF','#181A1F']}],
   art:['Эмодзи и рисунки','heart','Затемнение рисунка','Эмодзи и готовые рисунки затемняются одинаково в окне выбора и на доске. У обычных фотографий сохраняется исходный цвет.',{
-    art:['Яркость иллюстраций',100,84]}],
+    art:['Яркость иллюстраций',100,89]}],
   todo:['Список дел','circle-check','Контраст по фону','У списка порог применяется к готовому фону. На тёмной заливке кружки и линии светлые. Слева проходит цветная обводка.',{
     limit:['Порог светлоты списка',20,20],complete:['Видимость выполненного',53,55],strike:['Зачёркивание',10,15,50],ring:['Кружки',25,24],joint:['Линии подпунктов',10,14,50],row:['Подсветка строки',5,3,35],todoEdge:['Линия слева',60,54]}],
   task:['Канбан и голосование','list','Смешивание со статусом','Карточка задачи имеет собственную подложку. Заголовок смешивает её с цветом статуса. Край рисуется этим же цветом с прозрачностью.',{
-    taskSurface:['Подложка задачи','#FFFFFF','#26272C'],taskTint:['Цвет в заголовке',15,15],taskEdge:['Видимость края',45,34],taskArrow:['Стрелки',35,19,60]}],
+    taskSurface:['Подложка задачи','#FFFFFF','#1D1E22'],taskTint:['Цвет в заголовке',15,15],taskEdge:['Видимость края',45,34],taskArrow:['Стрелки',35,19,60]}],
   docs:['Таблицы и документы','book-open','Цвет и яркость','Цветная ячейка, произвольный цвет списка и оттенок фрейма берут общий коэффициент фонов. Шапка таблицы в документе задаётся отдельно.',{
     backgrounds,docHead:['Заголовок таблицы','#EEF0F7','#282D38'],line:['Разделители','#D3D8E0','#343A46'],weekend:['Выходные в календаре','#E0572E','#FF9687'],hint:['Подсказки документа','#B5B5B5','#858B95']}],
   panel:['Панели и меню','settings','Пара готовых цветов','Меню, панель инструментов и пустые узлы используют общий цвет поверхности. В режиме «Только панели» верхняя строка, масштаб, правая панель и сама доска остаются светлыми.',{
@@ -312,11 +312,11 @@ const groups={
   ai:['Ассистент и запись','ai-two-stars','Собственная палитра','У ассистента своя пара цветов для градиента. Фон кнопки микрофона и поле ввода меняются вместе с полной темой.',{
     aiFrom:['Начало градиента','#4191FF','#82B9FF'],aiTo:['Конец градиента','#C000F5','#E38AFF'],aiBg:['Подсветка ассистента','#FCF4FF','#392D45'],aiEnd:['Второй цвет подсветки','#F9E8FF','#2C2438'],aiField:['Поле сообщения','#FFFFFF','#171A20'],mic:['Микрофон','#EBF3FF','#293D5D']}],
   shelf:['Мои доски','home','Отдельная палитра','Фон главной, бумага и верхняя панель имеют свои цвета. Деревянная полка затемняется целиком. Цвета папок сохраняются.',{
-    shelf:['Фон главной','#F5F6F7','#1B1D22'],paper:['Бумага','#FFFFFF','#23252B'],plank:['Яркость полки',100,51],empty:['Пустая доска','#FFFFFF','#22242A'],titleAlpha:['Подписи досок',80,93]}],
+    shelf:['Фон главной','#F5F6F7','#16171C'],paper:['Бумага','#FFFFFF','#1F2125'],plank:['Яркость полки',100,53],empty:['Пустая доска','#FFFFFF','#22242A'],titleAlpha:['Подписи досок',80,100]}],
   head:['Шапка и поиск','search-icon','Видимость на фоне','В тёмной теме меняется версия логотипа. Иконка меню инвертируется, а у кнопок языка и меню меняется видимость.',{
-    head:['Цвет шапки','#F8F9FA','#26282E'],headAlpha:['Плотность шапки',60,58],search:['Фон поиска',50,0],searchBorder:['Граница поиска',5,7,50],hamburger:['Иконка меню',45,75],language:['Выбор языка',35,60],languageOver:['Выбор языка при наведении',60,90],headOver:['Иконка меню при наведении',60,45]}],
+    head:['Цвет шапки','#F8F9FA','#26282E'],headAlpha:['Плотность шапки',60,29],search:['Фон поиска',50,0],searchBorder:['Граница поиска',5,8,50],hamburger:['Иконка меню',45,57],language:['Выбор языка',35,50],languageOver:['Выбор языка при наведении',60,90],headOver:['Иконка меню при наведении',60,98]}],
   cover:['Обложки','book-open','Замена по палитре','Для каждого стандартного цвета обложки подобран свой тёмный оттенок. Произвольные оттенки смешиваются с цветом бумаги.',{
-    cover:['Примесь своего цвета',100,35],thumbnail:['Затемнение миниатюры',0,44],blueCover:['Голубая доска','#C6E4FE','#233A4E'],yellowCover:['Жёлтая доска','#FFEEC3','#47380D'],purpleCover:['Фиолетовая доска','#D6CAFD','#392E62'],grayCover:['Серая доска','#DBDBDB','#343434'],redCover:['Красная доска','#FACCC4','#5A2718'],orangeCover:['Оранжевая доска','#FCE2C6','#4E3011'],greenCover:['Зелёная доска','#D6F5D7','#2C472B'],tealCover:['Бирюзовая доска','#C5F5F3','#224441'],pinkCover:['Розовая доска','#FAC8EE','#532144']}],
+    cover:['Примесь своего цвета',100,34],thumbnail:['Затемнение миниатюры',0,25],blueCover:['Голубая доска','#C6E4FE','#1A2D3C'],yellowCover:['Жёлтая доска','#FFEEC3','#3C3111'],purpleCover:['Фиолетовая доска','#D6CAFD','#2A2247'],grayCover:['Серая доска','#DBDBDB','#2B2B2B'],redCover:['Красная доска','#FACCC4','#431F14'],orangeCover:['Оранжевая доска','#FCE2C6','#3B2916'],greenCover:['Зелёная доска','#D6F5D7','#1E301E'],tealCover:['Бирюзовая доска','#C5F5F3','#173331'],pinkCover:['Розовая доска','#FAC8EE','#532144']}],
   avatar:['Аватары','heart','Прозрачность','У аватара на тёмном фоне пропадает белая подложка. Картинка становится чуть темнее.',{
     avatar:['Видимость картинки',100,75]}],
 };
@@ -340,14 +340,22 @@ const tone=(c,p)=>hex(rgb(c).map(v=>v*p/100));
 const blend=(a,b,p)=>hex(rgb(a).map((x,i)=>x*(1-p/100)+rgb(b)[i]*p/100));
 const alpha=(c,p)=>'rgba('+rgb(c)+','+(p/100)+')';
 const lum=c=>rgb(c).map(x=>x/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4).reduce((n,x,i)=>n+x*[.2126,.7152,.0722][i],0);
+const dotOpacity=v=>v.grid*(v.dark ? .07 : .1);
 const textOn=(v,c,mind=false)=>lum(c)*100<v[mind?'mind':'threshold']?'#FFFFFF':v.darkInk;
+const frameSwatches={
+  '#DBDBDB':'#1B1E21','#FACCC4':'#1C1C20','#FCE2C6':'#1C1D20',
+  '#FFEEC3':'#1A1E20','#D6F5D7':'#171E21','#C5F5F3':'#131C23',
+  '#C6E4FE':'#181D23','#D6CAFD':'#1A1C23','#FAC8EE':'#1C1C22'
+};
+const lineSwatches={'#787878':'#414853','#E0572E':'#975C4B'};
 function frame(v,i=swatch,contrast=false) {
   const [,fill,strong]=palette[i],edge=i===1?'#647283':i===0?palette[1][2]:strong;
   let bg=blend('#FFFFFF',i===1?'#FCFDFD':fill,v.tint);
   if(v.dark)bg=hex(rgb(v.base).map((n,j)=>n*(v.scale/100)+rgb(fill)[j]*(v.backgrounds/100)*(v.scale/100*v.tint/100)));
-  if(contrast)bg=i===1?(v.dark?'#1C2027':'#FCFDFD'):i===0&&v.dark?'#181C22':tone(i===0?palette[1][1]:fill,v.contrast*v.scale*v.backgrounds/10000);
+  if(contrast)bg=i===1?(v.dark?'#16191D':'#FCFDFD'):i===0&&v.dark?'#181C22':tone(i===0?palette[1][1]:fill,v.contrast*v.scale*v.backgrounds/10000);
   if(contrast&&!v.dark&&i!==1)bg=blend('#FFFFFF',i===0?palette[1][1]:fill,v.contrast);
   const label=v.dark?hex(rgb(bg).map((n,j)=>n*(1-v.title/100)+rgb(edge)[j]*v.title/100+v.lift)):blend('#FFFFFF',i===1?'#DCE2E9':fill,v.title);
+  if(v.dark&&!contrast&&scene==='board')bg=frameSwatches[fill]??bg;
   return {bg,label,edge:tone(edge,v.accents),opacity:i===1?25:v.outline};
 }
 // Сцены используют одни и те же функции и цвета по обе стороны сравнения.
@@ -364,7 +372,7 @@ const grad=(id,a,b,diag=false)=>`<linearGradient id="${id}" x1="0" y1="0" x2="${
 const hit=(id,x,y,w,h,inside,r=9)=>`<g data-jump="${id}" class="hit" role="button" tabindex="0" aria-label="${groups[id][0]}">${inside}<rect class="hitbox" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="transparent" stroke="none"/></g>`;
 const shadow=(content,amount=17,blur=2)=>`<g style="filter:drop-shadow(0 2px ${blur}px rgba(0,0,0,${amount/100}))">${content}</g>`;
 function background(v,id){
- const dots=alpha(v.dark?'#FFFFFF':'#000000',v.grid);
+ const dots=alpha(v.dark?'#FFFFFF':'#000000',dotOpacity(v));
  return `<defs><pattern id="${id}dot" width="16" height="16" patternUnits="userSpaceOnUse">${circle(8,8,1.1,dots)}</pattern></defs>`+hit('canvas',0,0,400,474,shape(0,0,400,474,v.bg)+shape(0,0,400,474,'url(#'+id+'dot)'),0);
 }
 function board(v,id){
@@ -381,7 +389,7 @@ function board(v,id){
  s+=hit('objects',148,175,218,74,shape(150,177,214,70,o(palette[8][1]),10)+txt(164,201,'Карточка',textOn(v,palette[8][1]),15,550)+txt(164,227,'Сверить макет',textOn(v,palette[8][1]),12,400));
  s+=hit('art',312,185,46,48,emoji(27,316,189,38,v.art));
  const root=palette[8][2],line=blend('#E85FBE',v.dark?v.bg:'#FFFFFF',v.branch);
- s+=hit('accents',20,278,360,91,path('M147 324 C199 324 181 300 233 300 M147 324 C199 324 181 347 233 347',line,3.6)+shape(24,303,127,42,a(root),22)+mid(87,329,'Проект',textOn(v,root,true),16,540)+shape(231,282,138,36,a(palette[6][2]),19)+mid(300,305,'Команда',textOn(v,palette[6][2],true),14)+shape(231,329,138,36,v.surface,19)+mid(300,352,'Задачи',v.ink,14));
+ s+=hit('accents',20,278,360,91,path('M147 324 C199 324 181 300 233 300 M147 324 C199 324 181 347 233 347',line,3.6)+shape(24,303,127,42,a(root),22)+mid(87,329,'Проект',textOn(v,root,true),16,540)+shape(231,282,138,36,a(palette[6][2]),19)+mid(300,305,'Команда',textOn(v,palette[6][2],true),14)+shape(231,329,138,36,v.objectSurface,19)+mid(300,352,'Задачи',v.ink,14));
  s+=hit('frame',18,384,220,69,shape(20,386,216,65,c.bg,9,alpha(f.edge,f.opacity))+txt(34,410,'Контрастный фрейм',v.ink,13,540));
  s+=hit('text',28,416,193,27,txt(34,434,'Цветной текст',tone(palette[7][2],v.text),14,550));
  s+=hit('accents',247,397,58,52,icon('heart',250,398,a(strong),41)+path('M251 441 Q272 433 296 438',v.pen,2));
@@ -406,7 +414,7 @@ function work(v,id){
      +(j?icon('check-m',x+13,302,'#FFFFFF',14):'')+txt(x+37,313,j?'Вчера':'Сегодня',v.muted,12)+icon('more',x+142,297,v.muted,23);
    s+=hit('task',x-2,220,178,115,shadow(card,10));
  }
- s+=hit('docs',18,350,364,108,shape(20,352,360,104,v.surface,9,v.line)+shape(21,353,358,31,v.docHead,8)+shape(21,368,358,16,v.docHead)
+ s+=hit('docs',18,350,364,108,shape(20,352,360,104,v.objectSurface,9,v.line)+shape(21,353,358,31,v.docHead,8)+shape(21,368,358,16,v.docHead)
   +shape(21,385,124,35,tone(palette[swatch][1],v.backgrounds))+mid(82,407,'Запуск',textOn(v,palette[swatch][1]),13)
   +txt(36,373,'Календарь',v.ink,13,550)+path('M145 352 V456 M20 384 H380 M20 420 H380 M262 352 V456',v.line)
   +mid(203,373,'Пятница',v.ink,13,520)+mid(321,373,'Суббота',v.weekend,13,520)+mid(203,407,'14 мая',v.ink,13)+mid(321,407,'15 мая',v.weekend,13)
@@ -483,9 +491,9 @@ function example(v){
   switch(group){
     case 'objects':return [fill,tone(fill,v.objects),'Заливка фигуры'];
     case 'frame':return [fill,f.bg,'Фон фрейма'];
-    case 'accents':return [strong,tone(strong,v.accents),'Цветная линия'];
+    case 'accents':return [strong,(v.dark&&lineSwatches[strong])||tone(strong,v.accents),'Цветная линия'];
     case 'text':return [strong,tone(strong,v.text),'Цветной текст'];
-    case 'canvas':return [v.bg,blend(v.bg,v.dark?'#FFFFFF':'#000000',v.grid),'Точка сетки'];
+    case 'canvas':return [v.bg,blend(v.bg,v.dark?'#FFFFFF':'#000000',dotOpacity(v)),'Точка сетки'];
     case 'art':return [strong,tone(strong,v.art),'Цвет на рисунке'];
     case 'todo':return [f.bg,blend(f.bg,lum(f.bg)*100<v.limit?'#FFFFFF':'#000000',v.row),'Подсветка строки'];
     case 'task':return [strong,blend(v.taskSurface,strong,v.taskTint),'Заголовок задачи'];
@@ -522,7 +530,7 @@ function logic(){
 }
 function row(k,info){
  const [name,,,max=100,,step=1]=info,v=trial[k],isColor=typeof v==='string';
- const linked={ink:'Общий цвет для текста на доске и в панелях',surface:'Общий фон панелей и пустых узлов майнда',backgrounds:'Общая настройка фреймов, списков и таблиц'};
+ const linked={ink:'Общий цвет для текста на доске и в панелях',backgrounds:'Общая настройка фреймов, списков и таблиц'};
  const out=`<output id="out-${k}" for="param-${k}"></output>`;
  const input=`<input id="param-${k}" aria-label="${name}" data-key="${k}" type="${isColor?'color':'range'}" value="${v}" ${isColor?'':'min="0" max="'+max+'" step="'+step+'"'}>`;
  return `<label class="control"><span class="value">${name}${isColor?'<span class="colorval">'+out+input+'</span>':out}</span>${isColor?'':input}${linked[k]?'<small class="shared">'+linked[k]+'</small>':''}</label>`;

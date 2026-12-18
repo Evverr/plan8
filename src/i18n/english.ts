@@ -3,6 +3,8 @@ const STORAGE_KEY = 'planx-locale';
 
 /** Exact interface phrases. Keys are the Russian text as it appears on screen. */
 const DICT: Record<string, string> = {
+  'Настройка тёмной темы': 'Adjust dark theme',
+  'На главной нажмите правой кнопкой мыши на слоган или откройте меню. На доске выберите «Интерфейс» в меню. Изменения видны только вам.': 'On the home page, right-click the tagline or open the menu. On a board, choose Interface in the menu. Only you can see your changes.',
   'Кнопка «Создать доску»': '“Create a board” button',
   'Через 3 секунды после открытия доски «Привет!» появится кнопка. Она создаёт пустую доску в папке «Проекты» и открывает её в текущей вкладке. Во встроенном Plan доска откроется в новой вкладке.': 'A button appears 3 seconds after you open the Hello! board. It creates a blank board in Projects and opens it in the current tab, or in a new tab when Plan is embedded in another page.',
   'Новая': 'New',
@@ -15,6 +17,8 @@ const DICT: Record<string, string> = {
   'Интервал': 'Spacing',
   'Межстрочный интервал': 'Line spacing',
   'В параметрах обычного текста можно менять расстояние между строками с шагом 0,1.': 'Adjust line spacing in increments of 0.1 in the settings for text objects.',
+  'Карточка активности': 'Visitor activity',
+  'В разделе «О программе» администратор может нажать на имя посетителя и посмотреть статистику его действий.': 'In About, administrators can click a visitor’s name to see their activity statistics.',
   'Журнал ограничений': 'Restriction log',
   'Показывает администратору последние заморозки и снятые ограничения в разделе «О программе».': 'Shows recent freezes and restored access to administrators on the About page.',
   'Список дел': 'To-do list',
@@ -1114,6 +1118,9 @@ const DICT: Record<string, string> = {
   'Троеточие у титула': 'Ellipsis at the title',
   'Ты звезда': 'You are a star',
   'Тюлень': 'Seal',
+  'Смена темы с клавиатуры': 'Theme keyboard shortcut',
+  'Нажмите ⌘⌥⇧Z на Mac или Ctrl+Alt+Shift+Z на других компьютерах, чтобы переключиться между светлой и тёмной темами.': 'Press ⌘⌥⇧Z on Mac or Ctrl+Alt+Shift+Z on other computers to switch between light and dark themes.',
+  'Сменить тему': 'Switch theme',
   'Тёмная тема': 'Dark theme',
   'Убрать доску с полки': 'Remove the board from the shelf',
   'Убрать из избранного': 'Remove from favorites',

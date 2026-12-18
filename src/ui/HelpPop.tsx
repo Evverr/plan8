@@ -1,4 +1,5 @@
 import { device } from '../device';
+import { useLabs } from '../labs/labs';
 import { zoomHelp } from '../labs/wheelZoom';
 
 /** Keys in [brackets] are drawn as keys. */
@@ -11,7 +12,7 @@ const KEYS: Array<[string, Array<[string, string]>]> = [
     ['[Ctrl] [D]', 'Дублировать'], ['[Ctrl] [A]', 'Выделить всё'], ['[Ctrl] [G]', 'Сгруппировать'], ['[Ctrl] [Shift] [G]', 'Разгруппировать или убрать фрейм'], ['[Enter]', 'Редактировать текст'],
     ['[Del]', 'Удалить'], ['[←] [→] [↑] [↓]', 'Сдвинуть (с Shift на 10)'], ['[Ctrl] [↑] [↓]', 'На слой выше, ниже'], ['[Alt] + тянуть', 'Копия элемента']]],
   ['Вид', [['[Пробел] + тянуть', 'Двигать доску'], ['Колесо, щипок', 'Масштаб'], ['[+] [−]', 'Приблизить, отдалить'], ['[Shift] [1]', 'Показать всё'], ['[1] [2]', 'Всё, выбранное'],
-    ['[3]', 'Масштаб 100%'], ['Двойной клик', 'По пустому месту: показать всё']]],
+    ['[3]', 'Масштаб 100%'], ['[Ctrl] [Alt] [Shift] [Z]', 'Сменить тему'], ['Двойной клик', 'По пустому месту: показать всё']]],
   ['Майнд-карта', [['[Tab]', 'Новая ветка'], ['[Shift] [Tab]', 'К родителю'], ['[Enter]', 'Соседний узел'], ['[Shift] [Enter]', 'Новая строка'], ['[Ctrl] [Enter]', 'Новая строка']]],
   ['Нововведения', [['[Ctrl] [F]', 'Поиск по доске'], ['[Z] + рамка', 'Зум рамкой'], ['[K]', 'Лазерная указка'], ['[?]', 'Эта подсказка'], ['[Esc]', 'Закрыть, перестать следовать']]],
 ];
@@ -26,6 +27,7 @@ export function HelpContent({ softMenu, onSoftMenu, onPreview }: {
   softMenu?: boolean; onSoftMenu?: () => void; onPreview?: () => void;
 }) {
   const mac = device.apple;
+  const { themeShortcut } = useLabs();
   const keyText = (k: string) => (k === 'Колесо, щипок' ? zoomHelp() : mac ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : k);
   const keys = (k: string) => keyText(k).split(/(\[[^\]]+\])/).filter(Boolean)
     .map((part, i) => (part.startsWith('[') ? <kbd key={i}>{part.slice(1, -1)}</kbd> : <span key={i}>{part}</span>));
@@ -36,6 +38,7 @@ export function HelpContent({ softMenu, onSoftMenu, onPreview }: {
           <h4>{group}</h4>
           <dl>
             {rows.map(([k, what]) => {
+              if (what === 'Сменить тему' && !themeShortcut) return null;
               const action = k === '[?]' ? onSoftMenu : k === '[Esc]' ? onPreview : undefined;
               return <div key={k + what} className="keys-row">
                 <dt>{action

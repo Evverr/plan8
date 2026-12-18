@@ -44,10 +44,10 @@ function useBoardMenuRow() {
   return { row, rootEvents };
 }
 
-export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDeletePreset, onClearBoard, onSettings, dark = false, onDark, ...files }: FileActions & {
+export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDeletePreset, onClearBoard, onSettings, onPreview, dark = false, onDark, ...files }: FileActions & {
   onShare?: () => void; onSave?: () => void; onClearBoard?: () => void;
   onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset;
-  onSettings?: () => void;
+  onSettings?: () => void; onPreview?: () => void;
   dark?: boolean; onDark?: () => void;
 }) {
   const { row, rootEvents } = useBoardMenuRow();
@@ -58,7 +58,7 @@ export function BoardMenu({ onShare, onSave, onApplyPreset, onUpdatePreset, onDe
         <div className="menu-line" />
       </>}
       {row(<PanelIcon name="file-with-check-2" className="menu-icon" />, 'Файл', { more: <FileMenu {...files} /> })}
-      {row('template-task', 'Интерфейс', { more: <InterfaceMenu onSave={onSave} onApplyPreset={onApplyPreset} onUpdatePreset={onUpdatePreset} onDeletePreset={onDeletePreset} dark={dark} onDark={onDark} /> })}
+      {row('template-task', 'Интерфейс', { more: <InterfaceMenu onPreview={onPreview} onSave={onSave} onApplyPreset={onApplyPreset} onUpdatePreset={onUpdatePreset} onDeletePreset={onDeletePreset} dark={dark} onDark={onDark} /> })}
       {row('service', 'Настройки', { onClick: onSettings })}
       {row(<PanelIcon name="circle-cross" className="menu-icon" />, 'Очистить доску', { onClick: onClearBoard })}
     </div>
@@ -80,7 +80,7 @@ function FileMenu({ onNewBoard, onSaveBoardAs, onLoadBoard, onImport, onExportPn
   );
 }
 
-function InterfaceMenu({ onSave, onApplyPreset, onUpdatePreset, onDeletePreset, dark, onDark }: { onSave?: () => void; onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset; dark: boolean; onDark?: () => void }) {
+function InterfaceMenu({ onPreview, onSave, onApplyPreset, onUpdatePreset, onDeletePreset, dark, onDark }: { onPreview?: () => void; onSave?: () => void; onApplyPreset?: (id: string) => void; onUpdatePreset?: () => void; onDeletePreset?: DeletePreset; dark: boolean; onDark?: () => void }) {
   const [panelSize, setPanelSize] = usePanelSize();
   const grid = useGridKind(), labs = useLabs(), customize = useCustomize(), rightPanel = useRightPanel();
   const { sub, hover, enter, page } = useSubmenu();
@@ -106,6 +106,7 @@ function InterfaceMenu({ onSave, onApplyPreset, onUpdatePreset, onDeletePreset, 
       </div>}
       {row('Дополнительная панель', <Switch on={rightPanel} />, () => setRightPanel(!rightPanel))}
       {row('Темная тема', <Switch on={dark} />, onDark)}
+      {dark && onPreview && row('Настройка тёмной темы', <PanelIcon name="palette" className="menu-icon" />, onPreview)}
       {row('Доска', arrow, undefined, <BoardVisibilityMenu />)}
       {labs.boardGrid && row('Фон', arrow, undefined, <ChoiceMenu label="Фон" now={grid}
         of={[['lines', 'Двойная клетка'], ['grid', 'Клетка'], ['ruled', 'Линии'], ['dots', 'Точки'], ['none', 'Сплошной цвет']] as Array<[GridKind, string]>}

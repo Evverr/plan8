@@ -250,7 +250,7 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
     : i.smartShape ? resolveInk(i.sc ?? 'ink', darkThemeOn()) : i.sc ?? 'gray'));
   // Fill targets can include empty shapes and card backgrounds. Read the actual text targets, as T does.
   const textItem: TextPanelItem | null = !texted ? null : selection.length > 1 ? asOne(selection, get) : selection[0];
-  const text = textSwatch(!textItem || textItem.mixedText?.has('tc') ? null : textItem.tc ?? autoInk(textItem, get) ?? 'ink');
+  const text = textSwatch(!textItem || textItem.mixedText?.has('tc') ? null : textItem.tc ?? autoInk(textItem, get, undefined, darkThemeOn()) ?? 'ink');
   const shown = paint.filter((p) => (p !== 'fill' || canFill) && (p !== 'stroke' || strokable.length) && (p !== 'text' || texted));
   const targets: Paint[] = shown.length ? shown : [canFill ? 'fill' : 'stroke'];
   const target = targets.includes('fill') ? 'fill' : targets.includes('stroke') ? 'stroke' : 'text', both = targets.length > 1;

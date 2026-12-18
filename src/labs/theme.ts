@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { device } from '../device';
+import { labOn } from './labs';
 import { readText, writeText } from '../storage';
 import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 
@@ -29,3 +31,13 @@ export function setDarkTheme(value: boolean, options?: ChangeOptions): void {
 }
 
 export const toggleTheme = () => setDarkTheme(!dark);
+
+// Capture before the editor interprets Shift+Cmd+Z as redo, including with a popup in focus.
+export function themeShortcut(e: KeyboardEvent) {
+  if (e.code !== 'KeyZ' || !e.altKey || !e.shiftKey || e.isComposing || e.defaultPrevented) return;
+  const command = device.apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!command || !labOn('themeShortcut')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) toggleTheme();
+}
