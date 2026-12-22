@@ -1,10 +1,11 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 
 type Input={
   prompt?:string;
   history?:{role?:string;text?:string}[];
-  board?:{selected?:boolean;items?:{kind?:string;selected?:boolean}[];links?:{selected?:boolean}[]};
+  board?:{freshTopic?:boolean;selected?:boolean;items?:{kind?:string;selected?:boolean;column?:number}[];links?:{selected?:boolean}[]};
 };
 const words=(s:unknown)=>typeof s==='string'?s.toLowerCase().replaceAll('ё','е').match(/[а-яa-z0-9]+/g)??[]:[];
 const follow=/^(да( |$)|давай$|ок( |$)|теперь |дальше|еще |продолж|так же|а |туда|добавь еще|это|эти|именно|как выше|второй вариант|первый вариант|yes\b|ok(ay)?\b|go ahead|do it|continue|same |now |another |more |two more|that one|the (first|second))/;
@@ -42,17 +43,35 @@ function match(input:string[],terms:string[]){
   return score;
 }
 
+// Resolve the shorthand only for reference lookup. Keep the actual prompt intact.
+function topicWords(text:unknown){
+  const terms=words(text);
+  return terms.map((term,i)=>{
+    if(!/^карт(?:а|у|ы|е|ой|ою|ам|ами|ах)?$/.test(term)) return term;
+    if(/^(майнд|ментальн|интеллект|дорожн|географ|топограф|политическ|физическ|банковск|кредитн|дебетов|игральн)/.test(terms[i-1]??'')) return term;
+    if(/^(мир[а]?|город|стран|росси|москв|европ|местност|маршрут|метро|сайт|проезд|путешеств|банка|оплат)/.test(terms[i+1]??'')) return term;
+    return 'майнд';
+  });
+}
+
 // The Markdown index is authored with the skill. User text is only matched against
 // terms. It is never interpolated into paths or higher-priority instructions.
 export function topics(index:string,input:unknown){
   const q=(input??{}) as Input, b=q.board;
-  const current=words(q.prompt), continuation=follow.test(current.join(' '));
+  const current=topicWords(q.prompt);
+  const last=Array.isArray(q.history)?q.history.at(-1):undefined;
+  const answer=last?.role==='assistant'&&typeof last.text==='string'&&last.text.trim().endsWith('?')&&current.length<=5&&
+    /^(на |в |из |да |нет |перв|втор|трет|англ|русск|испан|немец|франц|кита|япон|по |into |in |the |english|spanish|russian)/.test(current.join(' '));
+  const continuation=follow.test(current.join(' '))||answer;
   const history=continuation&&Array.isArray(q.history)?q.history.slice(-6):[];
-  const previous=words(history.filter(m=>m?.role==='user').slice(-2).map(m=>m.text).join(' '));
-  const proposal=words(history.at(-1)?.role==='assistant'?history.at(-1)?.text:'');
-  const items=b?.selected&&Array.isArray(b.items)?b.items.filter(i=>i?.selected!==false):[];
+  const previous=history.filter(m=>m?.role==='user').slice(-2).flatMap(m=>topicWords(m.text));
+  const proposal=topicWords(history.at(-1)?.role==='assistant'?history.at(-1)?.text:'');
+  // Fresh work may leave an unrelated frame selected. Keep its actual scope
+  // unchanged but do not use that old selection to choose instruction files.
+  const relevant=b?.selected&&!b.freshTopic;
+  const items=relevant&&Array.isArray(b.items)?b.items.filter(i=>i?.selected!==false):[];
   const kinds=new Set(items.map(i=>i?.kind));
-  if(b?.selected&&Array.isArray(b.links)&&b.links.some(l=>l?.selected)) kinds.add('link');
+  if(relevant&&Array.isArray(b.links)&&b.links.some(l=>l?.selected)) kinds.add('link');
   const ranked=new Map<string,number>();
   for(const line of index.split('\n')){
     const [,name,types,patterns]=line.split('|').map(s=>s.trim());
@@ -62,24 +81,31 @@ export function topics(index:string,input:unknown){
     const selected=types.split(/\s+/).some(kind=>kinds.has(kind));
     let score=(direct?10+direct:0)+(selected?9:0);
     if(continuation) score+=Math.min(6,match(previous,terms)+match(proposal,terms));
-    if(name==='editing'&&b?.selected) score+=4;
-    if(name==='copies'&&b?.selected&&continuation&&/разн|вариант|different|more/.test(current.join(' '))) score+=7;
+    // A card can be selected without its kanban. Keep the stage commands
+    // ahead of generic examples and old topics within the reference budget.
+    if(name==='structures'&&items.some(i=>i?.kind==='task'&&i.column!=null)) score+=22;
+    if(name==='editing'&&relevant) score+=4;
+    if(name==='copies'&&relevant&&continuation&&/разн|вариант|different|more/.test(current.join(' '))) score+=7;
     if(score) ranked.set(name,Math.max(score,ranked.get(name)??0));
   }
   if(!ranked.size&&current.length>2) ranked.set('scenarios',1);
   return [...ranked].sort((a,b)=>b[1]-a[1]).map(([name])=>name);
 }
 
-const read=(file:string)=>readFile(join(process.cwd(),'skills','planx-board',file+'.md'),'utf8');
-export async function guide(input:unknown){
+// A trusted host may supply its own skill for the duration of one request.
+// Never derive this directory from a prompt, board, or HTTP parameter.
+export const skillDirectory=new AsyncLocalStorage<string>();
+const read=(file:string)=>readFile(join(skillDirectory.getStore()??join(process.cwd(),'skills','planx-board'),file+'.md'),'utf8');
+export async function guide(input:unknown,included?:string[]){
   const [main,index]=await Promise.all([read('SKILL'),read('topics')]);
   const core=main.split('<!-- references -->')[0].replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'').trim();
   const files=topics(index,input).slice(0,6);
   const notes=await Promise.all(files.map(name=>read('references/'+name)));
   let remaining=12000;
   const parts=[core];
-  for(const note of notes){
+  for(const [i,note] of notes.entries()){
     if(note.length>remaining&&parts.length>1) continue;
+    included?.push(files[i]);
     parts.push(note.trim());
     remaining-=note.length;
   }

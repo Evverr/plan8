@@ -1,5 +1,6 @@
 /* Figma: Главная 166:7488, Folder 166:7410, Page 166:7436. */
 .shelf-page {
+  --shelf-action-center: 23px;
   --shelf-head-height: 74px; --nb-w: 164px; --nb-h: 130px; --card: 172px;
   --shelf-bg: #F5F6F7; --shelf-paper: #fff; --shelf-text: var(--ink); --shelf-muted: rgba(0, 0, 0, .34); --shelf-grid: 0, 0, 0;
   position: fixed; inset: 0; overflow-y: auto; overflow-x: hidden;
@@ -67,7 +68,7 @@
 .shelf-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: var(--weight-medium) var(--type-menu)/1.3 var(--ui); color: var(--shelf-text); }
 .home-menu-wrap { position: relative; }
 .home-menu-button, .home-language-button { display: grid; place-items: center; width: 30px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
-.home-language-button { color: var(--shelf-text); translate: -8px 0; }
+.home-language-button { color: var(--shelf-text); translate: calc(50% - var(--shelf-action-center)) 0; }
 .home-language-button svg { width: 24px; height: 24px; opacity: .35; }
 .home-menu-button > img { translate: 0 -1px; opacity: .45; }
 @media (prefers-reduced-motion: no-preference) {
@@ -252,16 +253,15 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .tile-more-icon { width: 24px; height: 24px; background: var(--menu-ink); pointer-events: none;
   mask: url('./assets/more.svg') center / contain no-repeat; -webkit-mask: url('./assets/more.svg') center / contain no-repeat; }
 .book .tile-more { top: 50px; left: 125px; right: auto; border-radius: 6px; background: none; box-shadow: none; isolation: isolate;
-  opacity: 0; transition: opacity .12s, translate .18s ease-out; }
+  transition: translate .18s ease-out; }
 .book .tile-more::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
   background: linear-gradient(to bottom, #fff, rgba(255, 255, 255, .8)); box-shadow: 0 1px 3px rgba(0, 0, 0, .05); opacity: 0; transition: opacity .12s; }
 .book .tile-more::after { content: ""; position: absolute; inset: -8px -8px 0 0; }
 .book .tile-more:hover::before, .book .tile-more.on::before { opacity: .31; }
-.book:hover .tile-more { translate: 0 -2px; transition-duration: .72s, .18s; }
+.book:hover .tile-more { translate: 0 -2px; }
 .folder-more-icon { display: block; transform: rotate(-90deg); filter: brightness(0) invert(1); opacity: .3; pointer-events: none; transition: opacity .12s; }
 .book:hover .folder-more-icon { opacity: .39; }
 .book .tile-more:hover .folder-more-icon, .book .tile-more.on .folder-more-icon { opacity: 1; }
-.book:hover .tile-more, .book .tile-more.on { opacity: 1; }
 .card .tile-more { top: 132px; right: 1px; width: 30px; height: 30px; background: none; box-shadow: none; transition: translate .18s ease; }
 .card:hover .tile-more { translate: 0 -1px; }
 .card .tile-more-icon { transform: rotate(90deg); background: #C2C2C2; }
@@ -269,9 +269,6 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 :root[data-theme="dark"] .card .tile-more-icon { background: var(--icon-faint); }
 :root[data-theme="dark"] .card .tile-more:hover .tile-more-icon,
 :root[data-theme="dark"] .card .tile-more.on .tile-more-icon { background: #C2C2C2; }
-/* Tablets with a stylus or mouse can report hover even when used by touch. */
-:where(.shelf-page[data-offline], :root[data-device="phone"], :root[data-device="tablet"]) .book .tile-more { opacity: 1; }
-@media (hover: none) { .book .tile-more { opacity: 1; } }
 .tile-menu { position: absolute; top: 38px; right: 0; z-index: 4; min-width: 210px; max-width: calc(100vw - 32px); padding: 6px; text-align: left;
   border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgba(0, 0, 0, .18), 0 0 0 1px var(--btn-line); }
 .card .tile-menu { top: 166px; }
@@ -280,6 +277,7 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 .shelf:has(.tile-menu) { z-index: 20; }
 .tile-menu a, .tile-menu button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; font: inherit; color: var(--menu-ink); text-align: left; text-decoration: none; cursor: pointer; }
 .tile-menu .danger { color: var(--danger); }
+.tile-menu .empty-folder:disabled { opacity: .45; cursor: default; }
 .tile-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--fmt-line); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 22px; }
 .crumbs > span { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 22px; }
@@ -345,8 +343,22 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 
 /* Dialogs: over a dimmed page, in the middle. */
 .shelf-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgba(10, 14, 22, .35); }
+/* Keep the dimmer on its own layer while the colours underneath change. */
+.shelf-backdrop:has(> :is(.folder-dialog, .corner-dialog)) { will-change: opacity; }
+@media (prefers-reduced-motion: no-preference) {
+  .shelf-page:has(> .shelf-backdrop > .folder-dialog) :is(.fd-back, .fd-front),
+  .shelf-page:has(> .shelf-backdrop > .corner-dialog) .page-corner {
+    transition: background-color 120ms ease-out;
+  }
+}
 .shelf-dialog { width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow: auto; padding: 20px;
   border-radius: var(--popup-radius); background: var(--surface); color: var(--field-ink); box-shadow: var(--popup-shadow); font: var(--weight-medium) var(--type-menu)/21px var(--ui); }
+/* Fade the dimmer together with destructive confirmations, keeping the common slide. */
+.shelf-backdrop:has(> .shelf-dialog .btn.danger) {
+  --panel-in-time: calc(240ms / var(--panel-in-speed));
+  animation: shelf-dim-in var(--panel-in-time) ease-out;
+}
+@keyframes shelf-dim-in { from { background-color: transparent; } }
 .shelf-dialog.name-dialog, .shelf-dialog.folder-dialog { width: min(532px, 100%); }
 .shelf-dialog.corner-dialog { width: fit-content; min-width: 0; max-width: calc(100vw - 32px); }
 .corner-dialog .color-choices { flex-wrap: nowrap; }

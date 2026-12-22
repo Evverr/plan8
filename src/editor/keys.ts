@@ -6,6 +6,7 @@ import type { Editor } from './editor';
 import { heldInPlace, isLocked, labOn } from '../labs/labs';
 import { holdZoomBox } from '../labs/zoomBox';
 import { zoomKey } from '../labs/zoomKeys';
+import { pageArrow } from '../labs/pageSwipe';
 import { cancelNib, finishNib, nibPoints, undoNibCorner } from '../labs/nib';
 import { nodeEditing, stopNodeEdit } from '../labs/paths';
 import { cutLines } from '../labs/tableCut';
@@ -24,6 +25,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   if (e.code === 'Space') { e.preventDefault(); ed.setSpace(true); return; }
   // A point in the history being looked at ("История", src/labs): nothing to do on it.
   if (ed.looking) return;
+  if (e.key.startsWith('Arrow') && labOn('pageKeys') && !t?.closest?.('[role="dialog"], [role="menu"]') && pageArrow(ed, e)) return;
   // Physical Slash also works with a Russian keyboard layout. Leave Shift+? for help.
   if (!mod && !e.altKey && !e.isComposing && !e.defaultPrevented && !ed.editingId && !ed.gesture
     && (e.key === '/' || (e.code === 'Slash' && !e.shiftKey))) {

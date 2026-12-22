@@ -1,14 +1,21 @@
+import { personalApp } from './desktop';
 import { device } from '../device';
 import { useSyncExternalStore } from 'react';
 import { notePanelChange, type ChangeOptions } from '../ui/panels/signals';
 import { readJSON, writeJSON } from '../storage';
 
-/**
- * "Зум с Cmd" (in "Настройки", kept per browser), off at first: the wheel then zooms as ever; on, it
- * zooms with Cmd (Ctrl on Windows) and scrolls up and down by itself.
- */
+// The Mac host starts a window with Cmd zoom. Keep changes while navigating that
+// window, without inheriting the permanent browser setting from older versions.
+export const defaultZoomWithKey = personalApp() &&
+  (window as Window & { planDesktop?: { zoomWithKey?: boolean } }).planDesktop?.zoomWithKey === true;
 const KEY = 'planx-wheel-zoom-key';
-let on = readJSON<boolean>(KEY) === true;
+function initialZoom(): boolean {
+  if (defaultZoomWithKey) {
+    try { return sessionStorage.getItem(KEY) !== 'false'; } catch { return true; }
+  }
+  return readJSON<boolean>(KEY) === true;
+}
+let on = initialZoom();
 const listeners = new Set<() => void>();
 
 export const zoomsWithKey = () => on;
@@ -17,7 +24,9 @@ export const useZoomsWithKey = () => useSyncExternalStore((fn) => { listeners.ad
 
 export function setZoomsWithKey(v: boolean, options?: ChangeOptions): void {
   on = v;
-  writeJSON(KEY, v);
+  if (defaultZoomWithKey) {
+    try { sessionStorage.setItem(KEY, String(v)); } catch { /* keep the live choice */ }
+  } else writeJSON(KEY, v);
   listeners.forEach((fn) => fn());
   notePanelChange(options);
 }

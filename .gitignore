@@ -9,6 +9,7 @@ data/
 .mcp.json
 .codex/
 /.plan-local/
+/macos/
 /plan-addons/
 .superpowers/
 *.pem

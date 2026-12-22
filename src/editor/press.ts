@@ -1,4 +1,5 @@
 import { firstInstance } from '../model/components';
+import { canDragWindow, startWindowDrag } from '../labs/windowDrag';
 import { SELECTION_PREVIEW_PX } from '../device';
 import type { Item } from '../model/types';
 import type { TableLine } from '../model/table';
@@ -219,7 +220,7 @@ export function press(ed: Editor, e: PointerEvent): void {
   // Resolve the visible control once, before the background or an existing line can take the press.
   const selecting = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld();
   const tab = selecting && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
-    ? ed.byFinger ? ed.touch.tabAt(picked, w, ed.cam.z) : onHandle(ed, picked, w) ? null : tabAt(ed, picked, w)
+    ? ed.byFinger ? ed.touch.tabAt(ed.mindControls(picked), w, ed.cam.z) : onHandle(ed, picked, w) ? null : tabAt(ed, picked, w)
     : null;
   const dot = selecting && !tab && picked && !isLocked(picked) && !ed.editingId ? dotAt(ed, picked, w) : null;
   // A locked surface acts like empty canvas on drag. Only a click reveals its badge.
@@ -338,8 +339,11 @@ export function press(ed: Editor, e: PointerEvent): void {
     && !(labOn('docPage') && pagerAt(board.list(), w))
     // With Z held ("Зум рамкой"), anywhere is as the empty board.
     || (e.button === 0 && !ed.spaceDown && zoomBoxHeld());
+  const windowDrag = empty && selecting && !insideComponent && !locked && !title && !wasEditing &&
+    !ed.pickForLink && e.metaKey && !e.altKey && !e.ctrlKey && e.pointerType === 'mouse' &&
+    labOn('windowDrag') && canDragWindow();
   // Pressed twice on the empty board: everything on it comes into view, as with the "show all" button.
-  if (empty && !insideComponent && !locked) {
+  if (empty && !insideComponent && !locked && !windowDrag) {
     const now = performance.now(), last = ed.lastEmpty;
     ed.lastEmpty = { t: now, x: sp.x, y: sp.y };
     if (now - last.t < 380 && Math.hypot(sp.x - last.x, sp.y - last.y) < 12) {
@@ -402,6 +406,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'mind':
     case 'timeline':
     case 'form':
+    case 'embed':
+    case 'mermaid':
     case 'opinion':
     case 'todo':
     case 'poll':
@@ -707,6 +713,12 @@ export function press(ed: Editor, e: PointerEvent): void {
       // Dragging either half of a connector moves that end. Mind branches keep their own gestures.
       if (!link.mind) ed.gesture = { type: 'relink', id: link.id, from: w, to: w, target: null, body: true, start: inFirstHalf(ed, link, w) };
     }
+    return;
+  }
+  // Give all off-object controls (mind rings, path handles, etc.) first refusal.
+  if (windowDrag && startWindowDrag(ed.canvas!, e)) {
+    ed.lastEmpty = { t: 0, x: 0, y: 0 };
+    ed.offComponent = null;
     return;
   }
   startMarquee();

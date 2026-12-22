@@ -8,6 +8,8 @@
   --panel-radius: var(--s12);
   --panel-h: var(--bar);
 }
+/* Only a window host supplies this strip. Plain browsers generate no pseudo-element. */
+.app-shell.on-board::before { min-height: var(--panel-h); }
 :is(.bar, .tfmt, .more-pop, .tools, .tools-more, .draw-panel, .panel-shell) { background: var(--panel-bg); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); }
 [data-transient-panel] { translate: var(--panel-drag-x, 0px) var(--panel-drag-y, 0px); }
 .panel-user-dragging { transition: none !important; user-select: none; }

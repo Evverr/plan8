@@ -30,7 +30,7 @@ function row(items: Wish[], size: number, lo: number, hi: number, gap: number): 
   return best;
 }
 
-export function packPanels(items: Wish[], width: number, height: number): Plan['slots'] {
+export function packPanels(items: Wish[], width: number, height: number, corner?: { width: number; height: number }): Plan['slots'] {
   const sides: Side[] = ['top', 'bottom', 'left', 'right'];
   const preferred = items.find(p => p.preferStart);
   const groups = sides.map(side => items.filter(p => p.side === side));
@@ -42,8 +42,10 @@ export function packPanels(items: Wish[], width: number, height: number): Plan['
     const options = groups.map((g, i) => {
       const size = i < 2 ? width : height, j = i < 2 ? 2 : 0;
       const pad = gap ? Math.min(12, ...g.map(p => p.inset)) : 0;
+      // A reserved top-left corner belongs to neither edge.
+      const start = corner && i === 0 ? corner.width : corner && i === 2 ? corner.height : 0;
       return [0, 1, 2, 3].map(bits => row(g, size,
-        bits & 1 && depth[j] ? depth[j] + gap : pad,
+        Math.max(start, bits & 1 && depth[j] ? depth[j] + gap : pad),
         size - (bits & 2 && depth[j + 1] ? depth[j + 1] + gap : pad), gap));
     });
     // Keep the top bar at its requested position before comparing how many buttons fit.
@@ -71,6 +73,7 @@ export function packPanels(items: Wish[], width: number, height: number): Plan['
   // Even the shortest panels cannot share their requested edges. Try a second
   // row/column, allowing touching edges before accepting any overlap.
   const boxes: { x: number; y: number; w: number; h: number }[] = [];
+  if (corner) boxes.push({ x: 0, y: 0, w: corner.width, h: corner.height });
   const slots: Plan['slots'] = {};
   function place(rest: Wish[]): boolean {
     if (!rest.length) return true;

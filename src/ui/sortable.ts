@@ -64,6 +64,8 @@ function shapeOrder(order: string[]): string[] {
 export function readOrder(storageKey: string, defaults: string[], renames: Record<string, string>): string[] {
   const saved = readJSON<string[]>(storageKey);
   if (!Array.isArray(saved)) return defaults;
+  // Move the lightning bolt only in the old default layout, keeping manually sorted panels.
+  if (storageKey === 'planx-order-top2' && saved.join(',') === 'clear,logo,sep,title,menu,ai,sep3,undo,redo') return defaults;
   if (storageKey === 'planx-labs-order' && previousRightDefault(saved)) return defaults;
   // A button added since goes where it is by default: before the next one that was already there.
   const known = saved.map((k) => renames[k] ?? k).filter((k) => defaults.includes(k));

@@ -1,7 +1,9 @@
+import {purgeArchive} from './chatArchive';
 import { readJSON, writeJSON, readText, writeText } from '../storage';
 import { readFolders, readShelf, writeFolders, writeShelf, writeThumb, withInside, MAX_ROOT_FOLDERS, rootFolderCount } from '../shelf/boards';
 
 export type TrashItem = { kind: 'board' | 'folder'; id: string };
+export type TrashContents = { folderIds: Set<string>; boardIds: Set<string> };
 
 function contents(items: TrashItem[], trashed: boolean) {
   const folders = readFolders().filter((f) => !!f.trashedAt === trashed);
@@ -15,14 +17,20 @@ function contents(items: TrashItem[], trashed: boolean) {
   return { folderIds, boardIds };
 }
 
-export function moveToTrash(items: TrashItem[]): void {
-  const { folderIds, boardIds } = contents(items, false), now = Date.now();
+export function moveToTrash(items: TrashItem[] | { emptyFolder: string }): TrashContents {
+  const { folderIds, boardIds } = Array.isArray(items) ? contents(items, false)
+    : contents([{ kind: 'folder', id: items.emptyFolder }], false);
+  // Collect the boards directly in the folder before excluding the folder itself.
+  if (!Array.isArray(items)) folderIds.delete(items.emptyFolder);
+  const now = Date.now();
   writeFolders(readFolders().map((f) => folderIds.has(f.id) ? { ...f, trashedAt: now } : f));
   writeShelf((readShelf() ?? []).map((b) => boardIds.has(b.id) ? { ...b, trashedAt: now } : b));
+  return { folderIds, boardIds };
 }
 
-export function restoreTrash(items: TrashItem[]): boolean {
-  const { folderIds, boardIds } = contents(items, true);
+export function restoreTrash(items: TrashItem[] | TrashContents): boolean {
+  // Undo only what was just moved, leaving earlier trash inside subfolders alone.
+  const { folderIds, boardIds } = Array.isArray(items) ? contents(items, true) : items;
   const before = readFolders();
   const next = before.map((f) => folderIds.has(f.id) ? { ...f, trashedAt: undefined } : f);
   const count = rootFolderCount(next);
@@ -32,16 +40,31 @@ export function restoreTrash(items: TrashItem[]): boolean {
   return true;
 }
 
+/** Freeze the affected subtree at drop time. A later drop shares the same undo window. */
+export function queueTrashDrop(items: TrashItem[], pending: TrashContents | null): TrashContents {
+  const next = contents(items, true);
+  pending?.folderIds.forEach(id => next.folderIds.add(id));
+  pending?.boardIds.forEach(id => next.boardIds.add(id));
+  return next;
+}
+
 /** Permanent removal of this browser's copies; shared server documents belong to the collaboration service. */
-export async function purgeTrash(items: TrashItem[], blocked: () => void): Promise<void> {
-  const { folderIds, boardIds } = contents(items, true);
+export async function purgeTrash(items: TrashItem[] | TrashContents | 'all', blocked: () => void): Promise<void> {
+  // Snapshot the whole trash on confirmation, independently of the current folder or search.
+  const { folderIds, boardIds } = items === 'all' ? {
+    folderIds: new Set(readFolders().filter(f => f.trashedAt).map(f => f.id)),
+    boardIds: new Set((readShelf() ?? []).filter(b => b.trashedAt).map(b => b.id)),
+  } : Array.isArray(items) ? contents(items, true) : items;
   for (const id of boardIds) {
+    // A different tab may have restored this board while a previous deletion was blocked.
+    if (!readShelf()?.some(b => b.id === id && b.trashedAt)) continue;
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.deleteDatabase(`planx-${id}`);
       request.onsuccess = () => resolve();
       request.onerror = () => reject(request.error);
       request.onblocked = blocked;
     });
+    await purgeArchive(id);
     const deleted = new Set(readJSON<string[]>('planx-deleted-boards') ?? []);
     deleted.add(id);
     writeJSON('planx-deleted-boards', [...deleted]);
@@ -50,5 +73,5 @@ export async function purgeTrash(items: TrashItem[], blocked: () => void): Promi
     if (readText('planx-last-board') === id) writeText('planx-last-board', null);
     writeShelf((readShelf() ?? []).filter((b) => b.id !== id));
   }
-  writeFolders(readFolders().filter((f) => !folderIds.has(f.id)));
+  writeFolders(readFolders().filter((f) => !f.trashedAt || !folderIds.has(f.id)));
 }

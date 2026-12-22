@@ -30,6 +30,18 @@ const setup = (runtime = new FakeRuntime(), storage: PresetStorage = new MemoryS
 };
 
 describe('panel preset controller', () => {
+  it('keeps window zoom on startup without rewriting an explicitly selected preset', () => {
+    const { runtime, storage, controller } = setup();
+    runtime.value.settings = { zoomWithKey: false, dark: true };
+    controller.requestSave('Old');
+    const saved = storage.getItem(PANEL_PRESETS_KEY);
+    const reopened = createPanelPresetController({ runtime, storage, createId: () => 'new', startupZoom: true });
+    expect(runtime.value.settings).toMatchObject({ dark: true, zoomWithKey: true });
+    expect(storage.getItem(PANEL_PRESETS_KEY)).toBe(saved);
+    reopened.apply('user-1');
+    expect(runtime.value.settings?.zoomWithKey).toBe(false);
+  });
+
   it('starts with Advanced active on the first launch', () => {
     const { controller } = setup();
     expect(controller.state().activeId).toBe('advanced');
@@ -68,18 +80,26 @@ describe('panel preset controller', () => {
     expect(controller.state().activeId).toBe('user-1');
   });
 
-  it('keeps the check on an edited built-in without offering to update it', () => {
-    const { controller, runtime } = setup();
-
-    controller.apply('basic');
-    expect(runtime.capture()).toEqual(BASIC_PRESET.snapshot);
-    expect(runtime.applyCount).toBe(1);
-    expect(controller.state().activeId).toBe('basic');
-
+  it.each([BASIC_PRESET, ADVANCED_PRESET])('checks $id only while all included settings match', preset => {
+    const { controller, runtime, storage } = setup();
+    controller.apply(preset.id);
+    expect(runtime.capture()).toEqual(preset.snapshot);
+    expect(controller.state().activeId).toBe(preset.id);
+    runtime.value.size = 'm';
     runtime.emitManualChange();
     expect(controller.state().activeId).toBeNull();
-    expect(controller.state().lastId).toBe('basic');
+    expect(controller.state().lastId).toBe(preset.id);
     expect(controller.updateCurrent()).toBe(false);
+    runtime.value.glass = !preset.snapshot.glass;
+    runtime.value.size = preset.snapshot.size;
+    runtime.emitManualChange();
+    expect(controller.state().activeId).toBeNull();
+    const restored = setup(runtime, storage).controller;
+    expect(restored.state().activeId).toBeNull();
+    runtime.value.glass = preset.snapshot.glass;
+    runtime.emitManualChange();
+    expect(restored.state().activeId).toBe(preset.id);
+    expect(runtime.applyCount).toBe(1);
   });
 
   it('remembers the last selection, not creation order, across upgrades without resetting manual edits', () => {

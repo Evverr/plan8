@@ -1,5 +1,6 @@
 import { useEscape } from './ui/useEscape';
 import { offlineApp } from './offline';
+import {personalApp} from './labs/desktop';
 import {contextId,useConversations} from './ai/conversations';
 import { popupText } from './ui/popupText';
 import { device } from './device';
@@ -17,7 +18,8 @@ import { Connection, newBoardId } from './collab/connection';
 import { CursorReplies } from './collab/CursorReplies';
 import { FormulaHost } from './labs/formula/FormulaHost';
 import { Toolbar } from './ui/Toolbar';
-import { IconPicker } from './ui/IconPicker';
+import { IconPicker, type PickerTab } from './ui/IconPicker';
+import { QuickCreate } from './labs/QuickCreate';
 import { usePanelEntrance } from './ui/panels/entrance';
 import { SelectionPanel } from './ui/SelectionPanel';
 import { openParent } from './ui/Constraints';
@@ -154,7 +156,35 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
 
   const [pop, setPop] = useState<Pop>(null);
   useEscape(!!pop, () => setPop(null));
+  const quickAnchor = useRef<DOMRect | null>(null);
+  const [pickerTab, setPickerTab] = useState<PickerTab>('emoji');
   const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!import.meta.env.DEV || !personalApp()) return;
+    const host = (window as Window & { planDesktop?: import('./labs/desktopDocument').DocumentHost }).planDesktop;
+    if (!host?.takeDocument) return;
+    let closed = false;
+    const receive = async () => {
+      try {
+        await conn.local.whenSynced;
+        if (closed) return;
+        const doc = await host.takeDocument(boardId);
+        if (!doc || closed) return;
+        let result;
+        try {
+          const { openDocument } = await import('./labs/desktopDocument');
+          if (!closed) result = await openDocument(boardId, editor, doc, setToast);
+        } finally {
+          if (doc.token) host.finishDocument?.(boardId, doc.token, result || null);
+        }
+      } catch {
+        if (!closed) setToast(accessText('Не получилось прочитать файл', 'Could not read the file'));
+      }
+    };
+    window.addEventListener('planx:open-document', receive);
+    void receive();
+    return () => { closed = true; window.removeEventListener('planx:open-document', receive); };
+  }, [boardId, conn, editor]);
   // "Профиль" or "Настройки", open over the board.
   const [provider,setProvider]=useState<ProviderInfo|null>(null);
   useEffect(()=>{
@@ -207,7 +237,10 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   // The picture after the board's been cleared, while it plays (keyed by when, to play again).
   const [cleared, setCleared] = useState<number | null>(null);
   const endCleared = useCallback(() => setCleared(null), []);
-  const toggle = (p: Pop) => setPop((cur) => (cur === p ? null : p));
+  const toggle = (p: Pop) => {
+    if (p === 'icons') setPickerTab('emoji');
+    setPop(cur => cur === p ? null : p);
+  };
 
   useEffect(() => {
     const close = () => setPop(null);
@@ -289,8 +322,20 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       keyboard.unlock();
     };
   }, [boardFullscreen]);
-  const clickCat = async (modified: boolean) => {
+  const clickCat = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    const modified = device.apple ? event.metaKey : event.ctrlKey;
     setMeHover(false);
+    if (modified && personalApp() && !document.fullscreenElement) {
+      type WindowHost = { toggleBoard?: (shift: (dx: number, dy: number) => void) => Promise<boolean> };
+      const host = (window as Window & { planDesktop?: WindowHost }).planDesktop;
+      if (host?.toggleBoard) {
+        const bar = zoomSort.ref.current?.getBoundingClientRect();
+        const corner = bar && bar.left + bar.width / 2 < innerWidth / 2 ? 'left' : 'right';
+        const expanded = await host.toggleBoard((dx, dy) => editor.shiftViewport(dx, dy));
+        setCatCorner(expanded ? corner : null);
+        return;
+      }
+    }
     if (modified && (document.fullscreenElement || enteringFullscreen.current)) {
       setCatCorner(null);
       // A second click can arrive before the browser finishes entering fullscreen.
@@ -302,10 +347,9 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
     }
     const bar = zoomSort.ref.current?.getBoundingClientRect();
     setCatCorner(bare ? null : bar && bar.left + bar.width / 2 < innerWidth / 2 ? 'left' : 'right');
-    const root = document.documentElement;
-    if (modified && !bare && root.requestFullscreen) {
+    if (modified && !bare && typeof document.documentElement.requestFullscreen === 'function') {
       // If fullscreen is unavailable, the ordinary panel toggle still works.
-      enteringFullscreen.current = root.requestFullscreen().catch(() => {});
+      enteringFullscreen.current = editor.enterFullscreen(event.nativeEvent);
       await enteringFullscreen.current;
       enteringFullscreen.current = null;
     }
@@ -313,6 +357,11 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   const hideTip = 'Скрыть панели';
   const restoreTip = 'Показать панели';
   const [recorder, setRecorder] = useState(false);
+  const openPicker = useCallback((tab: PickerTab) => {
+    setPickerTab(tab);
+    setRecorder(false);
+    setPop('icons');
+  }, []);
   // (The audio note's button dropped on the board: where, on the screen.)
   const [recAt, setRecAt] = useState<{ x: number; y: number } | null>(null);
   // Buttons in the top bar and the zoom panel can be rearranged by holding them.
@@ -463,8 +512,9 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   }, [editor]);
   const taskDesc = typingDesc || (selItems.length === 1 && descOf === selItems[0].id);
   // (Not a «Титул», src/labs/header.ts: its title and description look as they're set there, no text panel.)
-  const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd && !selItems[0].todo || taskDesc) ? selItems[0] : asOne(selItems, id => board.get(id)) ?? undefined;
+  const textItem = selItems.length === 1 && (['text', 'sticky', 'table', 'rect', 'ellipse', 'polygon', 'page'].includes(selItems[0].type) && !selItems[0].code && !selItems[0].hd && !selItems[0].webObject && !selItems[0].todo || taskDesc) ? selItems[0] : asOne(selItems, id => board.get(id)) ?? undefined;
   const labs = useLabs();
+  useEffect(() => { if (!labs.boardMap) closeMinimap(); }, [labs.boardMap, closeMinimap]);
   const canPreview = labs.boardPreview;
   useEffect(() => { if (!canPreview) setPreviewOpen(false); }, [canPreview]);
   const boardAction = restricted('create', policy) ? null : boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
@@ -840,13 +890,15 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
               e.stopPropagation();
               ai.markAllRead();
             }}
-            onClick={()=>{if(provider) openChat(ai.resume,'star');}}>
+            onClick={()=>{if(provider) openChat(personalApp()&&ai.star==='idle'?contextId(editor.selection):ai.resume,'star');}}>
             <PanelIcon name={ai.star==='ready'?'ai-two-stars-solid':'ai-two-stars'} />
             {backgroundCount>1 && <span className="ai-process-count">{backgroundCount}</span>}
           </button>,
           // Keep the legacy slot key so saved layouts retain the quick-create position.
-          clear: labs.quickCreate
-            ? <button className={`ib ${pop === 'quick' ? 'on' : ''}`} title="Быстрое создание" aria-label="Быстрое создание" onClick={() => toggle('quick')}><PanelIcon name="stress" /></button>
+          clear: labs.quickCreate && !viewOnly
+            ? <button className={`ib ${pop === 'quick' ? 'on' : ''}`} title="Быстрое создание" aria-label="Быстрое создание"
+                data-quick-trigger aria-haspopup="dialog" aria-expanded={pop === 'quick'}
+                onClick={e => { quickAnchor.current = e.currentTarget.getBoundingClientRect(); toggle('quick'); }}><PanelIcon name="stress" /></button>
             : undefined,
         }, topBar.space, topBar.place)}
       </header>
@@ -856,7 +908,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         onRecordAt={(at) => { setRecAt(at); setRecorder(true); setPop(null); }} />
       {/* Not a popover: a click on the board mustn't cut a recording short. */}
       {recorder && <AudioRecorder at={recAt} onClose={() => setRecorder(false)} onAdd={(note) => { editor.addAudio(note, recAt ?? undefined); setRecorder(false); }} />}
-      {pop === 'icons' && <IconPicker zoom={ui.cam.z} onPick={(kind, id, at) => {
+      {pop === 'icons' && <IconPicker initialTab={pickerTab} zoom={ui.cam.z} onPick={(kind, id, at) => {
         setPop(null);
         // A line picked: dropped on its middle, what's made goes into it ("Узел на линии", src/labs).
         const sel = [...editor.selection], line = labs.linkJoint && at && sel.length === 1 && editor.board.getLink(sel[0]) ? sel[0] : null;
@@ -891,18 +943,18 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         {zoomSort.renderFit({
         people: <div className="avatars">
           <button key={hideTip} className="avatar me" title={hideTip}
-            aria-label="Скрыть панели" onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)} onClick={e => clickCat(device.apple ? e.metaKey : e.ctrlKey)}>
+            aria-label="Скрыть панели" onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)} onClick={clickCat}>
             <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />
           </button>
         </div>,
         sep: <div className="sep" />,
-        map: <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} aria-controls={minimap ? 'board-minimap' : undefined} data-minimap-toggle
-          onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button>,
-        'zoom-out': <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button>,
+        map: labs.boardMap ? <button className={`ib ${minimap ? 'on' : ''}`} title="Карта доски" aria-label="Карта доски" aria-pressed={minimap} aria-controls={minimap ? 'board-minimap' : undefined} data-minimap-toggle
+          onClick={() => { setMinimap(!minimap); setPop(null); }}><PanelIcon name="location" /></button> : undefined,
+        'zoom-out': labs.zoomButtons ? <button className="ib" title="Отдалить (−)" aria-label="Отдалить" onClick={() => editor.zoomCenter(1 / 1.25)}><PanelIcon name="zoom-out" /></button> : undefined,
         zoom: <button className={ui.zoomLocked ? 'zpct solid-on' : 'zpct'} aria-pressed={ui.zoomLocked}
           title="Масштаб"
           onContextMenu={e => e.preventDefault()} {...zoomHold}>{Math.round(ui.cam.z * 100)}%</button>,
-        'zoom-in': <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button>,
+        'zoom-in': labs.zoomButtons ? <button className="ib" title="Приблизить (+)" aria-label="Приблизить" onClick={() => editor.zoomCenter(1.25)}><PanelIcon name="zoom-in" /></button> : undefined,
         fit: <button className="ib fit" title="Показать всё (1)" aria-label="Показать всё" onClick={() => editor.fit()}
           onContextMenu={e => { e.preventDefault(); e.stopPropagation(); toggleTheme(); }}><PanelIcon name="screen" /></button>,
         comment: labs.comments ? <button className={`ib ${ui.tool === 'comment' ? 'on solid-on comment-active' : ''}`} title="Комментарии на доске (C)" aria-label="Комментарии на доске" aria-pressed={ui.tool === 'comment'}
@@ -912,7 +964,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         }, zoomBar.space, zoomBar.place)}
       </div>
 
-      {minimap && <Minimap editor={editor} items={editor.shown()} onClose={closeMinimap} />}
+      {labs.boardMap && minimap && <Minimap editor={editor} items={editor.shown()} onClose={closeMinimap} />}
       <FramePeek editor={editor} board={board} />
       {cleared && <ClearFx key={cleared} onDone={endCleared} />}
       <Tooltips />
@@ -964,12 +1016,9 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         </div>
       )}
 
-      {/* «Быстрое создание» (src/labs): for now the field alone; what it makes comes later. */}
-      {pop === 'quick' && (
-        <div className="pop confirm quick-pop" role="dialog" aria-label="Быстрое создание">
-          <input className="confirm-input" autoFocus placeholder="Что создать?" aria-label="Что создать?"
-            onKeyDown={(e) => { if (e.key === 'Escape') setPop(null); }} />
-        </div>
+      {labs.quickCreate && !viewOnly && pop === 'quick' && quickAnchor.current && (
+        <QuickCreate editor={editor} anchor={quickAnchor.current} onClose={() => setPop(null)}
+          onPicker={openPicker} />
       )}
 
       {/* Asked before something goes that takes more with it (a component's last instance). */}
@@ -1053,7 +1102,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       {bare && (
         <button key={restoreTip} className={`cat-corner ${catCorner}`} title={restoreTip} aria-label={restoreTip}
           onPointerEnter={() => setMeHover(true)} onPointerLeave={() => setMeHover(false)}
-          onClick={e => clickCat(device.apple ? e.metaKey : e.ctrlKey)}>
+          onClick={clickCat}>
           <img src={meHover ? emojiUrl('emoji-70') ?? catFor() : catFor()} alt="" draggable={false} />
         </button>
       )}

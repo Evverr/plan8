@@ -106,6 +106,9 @@ textarea::-webkit-resizer {
 :is(.shelf-search, .search-field):focus-within .search-clear { opacity: .55; }
 :root[data-theme="dark"] :is(.search-clear, .menu-delete) { color: #fff; }
 .search-field .search-clear { position: absolute; right: 36px; top: 50%; transform: translateY(-50%); color: var(--field-ink); }
+.search-pop .search-field .search-clear { opacity: calc(.34 / 3); transition: opacity .14s ease; }
+.search-pop .search-field:focus-within .search-clear { opacity: calc(.55 / 3); }
+.search-pop .search-field .search-clear:is(:hover, :focus-visible) { opacity: .55; }
 .search-pop .search-field input { padding-right: 40px; }
 .search-pop .search-field:has(.search-clear) input { padding-right: 66px; }
 
@@ -150,7 +153,10 @@ input[data-number-drag] { cursor: ew-resize; touch-action: pan-y pinch-zoom; -we
 
 .btn.primary.btn-ai { min-height: 33px; height: 33px; padding: 9px 14px; font: 600 12px/15px Inter,sans-serif; opacity: .9; }
 .btn.primary.btn-ai::before { background: linear-gradient(#4191ff, #c000f5 94%); }
-.ib[aria-label="AI"]:is([aria-expanded="true"], [data-ai-status="busy"], [data-ai-status="ready"]) > .pi { background: var(--ai-stars, linear-gradient(#4191ff, #c000f5 94%)); }
+:root { --ai-star-purple: #c000f5; --ai-stars: linear-gradient(#4191ff, var(--ai-star-purple) 94%); }
+:root[data-dark-panels] .context-menu { --ai-star-purple: #E38AFF; }
+.context-menu .menu-ai { color: var(--ai-star-purple); }
+.ib[aria-label="AI"]:is([aria-expanded="true"], [data-ai-status="busy"], [data-ai-status="ready"]) > .pi { background: var(--ai-stars); }
 .ib[aria-label="AI"][data-ai-status="ready"] > .pi {
   background: linear-gradient(135deg, #F56BFF, #A51AFF);
 }
@@ -164,7 +170,7 @@ input[data-number-drag] { cursor: ew-resize; touch-action: pan-y pinch-zoom; -we
   background: var(--ai-highlight, linear-gradient(135deg, #FCF4FF, #F9E8FF));
 }
 
-:root[data-theme="dark"] { --ai-highlight: linear-gradient(135deg, #392D45, #2C2438); --ai-stars: linear-gradient(#82B9FF, #E38AFF 94%); }
+:root[data-theme="dark"] { --ai-highlight: linear-gradient(135deg, #392D45, #2C2438); --ai-star-purple: #E38AFF; --ai-stars: linear-gradient(#82B9FF, var(--ai-star-purple) 94%); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --ai-highlight: linear-gradient(135deg, #392D45, #2C2438); --ai-stars: linear-gradient(#82B9FF, #E38AFF 94%); }
+  :root:not([data-theme="light"]) { --ai-highlight: linear-gradient(135deg, #392D45, #2C2438); --ai-star-purple: #E38AFF; --ai-stars: linear-gradient(#82B9FF, var(--ai-star-purple) 94%); }
 }

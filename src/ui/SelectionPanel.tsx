@@ -633,7 +633,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   const source = instance?.inst ? editor.board.get(instance.inst) : undefined;
   const frame = items.length === 1 && isOrdinaryFrame(items[0]) ? items[0] : null;
   // (Nor a «Титул», src/labs/header.ts.)
-  const shapes = items.filter((i) => (i.type === 'rect' || i.type === 'ellipse' || i.type === 'polygon') && !i.code && !i.hd && !i.opinion && !i.todo), noText = shapes.length > 0 && shapes.every((s) => s.nt);
+  const shapes = items.filter((i) => (i.type === 'rect' || i.type === 'ellipse' || i.type === 'polygon') && !i.code && !i.hd && !i.webObject && !i.opinion && !i.todo), noText = shapes.length > 0 && shapes.every((s) => s.nt);
   // «Группы» (src/labs): one group picked, all of it (how many in it, and undoing it); or several picked
   // that aren't one, to be made one.
   const oneGroup = labs.groups ? pickedGroup(editor.board.list(), editor.selection) : null;

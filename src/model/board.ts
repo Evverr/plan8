@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { resolveChart, type TableChart } from '../labs/tableChart';
 import { linkShape, pathAt } from '../canvas/geometry';
 import type { Item, Link, LinkStyle, Side } from './types';
 import { OVERRIDES, type SyncOps } from './components';
@@ -9,6 +10,7 @@ import { mindJoints, mindLink, mindLinkChild, mindPath } from './mindLinks';
 export const LOCAL = { local: true };
 /** Transaction origin for instances kept in step with their components: never undone themselves. */
 const SYNC = { sync: true };
+const FIELD_EDIT = Symbol('field edit');
 
 type YItem = Y.Map<unknown>;
 type MindSettings = Pick<Item, 'mw' | 'mrd' | 'mns' | 'mnb' | 'hideMindColors'>;
@@ -50,6 +52,7 @@ export class Board {
 
   private itemCache: Item[] | null = null;
   private sharedItems?: Item[];
+  private lastCharts = new WeakMap<TableChart, TableChart>();
   private lastLineTime = 0;
   private itemIndex = new Map<string, Item>();
   private linkCache: Link[] | null = null;
@@ -153,12 +156,22 @@ export class Board {
         };
         owners.forEach(place);
       }
+      // Resolve linked charts on read. Table edits (including remote edits and undo)
+      // don't write another item or overwrite a collaborator's choice of series.
       const view = this.presentation;
-      if (view) {
+      if (view || out.some(it => it.chart?.source)) {
         this.sharedItems = out;
         this.itemCache = out.map(item => {
+          const chart = item.chart;
+          if (!view && !chart?.source) return item;
           const projected = { ...item };
-          view.item(projected);
+          const table = chart?.source && this.itemIndex.get(chart.source);
+          if (table && chart) {
+            const current = resolveChart(table, chart);
+            if (current) this.lastCharts.set(chart, current);
+            projected.chart = current ?? { ...(this.lastCharts.get(chart) ?? chart), unavailable: true };
+          }
+          view?.item(projected);
           this.itemIndex.set(item.id, projected);
           return projected;
         });
@@ -274,6 +287,21 @@ export class Board {
   transact(fn: () => void): void {
     this.lastLocal = Date.now();
     this.doc.transact(fn, LOCAL);
+  }
+
+  /** A focused input can disappear without React delivering blur. Merge only consecutive
+   * writes from this focus, never leave capture open between DOM events. */
+  editField(session: symbol, change: () => void): void {
+    const um = this.undoManager, previous = um.undoStack.at(-1);
+    const timeout = um.captureTimeout;
+    um.captureTimeout = previous?.meta.get(FIELD_EDIT) === session ? Number.MAX_SAFE_INTEGER : 0;
+    try {
+      this.transact(change);
+      const step = um.undoStack.at(-1);
+      if (step && step !== previous) step.meta.set(FIELD_EDIT, session);
+    } finally {
+      um.captureTimeout = timeout;
+    }
   }
 
   /** When this client last changed the board (see sync). */
@@ -421,6 +449,16 @@ export class Board {
   remove(ids: Iterable<string>): void {
     const gone = new Set(ids);
     this.transact(() => {
+      // Freeze the last plotted values in the same undo step as deleting their table.
+      if ([...gone].some(id => this.items.get(id)?.get('type') === 'table')) {
+        for (const it of this.list()) {
+          if (!it.chart?.source || !gone.has(it.chart.source) || gone.has(it.id)) continue;
+          const snapshot = { ...it.chart };
+          delete snapshot.source;
+          delete snapshot.unavailable;
+          this.items.get(it.id)?.set('chart', snapshot);
+        }
+      }
       for (const l of this.linkList()) {
         if (!l.inserts?.length) continue;
         const remaining = l.inserts.filter(a => !gone.has(a.id));
@@ -501,6 +539,8 @@ export class Board {
 
   /** Replaces the whole board, used for "clear" and seeding. */
   replaceAll(items: Item[], links: Link[], title?: string): void {
+    // A history restore replaces even the objects an interrupted gesture was editing.
+    this.finishGestures();
     this.transact(() => {
       this.items.clear();
       this.links.clear();
@@ -521,6 +561,10 @@ export class Board {
 
   endGesture(): void {
     if (this.gestures > 1) { this.gestures--; return; }
+    this.finishGestures();
+  }
+
+  private finishGestures(): void {
     this.gestures = 0;
     this.undoManager.captureTimeout = 0;
     this.undoManager.stopCapturing();

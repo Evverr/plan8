@@ -5,11 +5,13 @@ import { supportsShadow } from './shapeShadow';
 
 export type Param = 'fill' | 'iconFill' | 'stroke' | 'imageWidth' | 'color' | 'ink' | 'opacity'
   | 'text' | 'author' | 'corners' | 'rays' | 'rounding' | 'shadow' | 'frame' | 'format'
-  | 'mind' | 'timeline' | 'opinion' | 'calendar' | 'cardEmoji';
+  | 'mind' | 'timeline' | 'tableSize' | 'opinion' | 'calendar' | 'cardEmoji';
 
 export function parameters(it: Item, get: (id: string) => Item | undefined, cardEmoji = false): Set<Param> {
   if (it.opinion) return new Set(['opinion']);
   if (it.calendar) return new Set(['calendar']);
+  if (it.type === 'table' && labOn('tableSize')) return new Set(['tableSize']);
+  if (it.webObject) return new Set<Param>(labOn('shapeShadow') ? ['rounding', 'shadow'] : ['rounding']);
   if (it.tl) return new Set(['timeline']);
   if (it.type === 'page') return new Set(['format']);
   const keys = new Set<Param>();

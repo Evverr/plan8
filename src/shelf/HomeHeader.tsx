@@ -1,3 +1,4 @@
+import { personalApp } from '../labs/desktop';
 import { useEscape } from '../ui/useEscape';
 import { offlineApp } from '../offline';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -80,6 +81,7 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('profile')}><PanelIcon name="person" className="menu-icon" /><span>Профиль</span></button></div>
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('settings')}><Glyph id="service" className="menu-icon" /><span>Настройки</span></button></div>
           {onPreview && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={onPreview}><PanelIcon name="palette" className="menu-icon" /><span>Настройка тёмной темы</span></button></div>}
+          {personalApp() && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('integrations')}><PanelIcon name="activity" className="menu-icon" /><span>Интеграции</span></button></div>}
           {!offlineApp && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('ai')}><Glyph id="ai-stars" className="menu-icon" /><span>Настройка AI</span></button></div>}
           <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => go('help')}><PanelIcon name="question" className="menu-icon" /><span>Помощь</span></button></div>
           {feedback && <div className="menu-item"><button className="menu-row" role="menuitem" onClick={() => navigate(`${location.pathname}?wishlist`)}><PanelIcon name="message" className="menu-icon" /><span>Фидбек</span></button></div>}

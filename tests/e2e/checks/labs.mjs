@@ -41,6 +41,36 @@ const docTableOut = async (p, T, scr) => {
 };
 
 export const checks = {
+  async 'field undo: leaving an empty poll must not group later objects'(p) {
+    await p.ev(`planx.editor.addPoll(planx.editor.toWorld(600, 360))`);
+    await until(() => p.ev(`document.activeElement.matches('.poll-question')`), 'question focused');
+    await p.click([220, 170]);
+    await until(() => p.ev(`!document.querySelector('.poll-question')`), 'poll closed');
+    const { a, c } = await stickers(p);
+    await p.key('z', 'KeyZ', 90, 4);
+    expect(await p.ev(`!!planx.board.get('${a}') && !planx.board.get('${c}')`), 'only last sticker undone').toBe(true);
+    await p.ev('planx.editor.redo()');
+    expect(await p.ev(`planx.board.list().length`), 'both stickers and poll').toBe(3);
+  },
+
+  async 'field undo: typing in a form is one step, separate from the next canvas edits'(p) {
+    await p.ev(`planx.editor.addForm(planx.editor.toWorld(600, 360))`);
+    await until(() => p.ev(`!!document.querySelector('.form-field')`), 'form opened');
+    await p.click(await p.at('.form-field'));
+    for (const letter of 'abc') await p.ev(`document.execCommand('insertText', false, '${letter}')`);
+    const value = () => p.ev(`planx.board.list().find(i => i.form)?.fv[0]`);
+    expect(await value(), 'typed').toBe('abc');
+    await p.click([220, 170]);
+    await until(() => p.ev(`!document.querySelector('.form-field')`), 'form closed');
+    await stickers(p);
+    await p.ev('planx.editor.undo()');
+    expect(await p.ev('planx.board.list().length'), 'one sticker still there').toBe(2);
+    await p.ev('planx.editor.undo()');
+    expect(await value(), 'form unchanged').toBe('abc');
+    await p.ev('planx.editor.undo()');
+    expect(await value(), 'whole field undone').toBe('');
+  },
+
   async 'rail placement: cursor previews match the click without creating extra items'(p) {
     for (const tool of ['sticky', 'triangle', 'rect', 'ellipse', 'task', 'page', 'table', 'mind', 'pad', 'kanban', 'timeline', 'form', 'poll', 'header', 'code']) {
       await p.ev(`(() => { const e = planx.editor; e.setTool('${tool}'); e.cam = { x: 15, y: 40, z: .7 }; e.camChanged(); })()`);
@@ -609,6 +639,15 @@ export const checks = {
     expect(await p.ev(`!!document.querySelector('.tfmt')`), 'no text panel').toBe(false);
     await p.click(await p.at('.bar.panel .code-lang .fpick'));
     await sleep(100);
+    expect(await p.ev(`(() => {
+      const menu = document.querySelector('.code-lang .tf-menu'), css = getComputedStyle(menu);
+      if (menu.scrollHeight <= menu.clientHeight || css.borderTopWidth !== '10px' ||
+          css.borderBottomWidth !== '10px' || css.borderRightWidth !== '1px') return false;
+      menu.scrollTop = menu.scrollHeight;
+      const gap = menu.getBoundingClientRect().bottom - menu.lastElementChild.getBoundingClientRect().bottom;
+      menu.scrollTop = 0;
+      return Math.abs(gap - parseFloat(css.borderBottomWidth)) < 1;
+    })()`), 'language scroll track clears both corners and reaches the last row').toBe(true);
     await p.click(await p.at('.code-lang .tf-item:nth-child(3)'));
     await sleep(100);
     expect(await p.ev(`planx.board.list().find((i) => i.code).code`), 'Python').toBe('py');
@@ -627,6 +666,29 @@ export const checks = {
     await p.key('Escape', 'Escape', 27);
     await sleep(200);
     expect(await bottom() <= 800, 'kept so').toBe(true);
+  },
+
+  async 'zoom buttons setting hides only the two magnifiers'(p) {
+    await p.waitForPanels();
+    await p.click(await p.at('.topbar button[aria-label="Меню"]'));
+    await p.click(await p.ev(`(() => {
+      const row = [...document.querySelectorAll('.board-menu .menu-row')].find(r => r.textContent === 'Настройки');
+      const r = row.getBoundingClientRect();
+      return [r.x + r.width / 2, r.y + r.height / 2];
+    })()`));
+    await sleep(150);
+    const zoomSetting = '.settings-row[data-setting="zoomButtons"]';
+    const zoomCount = () => p.ev(`document.querySelectorAll('.bar.zoom [aria-label="Отдалить"], .bar.zoom [aria-label="Приблизить"]').length`);
+    expect(await zoomCount(), 'both zoom buttons visible by default').toBe(2);
+    await p.ev(`document.querySelector('${zoomSetting}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(zoomSetting));
+    expect(await zoomCount(), 'both zoom buttons hidden').toBe(0);
+    for (const selector of ['.bar.zoom .zpct', '.bar.zoom .fit', '[data-minimap-toggle]']) {
+      expect(!!(await p.rect(selector)), selector + ' remains available').toBe(true);
+    }
+    await p.escape();
+    await p.reload();
+    expect(await zoomCount(), 'zoom buttons stay hidden after reload').toBe(0);
   },
 
   async '"Настройки" (the board menu) hide built-in features and keep switches for the remaining trials'(p) {
@@ -648,17 +710,23 @@ export const checks = {
       'settings categories').toBe('Общие|Инструменты|Работа с объектами|Совместная работа');
     expect(await p.ev(`import('/src/labs/labs.ts').then(({ SETTINGS_LABS }) => {
       const ids = [...document.querySelectorAll('.settings-row[data-setting]')].map(row => row.dataset.setting);
-      const board = SETTINGS_LABS.map(lab => lab.id).filter(id => id !== 'welcomeButton');
+      const board = SETTINGS_LABS.map(lab => lab.id).filter(id => id !== 'welcomeButton' && id !== 'shelfColumns');
       return ids.sort().join() === ['wheel-zoom', ...board].sort().join();
-    })`), 'each board switch appears exactly once, starter settings stay on the home page').toBe(true);
+    })`), 'each board switch appears once, columns and starter settings stay on the home page').toBe(true);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].some(b => b.textContent === 'Линии')`), 'line dragging has no switch').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(builtIns)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'all built-ins hidden').toBe('');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row b')].filter((b) => ${JSON.stringify(removedOff)}.includes(b.textContent)).map((b) => b.textContent).join(',')`), 'removed off features hidden').toBe('');
     expect(await p.ev(`(async () => { const l = await import('/src/labs/labs.ts'); return ['quietPanel', 'lineTool', 'solidTool'].map((id) => l.labOn(id)).join(','); })()`), 'quiet off, lines and solid tool on').toBe('false,true,true');
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].some((r) => r.textContent.includes('Общий таймер'))`), 'the built-in timer has no setting').toBe(false);
     expect(await p.ev(`[...document.querySelectorAll('.labs-list .settings-row')].find((r) => r.textContent.includes('Лазерная указка')).getAttribute('aria-checked')`), 'the trial off at first keeps its switch').toBe('false');
-    expect(await p.ev("document.querySelectorAll('.settings-row').length"), 'settings count including the local theme preview').toBe(43);
-    for (const id of ['mindLineStyle', 'mindRingDrag', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo', 'boardPreview']) {
+    expect(await p.ev(`[...document.querySelectorAll('.settings-row:not([data-setting]) b')].map(b => b.textContent).join('|')`),
+      'only theme and glass controls are outside the settings registry').toBe('Тёмная тема|Полупрозрачные панели и окна|Тёмные панели');
+    const mapSetting = '.settings-row[data-setting="boardMap"]';
+    expect(await p.ev(`document.querySelector('${mapSetting}').getAttribute('aria-checked')`), 'board map starts enabled').toBe('true');
+    await p.ev(`document.querySelector('${mapSetting}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(mapSetting));
+    expect(!!(await p.rect('[data-minimap-toggle]')), 'board map button hidden').toBe(false);
+    for (const id of ['mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'pageKeys', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo', 'boardPreview']) {
       expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
     }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
@@ -675,6 +743,7 @@ export const checks = {
     expect(!!(await p.rect('.labs-rail button[aria-label="Общий таймер"]')), 'the built-in timer stays on after a reload').toBeTruthy();
     expect(!!(await p.rect('.labs-rail button[aria-label="Обсуждение"]')), 'built-in discussion stays on after reload').toBeTruthy();
     expect(!!(await p.rect('.labs-rail button[aria-label^="Лазерная указка"]')), 'laser stays on after reload').toBeTruthy();
+    expect(!!(await p.rect('[data-minimap-toggle]')), 'board map stays off after reload').toBe(false);
   },
 
   async 'a menu level that would open past the bottom of the screen is moved up into it'(p) {
@@ -967,6 +1036,11 @@ export const checks = {
     await p.click(await p.at('.history-add'));
     await sleep(400);
     expect(await kinds(), 'a point').toBe('вручную');
+    const fits = () => p.ev(`['.history-pop','.history-list'].every(selector => {
+      const el = document.querySelector(selector);
+      return el.scrollWidth === el.clientWidth && el.scrollHeight === el.clientHeight;
+    })`);
+    expect(await fits(), 'a single point needs no scrollbars').toBe(true);
     // Then the board's changed: something added, something gone, something moved, a new layer.
     await p.ev(`(async () => { const b = planx.board, e = planx.editor, l = await import('/src/labs/layers.ts'); b.add(e.newItem('sticky', 0, 0, { id: 'later' })); b.remove(['${ids.a}']); b.update('${ids.c}', { x: 5, text: 'Другое' }); l.addLayer(b); b.setTitle('Другая'); })()`);
     await sleep(300);
@@ -1583,7 +1657,8 @@ export const checks = {
     const box = async () => { const b = await p.ev(`(async () => { const k = await import('/src/labs/kanban.ts'), f = planx.board.list().find((i) => i.kb); return k.newCardBox(f, (id) => planx.board.get(id)); })()`); return b; };
     const b = await box();
     expect(b.h, 'as tall as a task').toBe(52);
-    await p.click([(b.x + b.w / 2) * 0.8, (b.y + b.h / 2) * 0.8]);
+    const center = await p.ev(`planx.editor.toScreen({x:${b.x + b.w / 2}, y:${b.y + b.h / 2}})`);
+    await p.click([center.x, center.y]);
     await sleep(200);
     expect(await p.ev(`(() => { const e = planx.editor, t = planx.board.get(e.editingId), f = planx.board.list().find((i) => i.kb); return [t?.type, t?.x === ${b.x} && t?.y === ${b.y}, f.members.includes(t?.id), [...e.selection].join() === t?.id].join(); })()`), 'a task there, in it, typed in').toBe('task,true,true,true');
     await p.ev(`(() => { const t = document.querySelector('.text-edit'); t.value = 'Первая'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -1647,8 +1722,11 @@ export const checks = {
       const it = planx.board.list().find(i => i.type === 'page');
       planx.board.update(it.id, {x:200, y:70, text: ${JSON.stringify(text)}, rs: [{s:2,e:5,b:true}]});
       e.setSelection([]);
-      const area = d.textArea(it), r = e.canvas.getBoundingClientRect();
-      return [r.left + 200 + area.x + 23, r.top + 70 + area.y + 11];
+      // Placement may fit a tall page to the viewport in a microtask.
+      await Promise.resolve();
+      const page = planx.board.get(it.id), area = d.textArea(page), r = e.canvas.getBoundingClientRect();
+      const s = e.toScreen({x: page.x + area.x + 23, y: page.y + area.y + 11});
+      return [r.left + s.x, r.top + s.y];
     })()`);
     await sleep(300);
     const click = async n => {
@@ -2013,7 +2091,7 @@ export const checks = {
     await sleep(300);
     expect(await p.ev(`(async () => (await import('/src/labs/docPage.ts')).pageShown(planx.board.get('${id}')))()`), 'that page shown').toBe(56);
     expect(await p.ev(`!!document.querySelector('.page-jump')`), 'the field gone').toBe(false);
-    // Of more than five pages: double arrows past the arrows, to its last page and its first.
+    // From 16 pages: double arrows to its last page and its first.
     const jump = (dx) => p.ev(`(async () => { const d = await import('/src/labs/docPage.ts'), m = d.pagerAtMid(planx.board.get('${id}')), s = planx.editor.toScreen({ x: m.x + ${dx}, y: m.y }); return [s.x, s.y]; })()`);
     const shown = () => p.ev(`(async () => (await import('/src/labs/docPage.ts')).pageShown(planx.board.get('${id}')))()`);
     const last = await p.ev(`(async () => (await import('/src/labs/docPage.ts')).pagesOf(planx.board.get('${id}')).length - 1)()`);
@@ -4649,7 +4727,7 @@ export const checks = {
     const c = await p.ev(`planx.board.get('${comp.id}')`);
     expect(`${c.text} ${c.obj} ${!!c.stowed} ${await p.ev(`planx.board.list().filter((i) => i.inst === '@object' && i.objectLayout?.frame.id === '${comp.id}').length`)}`, 'named, an object, an independent copy in its place').toBe('Карточка true true 1');
     await p.click(await p.at('.tools [data-key="objects"]'));
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'the menu').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Мнение | Карточка | Мои объекты');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'the menu').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Мои объекты');
     const mineRow = await p.ev(`(() => { const r = [...document.querySelectorAll('.objects-menu .menu-row')].find((b) => b.textContent === 'Мои объекты').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     await p.mouse('mouseMoved', ...mineRow);
     await sleep(150);
@@ -4674,7 +4752,7 @@ export const checks = {
     await sleep(150);
     expect(await p.ev(`(localStorage.getItem('planx-my-objects') ?? '[]') + ' ' + !!planx.board.get('${comp.id}').obj + ' ' + planx.board.list().filter((i) => i.inst === '@object' && i.objectLayout?.frame.id === '${comp.id}').length`), 'off the list, its instances there').toBe('[] true 3');
     await p.click(await p.at('.tools [data-key="objects"]'));
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'among the board\'s own now').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Мнение | Карточка | Объекты документа');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'among the board\'s own now').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Объекты документа');
   },
 
   async '"Мои объекты" are kept in the browser: put on another board, a copy of the component comes along; another\'s object is kept with «+»'(p) {
@@ -4711,7 +4789,7 @@ export const checks = {
     await p.click(await p.at('.objects-mine .menu-take'));
     await sleep(150);
     expect(await p.ev(`JSON.parse(localStorage.getItem('planx-my-objects')).map((o) => o.name).join()`), 'kept').toBe('Карточка,Чужой');
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'no longer the board\'s own only').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Мнение | Карточка | Мои объекты');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'no longer the board\'s own only').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Мои объекты');
     await p.ev(`localStorage.removeItem('planx-my-objects')`);
   },
 
@@ -4912,6 +4990,44 @@ export const checks = {
     expect(await p.ev('planx.editor.tool'), 'disabled lasso').toBe('select');
   },
 
+  async 'Лассо подсвечивает сетку 10×10 до замыкания контура'(p) {
+    await p.ev(`(() => {
+      const { editor: e, board: b } = planx;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (let i = 0; i < 100; i++) {
+        b.add(e.newItem('sticky', 300 + i % 10 * 50, 130 + Math.floor(i / 10) * 50,
+          { id: 'tile-' + i, w: 32, h: 32 }));
+      }
+      e.setSelection([]);
+      e.setTool('lasso');
+    })()`);
+    // Sample the top outline of each sticker, away from the actual lasso stroke.
+    const outlines = () => p.ev(`(() => {
+      const canvas = document.querySelector('.board-canvas'), ctx = canvas.getContext('2d');
+      const scale = canvas.width / canvas.clientWidth;
+      return Array.from({ length: 100 }, (_, i) => {
+        const { x, y } = planx.board.get('tile-' + i);
+        return ctx.getImageData(Math.round((x + 16) * scale), Math.round((y - 6) * scale), 1, Math.ceil(8 * scale)).data.join();
+      });
+    })()`);
+    await sleep(150);
+    const before = await outlines();
+    await p.mouse('mousePressed', 280, 110);
+    await p.mouse('mouseMoved', 802, 110);
+    await p.mouse('mouseMoved', 802, 632);
+    await sleep(100);
+    const triangle = await outlines();
+    expect(triangle[9] !== before[9], 'inside the implied triangle').toBe(true);
+    expect(triangle[90], 'outside the implied triangle').toBe(before[90]);
+    await p.mouse('mouseMoved', 280, 632);
+    await sleep(100);
+    const highlighted = (await outlines()).filter((edge, i) => edge !== before[i]).length;
+    expect(highlighted, 'all stickers lit with the fourth side still open').toBe(100);
+    expect(await p.ev('planx.editor.selection.size'), 'selection still pending').toBe(0);
+    await p.mouse('mouseReleased', 280, 632);
+    expect(await p.ev('planx.editor.selection.size'), 'release matches the preview').toBe(highlighted);
+  },
+
   async 'Лассо из меню: выбирает внутри контура и по краю, не захватывая окружающий фрейм'(p) {
     await p.ev(`(() => {
       const { editor: e, board: b } = planx;
@@ -4974,7 +5090,7 @@ export const checks = {
         const after = await pixels();
         const changed = after.map((row, i) => row.filter((pixel, x) => pixel !== before[i][x]).length);
         expect(changed[0] > 0 && changed[0] < after[0].length, 'the outline has visible dashes and gaps').toBe(true);
-        expect(changed[1], 'the enclosed sticker waits for the contour to close').toBe(0);
+        expect(changed[1] > 0, 'the enclosed sticker is highlighted before release').toBe(true);
         expect(changed[2] > 0, 'the object crossed by the open stroke is highlighted').toBe(true);
         expect(changed[3], 'the interior is not tinted').toBe(0);
         expect(changed[4], 'no line joins the start and end while drawing').toBe(0);
@@ -5693,6 +5809,45 @@ export const checks = {
     expect(r, '2x: twice as wide, the task on its days').toBe([2, 19 * 2 + 460, 92, 138].join());
     await p.ev('planx.editor.undo()');
     expect(await p.ev(`(() => { const t = planx.board.get('${ids.t}'); return [t.ts ?? 1, t.w].join(); })()`), 'one undo').toBe([1, 268].join());
+  },
+
+  async 'mind root plus hides only the occupied side and a child can still add a sibling'(p) {
+    await p.ev(`(() => {
+      const {editor:e, board:b} = planx;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      b.add(e.newItem('mind', 350, 330, {id:'root', w:160, h:48, text:'Центр', mw:['left','right']}));
+      b.add(e.newItem('mind', 650, 330, {id:'kid', w:120, h:48, text:'Ветка', parent:'root'}));
+      b.add(e.newItem('rect', 720, 510, {id:'target', w:130, h:90}));
+      e.setSelection(['root']);
+    })()`);
+    const at = (id, kind) => p.ev(`import('/src/model/mind.ts').then(m => {
+      const {editor:e, board:b} = planx;
+      const plus = m.mindButtons(b.get('${id}'), k => b.get(k), e.cam.z).find(x => x.kind === '${kind}');
+      const pt = e.toScreen(plus);
+      return [pt.x, pt.y];
+    })`);
+    const count = () => p.ev("planx.board.list().filter(i => i.parent === 'root').length");
+    await sleep(350);
+    const occupied = await at('root', 'child');
+    await p.mouse('mouseMoved', ...await at('root', 'left'));
+    expect(await p.ev('planx.editor.hotPlus'), 'free side').toBe('left');
+    await p.mouse('mouseMoved', ...occupied);
+    expect(await p.ev('planx.editor.hotTab'), 'line handle at the midpoint').toBe('right');
+    await p.drag(occupied, [760, 545]);
+    expect(await count(), 'no invisible branch target').toBe(1);
+    const centered = () => p.ev(`planx.board.linkList().some(l => l.from === 'root' && l.to === 'target' &&
+      l.fromSide === 'right' && (l.fromAt ?? 0.5) === 0.5)`);
+    expect(await centered(), 'line attached in the middle').toBe(true);
+    await select(p, 'kid');
+    await sleep(300);
+    await p.click(await at('kid', 'below'));
+    expect(await count(), 'new sibling').toBe(2);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('mindRootPlus', false))");
+    await select(p, 'root');
+    await sleep(350);
+    await p.click(await at('root', 'child'));
+    expect(await count(), 'old control restored by the setting').toBe(3);
+    expect(await centered(), 'previous line stayed in place').toBe(true);
   },
 
   async '«Плюсы центральной темы всегда»: a central topic\'s "+"s there with nothing picked, a press on one adds a branch; with one, they\'re there no more'(p) {

@@ -3,7 +3,7 @@ import {mkdtemp, rm} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {AssistantError, parseReply, schema, systemPrompt} from './protocol';
+import {AssistantError, parseReply, replySchema, systemPrompt} from './protocol';
 
 export function readCoworkReply(stdout: string) {
   // The CLI includes intermediate events. Only the final result may change a board.
@@ -27,7 +27,7 @@ export async function propose(input: unknown, signal: AbortSignal) {
       const installed = join(homedir(), '.local', 'bin', 'b24-cowork-code-cli');
       const child = spawn(process.env.PLAN_COWORK || (existsSync(installed) ? installed : 'b24-cowork-code-cli'), [
         '--safe-mode', '--max-tool-calls', '0', '--system-prompt', 'Инструкции помощника Plan\n' + instructions,
-        '--json-schema', JSON.stringify(schema), '-o', 'json', '-p', 'Обработай запрос Plan из входного JSON.',
+        '--json-schema', JSON.stringify(replySchema(input)), '-o', 'json', '-p', 'Обработай запрос Plan из входного JSON.',
       ], {cwd, detached: group, stdio: ['pipe', 'pipe', 'ignore']});
       let failure: Error | undefined;
       const chunks: Buffer[] = [];

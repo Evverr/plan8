@@ -151,3 +151,72 @@ it('rejects unsafe notation before loading the formula renderer',async()=>{
   await expect(renderFormulas([{op:'set_formula',latex:'\\href{https://example.org}{x}'}],signal)).rejects.toThrow();
   await expect(renderFormulas([{op:'add_items',items:[{type:'formula',latex:'\\frac'}]}],signal)).rejects.toThrow();
 });
+
+it('keeps an entire explicit selection and applies a large edit in one undo step',async()=>{
+  const b=new Board();
+  const ids=Array.from({length:320},(_,i)=>'target'+i);
+  for(const [i,id] of [...ids,'other'].entries())
+    b.add({id,type:'rect',x:i*24,y:0,w:20,h:20,z:i,text:'Тест '+i,color:'blue'});
+  const board=snapshot(b,ids);
+  expect(board.partial).toBe(false);
+  expect(board.items.map(i=>i.id)).toEqual(ids);
+  const actions=[{op:'apply',action:'add',ids:['$selection'],values:{x:10}}];
+  const scope=board.items.map(i=>i.id);
+  prepare(b,scope,actions).commit();
+  expect(ids.every((id,i)=>b.get(id)?.x===i*24+10)).toBe(true);
+  expect(b.get('other')?.x).toBe(320*24);
+  b.undo();
+  expect(ids.every((id,i)=>b.get(id)?.x===i*24)).toBe(true);
+  const edits=ids.slice(0,75).map(id=>({op:'update_items',changes:[{id,text:'OK'}]}));
+  await renderFormulas(edits,new AbortController().signal);
+  prepare(b,scope,edits).commit();
+  expect(b.get(ids[74])?.text).toBe('OK');
+  b.update(ids[312],{lock:true});
+  expect(()=>prepare(b,scope,actions)).toThrow();
+  expect(b.get(ids[0])?.x).toBe(0);
+});
+
+it('keeps all members of an explicitly selected frame and more than 60 links',()=>{
+  const b=new Board();
+  const members=Array.from({length:81},(_,i)=>'member'+i);
+  const ids:string[]=[];
+  for(const [i,id] of members.entries()){
+    b.add({id,type:'rect',x:i*30,y:0,w:20,h:20,z:i+1});
+    if(i) {
+      ids.push('link'+i);
+      b.addLink({id:'link'+i,from:members[i-1],to:id,lw:1});
+    }
+  }
+  b.add({id:'frame',type:'frame',x:0,y:0,w:2600,h:100,z:0,members});
+  const frame=snapshot(b,['frame']);
+  expect(frame.items.find(i=>i.id==='frame')?.members).toEqual(members);
+  expect(frame.items).toHaveLength(82);
+  expect(frame.links).toHaveLength(80);
+  const links=snapshot(b,ids);
+  expect(links.links.every(l=>l.selected)).toBe(true);
+  expect(links.links).toHaveLength(80);
+  const change=prepare(b,ids,[{op:'apply',action:'set',ids:['$selection'],values:{lw:4}}]);
+  change.commit();
+  expect(change.affected).toHaveLength(ids.length);
+  expect(ids.every(id=>b.getLink(id)?.lw===4)).toBe(true);
+});
+
+it('omits the doodle catalogue for business statuses and preserves it for pictures',async()=>{
+  const {boardAccess}=await import('../src/ai/boardScope');
+  const b=new Board(),e={board:b,shown:()=>b.list(),selection:new Set()} as Editor;
+  const choices=(q:string)=>selectionSnapshot(e,{x:0,y:0},{x:300,y:300},q,undefined,boardAccess(b,'chat',q)).choices;
+  for(const prompt of ['У Паши заказ в работе','Что уже готово?','4 идеи на стикерах','Во сколько дедлайн?'])
+    expect(choices(prompt).doodle).toBeUndefined();
+  for(const prompt of ['Нужен дудл с котом','Вставь наклейку «Готово»','Добавь виноград'])
+    expect(choices(prompt).doodle?.length).toBeGreaterThan(1);
+});
+
+it('keeps all editable subtasks in a small selected checklist',async()=>{
+  const {boardAccess}=await import('../src/ai/boardScope');
+  const b=new Board(),q='Добавь ещё один пункт';
+  const subs=Array.from({length:15},(_,i)=>({t:'Проверка '+i,done:i%2===0}));
+  b.add({id:'t',type:'task',text:'Задача',subs,w:230,h:55,x:0,y:0,z:1});
+  const ed={board:b,shown:()=>b.list(),selection:new Set(['t'])} as Editor;
+  const snap=selectionSnapshot(ed,{x:0,y:0},{x:300,y:300},q,undefined,boardAccess(b,'chat',q));
+  expect(snap.items[0]).toMatchObject({subs,truncated:false});
+});

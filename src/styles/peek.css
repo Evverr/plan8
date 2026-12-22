@@ -9,5 +9,5 @@
 .peek-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-medium) var(--type-body)/1 var(--ui); color: var(--ink); }
 .peek-zoom { color: var(--muted); font: var(--weight-medium) var(--type-small)/1 var(--ui); }
 .peek canvas { display: block; }
-:is(.peek-head, .modal:is(.settings, .ai-help) .modal-head) .ib { opacity: .5; transition: opacity .15s ease; }
-:is(.peek-head, .modal:is(.settings, .ai-help) .modal-head) .ib:hover { opacity: 1; }
+:is(.peek-head, .modal:is(.settings, .ai-help, .web-dialog) .modal-head) .ib { opacity: .5; transition: opacity .15s ease; }
+:is(.peek-head, .modal:is(.settings, .ai-help, .web-dialog) .modal-head) .ib:hover { opacity: 1; }

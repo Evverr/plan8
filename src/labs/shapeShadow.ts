@@ -14,7 +14,7 @@ export function shadowSettings(it: Item) {
   };
 }
 
-export const supportsShadow = (it: Item) => isShape(it) || isOrdinaryFrame(it) || (it.type === 'image' && !it.doodle);
+export const supportsShadow = (it: Item) => !!it.webObject || isShape(it) || isOrdinaryFrame(it) || (it.type === 'image' && !it.doodle);
 
 function visibleShadow(it: Item) {
   return it.shadow && it.shadowOpacity !== 0 && supportsShadow(it) && labOn('shapeShadow');

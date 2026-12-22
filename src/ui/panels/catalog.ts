@@ -35,7 +35,7 @@ export function previousRightDefault(ids: readonly string[]): boolean {
 
 /** Defaults are kept here so a preset can restore panels that are not mounted at the moment. */
 export const PANEL_ORDER_DEFAULTS = {
-  'planx-order-top2': ['clear', 'logo', 'sep', 'title', 'menu', 'ai', 'sep3', 'undo', 'redo'],
+  'planx-order-top2': ['logo', 'sep', 'title', 'menu', 'clear', 'ai', 'sep3', 'undo', 'redo'],
   'planx-order-zoom': ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'comment', 'fit', 'dock', 'people'],
   'planx-order-draw': ['pen', 'marker', 'eraser', 'nib', 'smart', 'formula'],
   'planx-order-selection': ['hdIcon', 'sepHd', 'fold', 'grouped', 'lang', 'sepLang', 'docSave', 'margins', 'sepDoc', 'colors', 'constraints', 'text', 'notext', 'align', 'tidy', 'crop', 'lines', 'editComponent', 'detach', 'front', 'back', 'duplicate', 'lock', 'react'],

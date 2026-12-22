@@ -38,7 +38,7 @@ export function newBoardId(): string {
   return Math.random().toString(36).slice(2, 12);
 }
 
-function loadMe(): Me {
+export function loadMe(): Me {
   if (externalProfile) {
     // Only these fields are public. Never put the profile card into awareness.
     const card = profileSnapshot().card;

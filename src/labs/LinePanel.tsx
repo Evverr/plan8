@@ -2,7 +2,7 @@ import type { Editor, Tool } from '../editor/editor';
 import type { LinkStyle } from '../model/types';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 
-const STYLES: Array<[LinkStyle | undefined, PanelIconName, string]> = [
+export const LINE_STYLES: Array<[LinkStyle | undefined, PanelIconName, string]> = [
   [undefined, 'line-curve', 'Плавная линия'], ['arc', 'line-arc', 'Дуга'], ['elbow', 'line-elbow', 'Линия с прямыми углами'], ['straight', 'line-straight', 'Прямая линия'],
 ];
 
@@ -13,7 +13,7 @@ const STYLES: Array<[LinkStyle | undefined, PanelIconName, string]> = [
 export function LinePanel({ editor, tool }: { editor: Editor; tool: Tool }) {
   return (
     <div className="draw-panel line-panel" role="toolbar" aria-label="Линии">
-      {STYLES.map(([style, icon, label]) => (
+      {LINE_STYLES.map(([style, icon, label]) => (
         <button key={icon} className={`fb ${tool === 'link' && editor.linkStyle === style ? 'on' : ''}`} title={label} aria-label={label}
           onClick={() => { editor.setLinkStyle(style); editor.setTool('link'); }}>
           <PanelIcon name={icon} />

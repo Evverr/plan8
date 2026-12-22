@@ -1,5 +1,6 @@
 import { normalizeDrawing, type DrawingSettings } from '../../editor/drawingSettings';
 import { PRESET_LABS, defaultLabOn } from '../../labs/labs';
+import { defaultZoomWithKey } from '../../labs/wheelZoom';
 import { defaultDarkTheme } from '../../labs/theme';
 import type { PanelSize } from './size';
 import {
@@ -129,7 +130,7 @@ export function normalizePanelSnapshot(value: unknown): PanelSnapshot {
 const settings = {
   dark: defaultDarkTheme,
   darkPanels: false,
-  zoomWithKey: false,
+  zoomWithKey: defaultZoomWithKey,
   hideComments: false,
   ...Object.fromEntries(PRESET_LABS.map(({ id }) => [id, defaultLabOn(id)])),
 };

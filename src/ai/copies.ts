@@ -1,3 +1,4 @@
+import {commandBudget} from './limits';
 import type {Board} from '../model/board';
 import {uid,type Item,type Link} from '../model/types';
 import {syncOps} from '../model/components';
@@ -29,7 +30,7 @@ export function duplicate(b:Board,ids:string[],a:Data,limit:number){
   const n=number(a.count??(variants.length||1),1,limit,true);
   check(!variants.length||variants.length===n,'Для каждой копии нужен свой набор изменений.');
   check(a.independent===undefined||typeof a.independent==='boolean');
-  const columns=number(a.columns??Math.ceil(Math.sqrt(n)),1,40,true);
+  const columns=number(a.columns??Math.ceil(Math.sqrt(n)),1,commandBudget,true);
   const gap=number(a.gap??24,0,10000);
   const src=family(b,ids),inside=new Set(src.map(i=>i.id));
   const links=b.linkList().filter(l=>inside.has(l.from)&&inside.has(l.to));

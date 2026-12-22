@@ -191,8 +191,9 @@ export const checks = {
       await p.ev("planx.editor.cam = {x: -70, y: 50, z: 0.8}; planx.editor.camChanged()");
       await until(async () => (await p.rect('.board-action-demo')).h === Math.round(48 * 0.84 * 0.8), 'button follows zoom');
       const [x, y] = await p.at(button);
-      expect(x, '12px right of Feedback centre after zoom').toBeNear(-70 + 1145 * 0.8, 2);
-      expect(y, 'below Feedback').toBeNear(50 + 648.5 * 0.8, 2);
+      const card = await p.ev("planx.board.get('welcome23~welcome29')");
+      expect(x, '12px right of Feedback centre after zoom').toBeNear(-70 + (card.x + card.w / 2 + 12) * 0.8, 2);
+      expect(y, 'below Feedback').toBeNear(50 + (card.y + card.h + 62.5) * 0.8, 2);
       if (name === 'Новая') {
         await p.mouse('mousePressed', x, y);
         await p.mouse('mouseMoved', x + 45, y);
@@ -410,6 +411,7 @@ export const checks = {
       return ids.sort().join() === ['wheel-zoom', ...SETTINGS_LABS.map(lab => lab.id)].sort().join();
     })`), 'home settings include every configurable switch exactly once').toBe(true);
     expect(await p.ev("document.querySelector('[data-setting=welcomeButton] b').textContent"), 'localized welcome switch').toBe('“Create a board” button');
+    expect(await p.ev("document.querySelector('[data-setting=shelfColumns] b').textContent"), 'localized home columns switch').toBe('Column view on the home page');
     await p.ev("document.querySelector('[data-action=add-starters]').scrollIntoView({block:'center'})");
     expect(await p.rect('[data-setting=starterLanguage]'), 'automatic translation has no switch').toBe(null);
     const other = await openTab('http://localhost:5199/?page=settings');

@@ -34,7 +34,7 @@ const kinds: Record<Item['type'], string> = {
   sticky: 'Стикер', text: 'Текст', rect: 'Прямоугольник', ellipse: 'Эллипс', polygon: 'Фигура',
   frame: 'Фрейм', icon: 'Иконка', emoji: 'Эмодзи', ink: 'Рисунок', image: 'Картинка',
   task: 'Задача', table: 'Таблица', audio: 'Аудиозаметка', mind: 'Узел майнд-карты',
-  page: 'Документ', formula: 'Формула',
+  page: 'Документ', formula: 'Формула', chart: 'График',
 };
 
 function kind(it: Item): string {

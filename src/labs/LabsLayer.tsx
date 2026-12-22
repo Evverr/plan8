@@ -1,3 +1,4 @@
+import { SearchField } from './SearchField';
 import { useNumberDrag } from '../ui/useNumberDrag';
 import { useEscape } from '../ui/useEscape';
 import { readText, writeText } from '../storage';
@@ -33,6 +34,7 @@ import { SwapPop } from './SwapPop';
 import { DocViewer } from './DocViewer';
 import { LayersPop } from './LayersPop';
 import { HistoryLookBar, HistoryPop } from './HistoryPop';
+import { WebObjects } from './WebObjects';
 import { ContextMenu } from './ContextMenu';
 import { CommentsLayer } from './CommentsLayer';
 import { drawNib } from './nib';
@@ -438,6 +440,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       {pop === 'timer' && <TimerPop onClose={() => setPop(null)} placement={placement} onStart={(min) => { startTimer(editor.board.doc, min * 60000, conn.me.name); setPop(null); }} />}
       {labs.swap && <SwapPop editor={editor} />}
       {labs.docx && <DocViewer editor={editor} />}
+      <WebObjects editor={editor} />
       <ContextMenu editor={editor} onAI={onAI} />
       {labs.comments && <CommentsLayer editor={editor} name={conn.me.name} />}
       <div className="labs-top" ref={topPills}>
@@ -569,17 +572,12 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
     <div ref={popRef} className="pop labs-pop search-pop" role="dialog" aria-label="Поиск по доске"
       data-rail-side={anchor ? railPopupPlacement(anchor, innerWidth).side : undefined} style={at}>
       <PanelHeading title="Поиск по доске" onClose={onClose} />
-      <div className="search-field">
-        <input ref={input} id="labs-search" type="search" autoComplete="off" placeholder="Найти на доске" aria-label="Найти на доске" value={q}
-          onChange={(e) => { setQ(e.target.value); setActive(0); }} onKeyDown={onKey} />
-        {q && <button className="search-clear" type="button" aria-label="Очистить поиск"
-          onClick={() => { setQ(''); setActive(0); input.current?.focus(); }}><PanelIcon name="cross" /></button>}
-        <span className="search-lens" aria-hidden="true" />
-      </div>
+      <SearchField id="labs-search" input={input} placeholder="Найти на доске" value={q}
+        onChange={value => { setQ(value); setActive(0); }} onKeyDown={onKey} />
       {!q.trim() && <p className="muted search-hint">{popupText('Ищет в стикерах, текстах, фигурах, задачах, таблицах и фреймах. Enter переходит к следующему.')}</p>}
       {q.trim() && !found.length && <p className="muted">{popupText('Ничего не нашлось')}</p>}
       {found.length > 0 && <>
-        <p className="muted">Найдено: {found.length}{found.length >= 50 ? '+' : ''}</p>
+        <p className="muted search-count">Найдено: {found.length}{found.length >= 50 ? '+' : ''}</p>
         <ul className="search-list" role="listbox">
           {found.map((f, i) => {
             const s = snippet(f);

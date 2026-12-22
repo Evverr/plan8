@@ -36,12 +36,15 @@
 .export-pop .row { margin-top: var(--s16); }
 
 /* Поиск */
-.search-pop { top: calc(16px + env(safe-area-inset-top, 0px)); transform: none; width: var(--e340); }
+.search-pop { top: calc(16px + env(safe-area-inset-top, 0px)); transform: none; width: var(--e340); container-type: inline-size; }
 .search-field { position: relative; }
 .search-field .search-lens { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
 .search-pop .search-hint { opacity: .5; }
+.search-pop .search-count { padding-left: var(--s8); opacity: .33; }
 .search-pop > .muted { margin: var(--s10) 0 var(--s4); }
-.search-list { list-style: none; margin: 0 calc(var(--s8) * -1); padding: 0; max-height: min(var(--e380), 60vh); overflow-y: auto; }
+/* Extend only the scroll area into the padding. Rows keep the width of the input. */
+.search-list { list-style: none; margin: 0 calc(var(--native-scroll-inset, 0px) - var(--s20)) 0 0; padding: 0; max-height: min(var(--e380), 60vh); overflow-y: auto; }
+.search-list li { width: min(100%, 100cqw); }
 .search-list button { display: flex; gap: var(--s10); align-items: baseline; width: 100%; padding: var(--s7) var(--s8); border: 0; border-radius: var(--s6); background: none; cursor: pointer;
   text-align: left; font: var(--weight-medium) var(--panel-type-menu)/var(--s20) var(--ui); color: var(--menu-ink); }
 .search-list button.on { background: var(--fmt-on); }
@@ -187,7 +190,16 @@
 .params-row .menu-input input[type="range"] { width: var(--e110, 110px); padding: 0; border: 0; }
 .params-row .menu-input i { min-width: 3.2em; text-align: right; }
 /* Wide enough for a row of ten colours (the usual eight, none, any) in one line. */
-.board-menu.params-pop { width: round(calc(376px * var(--k)), 2px); --menu-pad-r: var(--s18); }
+.board-menu.params-pop { --params-width: round(calc(376px * var(--k)), 2px); width: var(--params-width); --menu-pad-r: var(--s18); }
+.board-menu.params-pop:has(.params-item:only-child > .table-size) { width: calc((var(--params-width) - 40px) * .6); }
+.table-dimensions {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s8);
+  margin: 0; padding: 0; border: 0; min-width: 0;
+}
+.table-dimensions .number-field { width: 100%; min-width: 0; }
+.table-dimensions .number-field input.input-compact[type="number"] { width: 100%; padding-inline: 4px 22px; }
+.table-dimensions .number-steps { width: 21px; }
+.table-size > .btn { margin-top: var(--s8); width: 100%; height: auto; min-height: var(--button-height); white-space: normal; }
 /* Any colour, floating over the popup (fixed: not cut off by its scrolling), from the circle it opened from. */
 .color-picker.floating { position: fixed; bottom: auto; transform: none; z-index: 41; --in-y: calc(-1 * var(--slide)); }
 .color-picker.floating[popover] {
@@ -417,10 +429,16 @@ canvas.placing-comment { cursor: none !important; }
 :root[data-customize] .sortable :is([data-key], [data-more-key]) { cursor: grab; }
 
 /* "История": how points are made, then the points, the latest first. */
+.history-pop { display: flex; flex-direction: column; }
+.history-pop > :not(.history-list) { flex-shrink: 0; }
+.history-pop .labs-seg button { white-space: normal; overflow-wrap: anywhere; height: auto; min-height: var(--e28); }
 .history-add { width: 100%; margin-top: var(--s12); }
 .labs-pop > .muted { margin: var(--s10) 0 0; }
 .labs-pop > .panel-heading + .muted { margin-top: 0; }
-.history-list { display: flex; flex-direction: column; margin-top: var(--s12); max-height: 50vh; overflow-y: auto; }
+.history-list { margin-top: var(--s12); max-height: 50vh; min-height: min-content; overflow-y: auto; }
+.history-list:has(.history-row) { min-height: var(--s44); }
+/* The invisible rollback label is text, not the 24px icon used in Layers. */
+.history-row .layer-here { width: max-content; }
 .history-row { display: flex; align-items: center; gap: var(--s6); padding: var(--s6) 0; border-top: 1px solid var(--line); font-size: var(--panel-type-menu); color: var(--ink); }
 .history-when { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: var(--s4) var(--s6); border: 0; border-radius: var(--s6); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .history-when:hover { background: var(--fmt-hover); }
@@ -498,11 +516,9 @@ canvas.placing-comment { cursor: none !important; }
 /* "Стекло" (src/labs/glass.ts): the panels and popups use the theme density, what's behind them blurred 12px.
    Those that others open from have it on a layer under what they hold, not on themselves: one blurring
    on itself, what opens from it would blur it alone, the board behind seen sharp.
-   Scrolling context menus keep the solid board-menu surface in both themes. */
-:root[data-glass] .modal.settings,
+   Scrolling context menus and board settings keep their solid surface in both themes. */
 :root[data-glass] :is(.bar, .tools, .tfmt, .tools-more, .draw-panel, .pop, .board-menu, .more-pop, .op-pop):where(:not(.context-menu, .formula-pop, .formula-help, .labs-pop, .call-pop)) {
   background-color: transparent !important; isolation: isolate; }
-:root[data-glass] .modal.settings::before,
 :root[data-glass] :is(.bar, .tools, .tfmt, .tools-more, .draw-panel, .pop, .board-menu, .more-pop, .op-pop):where(:not(.context-menu, .formula-pop, .formula-help, .labs-pop, .call-pop))::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background-color: color-mix(in srgb, var(--surface) var(--glass-density), transparent);
@@ -578,8 +594,13 @@ canvas.placing-comment { cursor: none !important; }
 .rich-edit > div[data-k="hr"] { position: relative; }
 .rich-edit > div[data-k="hr"]::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); pointer-events: none; }
 
-/* «Быстрое создание»: its window, the field alone for now. */
-.quick-pop .confirm-input { margin-bottom: 0; }
+/* Same field and highlighted results as board search, anchored to the lightning button. */
+.quick-pop.search-pop { display: flex; flex-direction: column; overflow: hidden; max-width: calc(100vw - 16px); }
+.quick-pop .search-list { margin-top: var(--s10); min-height: 0; }
+.quick-pop .search-list button { align-items: center; }
+.quick-pop .search-list :is(.pi, svg) { width: var(--s18); height: var(--s18); flex: none; opacity: .65; }
+:root .quick-pop.search-pop { --in-x: 0px; --in-y: calc(-1 * var(--slide)); }
+:root[data-topbar="low"] .quick-pop.search-pop { --in-y: var(--slide); }
 
 /* «Форма» (formObject.ts): its fields over it, as it draws them (FormFields.tsx sets their size by the zoom). */
 .form-field { position: fixed; z-index: 3; box-sizing: border-box; margin: 0; border: 1px solid var(--line); background: var(--bg); color: var(--ink);

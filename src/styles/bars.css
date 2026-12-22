@@ -24,6 +24,15 @@
 .cat-corner.left { left: 0; right: auto; border-radius: 0 var(--s12) 0 0; }
 @media (pointer: coarse) { .cat-corner { min-width: 44px; min-height: 44px; } }
 .avatar.me { cursor: pointer; }
+/* The cat owns the right end only when it is last on the main bar. */
+.zoom > .avatars:last-child { position: relative; }
+:root:not([data-customize]) .zoom > .avatars:last-child .avatar.me::after {
+  content: ""; position: absolute; top: 50%; height: var(--bar-h); transform: translateY(-50%);
+  left: calc(var(--gap) / -2); right: calc(-1 * var(--s16));
+  border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
+}
+:root:not([data-zoom="high"]) .zoom.docked > .avatars:last-child .avatar.me::after { border-bottom-right-radius: 0; }
+:root[data-zoom="high"] .zoom.docked > .avatars:last-child .avatar.me::after { border-top-right-radius: 0; }
 .more { font-size: var(--panel-type-small); color: var(--muted); padding: 0 var(--s4); }
 
 /* Down from the top (not up from the bottom), so it can slide to the top and back. */

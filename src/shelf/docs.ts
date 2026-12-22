@@ -150,7 +150,7 @@ export function watchPreviews(root: HTMLElement, darkCanvas: boolean, done: () =
       if (!entry.isIntersecting) continue;
       observer.unobserve(entry.target);
       // Folder sheets are always printed on white paper, even beside a dark card.
-      const dark = darkCanvas && entry.target.classList.contains('card-cover');
+      const dark = darkCanvas && entry.target.matches('.card-cover, [data-board-preview]');
       for (const id of entry.target.getAttribute('data-preview-ids')?.split(' ') ?? []) {
         queue.set(`${dark}:${id}`, { id, dark });
       }

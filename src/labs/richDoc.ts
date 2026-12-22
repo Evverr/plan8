@@ -83,8 +83,9 @@ export function toHtml(it: Item, urls = false): string {
  *  <h1>…<h6> or a paragraph of ours; lists, checklists, quotes, dividers), and in them only what a
  *  document has, bold, italic, underlined, struck through, coloured and code, by the tags or the inline
  *  styles it comes with; the rest (fonts, sizes, backgrounds, tables, pictures) left out, their text kept. */
-export function cleanPaste(html: string, fs: number): string {
+export function cleanPaste(html: string, fs: number, onLoss?: () => void): string {
   const doc = new DOMParser().parseFromString(html, 'text/html'), out: string[] = [];
+  if (onLoss && doc.body.querySelector('img, svg, video, audio, iframe, object, embed, canvas, math, table, input:not([type="checkbox"]), textarea, select')) onLoss();
   // HTML ids are discarded on paste. Use the document's own anchors for heading links.
   const anchors = new Map<Element, string>(), used = new Set<string>();
   const headings = 'h1,h2,h3,h4,h5,h6';
@@ -308,7 +309,7 @@ export function looksLikeMarkdown(text: string): boolean {
  *  1.; deeper as it's further in), a checklist's ([ ], [x]), a quote (>), a line of a block of code
  *  (between ```s), a divider (---); in them bold (**…**, __…__), italic (*…*, _…_), struck through (~~…~~)
  *  and code (`…`), a link's text alone ([…](…)). */
-export function fromMarkdown(md: string): { text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[] } {
+export function fromMarkdown(md: string, onLoss?: () => void): { text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[] } {
   // («Markdown полностью»: its links kept as links, its tables made tables, see mdFull.ts.)
   const full = labOn('mdFull');
   const lines = md.replace(/\r/g, '').replace(/\n+$/, '').split('\n');
@@ -322,12 +323,18 @@ export function fromMarkdown(md: string): { text: string; rs: TextRun[] | undefi
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
     if (/^\s*```/.test(raw)) { code = !code; lang = code && full ? raw.replace(/^\s*```/, '').trim() : ''; continue; }
+    if (code && onLoss && /^(mermaid|plantuml|graphviz)\b/i.test(lang)) onLoss();
     if (code) { paras.push({ t: raw, keys: { k: 'code', ...(lang && { g: lang }) }, marks: [], links: [] }); lang = ''; continue; }
     // (A blank line between paragraphs only parts them, as Markdown has it: no line of its own.)
     if (!raw.trim()) continue;
     // A table: its place, a paragraph of its own (made one of ours once the document's there, mdFull.ts).
     // (Or an HTML one, «<table>…</table>», as Obsidian shows one.)
-    const tb = full ? tableAt(lines, i) ?? htmlTableAt(lines, i) : null;
+    const tb = full ? tableAt(lines, i, onLoss) ?? htmlTableAt(lines, i) : null;
+    if (tb && onLoss) {
+      for (let row = i; row < i + tb.n; row++) {
+        if (/!\[[^\]]*\]\(|<(?:img|svg|video|iframe)\b|\b(?:colspan|rowspan)=/i.test(lines[row])) { onLoss(); break; }
+      }
+    }
     if (tb) { paras.push({ t: '', keys: { o: tableKey(tables.length) }, marks: [], links: [] }); tables.push(tb.table); i += tb.n - 1; continue; }
     if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(raw)) { paras.push({ t: '', keys: { k: 'hr' }, marks: [], links: [] }); continue; }
     let line = raw, m: RegExpExecArray | null;
@@ -338,7 +345,7 @@ export function fromMarkdown(md: string): { text: string; rs: TextRun[] | undefi
     else if ((m = /^(\s*)[-*+]\s+(.*)$/.exec(line))) { keys.l = 'bullet'; keys.d = Math.round(m[1].length / unit); line = m[2]; }
     else if ((m = /^(\s*)\d+[.)]\s+(.*)$/.exec(line))) { keys.l = 'number'; keys.d = Math.round(m[1].length / unit); line = m[2]; }
     if (keys.d !== undefined) keys.d = Math.min(LIST_DEPTH, Number(keys.d)) || undefined;
-    paras.push({ ...inline(line, full), keys });
+    paras.push({ ...inline(line, full, onLoss), keys });
   }
   const text = paras.map((p) => p.t).join('\n'), links: TextLink[] = [];
   let rs: TextRun[] | undefined, s0 = 0;

@@ -139,6 +139,28 @@ describe('Board', () => {
     expect(b.get('mine')).toBeUndefined();
   });
 
+  it('keeps consecutive history restores separate even after an interrupted gesture', () => {
+    const b = new Board();
+    b.add(sticky('a'));
+    b.beginGesture();
+    b.beginGesture();
+    b.update('a', { x: 100 });
+    b.transact(() => b.replaceAll([sticky('b')], []));
+    b.transact(() => b.replaceAll([sticky('c')], []));
+    b.add(sticky('d'));
+    b.undo();
+    expect(b.list().map(i => i.id)).toEqual(['c']);
+    b.undo();
+    expect(b.list().map(i => i.id)).toEqual(['b']);
+    b.undo();
+    expect(b.get('a')?.x).toBe(100);
+    b.undo();
+    expect(b.get('a')?.x).toBe(0);
+    b.redo();
+    b.redo();
+    expect(b.list().map(i => i.id)).toEqual(['b']);
+  });
+
   it('turns a whole drag into one undo step', () => {
     const b = new Board();
     b.add(sticky('s'));

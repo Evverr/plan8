@@ -1,3 +1,4 @@
+import {selectionBytes} from '../../src/ai/limits';
 import { randomBytes } from 'node:crypto';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
@@ -78,11 +79,11 @@ export function createAskHandler() {
     const controller=new AbortController();
     res.once('close',()=>controller.abort());
     try {
-      let body='';
+      let body='',bytes=0;
       req.setEncoding('utf8');
       for await(const chunk of req) {
         body+=chunk;
-        if(body.length>64000) return reply(413,{error:'Выдели меньше объектов или сократи запрос.'});
+        if((bytes+=Buffer.byteLength(chunk))>selectionBytes) return reply(413,{error:'Выдели меньше объектов или сократи запрос.'});
       }
       const input=JSON.parse(body);
       if(typeof input?.prompt!=='string' || !input.prompt.trim() || input.prompt.length>4000)

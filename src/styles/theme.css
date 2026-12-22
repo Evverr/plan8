@@ -23,7 +23,9 @@
   --weight-medium: 500;
   --weight-bold: 700;
   --bg: #F5F6F7; --link: #A9B0BB; --surface: #FFFFFF; --ink: var(--ink-light); --muted: #5D6575; --line: #D3D8E0;
-  --accent: #0F7C8A; --accent-soft: rgba(15, 124, 138, .13); --frame: rgba(255, 255, 255, .6); --danger: #C2412D;
+  --accent: var(--fmt-on-ink);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --frame: rgba(255, 255, 255, .6); --danger: #C2412D;
   --grad-1: #F5F6F7; --grad-2: #F5F6F7; --grad-3: #F5F6F7; --grid: 0, 0, 0;
   /* Format panel (Figma "Mol / Bar"). Board colour rules live in model/boardColors.ts. */
   --fmt-bg: rgba(255, 255, 255, .9); --fmt-ink: #454545; --fmt-line: rgba(0, 0, 0, .07); --fmt-hover: rgba(0, 0, 0, .05);
@@ -43,7 +45,7 @@
   :root:not([data-theme="light"]) {
     --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: var(--dark-swatch-selection); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
     --focus-ring: rgba(85, 172, 251, .33); --popup-shadow: 0 6px 12px rgba(0, 0, 0, var(--dark-shadow-alpha));
-    --accent: #43BCCB; --accent-soft: rgba(67, 188, 203, .18); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
     --grad-1: #14171C; --grad-2: #14171C; --grad-3: #14171C; --grid: 255, 255, 255;
     --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: var(--dark-divider); --fmt-hover: var(--dark-hover);
     --fmt-on: var(--dark-selected); --fmt-shadow: var(--dark-panel-shadow); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;
@@ -54,7 +56,7 @@
 :root[data-theme="dark"] {
   --focus-ring: rgba(85, 172, 251, .33); --popup-shadow: 0 6px 12px rgba(0, 0, 0, var(--dark-shadow-alpha));
   --bg: #14171C; --link: #4A525F; --surface: #1E222A; --swatch-selection: var(--dark-swatch-selection); --ink: var(--ink-dark); --muted: #9AA3B2; --line: #343A46;
-  --accent: #43BCCB; --accent-soft: rgba(67, 188, 203, .18); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, transparent); --frame: rgba(255, 255, 255, .035); --danger: #F07A63;
   --grad-1: #14171C; --grad-2: #14171C; --grad-3: #14171C; --grid: 255, 255, 255;
   --fmt-bg: rgba(30, 34, 42, .92); --fmt-ink: #D5D9E0; --fmt-line: var(--dark-divider); --fmt-hover: var(--dark-hover);
   --fmt-on: var(--dark-selected); --fmt-shadow: var(--dark-panel-shadow); --fmt-on-ink: #4DA3FF; --fmt-off-ink: #4A4F58; --icon-faint: #7B8089; --menu-ink: var(--ink); --menu-control-off: #4A4F58; --menu-control-off-hover: #666C76; --switch-off-hover: #5B606A; --btn-ink: var(--ink); --btn-line: rgba(255, 255, 255, .12); --op-track: #3A404B; --fmt-marker: #BFC4CC; --doc-head: #282D38;

@@ -1,4 +1,5 @@
 import { toggleHits } from '../model/selection';
+import { startWindowDrag } from './windowDrag';
 import { pointerKind, SELECTION_HOLD_MS, SELECTION_PREVIEW_PX, selectionPreview } from '../device';
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
@@ -10,7 +11,7 @@ type Gesture = {
 const empty = new Set<string>();
 
 /** Shelf marquee: only real cards are hit, with scroll coordinates and cancellation like the canvas. */
-export function useShelfSelection(enabled: boolean, scope: string) {
+export function useShelfSelection(enabled: boolean, scope: string, windowDrag: boolean) {
   const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(empty);
   const selectedNow = useRef(selected);
@@ -99,7 +100,7 @@ export function useShelfSelection(enabled: boolean, scope: string) {
     }
     frame.current = requestAnimationFrame(scroll);
   };
-  const canStart = (target: EventTarget | null) => target instanceof Element &&
+  const canStart = (target: EventTarget | null): target is Element => target instanceof Element &&
     !target.closest('a, button, input, textarea, select, [role="menu"], .shelf-head, .shelf-backdrop, .page-view');
   const start = (el: HTMLDivElement, pointer: number | null, clientX: number, clientY: number, shift: boolean) => {
     const r = el.getBoundingClientRect();
@@ -175,9 +176,16 @@ export function useShelfSelection(enabled: boolean, scope: string) {
   }, [enabled, scope]);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!enabled || e.button !== 0 || !e.isPrimary || pointerKind(e.pointerType) === 'touch' || gesture.current || !canStart(e.target)) return;
+    if ((!enabled && !windowDrag) || e.button !== 0 || !e.isPrimary || pointerKind(e.pointerType) === 'touch' || gesture.current || !canStart(e.target)) return;
     const el = e.currentTarget;
     if (e.clientX >= el.getBoundingClientRect().left + el.clientWidth) return;
+    // Claim the gesture before starting a marquee or clearing the current selection.
+    if (windowDrag && e.metaKey && !e.target.closest('.pop, [role="dialog"], [contenteditable]') &&
+        startWindowDrag(el, e.nativeEvent)) {
+      el.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (!enabled) return;
     const { base } = start(el, e.pointerId, e.clientX, e.clientY, e.shiftKey);
     choose(base);
     e.preventDefault();

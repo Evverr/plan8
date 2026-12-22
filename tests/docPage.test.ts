@@ -1,9 +1,74 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/model/types';
-import { docLines, pageCount, textArea } from '../src/labs/docPage';
+import { docLines, pageCount, pagerAt, pagerAtMid, pagerHot, setLivePages, textArea } from '../src/labs/docPage';
 import { PAGE_RATIOS, PAPER_FORMATS, pdfPageSize } from '../src/labs/docFormats';
 
 const page = (text: string, rs?: Item['rs']) => ({ id: Math.random().toString(36), type: 'page', x: 0, y: 0, w: 794, h: 1123, z: 0, fs: 16, text, rs }) as Item;
+
+describe('Document pager', () => {
+  it('reaches the edge of a short document without stealing the number or the sheet', () => {
+    const doc = page('Line\n'.repeat(100));
+    expect(pageCount(doc)).toBeGreaterThan(1);
+    expect(pageCount(doc)).toBeLessThanOrEqual(5);
+    const m = pagerAtMid(doc);
+    const at = (dx: number, dy: number) => pagerAt([doc], { x: m.x + dx, y: m.y + dy })?.dir;
+    expect(at(44, -22)).toBe(1);
+    expect(at(-65, 21)).toBe(-1);
+    expect(at(44, -23)).toBeUndefined();
+    expect(at(22, 0)).toBe(0);
+    expect(at(23, 0)).toBe(1);
+    expect(at(-23, 0)).toBe(-1);
+    expect(at(72, 0)).toBeUndefined();
+    expect(pagerAt([page('One')], m)).toBeNull();
+  });
+  it('shares hover and click boundaries between the page number and both arrows', () => {
+    const doc = page('Line\n'.repeat(100));
+    try {
+      for (const [count, edge] of [[9, 22], [10, 24], [99, 24], [100, 28]]) {
+        setLivePages(doc.id, count);
+        const m = pagerAtMid(doc);
+        for (const side of [-1, 1]) {
+          const number = { x: m.x + side * edge, y: m.y };
+          const arrow = { x: number.x + side, y: m.y };
+          expect(pagerHot([doc], number)).toBe(`pager:${doc.id}:0`);
+          expect(pagerHot([doc], arrow)).toBe(`pager:${doc.id}:${side}`);
+          expect(pagerAt([doc], arrow)?.dir).toBe(side);
+        }
+      }
+    } finally {
+      setLivePages(doc.id, null);
+    }
+  });
+  it('adds both jump arrows at 16 pages and removes them again at 15', () => {
+    const doc = page('Line\n'.repeat(100));
+    try {
+      for (const count of [6, 15, 16, 17, 15]) {
+        setLivePages(doc.id, count);
+        const m = pagerAtMid(doc);
+        for (const side of [-1, 1]) {
+          expect(pagerAt([doc], { x: m.x + side * 44, y: m.y })?.dir).toBe(side);
+          const jump = { x: m.x + side * 72, y: m.y };
+          expect(pagerAt([doc], jump)?.dir).toBe(count >= 16 ? side * 2 : undefined);
+          expect(pagerHot([doc], jump)).toBe(count >= 16 ? `pager:${doc.id}:${side * 2}` : null);
+        }
+      }
+    } finally {
+      setLivePages(doc.id, null);
+    }
+  });
+  it('uses the nearest arrow for hover and click when the document has jump buttons', () => {
+    const doc = page('Line\n'.repeat(1000));
+    expect(pageCount(doc)).toBeGreaterThanOrEqual(16);
+    const m = pagerAtMid(doc);
+    for (const side of [-1, 1]) {
+      for (const [dx, dir] of [[57, 1], [59, 2], [93, 2]]) {
+        const point = { x: m.x + side * dx, y: doc.y + doc.h + 1 };
+        expect(pagerAt([doc], point)?.dir).toBe(side * dir);
+        expect(pagerHot([doc], point)).toBe(`pager:${doc.id}:${side * dir}`);
+      }
+    }
+  });
+});
 
 describe('Document formats', () => {
   it('uses physical paper sizes for PDFs and the exact ratio for digital sheets', () => {

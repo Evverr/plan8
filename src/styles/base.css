@@ -15,7 +15,7 @@ button { font: inherit; color: inherit; }
 .board-canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 /* Panning (Space held, or the hand tool): an open hand, and a closed one while holding on. */
 .board-canvas[data-tool="hand"], .board-canvas.space { cursor: url(../ui/cursors/hand.svg) 12 12, grab !important; }
-.board-canvas.panning { cursor: url(../ui/cursors/hand-catch.svg) 12 12, grabbing !important; }
+.board-canvas.panning, .shelf-page.panning { cursor: url(../ui/cursors/hand-catch.svg) 12 12, grabbing !important; }
 .board-canvas[data-tool="sticky"], .board-canvas[data-tool="text"], .board-canvas[data-tool="rect"],
 .board-canvas[data-tool="ellipse"], .board-canvas[data-tool="frame"], .board-canvas[data-tool="link"],
 .board-canvas[data-tool="pen"], .board-canvas[data-tool="marker"], .board-canvas[data-tool="triangle"], .board-canvas[data-tool="rhombus"],
@@ -28,6 +28,10 @@ button { font: inherit; color: inherit; }
 /* Reserve the full hit area so hover never moves the content. */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+/* Keep horizontal tracks clear of both rounded corners of a popup. */
+:where(.pop, .modal, .board-menu, .op-pop, .tf-menu, .more-pop)::-webkit-scrollbar-track:horizontal {
+  margin: 0 var(--popup-radius, 16px);
+}
 ::-webkit-scrollbar-thumb {
   border: 1px solid transparent;
   border-radius: 10px;
@@ -38,7 +42,16 @@ button { font: inherit; color: inherit; }
   border-width: 0;
   background: rgb(159 164 179 / 48%);
 }
+/* Keep the 4/6px thumb, with another 4px of native hit area on either side. */
+:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar:vertical { width: 14px; }
+:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical {
+  background-clip: padding-box;
+  border-inline-width: 5px;
+}
+:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:hover,
+:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:active { border-inline-width: 4px; }
 @supports not selector(::-webkit-scrollbar) {
+  :is(.search-list, .modal.settings .modal-body) { --native-scroll-inset: 4px; }
   :where(*) { scrollbar-width: thin; scrollbar-color: rgb(159 164 179 / 20%) transparent; }
   :where(*:hover) { scrollbar-color: rgb(159 164 179 / 48%) transparent; }
 }

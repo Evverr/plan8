@@ -72,7 +72,7 @@
 .settings-title, .ai-help .modal-head h2 { font: var(--weight-medium) var(--type-section)/22px var(--ui); color: var(--ink); }
 /* Keep the glass layer stationary behind the scrolling list. */
 .modal.settings { position: relative; width: min(820px, 100%); }
-.modal.settings .modal-body { overscroll-behavior: contain; }
+.modal.settings .modal-body { overscroll-behavior: contain; margin-right: var(--native-scroll-inset, 0px); padding-right: calc(16px + var(--native-scroll-inset, 0px)); }
 .modal.settings .modal-head { padding-left: 28px; }
 .settings-list { --settings-line: color-mix(in srgb, var(--line) 60%, transparent);
   --settings-end: color-mix(in srgb, var(--line) 30%, transparent);

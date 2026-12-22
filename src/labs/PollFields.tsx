@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
@@ -9,6 +10,7 @@ import { POLL_FIELD_PAD, POLL_FIELD_RAD, POLL_FS, answersOf, pollLayout, setAnsw
  * answer adds another.
  */
 export function PollFields({ editor, item, zoom }: { editor: Editor; item: Item; zoom: number }) {
+  const session = useRef(Symbol());
   const r = editor.canvas?.getBoundingClientRect(), cam = editor.cam, l = pollLayout(item), answers = answersOf(item);
   if (!r || !l.draft) return null;
   const set = (i: number, v: string) => {
@@ -23,9 +25,12 @@ export function PollFields({ editor, item, zoom }: { editor: Editor; item: Item;
         const hint = i === 0 ? 'Вопрос' : `Вариант ${i}`;
         return (
           <input key={i} className={`form-field poll-field ${i === 0 ? 'poll-question' : ''}`} value={i === 0 ? item.pq ?? '' : answers[i - 1]} placeholder={hint} aria-label={hint}
-            autoFocus={i === 0 && !item.pq} onChange={(e) => set(i, e.target.value)} onFocus={() => editor.beginChange()} onBlur={() => editor.endChange()}
+            autoFocus={i === 0 && !item.pq} onFocus={() => { session.current = Symbol(); }}
+            onChange={(e) => editor.board.editField(session.current, () => set(i, e.target.value))}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && i === answers.length && answers[i - 1]) setAnswers(editor.board, item, [...answers, '']);
+              if (e.key === 'Enter' && i === answers.length && answers[i - 1]) {
+                editor.board.editField(session.current, () => setAnswers(editor.board, item, [...answers, '']));
+              }
               else if (e.key === 'Escape' || e.key === 'Enter') (e.target as HTMLInputElement).blur();
             }}
             onPointerDown={(e) => e.stopPropagation()}

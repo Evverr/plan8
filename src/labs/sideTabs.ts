@@ -106,7 +106,7 @@ const past = (it: Item, side: Side, w: Point, off: number) =>
 
 /** The side whose ball is under the point, if any: past the item's frame, by it on the frame or on it
  *  wholly out (inside the frame, the item's). */
-export const tabAt = (ed: Editor, it: Item, w: Point): Side | null => tabAtZ(it, w, ed.cam.z, ed.tabAims);
+export const tabAt = (ed: Editor, it: Item, w: Point): Side | null => tabAtZ(ed.mindControls(it), w, ed.cam.z, ed.tabAims);
 
 /** The same at zoom `z`, the balls out as `was` has them. */
 function tabAtZ(item: Item, w: Point, z: number, was: TabAims | null): Side | null {
@@ -155,7 +155,7 @@ const resting = (): TabAims => ({ top: REST, right: REST, bottom: REST, left: RE
 
 /** How much each side's ball should show, by where the pointer is: all of it with the pointer by it (see
  *  tabAt), else at rest. */
-export const tabAims = (ed: Editor, it: Item, w: Point | null): TabAims => aimsZ(it, w, ed.cam.z, ed.tabAims);
+export const tabAims = (ed: Editor, it: Item, w: Point | null): TabAims => aimsZ(ed.mindControls(it), w, ed.cam.z, ed.tabAims);
 
 function aimsZ(it: Item, w: Point | null, z: number, was: TabAims | null): TabAims {
   const out = resting();
@@ -170,8 +170,10 @@ export const aimsOut = (side: Side | null | undefined): TabAims => { const a = r
 export const sameAims = (a: TabAims | null, b: TabAims | null): boolean => (!a || !b ? a === b : SIDES.every((s) => a[s] === b[s]));
 
 /** Whether the point is by a ball on the frame (its middle, a side): no stretching there, the ball nearby. */
-export const nearTab = (ed: Editor, it: Item, w: Point): boolean =>
-  SIDES.some((side) => { const p = framePoint(linkBox(it), side, ed.cam.z); return Math.hypot(w.x - p.x, w.y - p.y) <= NO_STRETCH / ed.cam.z; });
+export const nearTab = (ed: Editor, it: Item, w: Point): boolean => {
+  const box = linkBox(ed.mindControls(it));
+  return SIDES.some((side) => { const p = framePoint(box, side, ed.cam.z); return Math.hypot(w.x - p.x, w.y - p.y) <= NO_STRETCH / ed.cam.z; });
+};
 
 /** Each ball's size as it eases there (by "item:side"): from, to, since. */
 const shown = new Map<string, { from: number; to: number; at: number }>();

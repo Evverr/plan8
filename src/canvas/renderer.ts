@@ -11,7 +11,7 @@ import { calendarCell, calendarLabels, calendarStickers } from '../model/calenda
 import { currentLocale, interfaceText } from '../i18n/english';
 import { cellItem, cellRect, cellText, colsOf, rowsOf, type TableLine } from '../model/table';
 import { audioProgress, clock } from './audio';
-import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindRoot, mindWay, displayedMindFill, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
+import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindLeftEdge, mindRoot, mindWay, displayedMindFill, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
 import type { Point, Rect } from './geometry';
 import type { Guide } from './guides';
 import { FOLD_FS, FOLD_PAD, FRAME_TITLE_FS, FRAME_TITLE_PAD, FRAME_TITLE_GAP, FRAME_TITLE_H, fittedFrameTitleWidth, frameTitlePaint, frameAppearance, frameStrokeKey, frameStrokeWidth, frameTitleScale, frameTitleVisible, foldedTitleWidth, frameButtons, frameTitleBox, frameTitleLayers, hasFramePlaque } from '../model/frame';
@@ -33,6 +33,8 @@ import { drawForm } from '../labs/formObject';
 import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../labs/header';
 import { drawPoll } from '../labs/poll';
 import { opinionCircles, opinionLayout } from '../labs/opinionLayout';
+import { drawWebObject } from '../labs/embed';
+import { drawTableChart } from '../labs/drawTableChart';
 import { drawOpinion, type OpinionDrag } from '../labs/opinion';
 import { drawTodo, type TodoDrag } from '../labs/todo';
 import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox, kanbanPlusTargets } from '../labs/kanban';
@@ -48,7 +50,7 @@ import { boardTones, darkCanvas, darkSwatch, linkInk, type BoardTones, type Pale
 import cursorSvg from './cursor.svg?raw';
 import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
 import { mindRadius } from './mindMetrics';
-import { font, fontOf, layoutHeight, layoutText, lineWidth, withList, type FontStyle, type TextLayout } from './text';
+import { fitTextEnd, font, fontOf, layoutHeight, layoutText, lineWidth, textBoxOverflow, withList, type FontStyle, type TextLayout } from './text';
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -172,6 +174,7 @@ export interface Scene {
   /** «Плюсы центральной темы всегда» (src/labs): the central topics showing their "+"s whatever's picked,
    *  and how far (their lit one is `root:<id>:<button>` in hotPlus). */
   rootPlus?: { fade: number; ids: string[] } | null;
+  mindControls?: (it: Item) => Item;
   /** A node whose buttons are fading out, and how far they still show. */
   plusLeaving?: { id: string; fade: number } | null;
   /** How many nodes each folded mind map node hides, each way, shown by it. */
@@ -471,10 +474,10 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   const mark = it.mk && (it.mk.startsWith('#') ? it.mk : MARK_COLORS[it.mk]);
   const rule = Math.max(1, l.size / 14);
   const total = layoutHeight(l);
-  const x = align === 'center' ? it.x + pad + w / 2 : align === 'right' ? it.x + it.w - padR : it.x + pad;
+  const anchor = align === 'center' ? it.x + pad + w / 2 : align === 'right' ? it.x + it.w - padR : it.x + pad;
   let y = !shrink || it.va === 'top' ? it.y + padY : it.va === 'bottom' ? it.y + it.h - padB - total : it.y + padY + (it.h - padY - padB - total) / 2;
   if (overview && l.size * s.cam.z < 2.5) {
-    drawTextOverview(ctx, l, x, y, w, align, ink, it.to ?? 1, s.cam.z);
+    drawTextOverview(ctx, l, anchor, y, w, align, ink, it.to ?? 1, s.cam.z);
     return;
   }
   // Each line sits in its line box as the browser sets it, so text typed over it in the overlay
@@ -491,12 +494,31 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   // Seen through as much as it's made to be.
   const textAlpha = it.to ?? 1;
   ctx.globalAlpha = textAlpha;
-  for (let i = 0; i < l.lines.length; i++) {
-    const line = l.lines[i], row = l.rows?.[i];
+  const overflow = it.tb && !s.selection.has(it.id) ? textBoxOverflow(l, w, it.h) : null;
+  const count = overflow?.count ?? l.lines.length;
+  for (let i = 0; i < count; i++) {
+    const row = l.rows?.[i];
     const lineHeight = row?.height ?? l.lineHeight, mid = y + lineHeight / 2;
+    let line = l.lines[i], x = anchor;
     const at = text.indexOf(line, from);
+    const base = y + (row?.baseline ?? (lineHeight + ascent - descent) / 2);
+    let width = row?.width;
+    if (overflow && i === count - 1) {
+      const tail = ctx.measureText('…').width + overflow.reserve;
+      const measure = (part: string) => lineWidth(ctx, part, at, l.size, st);
+      line = fitTextEnd(line, w - tail, measure);
+      width = measure(line);
+      const factor = align === 'center' ? .5 : align === 'right' ? 1 : 0;
+      x -= tail * factor;
+      if (tail <= w) {
+        ctx.fillStyle = ink;
+        ctx.textAlign = 'left';
+        ctx.fillText('…', x + width * (1 - factor), base);
+        ctx.textAlign = align;
+      }
+    }
     if (line && (mark || it.fu || it.fx)) {
-      const tw = row?.width ?? lineWidth(ctx, line, at, l.size, st);
+      const tw = width ?? lineWidth(ctx, line, at, l.size, st);
       const left = align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x;
       if (mark) {
         ctx.globalAlpha = it.mo ?? 0.45;
@@ -509,7 +531,6 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       if (it.fx && !row) ctx.fillRect(left, mid + l.size * 0.04 - rule / 2, tw, rule);
     }
     ctx.fillStyle = ink;
-    const base = y + (row?.baseline ?? (lineHeight + ascent - descent) / 2);
     // A link underlined as a border under it would be: at the foot of its letters, in its own colour at 40%.
     const underline = (x0: number, w: number, color: string) => {
       ctx.fillStyle = color;
@@ -571,6 +592,20 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       ctx.textAlign = align;
     }
     y += lineHeight;
+  }
+  if (overflow) {
+    const a = overflow.arrow, x = it.x + it.w - a * .23, y = it.y + it.h - a * .23;
+    ctx.strokeStyle = ink;
+    ctx.globalAlpha = textAlpha * .6;
+    ctx.lineWidth = a * .16;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - a, y - a);
+    ctx.lineTo(x, y);
+    ctx.moveTo(x - a * .78, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y - a * .78);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 }
@@ -776,6 +811,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
         drawHeader(ctx, header, titleInk, (name, x, y, size) => { ctx.globalAlpha = name === MORE_ICON ? (s.hotPlus === `more:${it.id}` ? 1 : 0.3) : fillOpacity(it); drawIcon(ctx, name, x, y, size, name === MORE_ICON ? theme.ink : ink); ctx.globalAlpha = 1; }, editing ? s.editingCell : undefined);
         break;
       }
+      if (it.webObject) { drawWebObject(ctx, it, theme, cam.z * s.dpr); break; }
       if (it.opinion) { drawOpinion(ctx, it, s); break; }
       if (it.todo) {
         drawTodo(ctx, it, theme, cam.z * s.dpr, editing ? s.editingCell : null, s.hotPlus, strokeOf(it, theme), s.todoDrag?.id === it.id ? s.todoDrag : undefined, s.todoHeading, s.live ? todoLight : undefined);
@@ -909,6 +945,9 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       }
       break;
     }
+    case 'chart':
+      if (it.chart) drawTableChart(ctx, it, it.chart, theme);
+      break;
     case 'formula': {
       const color = it.color?.startsWith('#') ? it.color : ICON_COLORS[it.color ?? 'ink'];
       ctx.save();
@@ -1069,7 +1108,7 @@ function drawMindButtons(ctx: CanvasRenderingContext2D, it: Item, s: Scene) {
   if (s.plusFade > 0) {
     // (Not those the lit ring where its branches leave it would be under: see drawRing.)
     const ringAt = !s.selection.has(it.id) && s.hotPlus?.startsWith(`ring:${it.id}:`) ? branchBase(it, s.hotPlus.split(':')[2] as Way) : null;
-    for (const b of mindButtons(it, s.get, cam.z)) {
+    for (const b of mindButtons(s.mindControls?.(it) ?? it, s.get, cam.z)) {
       if (ringAt && Math.hypot(b.x - ringAt.x, b.y - ringAt.y) < ringRadius(cam.z, s.byFinger) * 2.5) continue;
       // As a table's "+": smaller and faint until the pointer comes over it.
       const hot = s.hotPlus === buttonKey(b), r = hot ? b.r : b.r * 0.9;
@@ -1140,10 +1179,12 @@ function drawMind(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: bo
     if (automatic && fill && key !== 'none') { ctx.fillStyle = tone(theme, 'mindFill', fill); ctx.fill(); }
   }
   if (it.parent && strip) {
+    const parent = s.get(it.parent), width = 3;
+    const onRight = parent && mindWay(it, parent) === 'left' && mindLeftEdge(root) === 'right';
     ctx.save();
     ctx.clip();
     ctx.fillStyle = tone(theme, 'mindEdge', edge);
-    ctx.fillRect(it.x, it.y, 3, it.h);
+    ctx.fillRect(onRight ? it.x + it.w - width : it.x, it.y, width, it.h);
     ctx.restore();
   }
   if (mindOutlineVisible(root, it, s.get)) {
@@ -2206,7 +2247,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       if (!s.smartDrawing && !framed?.rot && tabsFor(it, s.editingId ?? null, cam.z)) {
         ctx.save();
         hiddenUnder(ctx, it, s, view);
-        drawTabs(ctx, it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
+        drawTabs(ctx, s.mindControls?.(it) ?? it, cam.z, pick, PICK_FRAME, s.tabAims ?? null);
         ctx.restore();
       }
       if (!s.plusOn && !s.rootPlus?.ids.includes(it.id)) drawMindButtons(ctx, it, s);
@@ -2255,11 +2296,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   }
   // With the line tool, the half circles of the item under the pointer, whatever it is (the old dots no more).
   const dotted = s.linkDots ? s.get(s.linkDots) : undefined;
-  if (dotted && (s.allDots ? dotsUnder(dotted, s.selection) : s.linkTool || !(s.selection.size === 1 && s.selection.has(dotted.id)))) drawTabs(ctx, dotted, cam.z, theme.pick, PICK_FRAME, aimsOut(s.hotDot));
+  if (dotted && (s.allDots ? dotsUnder(dotted, s.selection) : s.linkTool || !(s.selection.size === 1 && s.selection.has(dotted.id)))) drawTabs(ctx, s.mindControls?.(dotted) ?? dotted, cam.z, theme.pick, PICK_FRAME, aimsOut(s.hotDot));
   // And with "Связи инструментом", every other one's in sight.
   if (s.allDots) {
     const m = 20 / cam.z, view = { x: -cam.x / cam.z - m, y: -cam.y / cam.z - m, w: s.width / cam.z + m * 2, h: s.height / cam.z + m * 2 };
-    for (const it of s.items) if (it.id !== dotted?.id && dotsAlways(it, s.selection) && rectsIntersect(view, boxOf(it))) drawTabs(ctx, it, cam.z, theme.pick, PICK_FRAME, null);
+    for (const it of s.items) if (it.id !== dotted?.id && dotsAlways(it, s.selection) && rectsIntersect(view, boxOf(it))) drawTabs(ctx, s.mindControls?.(it) ?? it, cam.z, theme.pick, PICK_FRAME, null);
   }
 
   if (s.mindMove) {

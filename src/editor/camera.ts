@@ -84,14 +84,14 @@ export function fittedTo(b: Rect, free: Rect, min = MIN_Z, pad = 0.05, max = 1.4
 
 /** The part of a W × H canvas (at `at` on the page) clear of the panels: beside the tool rail, under
  *  the bars at the top and over those at the bottom (the whole canvas where that leaves too little). */
-export function freeArea(W: number, H: number, at: { left: number; top: number }): Rect {
+export function freeArea(W: number, H: number, at: { left: number; top: number }, bars = '.bar'): Rect {
   let left = 0, right = W, top = 0, bottom = H;
   // Board data may arrive while the rails are still travelling in from outside the viewport.
   for (const r of shownRects('.tools', null, true)) {
     if (r.left - at.left < W / 2) left = Math.max(left, r.right - at.left);
     else right = Math.min(right, r.left - at.left);
   }
-  for (const r of shownRects('.bar', null, true)) {
+  for (const r of shownRects(bars, null, true)) {
     if (r.top - at.top < H / 2) top = Math.max(top, r.bottom - at.top);
     else bottom = Math.min(bottom, r.top - at.top);
   }

@@ -1,3 +1,5 @@
+import { personalApp } from '../labs/desktop';
+import { DesktopIntegrations } from '../labs/DesktopIntegrations';
 import { AdminSection } from '../labs/admin';
 import { nickname, nicknameOnly, saveNickname } from '../labs/nicknameProfile';
 import { externalProfile } from '../labs/profileSource';
@@ -8,9 +10,10 @@ import { ProfileDialog, SettingsDialog } from '../ui/Dialogs';
 import { readJSON, readText, writeJSON, writeText } from '../storage';
 import { navigate } from '../route';
 
-export type HomePage = 'settings' | 'profile' | 'help' | 'about' | 'ai';
+export type HomePage = 'settings' | 'profile' | 'help' | 'about' | 'ai' | 'integrations';
 export function homePageFromUrl(): HomePage | null {
   const page = new URLSearchParams(location.search).get('page');
+  if (page === 'integrations' && personalApp()) return page;
   return page === 'settings' || page === 'profile' || page === 'help' || page === 'about' || (!offlineApp && page === 'ai') ? page : null;
 }
 
@@ -21,13 +24,14 @@ export function toWork(): void {
   navigate(id && /^[A-Za-z0-9_-]{1,64}$/.test(id) ? `${location.pathname}?board=${id}` : location.pathname);
 }
 
-export const PAGE_TITLES: Record<HomePage, string> = { ai: 'Настройка AI', profile: 'Профиль', settings: 'Настройки', help: 'Помощь', about: 'О программе' };
+export const PAGE_TITLES: Record<HomePage, string> = { integrations: 'Интеграции', ai: 'Настройка AI', profile: 'Профиль', settings: 'Настройки', help: 'Помощь', about: 'О программе' };
 
 /** Existing page contents, now reached through the light header menu. */
 export function HomePageView({ page, dark, onDark, softMenu, onSoftMenu, onFullReset, onAddStarters }: {
   onAddStarters: () => void;
   page: HomePage; dark: boolean; onDark: () => void; softMenu: boolean; onSoftMenu: () => void; onFullReset: () => void;
 }) {
+  if (page === 'integrations') return personalApp() ? <DesktopIntegrations /> : null;
   if (page === 'ai') return <AiSettings />;
   if (page === 'about') return <main className="shelf-main about-page">
     <h1 className="home-page-title">О программе</h1>

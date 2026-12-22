@@ -1,3 +1,5 @@
+import {useDesktopTool} from '../labs/desktopTools';
+import { offlineApp } from '../offline';
 import { nicknameColor, nicknameInitial, nicknameOnly } from '../labs/nicknameProfile';
 import { ExternalAvatar } from '../labs/ExternalAvatar';
 import { externalProfile, profileSnapshot, refreshProfile, subscribeProfile } from '../labs/profileSource';
@@ -16,7 +18,7 @@ import { interfaceText } from '../i18n/english';
 
 /** A big popup over a dimmed board: its title, a cross, and what it holds; Esc or a click on the dim
  *  closes it. */
-export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, minimized, onMinimize, positionKey, iconClose, fadeOnClose }: { fadeOnClose?: boolean; iconClose?: boolean; positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
+export function Modal({ title, onClose, children, className = '', page, movable, keepOpenOutside, nonModal, minimized, onMinimize, positionKey, iconClose, fadeOnClose }: { fadeOnClose?: boolean; iconClose?: boolean; positionKey?: string; minimized?: boolean; onMinimize?: () => void; keepOpenOutside?: boolean; nonModal?: boolean; movable?: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; page?: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = dialogRef.current;
@@ -142,8 +144,8 @@ export function Modal({ title, onClose, children, className = '', page, movable,
     </section>
   );
   return (
-    <div className="modal-dim" style={minimized ? {display:"none"} : undefined} onPointerDown={(e) => { if (!keepOpenOutside && e.target === e.currentTarget) (onMinimize ?? close)(); }}>
-      <div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="modal-dim" data-floating={nonModal||undefined} style={minimized ? {display:"none"} : undefined} onPointerDown={(e) => { if (!keepOpenOutside && e.target === e.currentTarget) (onMinimize ?? close)(); }}>
+      <div ref={dialogRef} className={`modal ${className}`} role="dialog" aria-modal={!nonModal} aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           {onMinimize && <button className="ai-minimize" aria-label="Свернуть" onClick={onMinimize} />}
@@ -365,6 +367,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
   onClose: () => void; dark: boolean; onDark: () => void; page?: boolean; onAddStarters?: () => void;
 }) {
   const admin = useAccess()?.admin;
+  const desktopTool=useDesktopTool();
   const labs = useLabs(), byKey = useZoomsWithKey(), glass = useGlass(), darkPanels = useDarkPanels();
   const Heading = page ? 'h2' : 'h3';
   const rows = (...ids: LabId[]) => ids.map(id => {
@@ -391,7 +394,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
           <span><b>{`Масштабирование с ${zoomKeyName()}`}</b><i>{`Удерживайте ${zoomKeyName()} и прокручивайте колесо, чтобы изменить масштаб. Без ${zoomKeyName()} колесо прокручивает доску по вертикали. Если настройка выключена, колесо меняет масштаб без клавиши.`}</i></span>
           <Switch on={byKey} />
         </button>
-        {rows('panelGlide')}
+        {rows('panelGlide', 'windowDrag')}
         <button className="settings-row" role="menuitemcheckbox" aria-checked={glass} onClick={() => setGlass(!glass)}>
           <span><b>Полупрозрачные панели и окна</b><i>Панели и всплывающие окна становятся полупрозрачными, а доска за ними размывается.</i></span>
           <Switch on={glass} />
@@ -400,7 +403,8 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
           <span><b>Тёмные панели</b><i>Применяет тёмную тему к панелям, меню и всплывающим окнам. Доска и её содержимое остаются светлыми.</i></span>
           <Switch on={darkPanels} />
         </button>
-        {rows('instantTips', 'stillPops', 'panelUndo', 'lockIcon', 'textOverview', 'boardActionDemo', 'boardPreview')}
+        {rows('instantTips', 'stillPops', 'panelUndo', 'lockIcon', 'textOverview', 'zoomButtons', 'boardMap', 'boardActionDemo', 'boardPreview')}
+        {page && rows('shelfColumns')}
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
@@ -408,14 +412,19 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
-        {rows('extendedStylePaste', 'pasteTypography', 'inlineText', 'lineSpacing', 'textContrast', 'textPush',
+        {rows('extendedStylePaste', 'pasteTypography', 'inlineText', 'lineSpacing', 'textContrast', 'textPush', 'pageKeys',
           'linkAddress', 'freezeTextLink', 'imageTheme', 'tlLinks', 'multi',
-          'finishWithSubtasks', 'tableLook', 'mindOut', 'mindSpread',
-          'mindLineStyle', 'mindRingDrag', 'suggestCopy', 'edgeControls', 'opinion', 'sharedParams')}
+          'finishWithSubtasks', 'tableLook', 'fitNewItem', 'mindOut', 'mindSpread',
+          'mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'suggestCopy', 'edgeControls', 'embed', 'mermaid', 'tableSize', 'tableChart', 'opinion', 'sharedParams')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
-        {rows('cursors', 'laser', 'follow')}
+        {rows('cursors', 'laser', 'follow')}{!offlineApp && rows('objectMemory')}
+        {desktopTool && <button className="settings-row" role="menuitemcheckbox" data-setting="desktopTools"
+          aria-checked={labs.desktopTools} onClick={()=>setLab('desktopTools',!labs.desktopTools)}>
+          <span><b>{desktopTool.label}</b><i>{desktopTool.hint}</i></span>
+          <Switch on={labs.desktopTools}/>
+        </button>}
         {admin && rows('adminEvents', 'adminInsights')}
       </div>
       {onAddStarters && <>

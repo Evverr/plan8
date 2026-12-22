@@ -10,19 +10,21 @@
 /* The one being dragged follows the pointer at once; the others make way smoothly. */
 [data-gripped] { transition: none !important; }
 
-@keyframes grip-appear { from { opacity: 0; } to { opacity: 1; } }
+/* Show both handles in menu setup without changing their pointer hit areas. */
+@keyframes grip-appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  :root[data-customize] [data-grip-edge]::after { animation: grip-appear 180ms ease-out; }
+  :root[data-customize] :is(.tools, .topbar, .bar.zoom, .bar.panel:not(.panel-over))::after { animation: grip-appear 180ms ease-out; }
 }
-/* Paint just the active edge, clipped to the panel corners, without changing its hit area. */
-:root[data-customize] [data-grip-edge]::after {
+/* ::before belongs to the glass background. */
+:root[data-customize] :is(.tools, .topbar, .bar.zoom, .bar.panel:not(.panel-over))::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 1;
-  background: linear-gradient(#409cff, #409cff) var(--grip-side) / var(--grip-size) no-repeat;
+  background: linear-gradient(var(--grip-direction, to right),
+    rgb(64 156 255 / var(--grip-start, 50%)) 0 2px, transparent 2px calc(100% - 2px),
+    rgb(64 156 255 / var(--grip-end, 50%)) calc(100% - 2px));
 }
-[data-grip-edge="top"] { --grip-side: top; --grip-size: 100% 2px; }
-[data-grip-edge="bottom"] { --grip-side: bottom; --grip-size: 100% 2px; }
-[data-grip-edge="left"] { --grip-side: left; --grip-size: 2px 100%; }
-[data-grip-edge="right"] { --grip-side: right; --grip-size: 2px 100%; }
+:root[data-customize] .tools { --grip-direction: to bottom; }
+[data-grip-edge="left"], [data-grip-edge="top"] { --grip-start: 100%; }
+[data-grip-edge="right"], [data-grip-edge="bottom"] { --grip-end: 100%; }
 :root[data-customize] [data-grip-edge] * { cursor: inherit !important; }
 /* While the window is being resized, panels keep to their edges at once instead of gliding after them. */
 :root[data-resizing] :is(.bar, .tools, .tools-more, .draw-panel, .panel) { transition: none !important; }

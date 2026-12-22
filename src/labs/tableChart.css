@@ -1,0 +1,27 @@
+.modal.table-chart { width: min(760px, 100%); min-width: 0; }
+.table-chart .labs-seg { margin: 4px 0 18px; }
+.table-chart .labs-seg button { height: 32px; font-size: 13px; }
+.chart-body { display: grid; grid-template-columns: minmax(0, 1fr) 196px; align-items: start; gap: 22px; }
+.chart-preview { display: grid; place-items: center; aspect-ratio: 560 / 340; min-width: 0; border-radius: 14px; background: var(--fmt-hover); }
+.chart-preview canvas { display: block; width: 100%; }
+.chart-preview span { max-width: 280px; text-align: center; line-height: 1.5; padding: 20px; color: var(--muted); }
+.chart-options { min-width: 0; color: var(--muted); font-size: 13px; }
+.chart-options .select-field { display: flex; margin-top: 8px; }
+.chart-options select { appearance: none; display: flex; align-items: center; width: 100%; min-width: 0; height: 36px; padding: 0 28px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-options fieldset { min-width: 0; border: 0; margin: 20px 0 0; padding: 0; }
+.chart-options legend { padding: 0; margin-bottom: 6px; }
+.chart-columns { overflow-y: auto; max-height: 170px; padding-right: 4px; }
+.chart-columns label { display: flex; align-items: center; gap: 9px; padding: 8px 6px; border-radius: 6px; color: var(--ink); cursor: pointer; }
+.chart-columns label:hover { background: var(--fmt-hover); }
+.chart-columns span { overflow-wrap: anywhere; }
+.chart-columns i { margin-left: auto; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.chart-columns input { flex: none; margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.table-chart .modal-foot { align-items: center; }
+.table-chart small { margin-right: auto; color: var(--muted); font-size: 12px; }
+@media (max-width: 680px) {
+  .chart-body { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .table-chart .labs-seg button { font-size: 12px; padding: 0 3px; white-space: normal; overflow-wrap: anywhere; }
+  .table-chart .modal-body { padding-inline: 16px; }
+  .table-chart .modal-foot { flex-wrap: wrap; }
+  .table-chart small { width: 100%; margin-bottom: 6px; }
+}

@@ -78,24 +78,27 @@ export function movedLines(sizes: number[], picked: number[], d: number, min: nu
 /** Fields after adding (+1) or removing (-1) the last column or row; a table keeps at least one of each.
  *  A new column or row is as big as the last one. */
 export function withCount(it: Item, axis: 'col' | 'row', delta: 1 | -1): Partial<Item> {
-  if (it.calendar) return {};
-  const cols = colsOf(it), rows = rowsOf(it), n = cols.length, size = n * rows.length;
-  const cells = Array.from({ length: size }, (_, i) => cellText(it, i));
-  const fmt = Array.from({ length: size }, (_, i) => it.cellFmt?.[i] ?? null);
-  // A cell's text and formatting move as one; a new column's top cell is formatted as the one before it
-  // (the header going on).
-  const regrid = <T>(all: T[], blank: T, header = false): T[] => axis === 'col'
-    ? rows.flatMap((_, r) => { const row = all.slice(r * n, r * n + n); return delta > 0 ? [...row, header && r === 0 ? row[n - 1] : blank] : row.slice(0, -1); })
-    : delta > 0 ? [...all, ...Array<T>(n).fill(blank)] : all.slice(0, -n);
-  const keepFmt = (f: typeof fmt) => (f.some(Boolean) ? f : undefined);
-  if (axis === 'col') {
-    if (delta < 0 && n === 1) return {};
-    const next = delta > 0 ? [...cols, cols[n - 1]] : cols.slice(0, -1);
-    return { cols: next, cells: regrid(cells, ''), cellFmt: keepFmt(regrid(fmt, null, true)), w: sum(next) };
+  return withCounts(it, colsOf(it).length + (axis === 'col' ? delta : 0), rowsOf(it).length + (axis === 'row' ? delta : 0));
+}
+
+/** Resize both axes in a single pass. Keep the top-left cells and extend the header style to the right. */
+export function withCounts(it: Item, columns: number, rows: number): Partial<Item> {
+  const widths = colsOf(it), heights = rowsOf(it), n = widths.length, m = heights.length;
+  if (it.calendar || !Number.isSafeInteger(columns) || !Number.isSafeInteger(rows) || columns < 1 || rows < 1 ||
+      (columns === n && rows === m)) return {};
+  const resize = (sizes: number[], count: number) => Array.from({ length: count }, (_, i) => sizes[i] ?? sizes[sizes.length - 1]);
+  const cols = resize(widths, columns), lines = resize(heights, rows);
+  const cells: string[] = [], fmt: NonNullable<Item['cellFmt']> = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    const existing = r < m && c < n, index = r * n + c;
+    cells.push(existing ? cellText(it, index) : '');
+    fmt.push((existing ? it.cellFmt?.[index] : r === 0 ? it.cellFmt?.[n - 1] : null) ?? null);
   }
-  if (delta < 0 && rows.length === 1) return {};
-  const next = delta > 0 ? [...rows, rows[rows.length - 1]] : rows.slice(0, -1);
-  return { rows: next, cells: regrid(cells, ''), cellFmt: keepFmt(regrid(fmt, null)), h: sum(next) };
+  return {
+    ...(columns !== n && { cols, w: sum(cols) }),
+    ...(rows !== m && { rows: lines, h: sum(lines) }),
+    cells, cellFmt: fmt.some(Boolean) ? fmt : undefined,
+  };
 }
 
 /** The text formatting a cell can have of its own, over the table's, and its fill (bg: a key of

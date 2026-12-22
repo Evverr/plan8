@@ -40,7 +40,11 @@ import { copyItemLink, openUrl } from './itemLink';
 import { richPickedPart } from './RichEditor';
 import { selectedTextAnchor } from './docLinks';
 import { insertLineText, moveMindInserts } from './linkJoint';
+import { TableSize } from './TableSize';
+import { requestWebObject } from './embed';
 import { isLocked, labOn } from './labs';
+import { chartColumns, initialColumns } from './tableChart';
+import { TableChartDialog } from './TableChartDialog';
 import { shadowSettings, SHADOW_LIMIT } from './shapeShadow';
 import { zoomToItems } from './zoomKeys';
 import { attachPageSwipe, holdMenu } from './pageSwipe';
@@ -153,6 +157,7 @@ function ParamsGrip({ placed }: { placed: React.MutableRefObject<PopupPosition> 
  * Esc, a press elsewhere or a scroll closes it.
  */
 export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => void }) {
+  const [chartId, setChartId] = useState<string>();
   const [at, setAt] = useState<Open | null>(null);
   useEscape(!!at, () => setAt(null));
   const ref = useRef<HTMLDivElement>(null);
@@ -294,6 +299,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
     return () => { sized.disconnect(); window.removeEventListener('resize', place); };
   });
 
+  if (chartId) return <TableChartDialog editor={editor} id={chartId} close={() => setChartId(undefined)} />;
   if (!at) return null;
   // Rising, opened above its button.
   const comes = at.from && rising(at.from) ? { '--in-y': '8px' } as React.CSSProperties : undefined;
@@ -313,10 +319,13 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
     'Показать всё': labOn('zoomKeys') ? '1' : device.apple ? '⇧1' : 'Shift+1',
     'Масштаб 100%': labOn('zoomKeys') ? '2' : '3',
   };
+  const aiLabel = 'Использовать AI';
   const row = (label: string, fn: () => void, disabled = false) => (
     <div className="menu-item">
       <button className={`menu-row ${label === 'Удалить' ? 'danger' : ''}`} role="menuitem" disabled={disabled} onClick={fn}>
-        <span>{label}</span>
+        <span>{label === aiLabel
+          ? <>{interfaceText(label).replace(/AI$/, '')}<span className="menu-ai">AI</span></>
+          : label}</span>
         {!offlineApp && shortcuts[label] && <kbd className="menu-shortcut" aria-hidden="true" data-keys={shortcuts[label]} />}
       </button>
     </div>
@@ -333,13 +342,13 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   const style = at.params || at.board ? null : styleActions(editor);
   const copyStyle = style && row('Копировать стиль', () => { style.copy?.(); setAt(null); }, !style.copy);
   const pasteStyle = style?.paste && row('Вставить стиль', run(style.paste));
-  const ai = onAI && editor.selection.size > 0 && row('Использовать AI', run(onAI));
+  const ai = onAI && editor.selection.size > 0 && row(aiLabel, run(onAI));
   const copy = row('Копировать', run(() => editor.copy()));
   const one = editor.selection.size === 1 ? editor.selectedItems()[0] : undefined;
   const target = at.part ? editor.board.get(at.part.itemId) : one;
   const editLabel = labOn('textLink') && labOn('linkAddress') && target && (at.part || target.url)
     && EDITABLE.includes(target.type) && target.type !== 'table' && !target.todo && !target.nt && !target.form
-    && !target.poll && !target.opinion && !isLocked(target) && !isLocked(target.host ? editor.board.get(target.host) : undefined)
+    && !target.poll && !target.webObject && !target.opinion && !isLocked(target) && !isLocked(target.host ? editor.board.get(target.host) : undefined)
     ? row('Редактировать текст', run(() => editor.startEditing(target.id, target.type === 'task' && at.part ? 0 : null, at.part ?? 'all')))
     : null;
   const linkMenu = !!at.url || !!editLabel;
@@ -445,6 +454,10 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
             one there already, typed in again. */}
         {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.editItemTitle(one.id, interfaceText('Документ'))))}
         {one?.type === 'table' && !one.calendar && !one.inDoc && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Таблица'))))}
+        {one?.type === 'table' && labOn('tableChart') && initialColumns(chartColumns(one)) &&
+          row('Конвертация в график', run(() => setChartId(one.id)))}
+        {one?.chart?.source && labOn('tableChart') && editor.board.get(one.chart.source) && !isLocked(one) &&
+          row('Изменить график', run(() => setChartId(one.id)))}
         {one?.type === 'table' && !one.calendar && labOn('csvExport') && row('Экспорт в CSV', run(() => downloadCsv(editor, one)))}
         {one?.code && labOn('codeBlock') && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Код'))))}
         {/* «Ссылка на объект» (src/labs/itemLink.ts): a link to it, to put in a text. */}
@@ -645,7 +658,7 @@ const NAMES: Partial<Record<Item['type'], string>> = {
 /** The items whose parameters the popup lists: the picked, an instance by what's in it. */
 export function paramItems(editor: Editor): Item[] {
   const all = editor.board.list();
-  return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter((it) => (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar);
+  return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter((it) => (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar || (it.type === 'table' && labOn('tableSize')));
 }
 
 type Apply = (change: (item: Item) => void) => void;
@@ -782,7 +795,7 @@ function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; pa
         return (
           <div key={together ? `shared-${now.id}-${i}` : now.id} className="params-item">
             {i > 0 && <div className="menu-line" />}
-            {!together && <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>}
+            {!together && <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.type === 'table' ? 'Таблица' : now.webObject ? (now.webObject.kind === 'embed' ? 'Встраивание' : 'Текстовая диаграмма') : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>}
             {address && labOn('linkAddress') && (
               <LinkAddress key={address} address={address} part={range} page={now.type === 'page'} set={set} />
             )}
@@ -794,7 +807,12 @@ function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; pa
                 </button>
               </div>
             )}
-            {now.opinion ? (
+            {now.webObject && !together && labOn(now.webObject.kind) && (
+              <button className="menu-row" onClick={() => requestWebObject(editor, { kind: now.webObject!.kind, id: now.id })}>
+                {interfaceText(now.webObject.kind === 'embed' ? 'Изменить адрес' : 'Изменить код')}
+              </button>
+            )}
+            {keys.has('tableSize') ? <TableSize editor={editor} targets={targets} apply={apply} /> : now.opinion ? (
               <div className="menu-item">
                 <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!!now.opinionAvatars}
                   onClick={() => set({ opinionAvatars: now.opinionAvatars ? undefined : true })}>

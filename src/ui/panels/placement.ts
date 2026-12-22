@@ -8,10 +8,15 @@ const panels = new Map<string, { wish: Wish; update: (slot: Placement) => void }
 let previous = '';
 function layout() {
   const wishes = Array.from(panels.values(), p => p.wish);
-  const key = JSON.stringify([innerWidth, innerHeight, wishes]);
+  // A host can reserve a corner for its own controls. Browsers leave it empty.
+  const style = document.documentElement.style;
+  const width = parseFloat(style.getPropertyValue('--panel-corner-width'));
+  const height = parseFloat(style.getPropertyValue('--panel-corner-height'));
+  const corner = width > 0 && height > 0 ? { width, height } : undefined;
+  const key = JSON.stringify([innerWidth, innerHeight, corner, wishes]);
   if (key === previous) return;
   previous = key;
-  const slots = packPanels(wishes, innerWidth, innerHeight);
+  const slots = packPanels(wishes, innerWidth, innerHeight, corner);
   for (const [id, panel] of panels) {
     const slot = slots[id];
     // Equal lengths can mean one more visible button replacing the ellipsis.

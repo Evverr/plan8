@@ -130,7 +130,7 @@ it('dispatches exact paths and keeps route errors private', async () => {
 
 it('rechecks identity and board, isolates local settings, and returns only public fields', async () => {
   let user: string | null = null;
-  const propose = vi.fn(async () => ({ message: 'ok', actions: [], extra: 'private' }));
+  const propose = vi.fn(async () => ({ message: 'ok', actions: [], summary: 'Project goal', extra: 'private' }));
   const selected = { ...router, key: 'private', propose, authorize: async () => user };
   await withServer({ providers: { router: selected } }, async base => {
     const headers = { origin, 'sec-fetch-site': 'same-origin', 'x-plan-board': 'board1', 'content-type': 'application/json' };
@@ -156,7 +156,7 @@ it('rechecks identity and board, isolates local settings, and returns only publi
     expect((await post('/ask', secret)).status).toBe(403);
     expect(propose).not.toHaveBeenCalled();
     user = 'person-a';
-    expect(await (await post('/ask', secret)).json()).toEqual({ message: 'ok', actions: [] });
+    expect(await (await post('/ask', secret)).json()).toEqual({ message: 'ok', actions: [], summary: 'Project goal' });
     expect(propose).toHaveBeenCalledWith({ prompt: 'hello' }, expect.any(AbortSignal), { userId: user, boardId: 'board1' });
     propose.mockRejectedValueOnce(new AssistantLimitError('Daily limit reached.'));
     const limit = await post('/ask', secret);

@@ -20,6 +20,38 @@ async function openBoardPreview(p) {
 }
 
 export const checks = {
+  async 'mind side strips follow left branch alignment in both themes'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const {editor:e,board:b}=planx;
+      e.cam={x:0,y:0,z:1}; e.camChanged();
+      const add=(id,x,y,extra)=>b.add(e.newItem('mind',x,y,{id,w:120,h:56,sc:'blue',fo:1,mrd:false,mns:false,...extra}));
+      add('root',540,320,{text:'Центр'});
+      add('left',320,320,{parent:'root',text:'Слева'});
+      add('leaf',120,320,{parent:'left',text:'Ветка'});
+      add('right',760,320,{parent:'root',text:'Справа'});
+      add('top',500,160,{parent:'root',up:true,text:'Сверху'});
+      e.setSelection([]);
+    })()`);
+    // Compare both edges to the card interior, away from corners and branch lines.
+    const edges=()=>p.ev(`(() => {
+      const c=planx.editor.canvas,d=c.width/c.clientWidth,ctx=c.getContext('2d');
+      return ['root','left','leaf','right','top'].map(id=>{
+        const i=planx.board.get(id);
+        const pixel=x=>ctx.getImageData((i.x+x)*d,(i.y+16)*d,1,1).data.slice(0,3).join();
+        return [1,i.w-2].map((x,n)=>pixel(x)!==pixel(n?i.w-8:8)?(n?'R':'L'):'').join('')||'-';
+      }).join();
+    })()`);
+    for(const dark of [false,true]){
+      await p.ev("import('/src/labs/theme.ts').then(m=>m.setDarkTheme("+dark+"))");
+      for(const side of ['right','left']){
+        await p.ev("planx.board.update('root',{mindLeftAlign:'"+side+"'})");
+        await sleep(260);
+        expect(await edges(),'mind strips '+side+' dark='+dark).toBe(side==='right'? '-,R,R,L,L':'-,L,L,L,L');
+      }
+    }
+  },
+
   async 'theme changes only from the theme control on the canvas and home'(p) {
     await p.waitForPanels();
     const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");

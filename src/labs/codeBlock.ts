@@ -157,6 +157,20 @@ const INK: Record<Kind | 'ink', string> = { ink: '#E6E7EC', com: '#8B949E', str:
 const CARD = { band: '#191922', bg: '#1F1F2A', name: '#E6E7EC', nums: '#A0A3B5', hint: '#5F6278', edge: 'rgba(255,255,255,0.06)' };
 export const CODE_HINT = 'Введите код...';
 
+// The diagram editor shares the code card's colours without adding a language to its menu.
+const diagramLanguage: Lang = {
+  label: 'Mermaid',
+  rules: [
+    ['com', '%%[^\\n]*'], ['str', STR2], ['str', STR1],
+    ['kw', words('flowchart graph sequenceDiagram classDiagram stateDiagram stateDiagram-v2 erDiagram gantt pie mindmap timeline journey gitGraph quadrantChart subgraph direction end participant actor loop alt else opt note title section classDef style click')],
+    ['type', words('LR RL TD TB BT')], ['fn', '-->>?|->>|==>|-\\.->|---|:::'], ['num', NUM], ['attr', TYPE],
+  ],
+};
+export const codeCard = CARD;
+export const diagramPieces = (text: string) => pieces(diagramLanguage, text).map(([value, kind]) => ({
+  value, color: INK[kind ?? 'ink'],
+}));
+
 /** The code's size; the band; where the language's name and the line numbers start, and the code; how
  *  far the code keeps from the right side, the band and the bottom; how tall a line is; the corners. */
 export const CODE_FS = 14, CODE_BAND = 44, CODE_NAME = 16, CODE_NUMS = 24, CODE_LEFT = 72, CODE_PAD = 16, CODE_BOTTOM = 16, CODE_LINE = 1.5, CODE_RAD = 16;

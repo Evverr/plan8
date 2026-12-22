@@ -25,7 +25,7 @@ export function clampCardGrowth(grow: { w: number; h: number }, parts: Item[]) {
 
 /** Fields a copy can have changed in its instance: its text and how it looks, not where it is. */
 export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'lh', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'formula', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'noGaps', 'inkHeads', 'startTip', 'endTip', 'tipScale', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
-  'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'adaptToDark', 'hideStickyAuthor', 'hideFrameTitle',
+  'chart', 'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'adaptToDark', 'hideStickyAuthor', 'hideFrameTitle',
   'ntag', 'nck', 't1', 'tsb', 'tpp', 'tdu', 'tbtn', 'nd', 'people', 'dfs', 'nt', 'tb', 'type', 'shape', 'corners', 'url', 'urlFrozen', 'links', 'to', 'mo', 'hid']);
 /** Items sized by their text: a copy with its own text keeps its own size. */
 const SIZED_BY_TEXT = new Set(['text', 'mind', 'task']);
@@ -327,6 +327,7 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
         want.stowed = undefined;
       }
       if (src.parent) want.parent = ids.has(src.parent) ? map(src.parent) : undefined;
+      if (src.chart?.source && ids.has(src.chart.source)) want.chart = { ...src.chart, source: map(src.chart.source) };
       if (src.members) want.members = src.members.map(memberId).filter((m) => ids.has(m)).map(map);
       // (What's no longer kept, as boards from before may have, goes.)
       const kept = (old?.ovr ?? []).filter((k) => OVERRIDES.has(k) || k === 'h');

@@ -1,3 +1,5 @@
+import {desktopEvent} from '../labs/desktopTools';
+import {archiveName} from '../labs/chatArchive';
 export const FULL_RESET_KEY = 'planx-full-reset-pending';
 
 export interface ResetStorage {
@@ -76,7 +78,11 @@ export function requestFullReset(): void {
 }
 
 /** Called before the app is rendered. A second reload gives every module its first-launch defaults. */
-export function runBrowserFullReset(): Promise<boolean> {
+export async function runBrowserFullReset(): Promise<boolean> {
+  if (sessionStorage.getItem(FULL_RESET_KEY) === '1') {
+    await deleteBrowserDatabase(archiveName);
+    await desktopEvent({type:'clear',all:true});
+  }
   return runPendingFullReset({
     storage: localStorage,
     session: sessionStorage,

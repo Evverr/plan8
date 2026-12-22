@@ -12,6 +12,75 @@ async function document(p) {
 }
 
 export const checks = {
+  async 'document arrows: hover, repeat and Command jumps without selection'(p) {
+    const d = await document(p);
+    const last = await p.ev(`import('/src/labs/docPage.ts').then(m=>m.pageCount(planx.board.get('${d.id}'))-1)`);
+    expect(last >= 2, 'at least three pages').toBe(true);
+    const key = (dir, mod=0) => p.key('Arrow'+dir,'Arrow'+dir,{Left:37,Up:38,Right:39,Down:40}[dir],mod);
+    await p.mouse('mouseMoved', 400, 260);
+    await key('Right');
+    expect(await d.shown(), 'hover without a click').toBe(1);
+    await p.cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40,autoRepeat:true});
+    await p.cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowDown',code:'ArrowDown',windowsVirtualKeyCode:40});
+    expect(await d.shown(), 'held arrow').toBe(2);
+    await key('Up');
+    await key('Left');
+    expect(await d.shown(), 'back twice').toBe(0);
+    for (const [forward,back] of [['Right','Left'],['Down','Up']]) {
+      await key(forward,4);
+      expect(await d.shown(), 'Command jumps to the end').toBe(last);
+      await key(forward);
+      expect(await d.shown(), 'stop at last').toBe(last);
+      await key(back,4);
+      expect(await d.shown(), 'Command jumps to the start').toBe(0);
+    }
+    expect(await p.ev('planx.editor.selection.size'),'stays unselected').toBe(0);
+    await p.mouse('mouseMoved', ...await d.at(1));
+    await key('Down');
+    expect(await d.shown(), 'also works on the margin').toBe(1);
+    await p.mouse('mouseMoved', 900, 260);
+    await key('Left');
+    expect(await d.shown(), 'off document').toBe(1);
+    await p.mouse('mouseMoved', 400, 260);
+    await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('pageKeys',false))");
+    await key('Right');
+    expect(await d.shown(), 'disabled').toBe(1);
+    await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('pageKeys',true))");
+    await d.pick();
+    const x = await p.ev(`planx.board.get('${d.id}').x`);
+    await key('Right');
+    expect(await d.shown(), 'picked document does not turn').toBe(1);
+    expect(await p.ev(`planx.board.get('${d.id}').x`),'the object still moves').toBe(x+1);
+  },
+  async 'document arrows: leave covering objects and text editing alone'(p) {
+    const d = await document(p);
+    await p.ev(`(() => {
+      const e = planx.editor, doc = planx.board.get('${d.id}');
+      e.board.add(e.newItem('rect', doc.x + 200, doc.y + 200, {id:'cover', w:200, h:200, z:doc.z+1}));
+    })()`);
+    await p.mouse('mouseMoved', 400, 250);
+    await p.key('ArrowRight', 'ArrowRight', 39);
+    expect(await d.shown(), 'over another object').toBe(0);
+    await p.mouse('mouseMoved', ...await d.at(-1));
+    await p.ev(`planx.editor.startEditing('${d.id}')`);
+    await sleep(300);
+    expect(await p.ev('planx.editor.editingId'), 'text is being edited').toBe(d.id);
+    const before = await d.shown();
+    await p.key(before ? 'ArrowLeft' : 'ArrowRight', before ? 'ArrowLeft' : 'ArrowRight', before ? 37 : 39);
+    expect(await d.shown(), 'the cursor stays in the text').toBe(before);
+  },
+  async 'document arrows: pointer near bottom edge highlights and turns a page'(p) {
+    const d = await document(p);
+    const at = await p.ev(`import('/src/labs/docPage.ts').then(m=>{
+      const doc=planx.board.get('${d.id}'), mid=m.pagerAtMid(doc);
+      const s=planx.editor.toScreen({x:mid.x+44,y:doc.y+doc.h+3});
+      return [s.x,s.y];
+    })`);
+    await p.mouse('mouseMoved', ...at);
+    expect(await p.ev('planx.editor.hotPlus'),'edge hover').toBe('pager:'+d.id+':1');
+    await p.click(at);
+    expect(await d.shown(), 'edge click').toBe(1);
+  },
   async 'document margins: first click selects, selected margins turn pages and stop at the ends'(p) {
     const d = await document(p), right = await d.at(1), left = await d.at(-1);
     await p.click(right);

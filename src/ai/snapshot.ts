@@ -1,3 +1,5 @@
+import {boardScope,type Access} from './boardScope';
+import {selectionBytes} from './limits';
 import {columnOf} from '../labs/kanban';
 import {dayKey,dayOf,tlStart,TL_PAD} from '../canvas/timeline';
 import {displayedMindFill,displayedMindStroke} from '../model/mind';
@@ -94,7 +96,7 @@ const emojiNames:Record<string,string> = {
 };
 
 // Send editable data only. Never serialize embedded files, image bytes or audio.
-export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection){
+export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection,access?:Access){
   const selected=selection.size>0;
   const shown=ed.shown();
   const roots=shown.filter(i=>selected?selection.has(i.id):
@@ -117,28 +119,49 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   const pickedLinks=ed.board.linkList().filter(l=>selection.has(l.id));
   if(selection!==ed.selection && roots.length+pickedLinks.length!==selection.size)
     throw new Error('Выделение изменилось. Открой меню нужного объекта ещё раз.');
-  if(selected&&(!roots.length&&!pickedLinks.length||roots.length+pickedLinks.length>40))
-    throw new Error('Выдели от одного до 40 объектов или связей.');
+  if(selected&&!roots.length&&!pickedLinks.length)
+    throw new Error('Выбери объекты на доске.');
   const visible=selected?family(ed.board,roots.map(i=>i.id)):roots;
   const locked=lockedIds(ed.board);
   // Only include relationships in the existing scope, never adjacent hidden content.
   const owners=new Map<string,Item>();
-  for(const owner of visible.slice(0,40)){
+  const expanded=access&&boardScope(shown,roots,visible,selected,prompt,access);
+  const included=expanded?.items??(selected?visible:visible.slice(0,40));
+  for(const owner of included){
     if(owner.kb||owner.tl) for(const id of owner.members??[]) owners.set(id,owner);
   }
+  // A selected card needs its actual column. Other customers' orders stay out
+  // of the prompt. Only move_cards can use these parent IDs as destinations.
+  const cardBoards:{id:string;stages:string[]}[]=[];
+  if(access&&selected){
+    const cards=new Set(roots.filter(i=>i.type==='task'&&!owners.has(i.id)).map(i=>i.id));
+    if(cards.size) for(const owner of shown){
+      if(!owner.kb||!owner.members?.some(id=>cards.has(id))) continue;
+      cardBoards.push({id:owner.id,stages:owner.kb.map(s=>s.n)});
+      for(const id of owner.members) if(cards.has(id)) owners.set(id,owner);
+    }
+  }
+  const features=access&&{...access.features,cardBoards:cardBoards.length?cardBoards:undefined};
   // Keep selected IDs even for large tables. Reserve request space for history,
-  // palette, asset names and the prompt under the local server's 64 KB limit.
-  let remaining=24000;
-  const detailed=selected&&roots.length<=4&&/содерж|перескаж|сократ|резюм|вывод|итог|переве|текст|прочти|прочита|выдели|собери|анализ|сравн|разбер|преврат|составь|по этому|из этого|из них|analy[sz]|summari|extract|translate|read|rewrite|turn .* into|compare/i.test(prompt);
-  const items=visible.slice(0,40).map((i,index)=>{
-    const item=describe(i,locked.has(i.id),selection.has(i.id),owners.get(i.id));
+  // palette, asset names and the prompt. Leave the automatic viewport sample small.
+  let remaining=selected||expanded?Math.min(selectionBytes-40000,Math.max(24000,included.length*650)):24000;
+  const encoder=new TextEncoder();
+  const bytes=(value:unknown)=>encoder.encode(JSON.stringify(value)).length;
+  const detailed=selected&&roots.length<=4&&/оглавлен|допиш|раздел|документ|перепиш|абзац|дополни|редактир|исправ|главу|главы|contents|document|append|section|paragraph|содерж|перескаж|сократ|резюм|вывод|итог|переве|текст|прочти|прочита|выдели|собери|анализ|сравн|разбер|преврат|составь|по этому|из этого|из них|analy[sz]|summari|extract|translate|read|rewrite|turn .* into|compare/i.test(prompt);
+  const items=included.map((i,index)=>{
+    const item=describe(i,locked.has(i.id),selection.has(i.id),owners.get(i.id),selected?undefined:40);
     if(i.type==='mind'){
       item.color=displayedMindFill(i,id=>ed.board.get(id));
       item.sc=displayedMindStroke(i,id=>ed.board.get(id));
     }
-    const budget=Math.max(0,remaining-400*(Math.min(40,visible.length)-index-1));
-    const bytes=(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)).length;
-    if(detailed&&selection.has(i.id)&&i.text&&i.text.length>500){
+    const budget=Math.max(0,remaining-340*(included.length-index-1));
+    if(access&&selection.has(i.id)&&i.type==='task'&&i.subs?.length){
+      const full={...item,subs:i.subs.map(({t,done})=>({t,done})),truncated:(i.text?.length??0)>500||(i.desc?.length??0)>250};
+      if(bytes(full)<=budget) Object.assign(item,full);
+      else item.truncated=true;
+    }
+    const revise=access&&i.type==='page'&&roots.length<=4&&/добав|встав|начал|конец|сохран|удал|убери|append|insert|keep|remove/i.test(prompt);
+    if((detailed||revise)&&selection.has(i.id)&&i.text&&i.text.length>500){
       const original=item.text;
       item.text=i.text.slice(0,8000);
       if(bytes(item)>budget) item.text=original;
@@ -157,21 +180,24 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   });
   const ids=new Set(items.map(i=>i.id));
   const relevant=ed.board.linkList().filter(l=>!selection.has(l.id)&&ids.has(l.from)&&ids.has(l.to));
-  const links=[...pickedLinks,...relevant].slice(0,60).map(({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps})=>
+  const links=(selected||expanded?[...pickedLinks,...(expanded?relevant.slice(0,200):relevant)]:relevant.slice(0,60)).map(({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps})=>
     ({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps,selected:selection.has(id)}));
   const needs=(kind:string)=>items.some(i=>i.replace===kind);
   const words=prompt.toLowerCase().match(/[а-яёa-z0-9-]{3,}/g)??[];
   // Include the catalogue on empty boards too, but avoid matching «кот» in «который».
   const wantsEmoji=needs('emoji')||/эмод|смайл|лайк|реакци|карточ|emoji|smile|reaction|card|thumbs/i.test(prompt);
-  const wantsDoodles=needs('doodle') || /дудл|doodle|стикер|наклейк|капибар|котик|sticker|capybara|kitten/i.test(prompt)
+  // Catalogue captions include ordinary words such as "В работе" and "Готово".
+  const picture=/дудл|doodle|наклейк|капибар|котик|capybara|kitten|картинк|рисунк|иллюстрац|picture|illustration/i.test(prompt);
+  const wantsDoodles=needs('doodle')||picture||(!access&&/стикер|sticker/i.test(prompt))
     || words.some(word=>/^кот(а|у|ом|е|ы|ов|ам|ами|ах)?$/.test(word))
-    || DOODLES.some(d=>prompt.toLowerCase().includes(d.name.toLowerCase()));
+    || ((!access||/^(?:добавь|вставь|поставь|закинь|нарисуй|add|insert) /i.test(prompt))&&
+      DOODLES.some(d=>prompt.toLowerCase().includes(d.name.toLowerCase())));
   const icons=(needs('icon')||/икон|значок|icon/i.test(prompt))?ICONS.map(i=>({id:i.id,name:i.ru,score:words.reduce((n,w)=>
     n+([i.id,i.ru,i.en].join(' ').toLowerCase().includes(w.slice(0,5))?1:0),0)}))
     .sort((a,b)=>b.score-a.score).slice(0,32).map(i=>[i.id,i.name]):undefined;
   // Nearby material is opt-in and read-only. Never include its IDs in the edit scope.
   let nearby;
-  if(selection!==ed.selection && roots.length && /соседн|соседей|рядом стоящ|окружающ|вокруг|по соседству|nearby|surrounding|adjacent/i.test(prompt)){
+  if(!expanded && selection!==ed.selection && roots.length && /соседн|соседей|рядом стоящ|окружающ|вокруг|по соседству|nearby|surrounding|adjacent/i.test(prompt)){
     const own=new Set(visible.map(i=>i.id));
     const distance=(i:Item)=>Math.min(...roots.map(r=>Math.hypot(
       Math.max(0,r.x-i.x-i.w,i.x-r.x-r.w),Math.max(0,r.y-i.y-i.h,i.y-r.y-r.h))));
@@ -179,11 +205,13 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
       .map(i=>({i,d:distance(i)})).sort((a,b)=>a.d-b.d).slice(0,8)
       .map(({i})=>({type:i.type,text:i.text?.slice(0,160),x:i.x,y:i.y,color:i.color,emoji:i.emoji,icon:i.icon}));
   }
-  return {selected,capabilities,nearby,scope:selected?'selection':'viewport',partial:visible.length>items.length||pickedLinks.length+relevant.length>links.length,items,links,
+  return {selected,capabilities,nearby,scope:expanded?.scope??(selected?'selection':'viewport'),
+    expanded:expanded?true:undefined,features,createdIds:expanded?.createdIds,missingCreated:expanded?.missingCreated,
+    partial:(expanded?.partial??(visible.length>items.length))||pickedLinks.length+relevant.length>links.length,items,links,
     choices:{emoji:wantsEmoji?assets.emoji.map(id=>[id,emojiNames[id]??id]):undefined,icon:icons,doodle:wantsDoodles?DOODLES.map(i=>[i.id,i.name]):undefined}};
 }
 
-function describe(i:Item,locked:boolean,selected:boolean,owner?:Item){
+function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit?:number){
   const step=owner?.tl?dayOf(owner):undefined;
   const day=step&&owner?Math.floor((i.x-owner.x-TL_PAD+.5)/step):undefined;
   const days=step&&owner&&day!==undefined?Math.max(1,Math.ceil((i.x+i.w-owner.x-TL_PAD-.5)/step)-day):undefined;
@@ -197,7 +225,7 @@ function describe(i:Item,locked:boolean,selected:boolean,owner?:Item){
     editable:!locked,locked,host,inst,comp,group:gp,replace:slot(i),emoji,icon,doodle,
     code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),
     ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,
-    members:i.members?.slice(0,40),corners:i.corners,shadow:i.shadow,shadowColor:i.shadowColor,shadowOpacity:i.shadowOpacity,
+    members:i.members?.slice(0,memberLimit),corners:i.corners,shadow:i.shadow,shadowColor:i.shadowColor,shadowOpacity:i.shadowOpacity,
     shadowX:i.shadowX,shadowY:i.shadowY,shadowBlur:i.shadowBlur,sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,
     truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12,
     x,y,w,h,z,text:text?.slice(0,500),desc:desc?.slice(0,250),due,subs:subs?.slice(0,12).map(s=>({t:s.t.slice(0,100),done:s.done})),

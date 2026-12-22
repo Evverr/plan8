@@ -14,7 +14,7 @@ export type Mark = { s: number; e: number; key: keyof RunStyle };
  *  (`…`), bold (**…**, __…__), italic (*…*, _…_), struck through (~~…~~), underlined (<u>…</u>); a link's
  *  text (`[text](address)`, a picture's `![text](address)`, `[[a note]]`), with `links` its address too
  *  (and `<address>`, an address alone); `\*` and the like as the letter. */
-export function inline(line: string, links: boolean): { t: string; marks: Mark[]; links: TextLink[] } {
+export function inline(line: string, links: boolean, onLoss?: () => void): { t: string; marks: Mark[]; links: TextLink[] } {
   let t = '';
   const marks: Mark[] = [], found: TextLink[] = [];
   const re = /`([^`]+)`|\\([\\`*_{}[\]()#+\-.!|~>=<])|!?\[([^\]]*)\]\(<?([^)\s>]*)>?(?:\s+"[^"]*")?\)|\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|<(https?:\/\/[^>\s]+)>|<u>(.+?)<\/u>|\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|==(.+?)==|\*([^*\s](?:[^*]*[^*\s])?)\*|(?<![\p{L}\d])_([^_\s](?:[^_]*[^_\s])?)_(?![\p{L}\d])|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"»])|<br\s*\/?>|(<\/?[a-zA-Z][^>]*>)|&(nbsp|amp|lt|gt|quot|apos|#\d+|#x[\da-fA-F]+);/gu;
@@ -27,11 +27,14 @@ export function inline(line: string, links: boolean): { t: string; marks: Mark[]
     if (x[2] !== undefined) { t += x[2]; continue; }
     if (/^<br/.test(x[0])) { t += ' '; continue; }
     // (Any other HTML tag left out, its text kept; a character reference as its letter: as Obsidian shows them.)
-    if (x[16] !== undefined) continue;
+    if (x[16] !== undefined) {
+      if (onLoss && /^<(?:img|svg|video|audio|iframe|canvas|object|embed|math)\b/i.test(x[16])) onLoss();
+      continue;
+    }
     if (x[17] !== undefined) { const k = x[17].toLowerCase(); t += k === 'nbsp' ? ' ' : k[0] === '#' ? String.fromCodePoint(k[1] === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10)) : ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as Record<string, string>)[k]; continue; }
     // (What's marked, its own marks in it too.)
     const nested = (inner: string, key?: keyof RunStyle, url?: string) => {
-      const sub = inline(inner, links);
+      const sub = inline(inner, links, onLoss);
       for (const mk of sub.marks) marks.push({ ...mk, s: mk.s + s, e: mk.e + s });
       // (A link round it the one there: an address in its text not one of its own.)
       if (!url) for (const l of sub.links) found.push({ ...l, s: l.s + s, e: l.e + s });
@@ -39,7 +42,10 @@ export function inline(line: string, links: boolean): { t: string; marks: Mark[]
       if (key && t.length > s) marks.push({ s, e: t.length, key });
       if (url && links && t.length > s) found.push({ s, e: t.length, url });
     };
-    if (x[3] !== undefined) nested(x[3] || x[4], undefined, x[4] || undefined);
+    if (x[3] !== undefined) {
+      if (x[0].startsWith('!')) onLoss?.(); // Only the image's caption and address survive.
+      nested(x[3] || x[4], undefined, x[4] || undefined);
+    }
     else if (x[5] !== undefined) nested(x[6] ?? x[5], undefined, x[5].startsWith('#') ? x[5] : undefined);
     else if (x[7] !== undefined) { t += x[7]; if (links) found.push({ s, e: t.length, url: x[7] }); }
     else if (x[8] !== undefined) nested(x[8], 'u');

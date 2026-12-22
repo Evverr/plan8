@@ -46,8 +46,8 @@ export function addonAssistant({ id, provider }: { id: string; provider: AddonPr
     if (typeof supplied !== 'string' || !/^[a-f0-9]{64}$/.test(supplied) ||
       !timingSafeEqual(Buffer.from(supplied), Buffer.from(secret))) return deny();
     return ask(req, res, async (input, signal) => {
-      const { message, actions } = await provider.propose(input, signal, { userId, boardId });
-      return parseReply(JSON.stringify({ message, actions }));
+      const { message, actions, summary } = await provider.propose(input, signal, { userId, boardId });
+      return parseReply(JSON.stringify({ message, actions, summary }));
     });
   };
 }
