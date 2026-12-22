@@ -15,8 +15,10 @@ import { calendarStickers, MONTH_NAMES, newCalendar, readMonth } from '../model/
 import { freshTable, withCount, withTableFormat, type TableLine } from '../model/table';
 import type { AudioNote } from '../canvas/audio';
 import { growTimelines } from '../labs/tlGrow';
+import { fitNewItem } from '../labs/fitNewItem';
 import { addChild, branchEdges, paintMindStroke, descendants, foldedAway, folding, makeRoom, paintMindFill, spreadCousins, tidyBranches, type Way } from '../model/mind';
 import { mindJoints, mindLink } from '../model/mindLinks';
+import { mindControlItem, rootBranches } from '../labs/mindRootPlus';
 import { readJSON, writeJSON } from '../storage';
 import { authorName } from '../labs/nicknameProfile';
 import { bindTrackpadPinch, cameraFor, clamp, fittedTo, flyTo, freeArea, minZoomFor, SafariTrackpad, stopFlight, wheelMove, zoomedAt } from './camera';
@@ -30,7 +32,7 @@ import { clearInlineOverrides, ordinaryText } from '../labs/inlineText';
 import { DAY, dayKey, dayOf, lastsOnTimeline, TL_PAD, timelineSize } from '../canvas/timeline';
 import { doodleSize } from '../canvas/doodles';
 import { shapePatch, shapeStyle } from './shapeStyle';
-import { lassoSelection } from '../labs/lasso';
+import { lassoPreview } from '../labs/lasso';
 import { cancelGesture, finishSmartLine, endGesture, inkLine, moveGesture, previewComponentDrag, updateLineTarget, updateMindTarget, type Gesture, type PendingLine } from './gestures';
 import { updateCursor } from './hover';
 import { CLIP_MARK, onKeyDown, onPaste } from './keys';
@@ -67,6 +69,7 @@ import { addPad, PAD_IN, PAD_TOP } from '../labs/stickyPad';
 import { zoomsWithKey } from '../labs/wheelZoom';
 import { codeFit, scrollCode, CODE_NEW, CODE_FS, CODE_LANG, CODE_RAD } from '../labs/codeBlock';
 import { FORM_H, FORM_RAD, FORM_W } from '../labs/formObject';
+import { requestWebObject, webDraft } from '../labs/embed';
 import { newOpinion, opinionRefillFrame } from '../labs/opinion';
 import { newTodo, TODO_SIZE, todoView, pressTodo, type TodoDraft } from '../labs/todo';
 import { POLL_RAD, POLL_W, pollLayout } from '../labs/poll';
@@ -317,6 +320,7 @@ export class Editor {
   private width = 0;
   private height = 0;
   private dpr = 1;
+  private fullscreenAnchor: { normal: Point; current: Point | null; width: number; height: number; exiting: boolean } | null = null;
   private clipboard: string | null = null;
   // ClipboardEvent has no modifier keys. Capture the shortcut before the text editor handles it.
   plainPaste = false;
@@ -325,7 +329,7 @@ export class Editor {
 
   private placementTool() {
     return isPoly(this.tool) || ['rect', 'ellipse', 'frame', 'sticky', 'pad', 'table', 'task', 'mind', 'page',
-      'text', 'code', 'kanban', 'calendar', 'timeline', 'form', 'header', 'poll', 'opinion', 'todo'].includes(this.tool);
+      'text', 'code', 'kanban', 'calendar', 'timeline', 'form', 'header', 'poll', 'embed', 'mermaid', 'opinion', 'todo'].includes(this.tool);
   }
 
   /** A transient drawing only. It never takes an id, a layer, an undo step or a presence update. */
@@ -360,6 +364,7 @@ export class Editor {
     }
     if (t === 'kanban') return make('frame', { ...kanbanSize(FIRST_STAGES.length), kb: FIRST_STAGES.map(s => ({ ...s })), text: 'Канбан', members: [] });
     if (t === 'form') return make('rect', { w: FORM_W, h: FORM_H, rad: FORM_RAD, form: true, fv: ['', ''], text: '' });
+    if (t === 'embed' || t === 'mermaid') return make('rect', webDraft(t));
     if (t === 'opinion') return make('rect', newOpinion());
     if (t === 'todo') return make('rect', newTodo());
     if (t === 'poll') {
@@ -709,7 +714,18 @@ export class Editor {
     on(window, 'keyup', () => { this.plainPaste = false; }, { capture: true });
     on(window, 'keyup', (e) => { updateModifiers(e); if (e.code === 'Space') this.setSpace(false); if (e.code === 'KeyZ') holdZoomBox(false); });
     on(window, 'blur', () => { this.plainPaste = false; this.setCmd(false); this.setSpace(false); holdZoomBox(false); });
-    on(window, 'resize', () => this.resize());
+    on(window, 'fullscreenchange', () => {
+      this.syncFullscreenOrigin();
+      // On macOS the outer window can finish moving without another resize.
+      const anchor = this.fullscreenAnchor;
+      if (anchor && !anchor.exiting) window.setTimeout(() => {
+        if (this.fullscreenAnchor === anchor && !anchor.exiting) this.syncFullscreenOrigin();
+      }, 850);
+    });
+    on(window, 'resize', () => {
+      this.syncFullscreenOrigin();
+      this.resize();
+    });
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const onTheme = () => { this.theme = readTheme(); this.requestRender(); };
     mq.addEventListener('change', onTheme);
@@ -763,10 +779,67 @@ export class Editor {
       this.raf = 0;
       this.inkCtx = null;
       this.ctx = null;
+      this.fullscreenAnchor = null;
       this.touch.cancelHold();
       navigation.clear();
       this.canvas = null;
     };
+  }
+
+  private viewportOrigin(): Point {
+    // A borderless window can report the new screen-sized content while its
+    // outer bounds still describe the old window. Account for a camera cutout.
+    const { width, height, availHeight, availLeft = 0, availTop = 0 } =
+      window.screen as Screen & { availLeft?: number; availTop?: number };
+    if (document.fullscreenElement && window.innerWidth === width &&
+        window.innerHeight >= availHeight && window.innerHeight <= height &&
+        (window.outerWidth !== width || window.outerHeight !== window.innerHeight)) {
+      const inset = height - availHeight;
+      const top = availTop >= 0 && availTop <= inset ? 0 : availTop - inset;
+      return { x: availLeft, y: window.innerHeight === height ? top : availTop };
+    }
+    return { x: window.screenX, y: window.screenY + Math.max(0, window.outerHeight - window.innerHeight) };
+  }
+
+  async enterFullscreen(event: MouseEvent): Promise<void> {
+    // A real click gives the content origin including the browser's toolbar and borders.
+    const normal = event.detail && (event.screenX || event.screenY)
+      ? { x: event.screenX - event.clientX, y: event.screenY - event.clientY } : this.viewportOrigin();
+    this.fullscreenAnchor = { normal, current: null, width: window.innerWidth, height: window.innerHeight, exiting: false };
+    try {
+      await document.documentElement.requestFullscreen();
+    } catch {
+      this.fullscreenAnchor = null;
+    }
+  }
+
+  private syncFullscreenOrigin(): void {
+    const anchor = this.fullscreenAnchor;
+    if (!anchor) return;
+    const full = document.fullscreenElement === document.documentElement;
+    if (!full && !anchor.current) return;
+    // Toolbar and window bounds can change in separate steps. Compensate only
+    // for the movement since the last step, preserving any pan or zoom on exit.
+    const from = anchor.current ?? anchor.normal;
+    const restored = !full && window.innerWidth === anchor.width && window.innerHeight === anchor.height;
+    const to = restored ? anchor.normal : this.viewportOrigin();
+    anchor.current = to;
+    if (restored) this.fullscreenAnchor = null;
+    else if (!full && !anchor.exiting) {
+      // A different display or a changed toolbar can prevent an exact size match.
+      anchor.exiting = true;
+      window.setTimeout(() => {
+        if (this.fullscreenAnchor === anchor) this.fullscreenAnchor = null;
+      }, 500);
+    }
+    this.shiftViewport(from.x - to.x, from.y - to.y);
+  }
+
+  shiftViewport(dx: number, dy: number): void {
+    if (!dx && !dy) return;
+    this.cam = { ...this.cam, x: this.cam.x + dx, y: this.cam.y + dy };
+    this.emit();
+    this.requestRender();
   }
 
   private resize(): void {
@@ -969,6 +1042,7 @@ export class Editor {
     const w = comp.fold?.w ?? comp.w, h = comp.fold?.h ?? comp.h;
     const it = this.newItem('frame', Math.round(c.x - w / 2), Math.round(c.y - h / 2), { w, h, inst: id, text: comp.text, members: [], born: Date.now() });
     this.board.add(it);
+    fitNewItem(this, it);
     this.setTool('select');
     this.setSelection([it.id]);
   }
@@ -1199,7 +1273,7 @@ export class Editor {
     let linkPreview = null;
     if (g?.type === 'link') {
       const from = this.board.get(g.from), target = g.target ? this.board.get(g.target) : undefined;
-      if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(from, g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
+      if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(this.mindControls(from), g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
     }
     // An arrow being led to another item is drawn from its start to the pointer (or the item under it).
     const relinked = g?.type === 'relink' ? draggedLink(this.board, g.id) : undefined;
@@ -1295,7 +1369,7 @@ export class Editor {
       editingId: this.editingId,
       nodesOf: nodeEditing() ?? croppingId(),
       marquee,
-      lasso: g?.type === 'lasso' ? { points: g.points, picked: lassoSelection(this, g.points, { addOnly: g.addOnly }) } : undefined,
+      lasso: g?.type === 'lasso' ? lassoPreview(this, g.points, g.addOnly, g.tip) : undefined,
       linkPreview,
       // Other people's cursors, unless switched off ("Нововведения").
       peers: labOn('cursors') ? this.presence?.peers() ?? [] : (this.presence?.peers() ?? []).map((p) => ({ ...p, cursor: null })),
@@ -1320,6 +1394,7 @@ export class Editor {
       plusFade,
       plusOn,
       rootPlus: labOn('rootPlus') ? { fade: this.rootPlusFade(), ids: this.shown().filter((i) => this.alwaysPlus(i)).map((i) => i.id) } : null,
+      mindControls: this.mindControls,
       plusLeaving: leaving > 0 ? { id: l!.id, fade: leaving } : null,
       folded: this.folded(),
       foldSources: this.inSight().foldSources,
@@ -1380,8 +1455,10 @@ export class Editor {
    *  one with no branches yet (with one, they show once it's picked, as anyone's). */
   alwaysPlus(it: Item | undefined): boolean {
     return !!it && labOn('rootPlus') && it.type === 'mind' && !it.parent && !it.host && !isLocked(it)
-      && !this.board.list().some((k) => k.parent === it.id);
+      && !rootBranches(this.board, it.id);
   }
+
+  mindControls = (it: Item): Item => mindControlItem(this.board, it);
 
   /** Keep root buttons during dragging, hide them while typing or adjusting the layout. */
   rootPlusFade(): number {
@@ -1722,17 +1799,19 @@ export class Editor {
     this.startEditing(it.id);
   }
 
+  newPicture(p: Picture, c: Point): Item {
+    const max = Math.min(this.width, this.height) * 0.5 / this.cam.z;
+    const k = Math.min(1 / this.cam.z, max / Math.max(p.w, p.h));
+    const w = Math.max(16, Math.round(p.w * k)), h = Math.max(16, Math.round(p.h * k));
+    return this.newItem('image', c.x - w / 2, c.y - h / 2, { w, h, src: p.src, ...(p.doc && { doc: p.doc, dn: p.dn }) });
+  }
+
   /** Puts pictures centred in the middle of the screen or on a screen point, fanned out, at most
    *  half the screen across and never bigger than their own pixels; they end up selected. */
   addPictures(pics: Picture[], at?: Point): void {
     if (!pics.length) return;
     const c = this.toWorld(at?.x ?? this.width / 2, at?.y ?? this.height / 2);
-    const max = Math.min(this.width, this.height) * 0.5 / this.cam.z;
-    const items = pics.map((p, i) => {
-      const k = Math.min(1 / this.cam.z, max / Math.max(p.w, p.h));
-      const w = Math.max(16, Math.round(p.w * k)), h = Math.max(16, Math.round(p.h * k));
-      return this.newItem('image', c.x - w / 2 + i * 24, c.y - h / 2 + i * 24, { w, h, src: p.src, ...(p.doc && { doc: p.doc, dn: p.dn }) });
-    });
+    const items = pics.map((p, i) => this.newPicture(p, { x: c.x + i * 24, y: c.y + i * 24 }));
     this.board.beginGesture();
     items.forEach((it) => this.addItem(it));
     this.board.endGesture();
@@ -1848,6 +1927,7 @@ export class Editor {
       objectLayout, manualCardEmoji: false,
     });
     this.board.add(card);
+    fitNewItem(this, card);
     this.setTool('select');
     this.setSelection([card.id]);
   }
@@ -2065,6 +2145,7 @@ export class Editor {
   dropItem(tool: Tool, at: Point): void {
     if (tool === 'timeline') { this.addTimeline(this.toWorld(at.x, at.y)); return; }
     if (tool === 'form') { this.addForm(this.toWorld(at.x, at.y)); return; }
+    if (tool === 'embed' || tool === 'mermaid') return requestWebObject(this, { kind: tool, at: this.toWorld(at.x, at.y) });
     if (tool === 'opinion') { this.addOpinion(this.toWorld(at.x, at.y)); return; }
     if (tool === 'todo') { this.addTodo(this.toWorld(at.x, at.y)); return; }
     if (tool === 'poll') { this.addPoll(this.toWorld(at.x, at.y)); return; }
@@ -2128,6 +2209,7 @@ export class Editor {
     this.board.endGesture();
     this.setTool('select');
     this.setSelection([it.id]);
+    fitNewItem(this, it);
     this.startEditing(it.id, null, 'all');
     return true;
   }
@@ -2820,7 +2902,7 @@ export class Editor {
     const it = this.board.get(id);
     if (it?.type === 'formula') { this.openFormula(id); return; }
     // (Nor a shape with no typing in it, «Без текста», nor a form: it's typed into by its fields.)
-    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || it.opinion || (it.todo && !labOn('todoList'))) return;
+    if (!it || !EDITABLE.includes(it.type) || isLocked(it) || it.nt || it.form || it.poll || it.webObject || it.opinion || (it.todo && !labOn('todoList'))) return;
     // Commit the previous field before switching between title and description.
     if ((it.type === 'task' || it.hd) && this.editingId === id && this.editingCell !== (cell ?? null)) window.dispatchEvent(new Event('planx:commit-edit'));
     this.todoText = undefined;
@@ -3298,6 +3380,7 @@ export class Editor {
   settleNew(id: string): void {
     const it = this.board.get(id);
     if (!it) return;
+    fitNewItem(this, it);
     if (it.type !== 'frame') { this.settle([id]); return; }
     const hidden = this.hidden();
     this.settle([...this.board.list().filter((i) => i.id !== id && !hidden.has(i.id) && pointInRect(center(i), it)).map((i) => i.id), id], id);

@@ -167,7 +167,8 @@ export const checks = {
     const shows = id => p.ev(`import('/src/emoji/emoji.ts').then(m =>
       document.querySelector('.zoom .avatar.me > img')?.getAttribute('src') === m.emojiUrl('${id}'))`);
     expect(await shows('emoji-67'), 'cat at rest').toBe(true);
-    await p.mouse('mouseMoved', ...await p.at('.zoom .avatar.me'));
+    const bar = await p.rect('.bar.zoom');
+    await p.mouse('mouseMoved', bar.r - 2, bar.t + bar.h / 2);
     await sleep(100);
     expect(await shows('emoji-70'), 'cat on hover').toBe(true);
     await p.mouse('mouseMoved', 500, 360);
@@ -341,22 +342,38 @@ export const checks = {
   },
 
   async 'an edge shows its blue grip immediately in menu setup and can be dragged without waiting'(p) {
+    const grips = panel => p.ev(`(() => {
+      const bg = getComputedStyle(document.querySelector('${panel}'), '::after').backgroundImage;
+      const colors = bg.match(/rgba?[(]64, 156, 255[^)]*[)]/g) ?? [];
+      const alpha = color => color === 'rgba(64, 156, 255, 0.5)' ? 0.5 : color === 'rgb(64, 156, 255)' ? 1 : 0;
+      return [bg.includes('to right') ? 'horizontal' : 'vertical', bg.includes('2px'), alpha(colors[0]), alpha(colors.at(-1))].join();
+    })()`);
     await p.ev(`(async () => {
       (await import('/src/labs/labs.ts')).setLab('customize', true);
       (await import('/src/labs/customize.ts')).setCustomize(true);
     })()`);
     await sleep(1300);
+    await p.mouse('mouseMoved', 600, 400);
+    await sleep(220);
+    expect(await grips('.tools'), 'two quiet rail ends').toBe('vertical,true,0.5,0.5');
+    expect(await grips('.topbar'), 'two quiet bar ends').toBe('horizontal,true,0.5,0.5');
     for (const [panel, edge, expected] of [['.topbar', 'left', 'move'], ['.bar.zoom', 'right', 'ew-resize'], ['.tools', 'top', 'move'], ['.tools', 'bottom', 'ns-resize']]) {
       await p.mouse('mouseMoved', ...(await p.edge(panel, edge)));
       expect(await cursor(p, panel), edge).toBe(expected);
       expect(await p.ev(`document.querySelector('${panel}').dataset.gripEdge`), 'highlighted edge').toBe(edge);
     }
+    await sleep(220);
+    expect(await grips('.tools'), 'only the hovered end brightens').toBe('vertical,true,0.5,1');
     const before = await p.rect('.tools'), a = await p.edge('.tools', 'bottom');
     await p.drag(a, [a[0], a[1] - 180]);
     await sleep(300);
     expect((await p.rect('.tools')).h < before.h, 'shorter without waiting').toBe(true);
     await p.mouse('mouseMoved', 600, 400);
     expect(await p.ev(`!!document.querySelector('[data-grip-edge]')`), 'highlight cleared').toBe(false);
+    await sleep(220);
+    expect(await grips('.tools'), 'quiet after dragging').toBe('vertical,true,0.5,0.5');
+    await p.customize(false);
+    expect(await p.ev(`getComputedStyle(document.querySelector('.tools'), '::after').content`), 'no handle outside setup').toBe('none');
   },
 
   async 'an edge stays inactive outside menu setup even after waiting'(p) {
@@ -501,6 +518,22 @@ export const checks = {
     expect(await color(zoom), 'comments off').toBe(normal);
   },
 
+  async 'the zoom bar: the board map setting hides its button and closes the map'(p) {
+    await p.waitForPanels();
+    const toggle = '.bar.zoom [data-minimap-toggle]';
+    const setMap = async on => {
+      await p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('boardMap', ${on}))`);
+      await sleep(200);
+    };
+    await p.click(await p.at(toggle));
+    expect(!!(await p.rect('.minimap:not(.gone)')), 'opened from the bar').toBe(true);
+    await setMap(false);
+    expect(!!(await p.rect('.minimap:not(.gone)')), 'closed when disabled').toBe(false);
+    expect(!!(await p.rect(toggle)), 'removed from the bar').toBe(false);
+    await setMap(true);
+    expect(await p.ev(`document.querySelector('${toggle}').getAttribute('aria-pressed')`), 'restored closed').toBe('false');
+  },
+
   async 'the zoom bar: the map stays above the overflow row near the left edge'(p) {
     await p.waitForPanels();
     const bar = '.bar.zoom', more = bar + ' .more-pop:not(.gone)', map = '.minimap:not(.gone)';
@@ -521,6 +554,11 @@ export const checks = {
     await p.cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 680, deviceScaleFactor: 1, mobile: false });
     await sleep(350);
     await check(320);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('boardMap', false))");
+    await sleep(200);
+    expect(!!(await p.rect(map)), 'hidden from the narrow layout').toBe(false);
+    expect(!!(await p.rect(more)), 'overflow stays open').toBe(true);
+    expect(!!(await p.rect(more + ' [data-minimap-toggle]')), 'removed from overflow').toBe(false);
   },
 
   async 'the zoom bar: two shortened bottom bars keep the cat overflow horizontal'(p) {
@@ -551,7 +589,13 @@ export const checks = {
     const toggle = async left => {
       const before = await p.rect(bar);
       const icon = await p.rect(bar + ' .avatar.me img');
-      await p.click(await p.at(bar + ' .avatar.me'));
+      const x = icon.l + icon.w / 2;
+      for (const y of [before.t + 1, before.b - 1]) {
+        expect(await p.ev(`!!document.elementFromPoint(${x},${y})?.closest('.avatar.me')`), 'cat covers the full height').toBe(true);
+      }
+      const dock = await p.rect(bar + ' [data-key="dock"]');
+      expect(await p.ev(`!!document.elementFromPoint(${dock.r-1},${before.t+before.h/2})?.closest('[data-key="dock"]')`), 'neighbour keeps its button').toBe(true);
+      await p.click([before.r - 1, before.t + before.h / 2]);
       expect((await p.rect('.cat-corner img')).w, 'same cat size').toBe(icon.w);
       const cat = await p.rect('.cat-corner');
       expect(left ? cat.l : 1200 - cat.r, 'nearest corner').toBe(0);
@@ -690,7 +734,11 @@ export const checks = {
     await p.menu(...menu, 'Компактный');
     await size('Средний');
     await check(false);
+    const selected = () => p.ev("document.querySelector('.preset-menu-item [aria-checked=true]')?.textContent ?? ''");
+    expect(await selected(), 'changed size clears the built-in check').toBe('');
     await size('Маленький');
+    await check(false);
+    expect(await selected(), 'restored size checks Compact again').toBe('Компактный');
     await p.menu(...menu, 'Сохранить пресет');
     await p.cdp('Input.insertText', { text:'Личный' });
     await p.click(await p.at('.confirm .btn.primary'));
@@ -711,6 +759,7 @@ export const checks = {
     await sleep(350);
     await p.ev("planx.editor.setDrawingScale(false)");
     await check(false);
+    expect(await selected(), 'drawing preferences are outside Basic').toBe('Базовый');
     await p.menu(...menu, 'Личный');
     await p.reload();
     await p.waitForPanels();
@@ -722,6 +771,13 @@ export const checks = {
   async 'board settings fade out without resetting the scroll position'(p) {
     for (const action of ['close', 'escape', 'outside']) {
       await p.menu('Настройки');
+      expect(await p.ev(`(() => {
+        const dialog = document.querySelector('.modal.settings');
+        const style = getComputedStyle(dialog);
+        return document.documentElement.hasAttribute('data-glass') &&
+          style.backgroundColor.startsWith('rgb(') && style.backdropFilter === 'none' &&
+          getComputedStyle(dialog, '::before').content === 'none';
+      })()`), 'settings stay solid with glass on').toBe(true);
       const result = await p.ev(`(() => {
         const dialog = document.querySelector('.modal.settings');
         const layer = dialog.parentElement, body = dialog.querySelector('.modal-body');

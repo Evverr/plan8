@@ -1,4 +1,8 @@
 import type { Editor } from '../editor/editor';
+import type { Picture } from '../canvas/pictures';
+import { readFiles } from './docx';
+import { identifyPrd } from './prd';
+import { tr } from './access';
 import { newCodeBlock } from './codeBlock';
 import { PAGE } from '../model/types';
 import { setRun, type RunStyle, type TextLink, type TextRun } from '../model/textLinks';
@@ -14,28 +18,51 @@ import { placeMdTables, type MdTable } from './mdFull';
  */
 
 /** (Markdown's links and tables too, «Markdown полностью»: see mdFull.ts.) */
-export type DocText = { fw?: number; text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[] };
+export type DocText = { fw?: number; text: string; rs: TextRun[] | undefined; links?: TextLink[]; tables?: MdTable[]; partial?: boolean };
 
 const ext = (f: File) => f.name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
 /** Whether a file is one made a document of. */
-export const isTextDoc = (f: File): boolean => ['md', 'markdown', 'txt', 'text', 'html', 'htm', 'rtf'].includes(ext(f)) || (!ext(f) && f.type.startsWith('text/'));
+export const isTextDoc = (f: File): boolean => ['md', 'markdown', 'txt', 'text', 'html', 'htm', 'rtf', 'prd'].includes(ext(f)) || (!ext(f) && f.type.startsWith('text/'));
 
 /** A file's text as a document's: its name (for a title-less one) and what it says. */
 export async function readTextDoc(f: File): Promise<DocText> {
+  const data = await readDocument(f);
+  if ('src' in data) throw Error('Not a text document');
+  return data;
+}
+
+/** Both Finder and canvas drops use the same readers, including read-only Word previews. */
+export async function readDocument(f: File): Promise<DocText | Picture> {
+  const prd = ext(f) === 'prd';
+  if (prd) {
+    f = await identifyPrd(f);
+    if (ext(f) === 'prd') {
+      const [picture] = await readFiles([f]);
+      if (!picture) throw Error('Unsupported PRD');
+      return picture;
+    }
+  }
   const e = ext(f);
-  if (e === 'rtf') return fromRtf(new Uint8Array(await f.arrayBuffer()));
-  const raw = (await f.text()).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
-  if (e === 'md' || e === 'markdown') return { ...fromMarkdown(raw), fw: 400 };
-  if (e === 'html' || e === 'htm') return fromHtml(raw);
-  return { text: raw.replace(/\n+$/, ''), rs: undefined };
+  let partial = false;
+  const onLoss = prd ? () => { partial = true; } : undefined;
+  let doc: DocText;
+  if (e === 'rtf') doc = fromRtf(new Uint8Array(await f.arrayBuffer()), onLoss);
+  else {
+    const raw = (await f.text()).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    if (e === 'md' || e === 'markdown') doc = { ...fromMarkdown(raw, onLoss), fw: 400 };
+    else if (e === 'html' || e === 'htm') doc = fromHtml(raw, onLoss);
+    else doc = { text: raw.replace(/\n+$/, ''), rs: undefined };
+  }
+  if (partial) doc.partial = true;
+  return doc;
 }
 
 /** A web page's text as pasted (cleanPaste), read back as the field reads it (fromDom). */
-function fromHtml(html: string): DocText {
+function fromHtml(html: string, onLoss?: () => void): DocText {
   const box = document.createElement('div');
   box.className = 'rich-edit';
   Object.assign(box.style, { position: 'fixed', left: '-100000px', top: '0', width: '600px', visibility: 'hidden' });
-  box.innerHTML = cleanPaste(html, 16);
+  box.innerHTML = cleanPaste(html, 16, onLoss);
   document.body.append(box);
   try {
     const { text, rs, urls } = fromDom(box, getComputedStyle(box).color);
@@ -46,7 +73,7 @@ function fromHtml(html: string): DocText {
 /** Rich text (RTF): its text by paragraphs, bold, italic, underlined and struck through on its parts; its
  *  fonts, sizes, colours, tables and pictures left out (their text kept). Letters as \u…, or as bytes in
  *  its code page (\'hh: Cyrillic in cp1251, say). */
-export function fromRtf(bytes: Uint8Array): DocText {
+export function fromRtf(bytes: Uint8Array, onLoss?: () => void): DocText {
   const src = new TextDecoder('latin1').decode(bytes);
   let text = '';
   const marks: Array<{ s: number; e: number; key: keyof RunStyle }> = [];
@@ -95,6 +122,7 @@ export function fromRtf(bytes: Uint8Array): DocText {
       if (!m) continue;
       i += m[0].length;
       const word = m[1], arg = m[2] === undefined ? undefined : Number(m[2]);
+      if (onLoss && /^(pict|object|footnote|annotation|header[flr]?|footer[flr]?|trowd|shp|objdata)$/.test(word)) onLoss();
       if (DEST.test(word)) { st.skip = true; continue; }
       switch (word) {
         case 'ansicpg': if (arg) page = `windows-${arg}`; break;
@@ -134,14 +162,30 @@ export function fromRtf(bytes: Uint8Array): DocText {
   return { text: out, rs };
 }
 
+/** One acknowledgement per successful import, even when dropping several files at once. */
+export function warnPartialPrd(names: string[], overLimit: boolean): void {
+  if (!names.length || typeof window === 'undefined') return;
+  const text = tr('Часть содержимого могла потеряться при импорте.', 'Some content may have been lost during import.');
+  const limit = tr('Показаны только первые 100 страниц.', 'Only the first 100 pages are shown.');
+  const source = names.length === 1 && names[0].length <= 20
+    ? tr(`Файл «${names[0]}».`, `File “${names[0]}”.`)
+    : names.length > 1 && tr(`Файлов PRD с предупреждением — ${names.length}.`, `Affected PRD files: ${names.length}.`);
+  window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
+    text: [source, text, overLimit && limit].filter(Boolean).join(' '),
+    messageLayout: true, only: true, action: tr('Понятно', 'Got it'), ok: () => {},
+  } }));
+}
+
 /** Place source files and documents in drop order, sharing one selection and undo step. */
 export async function placeTextFiles(ed: Editor, files: { file: File; language?: string }[], at: { x: number; y: number }) {
   const center = ed.toWorld(at.x, at.y);
   const read = await Promise.allSettled(files.map(async ({file, language}) => {
     if (language) return { language, text: (await file.text()).replace(/\r\n?/g, '\n') };
-    return { doc: await readTextDoc(file) };
+    return { doc: await readDocument(file) };
   }));
   const ids: string[] = [], long: string[] = [];
+  const partial: string[] = [];
+  let prdOverLimit = false;
   let failed = false, nextX: number | undefined;
   ed.board.beginGesture();
   read.forEach((r, k) => {
@@ -156,6 +200,14 @@ export async function placeTextFiles(ed: Editor, files: { file: File; language?:
       return;
     }
     const doc = value.doc;
+    if ('src' in doc) {
+      const it = ed.newPicture(doc, center);
+      if (nextX !== undefined) it.x = nextX;
+      ed.addItem(it);
+      nextX = it.x + it.w + 40;
+      ids.push(it.id);
+      return;
+    }
     const x = nextX ?? center.x - PAGE.W / 2, y = center.y - PAGE.H / 4;
     nextX = x + PAGE.W + 40;
     let it = ed.newItem('page', x, y, { text: doc.text, ...(doc.fw && { fw: doc.fw }), ...(doc.rs && { rs: doc.rs }), ...(doc.links && { links: doc.links }) });
@@ -168,9 +220,15 @@ export async function placeTextFiles(ed: Editor, files: { file: File; language?:
       it = ed.board.get(it.id) ?? it;
     }
     const lines = docLines(it);
-    if (lines.length && lines[lines.length - 1].e < doc.text.length) long.push(files[k].file.name);
+    const clipped = lines.length > 0 && lines[lines.length - 1].e < (it.text?.length ?? 0);
+    const file = files[k].file;
+    if (ext(file) === 'prd' && (clipped || doc.partial)) {
+      partial.push(file.name);
+      prdOverLimit ||= clipped;
+    } else if (clipped) long.push(file.name);
   });
   ed.board.endGesture();
   if (ids.length) ed.setSelection(ids);
+  warnPartialPrd(partial, prdOverLimit);
   return { long, failed };
 }

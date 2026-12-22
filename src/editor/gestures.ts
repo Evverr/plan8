@@ -1,7 +1,8 @@
 import { clampCardGrowth } from '../model/components';
 import { selectableComments } from '../labs/comments';
-import { lassoSelection } from '../labs/lasso';
+import { lassoPreview } from '../labs/lasso';
 import { puffAt } from '../labs/tableMove';
+import { requestWebObject } from '../labs/embed';
 import { editOpinion, releaseOpinion, type OpinionDrag } from '../labs/opinion';
 import { todoLayout, todoHeight, todoBase, trackTodo, stopTodoPeek, releaseTodo, type TodoDrag } from '../labs/todo';
 import { cardEndpoint, draggedLink } from './cardLinks';
@@ -74,7 +75,7 @@ export type Gesture =
   | { type: 'create'; id: string; origin: Point; last?: Point }
   | { type: 'tab'; id: string; side: Side; start: Point; expandOnly?: boolean }
   | { type: 'padTear'; id: string; start: Point; moved: boolean }
-  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
+  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'embed' | 'mermaid' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
   /** «Канбан»: a stage's pill pressed (`i` where its column is now), dragged along the header. */
   | OpinionDrag
   | TodoDrag
@@ -88,7 +89,7 @@ export type Gesture =
   | { type: 'linkNode'; id: string; node: number; via: Point[]; add?: boolean }
   | { type: 'linkStretch'; id: string; k: number; pts: Point[]; start: Point; moved?: boolean }
   | { type: 'mindMove'; id: string; from: Point; to: Point; target: string | null }
-  | { type: 'lasso'; points: Point[]; addOnly: boolean }
+  | { type: 'lasso'; points: Point[]; tip?: Point; addOnly: boolean }
   | { type: 'marquee'; start: Point; base: Set<string>; basePins?: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number;
       component?: string; within?: ReadonlySet<string>; lockOnClick?: string }
   | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point; line?: Point[] }
@@ -406,7 +407,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       const frameTimeline = taskLikeFrame ? timelineOf(ed, it) : undefined;
       const foldedDuration = !!frameTimeline && labOn('tlDurations');
       const min = it.comp || (it.type === 'task' && labOn('tlDurations')) || foldedDuration ? 1 : it.type === 'frame' ? 80 : it.type === 'ink' ? 4 : it.type === 'audio' ? 32
-        : it.type === 'formula' || it.type === 'icon' || it.type === 'emoji' || it.type === 'image' ? 16 : (it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && !it.code && !it.form && !it.poll && !it.opinion && !it.hd ? 8 : 40;
+        : it.type === 'formula' || it.type === 'icon' || it.type === 'emoji' || it.type === 'image' ? 16 : (it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && !it.code && !it.form && !it.poll && !it.webObject && !it.opinion && !it.hd ? 8 : 40;
       // A turned item is stretched along its own sides.
       const frame = smartFrame(g.orig);
       const { w: w0, h: h0 } = frame, d = turn({ x: w.x - g.start.x, y: w.y - g.start.y }, { x: 0, y: 0 }, -angleOf(frame));
@@ -701,10 +702,10 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       const last = g.points[g.points.length - 1];
       const moved = Math.hypot(w.x - last.x, w.y - last.y) * ed.cam.z >= 2;
       if (moved) g.points.push(w);
-      if (moved || g.addOnly !== e.shiftKey) {
-        g.addOnly = e.shiftKey;
-        ed.requestRender();
-      }
+      // Keep the exact pointer between samples without accumulating tiny segments.
+      g.tip = moved ? undefined : w;
+      g.addOnly = e.shiftKey;
+      ed.requestRender();
       return;
     }
     case 'marquee': {
@@ -973,6 +974,10 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         // clicked in, or that alone.
         const inner = labOn('groups') && it ? levelIn(board.list(), ed.selection, it) : null;
         if (inner) { ed.setSelection(inner, false); return; }
+        if (it?.webObject && labOn(it.webObject.kind) && !isLocked(it) && e.type !== 'pointercancel') {
+          requestWebObject(ed, { kind: it.webObject.kind, id: it.id, interact: true });
+          return;
+        }
         if (it?.opinion && labOn('opinion') && !isLocked(it)) { editOpinion(ed, it, g.start); return; }
         // A Word document's page ("Документы Word"): the document opens whole.
         if (labOn('docx') && it?.doc) { openDoc(it.id); return; }
@@ -1067,6 +1072,10 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       // «Стопка стикеров» (src/labs): a pad of them there.
       if (g.tool === 'pad') { addPad(ed, g.at); return; }
       if (g.tool === 'form') { ed.addForm(g.at); return; }
+      if (g.tool === 'embed' || g.tool === 'mermaid') {
+        if (e.type !== 'pointercancel') requestWebObject(ed, { kind: g.tool, at: g.at });
+        return;
+      }
       if (g.tool === 'opinion') { ed.addOpinion(g.at); return; }
       if (g.tool === 'todo') { ed.addTodo(g.at); return; }
       if (g.tool === 'poll') { ed.addPoll(g.at); return; }
@@ -1144,7 +1153,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           : g.fromSide || at !== 0.5
           ? { id: uid(), from: g.from, to: g.target, fromSide: g.fromSide ?? (src ? nearestSide(src, center(target)) : 'right'), toSide: side, ...(at !== 0.5 && { toAt: at }) }
           : { id: uid(), from: g.from, to: g.target };
-        const anchor = src && g.fromSide && tabAnchor(src, g.fromSide);
+        const anchor = src && g.fromSide && tabAnchor(ed.mindControls(src), g.fromSide);
         if (anchor != null) l.fromAt = anchor;
         if (ed.linkStyle) l.style = ed.linkStyle;
         board.addLink(l);
@@ -1157,7 +1166,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
           // (Curved as it was drawn: out of the side it was pulled from, into the point facing it.)
           // An arc, as it was drawn (straight or right-angled if the tool's set so); smooth, to be chosen.
           const l: Link = { id: uid(), from: g.from, to: '', fromSide: g.fromSide ?? nearestSide(src, g.to), toSide: facing(g.to, center(linkBox(src))), style: ed.linkStyle ?? 'arc' };
-          if (g.fromSide) l.fromAt = tabAnchor(src, g.fromSide);
+          if (g.fromSide) l.fromAt = tabAnchor(ed.mindControls(src), g.fromSide);
           board.transact(() => { l.to = ed.addLineEnd(g.to); board.addLink(l); });
           ed.setTool('select');
           if (!keepSource) ed.setSelection([l.id]);
@@ -1234,8 +1243,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     case 'lasso': {
       if (e.type !== 'pointercancel') {
         const p = ed.local(e);
-        const selected = lassoSelection(ed, [...g.points, ed.toWorld(p.x, p.y)], { closed: true, addOnly: e.shiftKey });
-        ed.setSelection(selected, false, false, ed.selectedComments);
+        const { picked } = lassoPreview(ed, g.points, e.shiftKey, ed.toWorld(p.x, p.y));
+        ed.setSelection(picked, false, false, ed.selectedComments);
         ed.setTool('select');
       }
       ed.requestRender();

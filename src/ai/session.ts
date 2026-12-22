@@ -1,5 +1,9 @@
+import { personalApp } from '../labs/desktop';
+
+const aiPath = () => personalApp() ? '/__plan_desktop_ai/' : '/__plan_ai/';
+
 export const historyKey=(profile:string,board:string)=>'planx-ai:'+JSON.stringify([profile,board]);
-export type Message={role:'user'|'assistant';text:string;failed?:boolean};
+export type Message={role:'user'|'assistant';text:string;failed?:boolean;at?:number;localTurn?:string};
 
 export class Requests {
   private active?:AbortController;
@@ -11,19 +15,19 @@ export class Requests {
   stop() { this.active?.abort(); }
 }
 
-async function post(path:string,secret:string,body:unknown,signal:AbortSignal,boardId?:string) {
-  const response=await fetch('/__plan_ai/'+path,{method:'POST',signal,redirect:'error',
-    headers:{'Content-Type':'application/json','X-Plan-Session':secret,...(boardId && {'X-Plan-Board':boardId})},body:JSON.stringify(body)});
+async function post(path:string,secret:string,body:unknown,signal:AbortSignal,boardId?:string,turn?:string) {
+  const response=await fetch(aiPath()+path,{method:'POST',signal,redirect:'error',
+    headers:{'Content-Type':'application/json','X-Plan-Session':secret,...(turn&&personalApp()&&{'X-Plan-Turn':turn}),...(boardId && {'X-Plan-Board':boardId})},body:JSON.stringify(body)});
   if(!response.headers.get('content-type')?.includes('application/json'))
     throw new Error('Помощник выключен на этом сервере.');
   const data=await response.json();
   if(!response.ok) throw new Error(data.error || 'Не удалось связаться с помощником.');
   return data;
 }
-export async function ask(input:unknown,signal:AbortSignal,providerId:string,boardId?:string):Promise<{message:string;actions:unknown[]}> {
+export async function ask(input:unknown,signal:AbortSignal,providerId:string,boardId?:string,turn?:string):Promise<{message:string;actions:unknown[];summary?:string}> {
   const {secret,id}=await post('session','start',{},signal,boardId);
   if(id!==providerId) throw new Error('Помощник изменился. Обнови страницу.');
-  return post('ask',secret,input,signal,boardId);
+  return post('ask',secret,input,signal,boardId,turn);
 }
 
 export type ProviderInfo={id:string;label:string;model?:string};
@@ -37,7 +41,7 @@ export function assistantTitle(provider: ProviderInfo): string {
 }
 
 export async function getProvider(signal:AbortSignal,boardId?:string):Promise<ProviderInfo|null> {
-  const response=await fetch('/__plan_ai/config',{signal,redirect:'error',cache:'no-store',headers:boardId ? {'X-Plan-Board':boardId} : {}});
+  const response=await fetch(aiPath()+'config',{signal,redirect:'error',cache:'no-store',headers:boardId ? {'X-Plan-Board':boardId} : {}});
   if(!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;
   const info=await response.json();
   return typeof info?.id==='string' && typeof info.label==='string' ? info : null;

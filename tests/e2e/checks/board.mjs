@@ -7,6 +7,24 @@ const put = (p, code) => p.ev(`(() => { const e = planx.editor, b = planx.board,
 const screen = (p, x, y) => p.ev(`(() => { const s = planx.editor.toScreen({ x: ${x}, y: ${y} }); return [s.x, s.y]; })()`);
 const origin = (p) => p.ev(`planx.editor.toWorld(300, 200)`);
 
+// Measure a fixed board point directly from mouse coordinates, independent
+// of the editor's calculation of the fullscreen viewport origin.
+const desktopPoint = async p => {
+  await p.ev(`window.addEventListener('mousemove', e => {
+    const editor = planx.editor, pt = editor.toScreen({x: 420, y: 160});
+    window.desktopPoint = {x: e.screenX - e.clientX + pt.x, y: e.screenY - e.clientY + pt.y, z: editor.cam.z};
+  }, {capture:true, once:true})`);
+  await p.mouse('mouseMoved', 301, 203);
+  return p.ev('window.desktopPoint');
+};
+
+const checkDesktopPoint = async (p, before, action) => {
+  const after = await desktopPoint(p);
+  expect(after.x, action + ' x').toBeNear(before.x, 0.001);
+  expect(after.y, action + ' y').toBeNear(before.y, 0.001);
+  expect(after.z, action + ' zoom').toBe(before.z);
+};
+
 /** A double click as the browser has it: the second press counted as such. */
 // A trial feature switched as the page has it (its module by the address the page took it from, a
 // changed one's coming with a time to it).
@@ -146,6 +164,47 @@ export const checks = {
     }
     await p.click([x, y]);
     expect(await theme(), 'left click keeps the theme').toBe(original);
+  },
+
+  async 'fit oversized objects on creation from the rail without fitting the rest of the board'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      b.add(e.newItem('rect', -20000, -20000, {id:'other'}));
+      e.cam = {x: 0, y: 0, z: 1}; e.camChanged();
+    `);
+    await p.click(await p.at('.tools [data-key="page"]'));
+    await p.click([320, 220]);
+    const page = await put(p, `
+      const it = b.list().find(i => i.type === 'page');
+      const pos = e.toScreen(it);
+      return { ...pos, w: it.w, h: it.h, zoom: e.cam.z };
+    `);
+    expect(page.w, 'A4 width').toBe(794);
+    expect(page.h, 'A4 height').toBe(1123);
+    expect(page.zoom > 0.3 && page.zoom < 1, 'fits only the new page').toBe(true);
+    const top = await p.rect('.bar.topbar'), bottom = await p.rect('.bar.zoom');
+    expect(page.y > top.b && page.y + page.h * page.zoom < bottom.t, 'whole page between bars').toBe(true);
+    await p.escape();
+    const camera = () => p.ev('JSON.stringify(planx.editor.cam)');
+    const fitted = await camera();
+    await put(p, "e.dropItem('rect', {x: 220, y: 250})");
+    expect(await camera(), 'small shape keeps the view').toBe(fitted);
+    await put(p, 'e.zoomCenter(1 / e.cam.z)');
+    const normal = await camera();
+    await put(p, "e.setZoomLocked(true); e.dropItem('timeline', {x: 330, y: 300})");
+    expect(await camera(), 'zoom lock wins').toBe(normal);
+    await setLab(p, 'fitNewItem', false);
+    await put(p, "e.setZoomLocked(false); e.dropItem('timeline', {x: 480, y: 210})");
+    expect(await camera(), 'setting off').toBe(normal);
+    await setLab(p, 'fitNewItem', true);
+    await put(p, "e.dropItem('timeline', {x: 520, y: 240})");
+    const timeline = await put(p, `
+      const it = e.selectedItems()[0];
+      return {x: e.toScreen(it).x, w: it.w * e.cam.z, zoom: e.cam.z, width: e.canvas.clientWidth,
+        centerY: e.toScreen({x: it.x, y: it.y + it.h/2}).y};
+    `);
+    expect(timeline.zoom < 1 && timeline.x > 0 && timeline.x + timeline.w < timeline.width, 'wide timeline fits on drop').toBe(true);
+    expect(timeline.centerY, 'previous selection toolbar does not push the timeline aside').toBeNear((top.b + bottom.t) / 2, 30);
   },
 
   async 'opening a board: fit all items again after zooming and panning'(p) {
@@ -321,6 +380,69 @@ export const checks = {
     }
   },
 
+  async 'fullscreen cat keeps objects in place on screen on entry and after panning before exit'(p) {
+    await p.cdp('Emulation.clearDeviceMetricsOverride');
+    await p.cdp('Page.bringToFront');
+    await p.waitForPanels();
+    const mod = await p.ev("import('/src/device.ts').then(m => m.device.apple ? 4 : 2)");
+    const toggle = async (selector, full) => {
+      const [x, y] = await p.at(selector);
+      for (const kind of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.mouse(kind, x, y, mod);
+      await until(() => p.ev('!!document.fullscreenElement === ' + full), 'fullscreen changed');
+      await sleep(350);
+    };
+    const {windowId, bounds} = await p.cdp('Browser.getWindowForTarget');
+    try {
+      await p.cdp('Browser.setWindowBounds', {windowId, bounds:{left:133, top:84, width:843, height:538}});
+      await until(() => p.ev('outerWidth === 843 && screenX === 133'), 'off-centre window');
+      await p.waitForPanels();
+      await p.ev('planx.editor.cam = {x: -132.5, y: 87, z: 0.65}; planx.editor.camChanged()');
+      const before = await desktopPoint(p);
+      await toggle('.zoom .avatar.me', true);
+      await checkDesktopPoint(p, before, 'enter');
+      await p.ev('planx.editor.zoomAt(360, 210, 1.2); planx.editor.centerOn({x: 476, y: 208})');
+      const moved = await desktopPoint(p);
+      await toggle('.cat-corner', false);
+      await checkDesktopPoint(p, moved, 'leave');
+    } finally {
+      if (await p.ev('!!document.fullscreenElement')) await p.ev('document.exitFullscreen()');
+      await p.cdp('Browser.setWindowBounds', {windowId, bounds});
+    }
+  },
+  async 'fullscreen cat compensates before macOS updates the outer window bounds'(p) {
+    await p.waitForPanels();
+    const results = await p.ev(`(async () => {
+      const editor = planx.editor;
+      const set = (target, values) => Object.entries(values).forEach(([key, value]) =>
+        Object.defineProperty(target, key, { configurable: true, value }));
+      const positions = [];
+      for (const [left, top, width, height, inset, cutout] of [[0,0,1496,967,29,29],[-498,-1440,2560,1440,30,0]]) {
+        const normal = { screenX:left+265, screenY:top+135, outerWidth:980, outerHeight:680 };
+        set(window, { ...normal, innerWidth:980, innerHeight:680 });
+        set(window.screen, { width, height, availLeft:left, availTop:top+inset, availHeight:height-inset });
+        set(document.documentElement, { requestFullscreen: async () => {
+          set(document, { fullscreenElement:document.documentElement });
+          document.dispatchEvent(new Event('fullscreenchange', { bubbles:true }));
+        }});
+        editor.cam = { x:12, y:25, z:0.8 };
+        await editor.enterFullscreen(new MouseEvent('click', { detail:1, clientX:940, clientY:650 }));
+        const sample = () => {
+          window.dispatchEvent(new Event('resize'));
+          positions.push([editor.cam.x,editor.cam.y,editor.cam.z]);
+        };
+        set(window, { innerWidth:width, innerHeight:height-cutout });
+        sample();
+        set(window, { screenX:left, screenY:top+cutout, outerWidth:width, outerHeight:height-cutout });
+        sample();
+        set(document, { fullscreenElement:null });
+        set(window, { innerWidth:980, innerHeight:680 });
+        sample();
+      }
+      return positions;
+    })()`);
+    expect(JSON.stringify(results), 'first frame, settled and restored on both displays').toBe(
+      JSON.stringify([[277,131,.8],[277,131,.8],[12,25,.8],[277,160,.8],[277,160,.8],[12,25,.8]]));
+  },
   async 'Escape policy: fullscreen keeps a popup and selection ahead of exit'(p) {
     // Chrome rejects fullscreen with emulated device metrics. Keep the permission result deterministic.
     await p.cdp('Emulation.clearDeviceMetricsOverride');
@@ -353,9 +475,13 @@ export const checks = {
     await p.escape();
     expect(await p.ev('planx.editor.selection.size'), 'selection cleared').toBe(0);
     expect(await full(), 'still fullscreen after clearing selection').toBe(true);
+    await p.ev('planx.editor.centerOn({x: 402, y: -250})');
+    const moved = await desktopPoint(p);
     await p.escape();
     expect(await full(), 'idle Escape exits').toBe(false);
     expect(await p.ev('lockLog.join()'), 'keyboard released').toBe('Escape,unlock');
+    await sleep(350);
+    await checkDesktopPoint(p, moved, 'Escape');
   },
   async 'Escape policy: the call closes before selection and continues in the background'(p) {
     await p.waitForPanels();
@@ -2006,6 +2132,14 @@ export const checks = {
       expect(await p.ev('planx.editor.touch.expanded'), 'lower tab expands').toBe('right');
       await tap(right+11,mid);
       expect(await p.ev("planx.board.list().some(i => i.parent === 'root')"), 'plus adds a branch').toBe(true);
+      await p.cdp('Input.insertText', {text:'Branch'});
+      await p.escape();
+      await p.ev("planx.editor.setSelection(['root'])");
+      await sleep(300);
+      await tap(right+3,mid);
+      expect(await p.ev('planx.editor.touch.expanded'), 'line handle now expands in the middle').toBe('right');
+      expect(await p.ev("planx.board.list().filter(i => i.parent === 'root').length"), 'no extra branch').toBe(1);
+      expect(await p.ev("planx.board.linkList().some(l => l.from === 'root' && l.to === 'target' && l.fromAt > 0.5)"), 'original connector stays offset').toBe(true);
     } finally {
       await p.cdp('Emulation.setTouchEmulationEnabled', {enabled:false});
     }

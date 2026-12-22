@@ -261,12 +261,24 @@
   position: relative; justify-self: center; max-width: 100%; box-sizing: border-box;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: inherit;
 }
-.ai-context-label:has(select) { padding-inline: 18px; }
-.ai-context-label:has(select)::after {
+.ai-context-label:has(select), .plan-assistant button.ai-context-label { padding-inline: 18px; }
+.ai-context-label:has(select)::after, button.ai-context-label::after {
   content: ""; position: absolute; right: 4px; top: 7px; width: 6px; height: 6px;
   border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); opacity: .55; pointer-events: none;
 }
+.plan-assistant .ai-context-picker { position: relative; min-width: 0; grid-area: 1 / 1; }
+.plan-assistant button.ai-context-label {
+  display: block; margin: auto; border: 0; padding-block: 0; background: transparent;
+  color: var(--ink); opacity: .7; transition: opacity .14s ease; cursor: pointer;
+}
+.plan-assistant button.ai-context-label:is(:hover,:focus-visible,[aria-expanded="true"]) { opacity: 1; }
+.plan-assistant .tf-menu.ai-context-menu {
+  top: calc(100% + 6px); min-width: min(168px, 100%); max-width: 100%; width: max-content;
+  max-height: min(210px, 45vh); box-sizing: border-box; overscroll-behavior: contain;
+}
+.ai-context-menu .tf-item { flex: none; }
+.ai-context-menu .tf-item span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .ai-context-label:focus-within { outline: 1px solid currentColor; border-radius: 4px; }
 .plan-assistant .ai-conversation {
   position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
@@ -293,3 +305,56 @@ dialog.ai-confirm p { margin-bottom: 0; }
 .ai-confirm-request strong { display: block; margin-bottom: 4px; }
 .ai-confirm-items { margin-top: 6px; opacity: .7; }
 dialog.ai-confirm::backdrop { background: rgb(0 0 0 / 12%); }
+
+.plan-assistant .ai-archive { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+.plan-assistant .ai-archive input {
+  min-width: 0; flex: 1; font: inherit; font-size: 13px; color: inherit; background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 8px; padding: 6px 10px;
+}
+.plan-assistant .ai-archive .ib { flex: none; width: 30px; height: 30px; }
+.plan-assistant .ai-older { display: block; margin: 0 auto 12px; color: inherit; opacity: .7; font-size: 13px; }
+.plan-assistant .ai-older:hover { opacity: 1; }
+
+.plan-assistant .ai-local-actions { display: flex; gap: 4px; margin-top: 4px; }
+.plan-assistant .ai-local-actions button {
+  display: grid; place-items: center; background: transparent; border: 0; border-radius: 8px;
+  padding: 5px; opacity: .85; cursor: pointer; transition: opacity .12s, background .12s;
+}
+.plan-assistant .ai-local-actions button:hover { opacity: 1; background: rgb(128 128 128 / 14%); }
+.plan-assistant .ai-local-actions button[aria-pressed="true"] { opacity: 1; background: rgb(43 134 255 / 24%); }
+
+/* Select a saved conversation without moving the board or losing a draft. */
+.plan-assistant .ai-threads, .plan-assistant .ai-selection-offer {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+  font: 500 13px/18px Inter,sans-serif; margin: 0 0 12px;
+}
+.plan-assistant.with-history .ai-selection-offer { margin: 10px 0 0; }
+.plan-assistant.with-history .ai-threads { margin: 12px 0 3px; }
+.plan-assistant .ai-threads select {
+  min-width: 0; flex: 1; border: 1px solid color-mix(in srgb, currentColor 17%, transparent);
+  background: var(--surface); color: var(--ink); border-radius: 8px; padding: 7px 9px;
+  text-overflow: ellipsis; font: inherit; cursor: pointer;
+}
+.plan-assistant .ai-threads button, .plan-assistant .ai-selection-offer button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  background: transparent; color: var(--ink); border: 0; font: inherit;
+  border-radius: 7px; min-height: 32px; padding: 4px 8px; cursor: pointer; white-space: nowrap;
+}
+.plan-assistant .ai-threads button span { font-size: 17px; }
+.plan-assistant.with-history .ai-threads button {
+  position: relative; left: -3px; top: -1px;
+  color: color-mix(in srgb, var(--ink) 72%, transparent);
+}
+.plan-assistant .ai-threads button:hover, .plan-assistant .ai-selection-offer button:hover { background: rgb(128 128 128 / 15%); }
+.plan-assistant .ai-selection-offer {
+  flex-wrap: wrap; padding: 5px 7px 5px 12px; gap: 3px; border-radius: 10px;
+  background: rgb(82 151 255 / 12%);
+}
+.plan-assistant .ai-selection-offer span { flex: 1 1 160px; }
+.plan-assistant .ai-selection-offer button:first-of-type { background: rgb(82 151 255 / 20%); }
+.plan-assistant .ai-selection-offer button:first-of-type:hover { background: rgb(82 151 255 / 32%); }
+.plan-assistant :is(.ai-context-label,.ai-context-picker) + .ai-thinking { grid-area: 2 / 1; }
+.plan-assistant :is(.ai-context-label,.ai-context-picker) + .ai-thinking[aria-hidden="true"] { display: none; }
+/* A floating assistant leaves the canvas available for choosing objects. */
+.modal-dim[data-floating]:has(> .plan-assistant) { pointer-events: none; }
+.modal-dim[data-floating] > .plan-assistant { pointer-events: auto; }

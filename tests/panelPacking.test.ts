@@ -8,8 +8,8 @@ const panels: Wish[] = [
   { id: 'extra', side: 'right', at: 'center', inset: 0, thickness: 44, lengths: [86, 162, 314] },
 ];
 
-function check(items: Wish[], width: number, height: number) {
-  const slots = packPanels(items, width, height);
+function check(items: Wish[], width: number, height: number, corner?: { width: number; height: number }) {
+  const slots = packPanels(items, width, height, corner);
   const boxes = items.map(p => {
     const { at, length, inset } = slots[p.id];
     expect(p.lengths).toContain(length);
@@ -18,6 +18,7 @@ function check(items: Wish[], width: number, height: number) {
     const x = horizontal ? at : p.side === 'left' ? inset : width - inset - w;
     const y = horizontal ? (p.side === 'top' ? inset : height - inset - h) : at;
     expect(x >= 0 && y >= 0 && x + w <= width && y + h <= height).toBe(true);
+    if (corner) expect(x >= corner.width || y >= corner.height).toBe(true);
     return { x, y, w, h };
   });
   boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => {
@@ -25,6 +26,21 @@ function check(items: Wish[], width: number, height: number) {
   }));
   return slots;
 }
+
+it('leaves the window controls clear on both edges without changing saved positions', () => {
+  const corner = { width: 92, height: 74 };
+  const items: Wish[] = [
+    { ...panels[0], side: 'top', at: 'start', inset: 12, preferStart: true },
+    panels[1], { ...panels[2], at: 12 }, panels[3],
+  ];
+  expect(check(items, 1200, 800, corner).board.at).toBe(corner.width);
+  expect(check(items, 1200, 800).board.at).toBe(12);
+  for (const [width, height] of [[480, 340], [320, 230], [240, 200]]) {
+    check(items, width, height, corner);
+    check([{ ...items[0], side: 'bottom' }, { ...items[1], side: 'top', at: 0 }, ...items.slice(2)], width, height, corner);
+  }
+  expect(check(panels, 1200, 800, corner)).toEqual(check(panels, 1200, 800));
+});
 
 it('restores both manually shortened bars after shrinking through a two-row layout', () => {
   const original = check(panels, 1200, 800);

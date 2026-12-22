@@ -66,12 +66,14 @@ describe('Opinion', () => {
   it('keeps seven sources after an in-tray drag and ignores previously returned copies', () => {
     const board = new Board();
     board.add(scale);
+    const before = board.get(scale.id)!;
+    expect(before).toEqual({ ...scale, csvCreatedAt: expect.any(String) });
     const [source] = opinionCircles(scale);
     const editor = { board, cam: { z: 1 } } as unknown as Editor;
     const back = { x: source.x - 40, y: source.y - 10 };
-    releaseOpinion(editor, scale, { type: 'opinionDrag', id: scale.id, circleId: source.id,
+    releaseOpinion(editor, before, { type: 'opinionDrag', id: scale.id, circleId: source.id,
       offset: { x: 0, y: 0 }, start: source, at: source }, back);
-    expect(board.get(scale.id)).toEqual(scale);
+    expect(board.get(scale.id)).toEqual(before);
     expect(opinionCircles({ ...scale, [key('old')]: opinionPosition(scale, back) })).toEqual(opinionCircles(scale));
   });
   it('retains old per-user positions, offline initials and online photos', () => {

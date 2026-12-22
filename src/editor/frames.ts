@@ -229,7 +229,7 @@ function hiddenBy(board: Board, f: Item, items: Item[]): string[] {
  *  outline or text to it. Not seen, it can't be taken hold of either. */
 export function unseen(it: Item): boolean {
   // The scale and tray have their own paint, independent of the backing rectangle.
-  if (it.opinion) return false;
+  if (it.webObject || it.opinion) return false;
   if (it.type === 'formula' || it.type === 'ink' || it.type === 'icon') return it.fo === 0;
   if (it.type !== 'rect' && it.type !== 'ellipse' && it.type !== 'polygon' && it.type !== 'sticky') return false;
   const noFill = it.color === 'none' || it.fo === 0, noLine = it.type === 'sticky' || it.sc === 'none' || it.so === 0;

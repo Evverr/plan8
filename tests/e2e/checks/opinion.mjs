@@ -56,14 +56,15 @@ export const checks = {
     await p.drag([660,463],[400,340]);
     expect(await vote(p), 'placed scale is interactive').toBeTruthy();
   },
-  async 'Objects opens two thirds below its icon, place several circles freely and return one'(p) {
+  async 'Objects aligns to the rail bottom, place several circles freely and return one'(p) {
     await p.waitForPanels();
     await origin(p);
     const button = await p.at('.tools [data-key="objects"]');
     await p.click(button);
     await sleep(250);
     const menu = await p.rect('.objects-menu');
-    expect(menu.t, 'menu aligned and contained').toBeNear(Math.max(8, Math.min(button[1] - menu.h / 3, 792 - menu.h)));
+    const rail = await p.rect('.tools:not(.labs-rail)');
+    expect(menu.b, 'menu aligned to the rail bottom').toBeNear(rail.b);
     await p.click(await p.row('Мнение'));
     expect(await p.ev('planx.editor.tool'), 'selected').toBe('opinion');
     await p.click([600,400]);

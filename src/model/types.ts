@@ -1,4 +1,4 @@
-export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon' | 'emoji' | 'ink' | 'image' | 'task' | 'table' | 'audio' | 'polygon' | 'mind' | 'page' | 'formula';
+export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon' | 'emoji' | 'ink' | 'image' | 'task' | 'table' | 'audio' | 'polygon' | 'mind' | 'page' | 'formula' | 'chart';
 /** How opaque a highlighter's line is unless set otherwise. */
 export const MARKER_OPACITY = 0.45;
 
@@ -59,6 +59,7 @@ export interface Item {
   iconArt?: { id: string; paths: { d: string; evenodd?: boolean; fill: 'current' }[] };
   /** Editable source and high-resolution transparent preview, synced as one object. */
   formula?: { latex: string; mask: string; width: number; height: number };
+  chart?: import('../labs/tableChart').TableChart;
   /** Emoji id from src/emoji/emoji.ts (emoji-0 … emoji-80, or emoji-u… for the font's), emoji items only. */
   emoji?: string;
   /** Ink strokes: points as x0, y0, x1, y1… from the item's corner, laid out for width `iw`;
@@ -244,7 +245,7 @@ export interface Item {
   mw?: Array<'right' | 'left' | 'down' | 'up'>;
   /** Which edge the columns on a central topic's left share. Right unless explicitly set to left. */
   mindLeftAlign?: 'left' | 'right';
-  /** A mind map's central topic: its nodes without the strip down their left edge (mns), without their
+  /** A mind map's central topic: its nodes without the side strip (mns), without their
    *  card (mnb, the text alone), "Конфигурация". */
   mns?: boolean;
   mnb?: boolean;
@@ -343,6 +344,7 @@ export interface Item {
   po?: string[];
   pd?: boolean;
   pa?: string;
+  webObject?: { kind: 'embed'; url: string } | { kind: 'mermaid'; code: string; preview: string };
   /** «Мнение». Each shared circle has its own position field so concurrent drops merge. */
   opinion?: boolean;
   opinionAvatars?: boolean;
@@ -592,6 +594,7 @@ export const DEFAULTS: Record<ItemType, Partial<Item> & { w: number; h: number }
   ellipse: { w: 170, h: 110, color: 'green', fs: 16, text: '' },
   frame: { w: 520, h: 380, text: 'Фрейм', color: 'gray', sc: 'gray', so: 0.25 },
   formula: { w: 96, h: 40, color: 'ink' },
+  chart: { w: 560, h: 340 },
   icon: { w: 64, h: 64, color: 'ink' },
   emoji: { w: 27, h: 27 },
   ink: { w: 1, h: 1 },
@@ -626,14 +629,14 @@ export const kanbanOf = (items: Item[], id: string): Item | undefined => items.f
 export const COLORABLE: ItemType[] = ['sticky', 'rect', 'ellipse', 'polygon', 'task', 'mind'];
 /** What has an outline whose colour can be set apart from the fill. */
 export const STROKABLE: ItemType[] = ['rect', 'ellipse', 'polygon'];
-export const isShape = (it: Item) => STROKABLE.includes(it.type) && !it.hd && !it.code && !it.form && !it.poll && !it.opinion && !it.todo;
+export const isShape = (it: Item) => STROKABLE.includes(it.type) && !it.hd && !it.code && !it.form && !it.poll && !it.webObject && !it.opinion && !it.todo;
 /** Kanbans share frame colours. Generated wrappers inside instances have no visible frame. */
 const paintableFrame = (it: Item) => it.type === 'frame' && !it.comp && !it.inst && !it.tl && !(it.host && it.nestedFrame);
 /** Only ordinary frames support folding and removing the frame around its contents. */
 export const isOrdinaryFrame = (it: Item) => paintableFrame(it) && !it.kb;
 /** Whether an item's fill (or its outline) can be given a colour. */
-export const fillable = (it: Item): boolean => (!it.opinion && COLORABLE.includes(it.type)) || paintableFrame(it);
-export const strokable = (it: Item): boolean => (!it.opinion && STROKABLE.includes(it.type)) || paintableFrame(it);
+export const fillable = (it: Item): boolean => (!it.webObject && !it.opinion && COLORABLE.includes(it.type)) || paintableFrame(it);
+export const strokable = (it: Item): boolean => (!it.webObject && !it.opinion && STROKABLE.includes(it.type)) || paintableFrame(it);
 export const HAS_FONT: ItemType[] = ['sticky', 'text', 'rect', 'ellipse', 'table', 'polygon', 'mind', 'page'];
 /** What can be turned by its top right corner (a frame along with what it holds). Tables, mind map
  *  nodes and audio notes stay square to the board. */

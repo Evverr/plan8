@@ -439,25 +439,33 @@ export function aboveText(it: Item, p: Point): boolean {
 /** The pager under it: its middle, and its arrows' each side of it. */
 /** (Under its right edge: its right arrow 24 in from it.) */
 const PAGER_Y = 22, ARROW_DX = 44, PAGER_RIGHT = 24 + ARROW_DX + 8;
-/** Of more than JUMP_FROM pages, double arrows past the arrows, JUMP_DX further out: to the first page, to the
- *  last (the pager moved left by as much, its right end where it was). */
-const JUMP_FROM = 5, JUMP_DX = 28;
-const jumps = (it: Item): boolean => pagerCount(it) > JUMP_FROM;
+/** Shift the pager left to fit the first/last page arrows without moving its right edge. */
+const JUMP_FROM = 16, TODO_JUMP_FROM = 6, JUMP_DX = 28;
+const jumps = (it: Item): boolean => pagerCount(it) >= (it.todo ? TODO_JUMP_FROM : JUMP_FROM);
 const pagerMid = (it: Item): Point => ({ x: it.x + it.w - PAGER_RIGHT - (jumps(it) ? JUMP_DX : 0), y: it.y + it.h + PAGER_Y });
 
 /** A sheet's pager arrow a point's on: the sheet, and which way (±2: to its first or last page). */
 export function pagerAt(items: Item[], w: Point): { it: Item; dir: -2 | -1 | 0 | 1 | 2 } | null {
   for (const it of items) {
     // (One of a single page has none.)
-    if ((it.type !== 'page' && !it.todo) || pagerCount(it) < 2) continue;
+    if (it.type !== 'page' && !it.todo) continue;
+    const count = pagerCount(it);
+    if (count < 2) continue;
     const m = pagerMid(it);
-    if (Math.abs(w.y - m.y) > 12) continue;
-    if (Math.abs(w.x - (m.x - ARROW_DX)) <= 12) return { it, dir: -1 };
-    if (Math.abs(w.x - (m.x + ARROW_DX)) <= 12) return { it, dir: 1 };
-    if (jumps(it) && Math.abs(w.x - (m.x - ARROW_DX - JUMP_DX)) <= 12) return { it, dir: -2 };
-    if (jumps(it) && Math.abs(w.x - (m.x + ARROW_DX + JUMP_DX)) <= 12) return { it, dir: 2 };
-    // (Its number between them, of several pages: a page to go to, `dir` 0.)
-    if (Math.abs(w.x - m.x) <= ARROW_DX - 14 && pagesOf(it).length > 1) return { it, dir: 0 };
+    const dx = Math.abs(w.x - m.x), dy = Math.abs(w.y - m.y);
+    // Document arrows reach the sheet edge and take the space around the digits.
+    // Keep the boundary stable while paging through a document.
+    const half = it.todo ? 12 : PAGER_Y;
+    if (dy > half) continue;
+    const numberHalf = it.todo ? 30 : count >= 100 ? 28 : count >= 10 ? 24 : 22;
+    if (dx <= numberHalf) {
+      if (dy <= 12 && pageCount(it) > 1) return { it, dir: 0 };
+      continue;
+    }
+    // Split overlapping squares halfway between the single and double arrows.
+    if (dx >= ARROW_DX + JUMP_DX / 2 && jumps(it)) {
+      if (Math.abs(dx - ARROW_DX - JUMP_DX) <= half) return { it, dir: w.x < m.x ? -2 : 2 };
+    } else if (Math.abs(dx - ARROW_DX) <= half) return { it, dir: w.x < m.x ? -1 : 1 };
   }
   return null;
 }

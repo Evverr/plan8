@@ -1,3 +1,5 @@
+import {canMoveTo,descendants,foldedWays,folding,mindRoot,mindWay,moveBranch} from '../model/mind';
+import {moveMindInserts} from '../labs/linkJoint';
 import type {Board} from '../model/board';
 import {DEFAULTS,kanbanCol,KB,uid,type Item} from '../model/types';
 import {withCount} from '../model/table';
@@ -5,6 +7,46 @@ import {columns,kanbanLayout,stageOrder,STAGE_COLORS} from '../labs/kanban';
 import {dayKey,dayOf,tlStart,TL_PAD} from '../canvas/timeline';
 import {taskSize} from '../canvas/task';
 import {number,object,requireValue as check} from './properties';
+
+// Stage the same geometry as dragging a branch by its ring. Only the chosen
+// branch changes parent. Limit layout to this tree, including folded descendants.
+export function reparentMind(b:Board,ids:string[],to:string,implicit:Set<string>,locked:ReadonlySet<string>){
+  const get=(key:string)=>b.get(key);
+  const destination=get(to);
+  check(destination?.type==='mind'&&!destination.host,'Выбери узел карты, под который нужно перенести ветки.');
+  const root=mindRoot(destination,get);
+  check(root.type==='mind'&&!root.parent&&!root.host,'Проверь, что у карты есть центр.');
+  const tree=[root.id,...descendants([root.id],b.list())];
+  const members=new Set(tree);
+  const sources=new Set(ids);
+  const initial=tree.map(key=>get(key)!);
+  for(const id of ids){
+    const it=get(id);
+    check(it?.type==='mind'&&it.parent&&members.has(id)&&!it.host,'Нужны ветки и новый родитель из одной карты. Центр переносить нельзя.');
+    const children=descendants([id],initial);
+    check(!children.some(key=>sources.has(key)),'Перенести целую ветку или вынести её дочерние ветки отдельно?');
+    check(!children.some(key=>locked.has(key)),'В ветке есть заблокированные узлы.');
+  }
+  for(const id of ids){
+    const node=get(id)!,target=get(to)!,old=get(node.parent!);
+    if(node.parent===to) continue;
+    const items=tree.map(key=>get(key)!);
+    check(old&&canMoveTo(id,to,items),'Ветку нельзя поместить внутрь неё самой. Под какой другой узел её перенести?');
+    const way=mindWay(node,old);
+    const moves=moveBranch(id,to,items,way==='left'?-1:way==='right'?1:way);
+    moveMindInserts({board:b},moves);
+    b.update(id,{parent:to});
+    for(const [key,pos] of moves){
+      // Native layout can move siblings, but must not move locked branches.
+      if(locked.has(key)) continue;
+      implicit.add(key);
+      b.update(key,pos);
+    }
+    const direction=mindWay(get(id)!,target);
+    if(foldedWays(target,target.parent?get(target.parent):undefined).includes(direction))
+      b.update(to,folding(target,direction,false));
+  }
+}
 
 function label(value:unknown,limit=160){
   check(typeof value==='string'&&value.trim().length>0&&value.length<=limit);
@@ -33,8 +75,11 @@ export function extendTable(b:Board,item:Item,axis:'row'|'col',entries:unknown[]
   b.update(item.id,{cols:cs,rows:rs,cells,cellFmt,w,h});
 }
 
-function layout(b:Board,id:string){
-  kanbanLayout(b,b.get(id)!,b.list()).forEach((patch,key)=>b.update(key,patch));
+function layout(b:Board,id:string,implicit?:Set<string>){
+  kanbanLayout(b,b.get(id)!,b.list()).forEach((patch,key)=>{
+    implicit?.add(key);
+    b.update(key,patch);
+  });
 }
 
 export function appendStage(b:Board,f:Item,title:unknown,color:unknown){
@@ -46,7 +91,7 @@ export function appendStage(b:Board,f:Item,title:unknown,color:unknown){
   layout(b,f.id);
 }
 
-export function moveCards(b:Board,f:Item,col:unknown,ids:string[]){
+export function moveCards(b:Board,f:Item,col:unknown,ids:string[],implicit?:Set<string>){
   check(!f.host&&f.kb?.length&&f.members,'Выбери канбан.');
   const index=number(col,0,f.kb.length-1,true);
   const x=columns(f)[index].x;
@@ -57,7 +102,7 @@ export function moveCards(b:Board,f:Item,col:unknown,ids:string[]){
     b.update(id,{x,y});
     y+=i.h+1;
   }
-  layout(b,f.id);
+  layout(b,f.id,implicit);
 }
 
 // Explicit inclusive calendar dates are often easier to provide than offsets.

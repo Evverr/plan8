@@ -6,8 +6,9 @@ import { stripVTControlCharacters } from 'node:util';
 
 const dir = mkdtempSync(join(tmpdir(), 'plan-check-'));
 console.log('Логи', dir);
-for (const [name, title] of [
-  ['test', 'Модульные тесты'],
+for (const [name, title, ...args] of [
+  // The shared suite lives in tests/. The separate Mac project uses Node and Electron as well.
+  ['test', 'Модульные тесты', '--', '--dir', 'tests'],
   ['typecheck', 'Проверка типов'],
   ['build:web', 'Сборка'],
   ['e2e', 'Браузерные сценарии'],
@@ -15,7 +16,7 @@ for (const [name, title] of [
   const file = join(dir, name.replace(':', '-') + '.log');
   const fd = openSync(file, 'w');
   const start = Date.now();
-  const result = spawnSync('npm', ['run', name], { stdio: ['ignore', fd, fd] });
+  const result = spawnSync('npm', ['run', name, ...args], { stdio: ['ignore', fd, fd] });
   closeSync(fd);
   const lines = stripVTControlCharacters(readFileSync(file, 'utf8')).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   const totals = lines.findLast(s => /^Tests\s+\d|^\d+ passed, \d+ failed/.test(s));

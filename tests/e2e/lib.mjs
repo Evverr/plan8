@@ -67,7 +67,11 @@ export async function start() {
       once(chrome, 'exit').then(() => { throw new Error('Test Chrome exited during startup'); }),
       until(async () => (await fetch(`http://localhost:${DEBUG_PORT}/json/version`)).ok, 'Chrome'),
     ]);
-    return { page: openPage, stop };
+    // A newly closed popup can still be first in Chrome's target list. Always
+    // reconnect to the original test tab unless the scenario needs a fresh one.
+    let mainTab;
+    await until(async () => (mainTab = (await listTabs()).find(t => t.type === 'page')), 'initial test tab');
+    return { page: fresh => openPage(fresh, mainTab.id), stop };
   } catch (error) {
     await stop();
     throw error;
@@ -116,10 +120,10 @@ export const inFreshTab = check => Object.assign(check, { freshTab: true });
 
 const listTabs = async () => (await fetch(`http://localhost:${DEBUG_PORT}/json`)).json();
 
-async function openPage(fresh = false) {
+async function openPage(fresh, mainTabId) {
   const tab = fresh
     ? await (await fetch(`http://localhost:${DEBUG_PORT}/json/new?about:blank`, { method: 'PUT' })).json()
-    : (await listTabs()).find(t => t.type === 'page');
+    : (await listTabs()).find(t => t.id === mainTabId);
   const errors = [];
   const { ws, cdp } = await connect(tab.webSocketDebuggerUrl, errors);
   await cdp('Runtime.enable');

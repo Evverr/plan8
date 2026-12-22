@@ -68,7 +68,7 @@ describe('accepted interface features', () => {
     const switches = new Set(SETTINGS_LABS.map(lab => lab.id));
     expect(switches.has('headerMore')).toBe(false);
     expect(labOn('headerMore')).toBe(false);
-    const enabled = ['tableLook', 'mindRingDrag', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy', 'multiLink'] as const;
+    const enabled = ['tableLook', 'fitNewItem', 'mindRingDrag', 'mindRootPlus', 'mindSpread', 'mindOut', 'tlLinks', 'suggestCopy', 'multiLink'] as const;
     const disabled = ['panelGlide', 'quickCreate', 'taskHeaderLink', 'nearGuides'] as const;
     for (const id of [...enabled, ...disabled]) expect(switches.has(id)).toBe(true);
     for (const id of enabled) expect(labOn(id)).toBe(true);
@@ -77,6 +77,56 @@ describe('accepted interface features', () => {
 });
 
 describe('first-launch interface defaults', () => {
+  it('offers the board map and zoom buttons in settings and starts with both visible', () => {
+    expect(SETTINGS_LABS.find(lab => lab.id === 'boardMap')?.label).toBe('Карта доски');
+    expect(SETTINGS_LABS.find(lab => lab.id === 'zoomButtons')?.label).toBe('Кнопки масштаба');
+    expect(defaultLabOn('zoomButtons')).toBe(true);
+    expect(labOn('zoomButtons')).toBe(true);
+    expect(defaultLabOn('boardMap')).toBe(true);
+    expect(labOn('boardMap')).toBe(true);
+  });
+
+  it('respects desktop defaults without overriding a later manual choice or browser defaults', async () => {
+    const win = Object.assign(new EventTarget(), {
+      location: { origin: 'http://localhost:5188' }, top: null as unknown,
+      planDesktop: { personal: true, startOff: ['boardMap', 'zoomButtons', 'solidTool'] },
+    });
+    win.top = win;
+    const saved = new Map<string, string>();
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+      removeItem: (key: string) => saved.delete(key),
+    });
+    const reload = () => {
+      vi.resetModules();
+      return import('../src/labs/labs');
+    };
+    try {
+      const app = await reload();
+      expect(app.defaultLabOn('boardMap')).toBe(false);
+      expect(app.labOn('boardMap')).toBe(false);
+      expect(app.defaultLabOn('zoomButtons')).toBe(false);
+      expect(app.labOn('zoomButtons')).toBe(false);
+      expect(app.labOn('solidTool')).toBe(true);
+      app.setLab('boardMap', true);
+      const after = await reload();
+      expect(after.labOn('boardMap')).toBe(true);
+      expect(after.labOn('zoomButtons')).toBe(false);
+      after.setLab('zoomButtons', true);
+      expect((await reload()).labOn('zoomButtons')).toBe(true);
+      win.planDesktop.personal = false;
+      saved.clear();
+      const browser = await reload();
+      expect(browser.labOn('boardMap')).toBe(true);
+      expect(browser.labOn('zoomButtons')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
+  });
+
   it('delays tips from the first visit, including in built-in presets', () => {
     expect(defaultLabOn('instantTips')).toBe(false);
     expect(labOn('instantTips')).toBe(false);

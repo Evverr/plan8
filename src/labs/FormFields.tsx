@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
@@ -9,6 +10,7 @@ import { FIELD_PAD, FIELD_RAD, FORM_FS, HINTS, fieldBox, valuesOf } from './form
  * field's typing is one step to undo.
  */
 export function FormFields({ editor, item, zoom }: { editor: Editor; item: Item; zoom: number }) {
+  const session = useRef(Symbol());
   const r = editor.canvas?.getBoundingClientRect(), cam = editor.cam, values = valuesOf(item);
   if (!r) return null;
   const set = (i: number, v: string) => {
@@ -22,7 +24,8 @@ export function FormFields({ editor, item, zoom }: { editor: Editor; item: Item;
         const f = fieldBox(item, i);
         return (
           <input key={i} className="form-field" value={values[i]} placeholder={HINTS[i]} aria-label={HINTS[i]}
-            onChange={(e) => set(i, e.target.value)} onFocus={() => editor.beginChange()} onBlur={() => editor.endChange()}
+            onFocus={() => { session.current = Symbol(); }}
+            onChange={(e) => editor.board.editField(session.current, () => set(i, e.target.value))}
             onKeyDown={(e) => { if (e.key === 'Escape' || e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
             onPointerDown={(e) => e.stopPropagation()}
             style={{

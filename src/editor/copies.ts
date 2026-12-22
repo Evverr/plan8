@@ -46,6 +46,12 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
     // (A header tied to what's copied with it, tied to its copy; without it, its own.)
     if (it.tie) it.tie = map.get(it.tie);
     if (it.calendarOwner) it.calendarOwner = map.get(it.calendarOwner);
+    if (it.chart?.source) {
+      const source = map.get(it.chart.source);
+      it.chart = { ...it.chart };
+      if (source) it.chart.source = source;
+      else if (whole) delete it.chart.source;
+    }
     // (A table put in a document's text, «Таблица в документе», in its copy's; its place there, its own copy's.)
     if (it.inDoc) it.inDoc = map.get(it.inDoc);
     if (it.type === 'page' && it.rs?.some((r) => r.o)) {

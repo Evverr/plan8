@@ -1,13 +1,12 @@
 import {useEffect,useState} from 'react';
 import type {Board} from '../model/board';
-import {writeText} from '../storage';
+import {objectKey,purgeArchive} from '../labs/chatArchive';
 import {historyKey} from './session';
 
 export type Status='idle'|'busy'|'ready';
 type Chat={id:string;target?:Set<string>;status:Status};
 export const general='[]';
 export const contextId=(ids:Iterable<string>)=>JSON.stringify([...new Set(ids)].sort());
-const prefix='planx-ai-object:';
 
 export function markRead(chats:Chat[],id?:string):Chat[]{
   return chats.map(c=>c.status==='ready' && (id===undefined || c.id===id) ? {...c,status:'idle'} : c);
@@ -15,22 +14,13 @@ export function markRead(chats:Chat[],id?:string):Chat[]{
 
 export function chatKey(profile:string,board:string,provider:string,target?:Set<string>){
   // Retain existing board conversations. Never silently forward history to a different provider.
-  return target?.size ? prefix+JSON.stringify([board,profile,provider,contextId(target)])
+  return target?.size ? objectKey(board,profile,provider,[...target])
     : historyKey(profile,board)+(provider==='codex'?'':':'+provider);
 }
 
 export function forgetDeleted(board:string,deleted:Set<string>){
   // Only actual deletion events qualify. A board may still be empty during initial sync.
-  try {
-    const start=prefix+'['+JSON.stringify(board)+',';
-    for(const key of Object.keys(localStorage)){
-      if(!key.startsWith(start)) continue;
-      try {
-        const ids:string[]=JSON.parse(JSON.parse(key.slice(prefix.length))[3]);
-        if(ids.some(id=>deleted.has(id))) writeText(key,null);
-      } catch { /* Ignore unrelated or damaged entries. */ }
-    }
-  } catch { /* Storage may be unavailable. */ }
+  void purgeArchive(board,deleted).catch(()=>{});
 }
 
 function label(board:Board,chat:Chat){

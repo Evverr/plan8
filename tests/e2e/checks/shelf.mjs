@@ -2,6 +2,416 @@
 import { expect, openTab, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'home column view resize list and preview'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.addFolder('project', {title:'Проекты'});
+      s.writeShelf([s.newEntry('inside', { title:'План', folder:'project' })]);
+    })`);
+    await p.click(await p.at('.shelf-view-switch'));
+    const root = '.sc-column:first-child', last = '.sc-column:last-child';
+    const resize = async (selector, dx) => {
+      const [x, y] = await p.at(selector + ' .sc-divider');
+      await p.drag([x+3,y], [x+3+dx,y], {steps:5});
+    };
+    const initial = (await p.rect(root)).w;
+    await resize(root, 50);
+    expect((await p.rect(root)).w, 'resize root from the right side of its divider').toBeNear(initial + 50);
+    await p.click(await p.at('[data-shelf-item="folder:project"]'));
+    expect((await p.rect(root)).w, 'width follows navigation').toBeNear(initial + 50);
+    await p.click(await p.at('[data-shelf-item="board:inside"]'));
+    const second = (await p.rect(last)).w, detail = (await p.rect('.sc-details')).w;
+    await resize(root, -65);
+    expect((await p.rect(root)).w, 'left side shrinks').toBeNear(initial - 15);
+    expect((await p.rect(last)).w, 'right side grows').toBeNear(second + 65);
+    expect((await p.rect('.sc-details')).w, 'details unchanged').toBeNear(detail);
+    await resize(last, 40);
+    expect((await p.rect(last)).w, 'last column grows').toBeNear(second + 105);
+    expect((await p.rect('.sc-details')).w, 'preview shrinks').toBeNear(detail - 40);
+    expect(await p.rect('.shelf-marquee'), 'divider does not select files').toBe(null);
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width:390, height:700, deviceScaleFactor:1, mobile:false });
+    await until(async () => (await p.rect('.sc-details')).r <= 390 && (await p.rect('.sc-details')).w > 120, 'narrow preview');
+    await p.cdp('Emulation.clearDeviceMetricsOverride');
+    await until(async () => Math.abs((await p.rect(root)).w - initial + 15) <= 1, 'restore widths');
+    await p.click(await p.at('.shelf-view-switch'));
+    await until(() => p.rect('.card-new'), 'tiles');
+    await p.click(await p.at('.shelf-view-switch'));
+    expect((await p.rect(root)).w, 'root width after switching views').toBeNear(initial - 15);
+    expect((await p.rect(last)).w, 'folder width after switching views').toBeNear(second + 105);
+    await p.ev("document.querySelector('.sc-column:last-child .sc-divider').focus()");
+    await p.key('ArrowLeft', 'ArrowLeft', 37);
+    await p.ev('window.__leavingShelf = true');
+    await p.cdp('Page.reload');
+    await until(() => p.ev("!window.__leavingShelf && !!document.querySelector('.shelf-columns')"), 'column view after reload');
+    expect((await p.rect(root)).w, 'dragged width after reload').toBeNear(initial - 15);
+    expect((await p.rect(last)).w, 'keyboard adjustment after reload').toBeNear(second + 97);
+  },
+
+  async 'home column view switch hover and Shift wheel'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      for (let i = 0; i < 4; i++) s.addFolder('f'+i, {title:'Folder '+i, parent:i ? 'f'+(i-1) : null});
+      s.writeShelf(Array.from({length:35}, (_,i)=>s.newEntry('b'+i, {title:'Board '+i, folder:'f3'})));
+    })`);
+    const opacity = () => p.ev("getComputedStyle(document.querySelector('.shelf-view-switch')).opacity");
+    const aligned = async () => {
+      const [globe, icon] = await p.ev(`['.home-language-button svg','.shelf-view-switch .pi'].map(s => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return r.left + r.width / 2;
+      })`);
+      expect(icon, 'view switch centred under globe').toBeNear(globe, 0.1);
+    };
+    await aligned();
+    await p.mouse('mouseMoved', 5, 5);
+    await until(async () => await opacity() === '0', 'view switch hidden away from the path');
+    await p.mouse('mouseMoved', ...await p.at('.shelf-view-head'));
+    await sleep(200);
+    expect(await opacity(), 'middle of the row does not reveal switch').toBe('0');
+    const row = await p.rect('.shelf-view-head');
+    await p.mouse('mouseMoved', row.r - 145, row.t + row.h / 2);
+    await until(async () => await opacity() === '1', 'rightmost folder slot reveals switch');
+    await p.click(await p.at('.shelf-view-switch'));
+    await aligned();
+    const sort = '.shelf-view-head .shelf-sort-trigger';
+    expect(await p.ev(`getComputedStyle(document.querySelector('${sort}')).fontSize`), 'compact sort label').toBe('12px');
+    expect((await p.rect(sort + ' .pi')).w, 'no sort chevron').toBe(0);
+    await p.click(await p.at(sort));
+    await until(() => p.rect('.shelf-sort-menu'), 'label opens sorting');
+    await p.escape();
+    await until(() => p.ev("!document.querySelector('.shelf-sort-menu')"), 'sort menu closed');
+    const crumbTop = (await p.rect('.crumbs > a')).t;
+    const browserTop = (await p.rect('.sc-browser')).t;
+    for (let i=0; i<4; i++) {
+      const selector = '[data-shelf-item="folder:f'+i+'"]';
+      await until(() => p.rect(selector), 'next folder');
+      await p.click(await p.at(selector));
+      await until(() => p.rect('.crumbs > span:nth-of-type(' + (i + 1) + ')'), 'folder in path');
+      expect((await p.rect('.crumbs > a')).t, 'stable breadcrumb position').toBe(crumbTop);
+      expect((await p.rect('.sc-browser')).t, 'stable column position').toBe(browserTop);
+    }
+    await p.mouse('mouseMoved', 5, 5);
+    await sleep(200);
+    expect(await opacity(), 'switch stays visible away from the path in column view').toBe('1');
+    const left = () => p.ev("document.querySelector('.shelf-columns').scrollLeft");
+    const top = () => p.ev("document.querySelector('.sc-column:last-child .sc-list').scrollTop");
+    const end = await left();
+    expect(end > 200, 'overflowing columns').toBe(true);
+    const wheel = async (deltaX, deltaY, modifiers) => {
+      const [x,y] = await p.at('.sc-column:last-child');
+      await p.cdp('Input.dispatchMouseEvent', {type:'mouseWheel', x, y, deltaX, deltaY, modifiers});
+      await sleep(200);
+    };
+    await wheel(0, 105, 0);
+    const down = await top();
+    expect(down > 0, 'normal wheel scrolls down').toBe(true);
+    expect(await left(), 'normal wheel stays in column').toBe(end);
+    await wheel(0, -45, 8);
+    expect(await left(), 'short Shift wheel scrolls left').toBeNear(end-45);
+    expect(await top(), 'Shift keeps vertical position').toBe(down);
+    await wheel(45, 0, 8);
+    expect(await left(), 'native horizontal Shift delta applied once').toBeNear(end);
+    await p.mouse('mouseMoved', ...await p.at('.crumbs a'));
+    expect(await opacity(), 'switch remains visible over the folder label').toBe('1');
+    await p.click(await p.at('.shelf-view-switch'));
+    await p.mouse('mouseMoved', 5, 5);
+    await until(async () => await opacity() === '0', 'switch hides again in tile view');
+    expect((await p.rect('.shelf-all-boards .shelf-sort-trigger .pi')).w > 0, 'tile sort keeps its chevron').toBe(true);
+  },
+
+  async 'home column view previews on click and opens on double click'(p) {
+    await p.waitForPanels();
+    const id = await p.ev(`(() => {
+      planx.board.add(planx.editor.newItem('rect', 10, 20, {w:600, h:300, color:'blue'}));
+      return new URLSearchParams(location.search).get('board');
+    })()`);
+    await p.click(await p.at('.topbar .logo'));
+    await until(() => p.rect('.card-new'), 'tiles');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.updateEntry('${id}', { folder:null, items:1 });
+      s.writeThumb('${id}',null);
+    })`);
+    await p.click(await p.at('.shelf-view-switch'));
+    const file = '[data-shelf-item="board:' + id + '"]';
+    await until(() => p.rect(file), 'file row');
+    const [x,y] = await p.at(file);
+    await p.click([x,y]);
+    await until(() => p.ev("document.querySelector('.sc-preview img')?.naturalWidth > 0"), 'recover preview without opening');
+    expect(await p.ev("new URLSearchParams(location.search).has('board')"), 'single click stays home').toBe(false);
+    expect((await p.rect('.sc-preview')).l >= (await p.rect(file)).r, 'preview on the right').toBe(true);
+    expect(await p.ev("getComputedStyle(document.querySelector('.sc-browser')).borderWidth"), 'outer frame').toBe('1px');
+    expect(await p.ev("getComputedStyle(document.querySelector('.sc-browser')).borderColor === getComputedStyle(document.querySelector('.sc-column')).borderRightColor"), 'matching dividers').toBe(true);
+    for (const clickCount of [1, 2]) for (const type of ['mousePressed','mouseReleased']) {
+      await p.cdp('Input.dispatchMouseEvent', { type, x, y, button:'left', buttons:type === 'mousePressed' ? 1 : 0, clickCount });
+    }
+    await until(() => p.rect('.topbar'), 'double click opens board');
+    expect(await p.ev("new URLSearchParams(location.search).get('board')"), 'same board').toBe(id);
+  },
+
+  async 'home column view'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'tiles on first visit');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      s.addFolder('a', { title: 'Проекты', color: '#4A7FC1' });
+      s.addFolder('b', { title: 'Рабочие материалы', color: '#E0A93A' });
+      s.addFolder('sub', { title: 'Иллюстрации', color: '#3C9A72', parent: 'a' });
+      s.writeShelf([s.newEntry('doc', { title: 'План на декабрь' }),
+        s.newEntry('middle', { title: 'Календарь', folder: 'a', pinned: true }),
+        s.newEntry('last', { title: 'Финальный вариант', folder: 'sub' })]);
+    })()`);
+    const rows = () => p.ev("[...document.querySelectorAll('.sc-link')].map(el => el.dataset.shelfItem).join()");
+    const click = async selector => p.click(await p.at(selector));
+    expect(await p.ev("document.querySelectorAll('.shelf-view-head button').length"), 'one view button').toBe(1);
+    await click('.shelf-view-switch');
+    await until(() => p.rect('.sc-link'), 'columns');
+    expect(await p.ev("getComputedStyle(document.querySelector('.shelf-columns')).backgroundColor"), 'page background shows through').toBe('rgba(0, 0, 0, 0)');
+    expect(await p.ev("getComputedStyle(document.querySelector('.home-logo')).objectFit"), 'crop to the wordmark').toBe('cover');
+    expect(await p.ev("getComputedStyle(document.querySelector('.home-logo')).width"), 'wordmark only').toBe('59px');
+    expect(await p.ev("new Set([...document.querySelectorAll('.sc-folder')].map(el => getComputedStyle(el).color)).size"), 'same grey for all folders').toBe(1);
+    expect(await rows(), 'folder order and root boards only').toBe('folder:a,folder:b,board:doc');
+    await click('[data-shelf-item="folder:a"]');
+    await until(() => p.rect('[data-shelf-item="folder:sub"]'), 'child column');
+    expect(await p.ev("document.querySelector('.sc-details h2').textContent"),'folder name').toBe('Проекты');
+    expect(await p.ev("[...document.querySelectorAll('.sc-details dd')].slice(0,2).map(e=>e.textContent).join()"),'immediate boards and folders').toBe('1,1');
+    await click('[data-shelf-item="folder:sub"]');
+    await until(() => p.rect('[data-shelf-item="board:last"]'), 'nested board');
+    expect(await rows(), 'path stays visible').toBe('folder:a,folder:b,board:doc,folder:sub,board:middle,board:last');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await until(() => p.rect('.shelf-view-switch[aria-label="Show as tiles"]'), 'English controls');
+    expect(await p.ev("document.querySelector('.sc-title').textContent"), 'personal name stays intact').toBe('Проекты');
+    await p.drag(await p.at('[data-shelf-item="board:last"]'), await p.at('[data-shelf-item="folder:b"]'));
+    await until(async () => !(await rows()).includes('board:last'), 'drag to another column');
+    await p.key('z','KeyZ',90,4);
+    await until(async () => (await rows()).includes('board:last'), 'undo move');
+    const sub = '[data-shelf-item="folder:sub"]', file = '[data-shelf-item="board:last"]';
+    const parent = () => p.ev("JSON.parse(localStorage.getItem('planx-folders')).find(f => f.id === 'sub').parent");
+    await p.drag(await p.at(sub), await p.at('.sc-column:first-child'));
+    expect(await parent(), 'drop folder into empty space at root').toBe(null);
+    expect(!!await p.rect('.sc-column:first-child ' + sub), 'returned folder is in the first column').toBe(true);
+    expect(!!await p.rect(file), 'moved folder retains its contents').toBe(true);
+    await p.key('z','KeyZ',90,4);
+    await until(async () => (await parent()) === 'a', 'undo move to root');
+    await p.drag(await p.at(file), await p.at('.sc-column:nth-child(2)'));
+    expect(!!await p.rect('.sc-column:nth-child(2) ' + file), 'drop file one level up').toBe(true);
+    await p.key('z','KeyZ',90,4);
+    await until(() => p.rect('.sc-column:last-child ' + file), 'undo file move');
+    for (const selector of [sub, file]) {
+      const [x, y] = await p.at(selector);
+      await p.mouse('mouseMoved', x, y);
+      expect(await p.ev("document.querySelectorAll('.sc-row .tile-more').length"), 'no hover menus').toBe(0);
+      for (const type of ['mousePressed','mouseReleased']) {
+        await p.cdp('Input.dispatchMouseEvent', { type, x, y, button:'right', buttons:type === 'mousePressed' ? 2 : 0, clickCount:1 });
+      }
+      await until(() => p.rect(selector + ' ~ .tile-menu'), 'context menu for ' + selector);
+      expect(await p.ev("document.querySelector('.tile-menu').getBoundingClientRect().bottom <= innerHeight"), 'menu fits').toBe(true);
+      await p.key('Escape','Escape',27);
+      await until(async () => !await p.rect('.sc-row .tile-menu'), 'dismiss menu');
+    }
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 670, deviceScaleFactor: 1, mobile: false });
+    await until(() => p.ev("document.querySelector('.sc-column:last-child').getBoundingClientRect().right <= innerWidth"), 'newest column in view');
+    await click(file);
+    await until(() => p.rect('.sc-preview'), 'narrow screen shows preview');
+    const detail = await p.rect('.sc-preview');
+    expect(detail.l >= (await p.rect(file)).r && detail.r <= 390, 'preview stays on the right on narrow screens').toBe(true);
+    expect(await p.ev("document.querySelector('.sc-preview').textContent"),'empty board').toBe('Empty board');
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+    const [x,y] = await p.at('.sc-column:last-child .sc-link');
+    const touch = (type, dx) => p.cdp('Input.dispatchTouchEvent', { type, touchPoints: dx == null ? [] : [{ x:x+dx, y }] });
+    const before = await p.ev("document.querySelector('.shelf-columns').scrollLeft");
+    await touch('touchStart', -55);
+    for (let step=1; step<=6; step++) await touch('touchMove', -55+step*23);
+    await touch('touchEnd');
+    await until(() => p.ev("document.querySelector('.shelf-columns').scrollLeft < " + (before - 120)), 'swipe back instead of dragging');
+    await p.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await p.cdp('Emulation.clearDeviceMetricsOverride');
+    await click('.shelf-view-switch');
+    await until(() => p.rect('.card-new'), 'back to tiles');
+    expect(await p.ev("getComputedStyle(document.querySelector('.home-logo')).width"), 'tile logo restores the full mark').toBe('90px');
+    expect(!!await p.rect('.card [data-shelf-item="board:last"]'), 'same folder').toBe(true);
+    expect(!!await p.rect('.card .tile-more'), 'tiles retain their actions button').toBe(true);
+  },
+
+  async 'live shelf colours and smooth deletion confirmation'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      s.addFolder('sample', { title: 'Folder', color: s.FOLDER_COLORS[0].color });
+      s.writeShelf([s.newEntry('sample', { title: 'Board', color: s.PAGE_COLORS[0][1] })]);
+    })()`);
+    const menu = async (kind, text) => {
+      const more = `[data-shelf-item="${kind}:sample"] ~ .tile-more`;
+      await until(() => p.rect(more), 'tile visible');
+      await p.click(await p.at(more));
+      await until(() => p.rect('.tile-menu'), 'menu');
+      await p.ev(`[...document.querySelectorAll('.tile-menu button')].find(b => b.textContent.includes('${text}')).click()`);
+      await until(() => p.rect('.shelf-dialog'), 'dialog');
+    };
+    const color = selector => p.ev(`getComputedStyle(document.querySelector('${selector}')).backgroundColor`);
+    const checkPreview = async selector => {
+      const stable = await p.ev(`(async () => {
+        const dimmer = document.querySelector('.shelf-backdrop');
+        const shade = getComputedStyle(dimmer).backgroundColor;
+        const tiles = [...document.querySelectorAll('${selector}')];
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const choices = dimmer.querySelectorAll('.color-choice');
+        let transitioned = false;
+        for (const index of [4, 3]) {
+          choices[index].click();
+          await frame();
+          transitioned ||= tiles.every(t => t.getAnimations().some(a => a.transitionProperty === 'background-color'));
+          if (!dimmer.isConnected || getComputedStyle(dimmer).backgroundColor !== shade) return false;
+        }
+        await Promise.all(tiles.flatMap(t => t.getAnimations().map(a => a.finished)));
+        return tiles.length > 0 && (transitioned || matchMedia('(prefers-reduced-motion: reduce)').matches);
+      })()`);
+      expect(stable, 'rapid colour changes keep the same dimmer and transition just the fill').toBe(true);
+    };
+    const folder = () => p.ev("document.querySelector('.book-cover .fd').style.getPropertyValue('--folder')");
+    for (const dark of [false, true]) {
+      await p.ev(`import('/src/labs/theme.ts').then(m => m.setDarkTheme(${dark}))`);
+      const before = await folder();
+      await menu('folder', 'Название и цвет');
+      await p.click(await p.at('.folder-dialog .color-choice:nth-child(2)'));
+      const preview = await folder();
+      expect(preview !== before && !!await p.rect('.folder-dialog'), 'folder changes behind dialog').toBe(true);
+      await checkPreview('.book-cover .fd-front, .book-cover .fd-back, .folder-preview .fd-front');
+      await p.key('Escape', 'Escape', 27);
+      expect(await folder(), 'cancel restores original colour').toBe(before);
+      const corner = await color('.page-corner');
+      await menu('board', 'Цвет уголка');
+      await p.click(await p.at(`.corner-dialog .color-choice:nth-child(${dark ? 3 : 2})`));
+      expect(await color('.page-corner') !== corner && !!await p.rect('.corner-dialog'), 'corner updates live').toBe(true);
+      await checkPreview('.page-corner');
+      await p.click(await p.at('.corner-dialog .primary'));
+      await menu('board', 'В корзину');
+      expect(await p.ev("getComputedStyle(document.querySelector('.shelf-backdrop')).animationName"), 'dimmer animates').toBe('shelf-dim-in');
+      await p.click(await p.at('.shelf-dialog .btn:not(.danger)'));
+    }
+  },
+
+  async 'trash drop undo protects local data until the grace period ends'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/?trash'))");
+    await until(() => p.rect('.card-new'), 'trash ready');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      const trashedAt = Date.now();
+      s.addFolder('discard', { title: 'Folder', trashedAt });
+      s.writeShelf([...s.readShelf(), s.newEntry('inside', { title: 'Nested', folder: 'discard', trashedAt }),
+        s.newEntry('single', { title: 'Single', trashedAt })]);
+      await new Promise((resolve, reject) => {
+        const req = indexedDB.open('planx-single');
+        req.onupgradeneeded = () => req.result.createObjectStore('test').put('kept', 1);
+        req.onsuccess = () => { req.result.close(); resolve(); };
+        req.onerror = () => reject(req.error);
+      });
+    })()`);
+    const folder = '[data-shelf-item="folder:discard"]', nested = '[data-shelf-item="board:inside"]';
+    const board = '[data-shelf-item="board:single"]', undo = '.shelf-toast .toast-undo';
+    const drop = async selector => p.drag(await p.at(selector), await p.at('.card-new'), { steps: 48 });
+    const hasData = () => p.ev("indexedDB.databases().then(dbs => dbs.some(db => db.name === 'planx-single'))");
+    await until(() => p.rect(folder), 'folder visible');
+    await drop(folder);
+    expect(!await p.rect(folder) && !await p.rect(nested), 'dropped subtree hidden').toBe(true);
+    await drop(board);
+    expect(!await p.rect(board) && await hasData(), 'board hidden but data kept').toBe(true);
+    expect(await p.ev("document.querySelector('.toast-undo').textContent"), 'Russian cancellation').toBe('Отменить');
+    await p.click(await p.at(undo));
+    expect(!!await p.rect(folder) && !!await p.rect(nested) && !!await p.rect(board), 'batch restored to trash').toBe(true);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await drop(board);
+    await until(() => p.ev("document.querySelector('.toast-undo')?.textContent === 'Undo'"), 'English undo');
+    await until(async () => !await hasData() && !await p.rect(undo), 'permanent deletion after timeout', 10000);
+    expect(!!await p.rect(folder) && !!await p.rect(nested) && !await p.rect(board), 'cancelled subtree kept').toBe(true);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('ru'))");
+  },
+
+  async 'empty folder moves only its contents to trash and supports undo'(p) {
+    await p.ev(`import('/src/route.ts').then(m => m.navigate('/'))`);
+    await until(() => p.rect('.card-new'), 'shelf loaded');
+    await p.ev(`(async () => {
+      const s = await import('/src/shelf/boards.ts');
+      s.writeFolders([]);
+      s.addFolder('keep', { title: 'Plan' });
+      s.addFolder('sub', { title: 'Sub', parent: 'keep' });
+      s.addFolder('deep', { title: 'Deep', parent: 'sub' });
+      s.addFolder('other', { title: 'Other' });
+      s.writeShelf([s.newEntry('direct', { folder: 'keep' }), s.newEntry('nested', { folder: 'deep' }),
+        s.newEntry('old', { folder: 'deep', trashedAt: 1 }), s.newEntry('unrelated', { folder: 'other' })]);
+    })()`);
+    const trashed = () => p.ev(`['planx-folders','planx-boards'].flatMap(k => JSON.parse(localStorage.getItem(k)))
+      .filter(item => item.trashedAt).map(item => item.id).sort().join(',')`);
+    const openMenu = async () => {
+      const more = '[data-shelf-item="folder:keep"] ~ .tile-more';
+      await until(() => p.rect(more), 'folder still on the shelf');
+      await p.click(await p.at(more));
+      await until(() => p.rect('.tile-menu .empty-folder'), 'empty folder action');
+    };
+    await openMenu();
+    await p.click(await p.at('.tile-menu .empty-folder'));
+    expect(await p.ev("document.querySelector('.shelf-dialog h3').textContent"), 'confirmation names folder').toBe('Очистить папку «Plan»?');
+    await p.click(await p.at('.shelf-dialog .btn:not(.danger)'));
+    expect(await trashed(), 'cancel leaves contents alone').toBe('old');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await openMenu();
+    expect(await p.ev("document.querySelector('.empty-folder').textContent"), 'English menu').toBe('Empty folder');
+    await p.click(await p.at('.tile-menu .empty-folder'));
+    expect(await p.ev("document.querySelector('.shelf-dialog h3').textContent"), 'English confirmation').toBe('Empty the folder “Plan”?');
+    await p.click(await p.at('.shelf-dialog .danger'));
+    expect(await trashed(), 'whole subtree except the folder itself').toBe('deep,direct,nested,old,sub');
+    await openMenu();
+    expect(await p.ev("document.querySelector('.empty-folder').disabled"), 'empty folder action disabled').toBe(true);
+    await p.click(await p.at('.shelf-toast .toast-undo'));
+    expect(await trashed(), 'undo leaves earlier trash untouched').toBe('old');
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('ru'))");
+  },
+
+  async 'empty trash confirms before deleting all local boards and nested folders'(p) {
+    await p.ev(`import('/src/route.ts').then(m => m.navigate('/'))`);
+    await until(() => p.rect('.card-new'), 'shelf loaded');
+    await p.ev(`(async () => {
+      const { readShelf, writeShelf, newEntry, addFolder } = await import('/src/shelf/boards.ts');
+      const trashedAt = Date.now();
+      addFolder('bin-top', { title: 'Top', trashedAt });
+      addFolder('bin-sub', { title: 'Sub', parent: 'bin-top', trashedAt });
+      writeShelf([...readShelf(), newEntry('bin-first', { trashedAt }),
+        newEntry('bin-second', { folder: 'bin-sub', trashedAt })]);
+      (await import('/src/route.ts')).navigate('/?trash&folder=bin-sub');
+    })()`);
+    const active = () => p.ev(`['planx-boards','planx-folders'].map(k =>
+      JSON.parse(localStorage.getItem(k)).filter(i => !i.trashedAt).map(i => i.id).join(',')).join('|')`);
+    const before = await active();
+    const tile = '.card-new[aria-label="Очистить корзину"]';
+    await until(() => p.rect(tile), 'empty trash tile in a nested folder');
+    await p.click(await p.at(tile));
+    await until(() => p.rect('.shelf-dialog .danger'), 'confirmation');
+    expect(await p.ev('document.activeElement.textContent'), 'cancel focused').toBe('Отмена');
+    await p.click(await p.at('.shelf-dialog .btn:not(.danger)'));
+    const left = () => p.ev(`['planx-boards','planx-folders'].flatMap(k =>
+      JSON.parse(localStorage.getItem(k)).filter(i => i.trashedAt)).length`);
+    expect(await left(), 'cancel keeps both boards and both folders').toBe(4);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await until(() => p.rect('.card-new[aria-label="Empty trash"]'), 'translated tile');
+    await p.click(await p.at('.card-new'));
+    await until(() => p.ev("document.querySelector('.shelf-dialog .danger')?.textContent === 'Delete forever'"), 'translated confirmation');
+    await p.click(await p.at('.shelf-dialog .danger'));
+    await until(() => p.ev("document.querySelector('.shelf-toast')?.textContent === 'Trash emptied'"), 'trash emptied');
+    expect(await left(), 'includes items outside the current folder').toBe(0);
+    expect(await active(), 'active boards and folders preserved').toBe(before);
+    expect(await p.ev("location.search === '?trash' && document.querySelector('.card-new').disabled"), 'empty trash at root').toBe(true);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('ru'))");
+  },
+
   async 'board title stays in sync between tabs and survives a cancelled or failed save'(p) {
     await p.waitForPanels();
     const id = await p.ev("planx.board.setTitle('Мой план'); planx.conn.boardId");
@@ -578,6 +988,9 @@ export const checks = {
     expect(await home('.home-language-button'), 'asymmetric check menu').toBe(soft);
     await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
     await until(() => p.rect('.book .tile-more'), 'folder menu button');
+    expect(await p.ev(`[...document.querySelectorAll('.book .tile-more')].every(button =>
+      getComputedStyle(button).opacity === '1' && Number(getComputedStyle(button.querySelector('img')).opacity) > 0)`),
+      'folder menu dots visible without hover').toBe(true);
     await p.ev("document.querySelector('.book .tile-more').click()");
     expect(await highlight('.tile-menu > button'), 'compact folder menu').toBe(soft);
     await p.ev("import('/src/route.ts').then(m => m.navigate('/?board=softmenu'))");

@@ -3,6 +3,8 @@ import { addChild, alignMindLeft, balance, branchCurve, branchEdges, spreadCousi
 import type { Item } from '../src/model/types';
 import { Board } from '../src/model/board';
 import { mindLinkId } from '../src/model/mindLinks';
+import { mindControlItem } from '../src/labs/mindRootPlus';
+import { tabAnchor } from '../src/labs/sideTabs';
 import { linkShape } from '../src/canvas/geometry';
 
 const node = (id: string, x: number, y: number, extra: Partial<Item> = {}): Item =>
@@ -313,6 +315,36 @@ describe('mind map: folding a node\'s branches away', () => {
   const r = node('r', 0, 0), a = node('a', 160, 0, { parent: 'r' }), l = node('l', -160, 0, { parent: 'r' }), d = node('d', 0, 88, { parent: 'r', down: true });
   const all = [r, a, l, d];
   const get = (id: string) => all.find((i) => i.id === id);
+
+  it('hides only occupied directions on the root and restores the last freed side', () => {
+    const board = new Board();
+    const center = node('r', 0, 0, { mw: ['right', 'left', 'down', 'up'] });
+    const buttons = (it: Item) => mindButtons(mindControlItem(board, it), id => board.get(id), 1).map(buttonKey);
+    board.replaceAll([center, node('another', 800, 0)], []);
+    expect(buttons(center)).toEqual(['child', 'left', 'down', 'up']);
+    board.add(a);
+    board.add(node('second', 170, 70, { parent: r.id }));
+    board.add(node('grandchild', 360, 0, { parent: a.id }));
+    expect(buttons(center)).toEqual(['left', 'down', 'up']);
+    expect(tabAnchor(mindControlItem(board, center), 'right')).toBeUndefined();
+    expect(tabAnchor(mindControlItem(board, center), 'left')).toBeGreaterThan(0.5);
+    expect(buttons(a)).toEqual(['child', 'below']);
+    expect(buttons(board.get('another')!)).toEqual(['child']);
+    board.add(l);
+    board.add(d);
+    board.add(node('top', 0, -100, { parent: r.id, up: true }));
+    expect(buttons(center)).toEqual([]);
+    expect(tabAnchor(mindControlItem(board, center), 'top')).toBeUndefined();
+    expect(tabAnchor(mindControlItem(board, center), 'bottom')).toBeUndefined();
+    expect(board.get('r')!.mw).toEqual(['right', 'left', 'down', 'up']);
+    board.remove(['second']);
+    expect(buttons(center)).toEqual([]);
+    board.update(a.id, { parent: 'another' });
+    expect(buttons(center)).toEqual(['child']);
+    expect(tabAnchor(mindControlItem(board, center), 'right')).toBeGreaterThan(0.5);
+    board.remove([l.id]);
+    expect(buttons(center)).toEqual(['child', 'left']);
+  });
 
   it('a node\'s "+" for a branch 11 out from its side; its branches folded by the ring where they leave it', () => {
     expect(mindButtons(a, get, 1).map((b) => b.kind)).toEqual(['child', 'below']);

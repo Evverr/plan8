@@ -4,6 +4,11 @@ import { ADVANCED_PRESET, BASIC_PRESET } from '../src/ui/panels/presetModel';
 import type { PanelPresetViewState } from '../src/ui/panels/presets';
 
 describe('preset menu rows', () => {
+  it('removes the check from an edited built-in while remembering its id', () => {
+    const state = { activeId: null, lastId: BASIC_PRESET.id, presets: [{ ...BASIC_PRESET, builtin: true }] };
+    expect(presetMenuRows(state, vi.fn(), vi.fn())[0].active).toBe(false);
+    expect(presetMenuRows({ ...state, activeId: BASIC_PRESET.id }, vi.fn(), vi.fn())[0].active).toBe(true);
+  });
   it('keeps built-ins first and exposes delete only for user presets', () => {
     const state: PanelPresetViewState = {
       activeId: null,

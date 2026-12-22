@@ -46,7 +46,8 @@ export function RecentEmoji({ tile }: { tile: (id: string) => ReactNode }) {
   return <div className="emoji-recent" role="group" aria-label="Недавние эмодзи">{ids.map(tile)}</div>;
 }
 
-type Tab = 'emoji' | 'stickers' | 'icons';
+export type PickerTab = 'emoji' | 'stickers' | 'icons';
+type Tab = PickerTab;
 export type PickKind = 'emoji' | 'sticky' | 'icon' | 'doodle';
 
 const TABS: Array<[Tab, string]> = [['emoji', 'Эмодзи'], ['stickers', 'Стикеры'], ['icons', 'Иконки']];
@@ -110,7 +111,7 @@ export function IconSections({ ids, tile }: { ids: string[]; tile: (id: string) 
  * of the screen. Drag one around the picker to rearrange the tab (kept in this browser), or out of
  * it: it turns into a preview at its board size and lands where it's let go (`at`, a screen point).
  */
-export function IconPicker({ zoom, onPick: place }: { zoom: number; onPick: (kind: PickKind, id: string, at?: Point) => void }) {
+export function IconPicker({ zoom, onPick: place, initialTab = 'emoji' }: { zoom: number; initialTab?: PickerTab; onPick: (kind: PickKind, id: string, at?: Point) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const secondary = useRailLayout().right.includes('smile');
   useLayoutEffect(() => {
@@ -156,7 +157,7 @@ export function IconPicker({ zoom, onPick: place }: { zoom: number; onPick: (kin
     };
   }, [secondary]);
   const locale = useSyncExternalStore(subscribeLocale, currentLocale);
-  const [tab, setTab] = useState<Tab>('emoji');
+  const [tab, setTab] = useState<Tab>(initialTab);
   // The emoji show as they come ready, cut to size.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => onEmojiLoad(redraw), []);

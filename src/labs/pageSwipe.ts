@@ -1,7 +1,7 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { hitItem, type Point } from '../canvas/geometry';
-import { pagesOf, pageShown, showPage, textArea } from './docPage';
+import { pageCount, pagesOf, pageShown, showPage, textArea } from './docPage';
 import { labOn } from './labs';
 
 /**
@@ -52,6 +52,30 @@ export function jumpToPage(editor: Editor, it: Item, page: number): void {
 function turnFading(editor: Editor, it: Item, dir: -1 | 1): void {
   const count = pagesOf(it).length;
   jumpToPage(editor, it, Math.max(0, Math.min(count - 1, pageShown(it, count) + dir)));
+}
+
+/** Navigate the sheet under the pointer without selecting it or moving the caret. */
+export function pageArrow(ed: Editor, e: KeyboardEvent): boolean {
+  const pointer = ed.pointerAt;
+  if (!pointer || ed.gesture || press || ed.editingId || ed.selection.size || ed.selectedComments.size ||
+      ed.cells.length || ed.pickedLines.length || e.altKey || e.shiftKey || e.ctrlKey || e.isComposing || e.defaultPrevented) return false;
+  const hit = hitItem(ed.shown(), ed.toWorld(pointer.x, pointer.y), ed.cam.z);
+  const doc = hit?.inDoc ? ed.board.get(hit.inDoc) : hit;
+  if (doc?.type !== 'page') return false;
+  const count = pageCount(doc);
+  if (count < 2) return false;
+  const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+  const current = pageShown(doc, count);
+  const next = e.metaKey ? (forward ? count - 1 : 0) : current + (forward ? 1 : -1);
+  e.preventDefault();
+  if (next === current || next < 0 || next >= count) return true;
+  // Key repeat is faster than the fade. Show each new page immediately while held.
+  if (e.repeat) {
+    flips.delete(doc.id);
+    showPage(doc.id, next);
+    ed.requestRender();
+  } else jumpToPage(ed, doc, next);
+  return true;
 }
 
 /** The side margin of the one sheet picked (of several pages) a press is in: -1 its left (the page

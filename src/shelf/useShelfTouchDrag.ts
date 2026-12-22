@@ -63,7 +63,8 @@ export function useShelfTouchDrag(root: RefObject<HTMLElement | null>, scope: st
       if (!preview) {
         const dx = Math.abs(t.clientX - x), dy = Math.abs(t.clientY - y);
         if (Math.max(dx, dy) < 8) return;
-        if (dy >= dx && el.scrollHeight > el.clientHeight) { reset(); return; }
+        // Allow both horizontal navigation and vertical scrolling until the long press lifts a row.
+        if (source.closest('.shelf-columns') || (dy >= dx && el.scrollHeight > el.clientHeight)) { reset(); return; }
         lift();
         if (!preview) return;
       }

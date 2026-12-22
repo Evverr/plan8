@@ -67,7 +67,7 @@ function cellsOf(line: string): string[] {
 }
 
 /** The table starting at line `i` (its header there, the rule under it), and how many lines it takes. */
-export function tableAt(lines: string[], i: number): { table: MdTable; n: number } | null {
+export function tableAt(lines: string[], i: number, onLoss?: () => void): { table: MdTable; n: number } | null {
   if (!rowLike(lines[i]) || i + 1 >= lines.length || !ruleLike(lines[i + 1])) return null;
   const head = cellsOf(lines[i]), rule = cellsOf(lines[i + 1]);
   if (rule.length !== head.length) return null;
@@ -76,6 +76,7 @@ export function tableAt(lines: string[], i: number): { table: MdTable; n: number
   let n = 2;
   while (i + n < lines.length && lines[i + n].trim() && rowLike(lines[i + n])) {
     const cells = cellsOf(lines[i + n]);
+    if (onLoss && cells.length > head.length && cells.slice(head.length).some(Boolean)) onLoss();
     rows.push(Array.from({ length: head.length }, (_, k) => cells[k] ?? ''));
     n++;
   }

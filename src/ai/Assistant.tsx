@@ -1,23 +1,32 @@
+import {desktopEvent,useDesktopTool,useDesktopActions} from '../labs/desktopTools';
+import {compactContexts,selectionName,threadName} from './boardThreads';
+import {useEscape} from '../ui/useEscape';
+import {boardAccess,rememberCreated,type Access} from './boardScope';
+import {recoverTurn,resolveTurn,type Pending} from './chatRecovery';
+import {catalogueRequest,generalContext,type LastResult} from './boardIntent';
+import {personalApp} from '../labs/desktop';
 import {family} from './family';
 import {selectionSnapshot} from './snapshot';
 import { PanelIcon } from '../ui/PanelIcon';
-import {LABS,labOn} from '../labs/labs';
+import {LABS,labOn,useLabs} from '../labs/labs';
 import {FILLS,STICKY_DEFAULT,STICKY_SWATCHES,STROKE_COLORS,TEXT_COLORS} from '../model/types';
 import {dayKey} from '../canvas/timeline';
 import {boundsOf} from '../canvas/geometry';
 import {flyTo,freeArea,fittedTo} from '../editor/camera';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Editor } from '../editor/editor';
 import { newItemLayer, layersVersion } from '../labs/layers';
 import { currentLocale, interfaceText } from '../i18n/english';
-import { readJSON, writeJSON, writeText } from '../storage';
+import {useArchive} from './useArchive';
+import {searchMessages,withHistory} from '../labs/objectMemory';
+import { saveBoardFile } from '../collab/boardFile';
 import {popupText} from '../ui/popupText';
 import { Modal } from '../ui/Dialogs';
 import { prepare } from './actions';
 import { renderFormulas } from './math';
 import {useId} from 'react';
-import {chatKey,contextId,type Status} from './conversations';
-import { ask, assistantTitle, Requests, type ProviderInfo, type Message } from './session';
+import {contextId,type Status} from './conversations';
+import { ask, assistantTitle, Requests, type ProviderInfo } from './session';
 import './assistant.css';
 
 // Use the running version's own labels and hints. Send only matches for this request.
@@ -33,9 +42,9 @@ function toolHints(prompt:string) {
     .map(({label,hint,enabled})=>({label:interfaceText(label),hint:interfaceText(hint),enabled}));
 }
 
-function context(ed:Editor,prompt:string,target?:Set<string>) {
+function context(ed:Editor,prompt:string,target?:Set<string>,access?:Access) {
   const start=ed.toWorld(0,0), end=ed.toWorld(innerWidth,innerHeight);
-  return {today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end},...selectionSnapshot(ed,start,end,prompt,target)};
+  return {today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end},...selectionSnapshot(ed,start,end,prompt,target,access)};
 }
 
 function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement,pins:string[]=[]){
@@ -105,19 +114,92 @@ function removalDetails(editor:Editor, pending:ReturnType<typeof prepare>) {
   return details.join(', ')+(pending.removed>details.length?'…':'');
 }
 
+function ContextPicker({label,choices,busy,onPick}:{label:string;choices:ReturnType<typeof compactContexts>;
+  busy:boolean;onPick:(choice:ReturnType<typeof compactContexts>[number])=>void}){
+  const [open,setOpen]=useState(false);
+  const root=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const list=useRef<HTMLDivElement>(null);
+  function close(){
+    setOpen(false);
+    trigger.current?.focus({preventScroll:true});
+  }
+  useEscape(open,close);
+  useLayoutEffect(()=>{
+    if(!open) return;
+    const menu=list.current!;
+    const selected=menu.querySelector<HTMLButtonElement>('.on:enabled')??menu.querySelector<HTMLButtonElement>('button:enabled');
+    selected?.focus({preventScroll:true});
+    if(selected) menu.scrollTop=selected.offsetTop-menu.clientHeight/2;
+    function outside(e:Event){
+      if(!root.current?.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener('pointerdown',outside,true);
+    document.addEventListener('focusin',outside,true);
+    return ()=>{
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('focusin',outside,true);
+    };
+  },[open]);
+  return <div className="ai-context-picker" ref={root} data-modal-no-drag>
+    <button type="button" ref={trigger} className="ai-context-label" aria-haspopup="menu" aria-expanded={open}
+      onClick={()=>setOpen(!open)} onKeyDown={e=>{
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setOpen(true);}
+      }}>{label}</button>
+    {open&&<div className="tf-menu ai-context-menu" role="menu" aria-label={interfaceText('Контекст AI')} ref={list}
+      onKeyDown={e=>{
+        if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+        e.preventDefault();e.stopPropagation();
+        const rows=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+        const i=rows.indexOf(document.activeElement as HTMLButtonElement);
+        rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(i+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length]?.focus();
+      }}>
+      {choices.map(c=><button type="button" key={c.thread??c.id} role="menuitemradio" aria-checked={c.selected}
+        tabIndex={-1} className={'tf-item'+(c.selected?' on':'')} disabled={busy&&c.thread!==undefined&&!c.selected}
+        onClick={()=>{close();if(!c.selected) onPick(c);}}><span>{c.label}</span></button>)}
+    </div>}
+  </div>;
+}
+
 export default function Assistant({editor,boardId,profile,onClose,provider,target:pinned,minimized,status,onMinimize,onStatus,options,onSwitch,entry}:{
   entry:'star'|'menu'|'switch';
-  options:{id:string;label:string;status:Status}[]; onSwitch:(id:string)=>void;
+  options:{id:string;label:string;status:Status}[]; onSwitch:(id:string,entry?:'menu'|'switch')=>void;
   minimized:boolean; status:Status; onMinimize:()=>void; onStatus:(status:Status)=>void;
   target?:Set<string>;
   provider:ProviderInfo;
   editor:Editor; boardId:string; profile:string; onClose:()=>void;
 }) {
-  const key=chatKey(profile,boardId,provider.id,pinned);
+  const local=personalApp(),en=currentLocale()==='en';
+  const archive=useArchive(editor.board,boardId,profile,provider.id,pinned,local);
+  const {threads}=archive;
+  const [dismissed,dismiss]=useState('');
+  const selectionId=local&&!minimized?contextId(editor.selection):'';
+  const automatic=useRef('');
+  useLayoutEffect(()=>{
+    dismiss(automatic.current===selectionId?selectionId:'');
+    automatic.current='';
+  },[selectionId]);
+  const {messages}=archive.data;
+  const labels=useMemo(()=>threads?.ids.map(id=>({id,title:threadName(archive.base,id,en)})),
+    [threads,archive.base,en,messages]);
+  const revisedTarget=useRef<{key:string;ids:Set<string>}|undefined>(undefined);
+  const activeTarget=revisedTarget.current?.key===archive.key?revisedTarget.current.ids:pinned;
+  const clarification=useRef<Pending|undefined>(undefined);
+  const sessionKey=JSON.stringify([profile,boardId,provider.id]);
+  const lastResult=useRef<LastResult|undefined>(undefined);
+  const remember=!!pinned && labOn('objectMemory');
+  const archiveTools=personalApp() && !!pinned && messages.length>0;
+  const [search,setSearch]=useState('');
+  const [limit,setLimit]=useState(60);
+  const matches=useMemo(()=>archiveTools ? searchMessages(messages,search) : messages,[archiveTools,messages,search]);
+  const offset=Math.max(0,matches.length-limit);
+  const tool=useDesktopTool();
+  const extension=useLabs().desktopTools?tool:null;
   const gradient='ai-gradient-'+useId().replace(/:/g,'');
-  const [messages,setMessages]=useState<Message[]>(()=>readJSON<Message[]>(key)??[]);
   const [draft,setDraft]=useState('');
   const [showHistory,setShowHistory]=useState(false);
+  const controls=useDesktopActions(extension,extension&&showHistory?
+    matches.slice(offset).flatMap(m=>m.localTurn?[m.localTurn]:[]):[]);
   const [historyCleared,setHistoryCleared]=useState(false);
   const [busy,setBusy]=useState(false);
   const [animationRun,setAnimationRun]=useState(0);
@@ -187,7 +269,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   },[minimized,status]);
   useLayoutEffect(()=>{
     hidden.current=minimized;
-    if(minimized) return;
+    if(minimized || archive.loading) return;
     const box=workspace.current?.closest<HTMLElement>('.plan-assistant');
     const expand=unreadAnswer.current || (!!pinned && messages.length>0);
     unreadAnswer.current=false;
@@ -208,7 +290,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const frame=requestAnimationFrame(()=>focusContext(editor,pinned,box));
       return ()=>cancelAnimationFrame(frame);
     }
-  },[minimized,entry]);
+  },[minimized,entry,archive.loading]);
   // Read the current view after the reply arrives: it may have changed during the request.
   useLayoutEffect(()=>{
     if(minimized || !unreadAnswer.current) return;
@@ -252,29 +334,61 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     });
   }
   useLayoutEffect(()=>()=>requests.stop(),[requests]);
-  useLayoutEffect(()=>{ if(log.current) log.current.scrollTop=log.current.scrollHeight; },[messages,showHistory]);
+  const pageHeight=useRef(0);
+  useLayoutEffect(()=>{
+    // Reparenting a branch into another tree must not mix an in-flight reply into its new chat.
+    if(busy) stop();
+    setSearch('');
+    setLimit(60);
+    setHistoryCleared(false);
+  },[archive.key]);
+  useLayoutEffect(()=>{ if(log.current) log.current.scrollTop=log.current.scrollHeight; },[messages,showHistory,search]);
+  useLayoutEffect(()=>{
+    const el=log.current;
+    if(el && limit>60) el.scrollTop=el.scrollHeight-pageHeight.current;
+  },[limit]);
   function stop() {
     requests.stop();
     setBusy(false);
     onStatus('idle');
     setNotice('Запрос остановлен.');
   }
-  function clear() {
+  async function clear() {
     stop();
-    writeText(key,null);
-    setMessages([]);
     setNotice('');
-    setHistoryCleared(true);
+    if(await archive.clear()){
+      lastResult.current=undefined;
+      clarification.current=undefined;
+      revisedTarget.current=undefined;
+      rememberCreated(editor.board,sessionKey,[]);
+      setHistoryCleared(true);
+      setSearch('');
+      setLimit(60);
+    }
   }
-  function record(prompt:string,text:string,failed=false) {
-    const flag=failed?{failed:true}:{};
-    const next:Message[]=[...messages,{role:'user',text:prompt,...flag},{role:'assistant',text,...flag}];
-    writeJSON(key,next.slice(-60));
-    setMessages(next.slice(-60));
+  const drafts=useRef(new Map<string,string>());
+  function switchThread(id:string){
+    if(busy||!threads||id===threads.active) return;
+    drafts.current.set(threads.active,draft);
+    archive.switchThread(id);
+    setDraft(drafts.current.get(id)??'');
+    setNotice('');setSearch('');setLimit(60);setHistoryCleared(false);
+    clarification.current=undefined;
+    lastResult.current=undefined;
+    input.current?.focus();
+  }
+  function exportChat(){
+    if(!archiveTools) return;
+    if(!window.confirm(interfaceText('Сохранить доску с этим чатом? Любой получатель файла сможет прочитать всю переписку и сводку.'))) return;
+    saveBoardFile(editor,undefined,{...archive.data,provider:provider.id,ids:archive.ids});
   }
   async function send() {
-    const prompt=draft.trim();
-    if(!prompt || busy) return;
+    const text=draft.trim();
+    let prompt=text;
+    const personal=local,english=en;
+    if(!prompt || busy || archive.loading) return;
+    setSearch('');
+    setLimit(60);
     const signal=requests.start(), board=editor.board, version=board.getVersion(), layers=layersVersion();
     const url=location.href;
     let unchanged=()=>false;
@@ -289,25 +403,53 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     setBusy(true);
     onStatus('busy');
     setNotice('');
+    const turn=extension?crypto.randomUUID():undefined;
+    let turnSelection=turn?[...activeTarget??editor.selection]:undefined;
+    let committed=false;
+    let outcome='blocked',response:Awaited<ReturnType<typeof ask>>|undefined,result:unknown,error:string|undefined;
+    function followUp(plan:ReturnType<typeof recoverTurn>){
+      clarification.current=plan.pending;
+      unreadAnswer.current=true;
+      archive.record(text,plan.question!,false,undefined,turn);
+      setDraft('');
+      setNotice('');
+    }
     try {
-      const snapshot=context(editor,prompt,pinned);
+      const plan=personal?resolveTurn(editor,archive.key,text,activeTarget,clarification.current,english):undefined;
+      if(plan?.question){
+        followUp(plan);
+        outcome='answered';
+        return;
+      }
+      if(pinned&&plan?.target&&plan.target!==activeTarget) revisedTarget.current={key:archive.key,ids:plan.target};
+      prompt=plan?.prompt??text;
+      clarification.current=undefined;
+      const last=messages.at(-1);
+      const continuation=last?.role==='assistant'&&last.text.trim().endsWith('?')&&prompt.length<100&&
+        !/^(новая тема|начн[её]м заново|new topic)/i.test(prompt);
+      const previous=continuation&&prompt===text?messages.at(-2)?.text:'';
+      const access=personal?boardAccess(board,sessionKey,prompt,previous):undefined;
+      const snapshot=context(editor,prompt,plan?plan.target:pinned,access);
+      if(turn&&plan?.target) turnSelection=[...plan.target];
       // Compare the actual targets, including nested contents and incident links.
       // Prepare against the latest board so unrelated edits survive the request.
       const ids=[...snapshot.items,...snapshot.links].map(i=>i.id);
       const fingerprint=()=>{
-        const items=family(board,ids);
+        const parents=snapshot.features?.cardBoards?.map(f=>f.id)??[];
+        const items=family(board,[...ids,...parents]);
         const scope=new Set([...ids,...items.map(i=>i.id)]);
         return JSON.stringify([items,board.linkList().filter(l=>scope.has(l.id)||scope.has(l.from)||scope.has(l.to))]);
       };
       const original=fingerprint();
       unchanged=()=>original===fingerprint();
       const origin=editor.toWorld(innerWidth/2,innerHeight/2);
-      const history=messages.filter(m=>!m.failed).slice(-8).map(m=>({...m,text:m.text.slice(0,1000)}));
-      const payload={lang:currentLocale(),history,board:{...snapshot,conversation:pinned?'object':'board'},interfaceHints:toolHints(prompt),prompt};
-      const bytes=()=>new TextEncoder().encode(JSON.stringify(payload)).length;
-      while(history.length&&bytes()>63000) history.shift();
-      if(bytes()>63000) throw new Error('Слишком много данных. Выдели меньше объектов или сократи запрос.');
-      const reply=await ask(payload,signal,provider.id,boardId);
+      const intent=!pinned&&personal?generalContext(prompt,archive.data,archive.key,lastResult.current,snapshot.selected,ids):undefined;
+      const literal=intent?.literal??(personal&&pinned?catalogueRequest(prompt,last?.text):undefined);
+      const payload=literal?undefined:withHistory({lang:currentLocale(),board:{...snapshot,conversation:pinned?'object':'board',
+        freshTopic:intent?.fresh||undefined,lastResultIds:intent?.lastResultIds},interfaceHints:toolHints(prompt),prompt},intent?.archive??archive.data,remember);
+      outcome='failed';
+      const reply=literal??await ask(payload,signal,provider.id,boardId,turn);
+      response=reply;
       // Independent creation and text-only replies cannot overwrite edited objects.
       if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
       current();
@@ -316,7 +458,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const adding=reply.actions.some(a=>['add_items','add_blocks','add_doodles'].includes((a as {op:string})?.op));
       const layer=adding ? newItemLayer(board,false) : undefined;
       const prepareReply=()=>prepare(board,ids,reply.actions,layer,origin,
-        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas);
+        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas,snapshot.features);
       let pending=prepareReply();
       if(pending.removed){
         const previous=confirmationTail;
@@ -329,15 +471,27 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
           if(board.getVersion()!==version) pending=prepareReply();
           if(pending.removed && !(await confirmRemoval(pending,prompt,signal))) {
             if(signal.aborted) return;
+            outcome='cancelled';
             setNotice(pending.unpackOnly?'Действие отменено. Доска не изменилась.':'Удаление отменено. Доска не изменилась.');
             return;
           }
         } finally { release(); }
       }
       current();
+      const created=personal?pending.selection.filter(id=>!board.get(id)&&!board.getLink(id)):[];
       pending.commit(pending.removed>0);
-      // A confirmed deletion may have removed this conversation itself.
+      committed=true;
+      if(created.length) rememberCreated(board,sessionKey,created);
+      if(intent && (pending.changed||pending.selection.length||intent.fresh)){
+        const targets=pending.selection.length?pending.selection:pending.affected.filter(id=>ids.includes(id));
+        lastResult.current=targets.length&&!pending.removed?{key:archive.key,ids:[...targets]}:undefined;
+      }
+      outcome=pending.changed?'applied':pending.selection.length?'selected':reply.actions.length?'unchanged':'answered';
+      if(turn) result={changed:pending.changed,selection:pending.selection,removed:pending.removed,affected:pending.affected};
+      // Removing a branch closes that editor, but the surviving tree still owns the turn.
       if(pinned && [...pinned].some(id=>!board.get(id)&&!board.getLink(id))){
+        if(archive.ids.every(id=>board.get(id)||board.getLink(id)))
+          archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn);
         if(!hidden.current&&pending.selection.length) editor.setSelection(pending.selection,false);
         return;
       }
@@ -348,17 +502,25 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         if(hidden.current||!box){
           // Never interrupt a gesture on the canvas while the assistant is minimized.
           backgroundResult.current={selection,pins};
-        }else focusContext(editor,new Set(selection),box,pins);
+        }else{
+          automatic.current=contextId(selection);
+          focusContext(editor,new Set(selection),box,pins);
+        }
       }
       unreadAnswer.current=reply.actions.length===0 && !!reply.message.trim();
-      record(prompt,reply.message);
+      archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn);
       setDraft('');
       setNotice('');
     } catch(e) {
       if(!signal.aborted) {
-        record(prompt,e instanceof Error ? e.message : 'Не удалось выполнить запрос.',true);
+        error=e instanceof Error ? e.message : 'Не удалось выполнить запрос.';
+        if(personal&&!committed) followUp(recoverTurn(archive.key,prompt,error,english));
+        else archive.record(text,error,true,undefined,turn);
       }
     } finally {
+      if(turn) void desktopEvent({type:'finish',id:turn,key:archive.key,board:boardId,targets:archive.ids,
+        provider:provider.id,model:provider.model,prompt,selection:turnSelection,answer:response?.message,actions:response?.actions,
+        outcome:signal.aborted&&!result?'aborted':outcome,result,error});
       if(!signal.aborted) {
         setBusy(false);
         onStatus(hidden.current?'ready':'idle');
@@ -366,7 +528,13 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }
     }
   }
-  return <><Modal title={assistantTitle(provider)} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
+  const scopeId=local?contextId(activeTarget??[]):'';
+  const offer=local&&!busy&&!minimized&&selectionId!==scopeId&&selectionId!==dismissed&&!clarification.current;
+  const contextLabel=local&&activeTarget&&activeTarget.size>1?selectionName(activeTarget.size,en):
+    local&&activeTarget&&activeTarget!==pinned?editor.board.get([...activeTarget][0])?.text||selectionName(activeTarget.size,en):
+    options.find(c=>c.id===contextId(pinned??[]))?.label;
+  const compact=local&&!showHistory&&!minimized?compactContexts(options,contextId(pinned??[]),labels,threads?.active,en):null;
+  return <><Modal nonModal={local} title={assistantTitle(provider)} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
     positionKey={pinned ? undefined : 'planx-ai-position:'+JSON.stringify([profile,boardId])}
     minimized={minimized} onMinimize={onMinimize} onClose={close}>
     <svg key={animationRun+":"+repeat} style={animationRun ? {animationDelay:'0s'} : undefined} className="ai-opening-stroke" aria-hidden="true" width="100%" height="100%">
@@ -387,8 +555,11 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       </g>
     </svg>
     <div className="ai-greeting" role="status">
-      {showHistory ? <div className="ai-context-label" data-modal-no-drag>
-        {options.find(c=>c.id===contextId(pinned??[]))?.label}
+      {compact?<ContextPicker busy={busy} choices={compact}
+        label={pinned?contextLabel||selectionName(pinned.size,en):selectionName(0,en)+(labels&&labels.length>1?' · '+compact.find(c=>c.selected)?.label:'')}
+        onPick={c=>c.thread!==undefined?switchThread(c.thread):onSwitch(c.id)}/>:
+      showHistory ? <div className="ai-context-label" data-modal-no-drag>
+        {contextLabel}
         {options.length>1 && <select className="ai-conversation" aria-label="Контекст AI"
           value={contextId(pinned??[])} onChange={e=>onSwitch(e.target.value)}>
           {options.map((c,i)=><option key={c.id} value={c.id}>
@@ -398,17 +569,39 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       </div> : <span data-modal-no-drag aria-hidden={busy}>С чего начнем?</span>}
       <span data-modal-no-drag className="ai-thinking" aria-hidden={!busy}>Обдумываю<span className="ai-dots"><span>.</span><span>.</span><span>.</span></span></span>
     </div>
+    {showHistory&&threads&&labels&&<div className="ai-threads" data-modal-no-drag>
+      <select aria-label={en?'Board conversations':'Диалоги доски'} value={threads.active}
+        onChange={e=>switchThread(e.target.value)} disabled={busy}>
+        {labels.map(({id,title},i)=><option key={id} value={id}>{i+1} · {title}</option>)}
+      </select>
+      <button type="button" disabled={busy} onClick={()=>switchThread(crypto.randomUUID())}>
+        <span aria-hidden="true">＋</span>{en?'New conversation':'Новый диалог'}
+      </button>
+    </div>}
+    {offer&&<div className="ai-selection-offer" data-modal-no-drag role="status">
+      <span>{en?'Selection changed':'Выделение изменилось'} · {selectionName(editor.selection.size,en)}</span>
+      <button type="button" onClick={()=>onSwitch(selectionId,'menu')}>{en?'Switch':'Перейти'}</button>
+      <button type="button" onClick={()=>dismiss(selectionId)}>{en?'Stay':'Остаться'}</button>
+    </div>}
     <div ref={workspace} className="ai-workspace">
+    {showHistory && archiveTools && <div className="ai-archive" data-modal-no-drag>
+      <input type="search" autoComplete="off" aria-label="Поиск по переписке" placeholder="Поиск по переписке"
+        value={search} onChange={e=>{setSearch(e.target.value);setLimit(60);}} onKeyDown={e=>e.stopPropagation()}/>
+      <button className="ib" type="button" title="Сохранить доску с этим чатом" aria-label="Сохранить доску с этим чатом"
+        onClick={exportChat} disabled={busy}><PanelIcon name="download"/></button>
+    </div>}
     {showHistory && <div ref={log} className="ai-log" role="log" aria-label={pinned?'Диалог по объекту':'Диалог по доске'}>
       {!messages.length && (historyCleared
         ? <p className="ai-cleared" role="status">История удалена из этого браузера. Правила хранения данных сервиса действуют отдельно.</p>
         : <p>Здесь появятся ваши запросы и ответы.</p>)}
-      {messages.map((m,i)=>m.role==='user' ?
-        <button key={i} type="button" className="ai-user" disabled={busy} title="Подставить запрос"
+      {offset>0 && <button className="ai-older" type="button" onClick={()=>{pageHeight.current=log.current?.scrollHeight??0;setLimit(n=>n+60);}}>Показать более ранние сообщения</button>}
+      {!!messages.length && !matches.length && <p>В переписке ничего не найдено</p>}
+      {matches.slice(offset).map((m,i)=>m.role==='user' ?
+        <button key={i+offset} type="button" className="ai-user" disabled={busy} title="Подставить запрос"
           onClick={()=>{if(busy) return; setDraft(m.text);setNotice('');input.current?.focus();}}>
           <strong>Вы</strong><span translate="no">{m.text}</span>
         </button> :
-        <p key={i} className="ai-assistant"><strong>Plan AI</strong>{m.failed ? <span className="ai-error">{m.text}</span> : <span translate="no">{m.text}</span>}</p>)}
+        <p key={i+offset} className="ai-assistant"><strong>Plan AI</strong>{m.failed ? <span className="ai-error">{m.text}</span> : <span translate="no">{m.text}</span>}{controls(m.localTurn)}</p>)}
 
     </div>}
     {showHistory && <button type="button" className="ai-field-grip" aria-label="Изменить высоту поля запроса"
@@ -437,17 +630,18 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }}/>
     </div>
     <div className="ai-info">{!showHistory && (currentLocale() === 'en' ? <small>
-      {interfaceText(provider.label)} receives your request, recent messages and data from {(pinned ?? editor.selection).size ? 'the selected objects and their contents' : 'the visible board'} (up to 40 objects){pinned ? ', plus up to 8 nearby objects if mentioned' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
-    </small> : <small>В {provider.label} уйдут запрос, последние сообщения и данные {(pinned??editor.selection).size?'выделенных объектов и их содержимого':'видимой части доски'} (до 40 объектов){pinned?', при упоминании соседей — сведения ещё о 8 видимых объектах':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
+      {interfaceText(provider.label)} receives your request, recent messages{remember?', a summary and relevant excerpts from this chat':''} and data from {(pinned ?? editor.selection).size ? 'the selected objects and their contents' : 'the visible board (up to 40 objects)'}{personalApp() ? ', plus relevant objects elsewhere on this board when requested' : pinned ? ', plus up to 8 nearby objects if mentioned' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
+    </small> : <small>В {provider.label} уйдут запрос, последние сообщения{remember?', сводка и подходящие фрагменты этого чата':''} и данные {(pinned??editor.selection).size?'выделенных объектов и их содержимого':'видимой части доски (до 40 объектов)'}{personalApp()?', по запросу — другие объекты этой доски':pinned?', при упоминании соседей — сведения ещё о 8 видимых объектах':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
       {!showHistory && !busy && !notice && messages.at(-1)?.failed &&
         <div role="alert" className="ai-notice ai-error" data-modal-no-drag>{messages.at(-1)?.text}</div>}
-      {notice && <div role="status" className="ai-notice" data-modal-no-drag>{notice}</div>}
+      {archive.error && <div role="alert" className="ai-notice ai-error">Не удалось сохранить или загрузить историю на этом устройстве.</div>}
+      {!archive.error && notice && <div role="status" className="ai-notice" data-modal-no-drag>{notice}</div>}
     </div>
     <div className={busy?'ai-buttons is-working':'ai-buttons'}>
       {busy && <button className="btn ai-background" onClick={onMinimize}>В фоне</button>}
       {showHistory && !busy && <button className="btn" disabled={busy || !messages.length} onClick={clear}>Очистить чат</button>}
       {busy ? <button className="btn primary btn-ai" onClick={stop}>Остановить</button> :
-        <button className="btn primary btn-ai" disabled={!draft.trim()} onClick={()=>void send()}>Выполнить</button>}
+        <button className="btn primary btn-ai" disabled={archive.loading || !draft.trim()} onClick={()=>void send()}>Выполнить</button>}
       <button className="ai-history" aria-label="История запросов" aria-pressed={showHistory}
         title={showHistory ? 'Вернуться к запросу' : 'История запросов'}
         onClick={toggleHistory}><PanelIcon name="clock"/></button>

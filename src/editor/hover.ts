@@ -114,7 +114,7 @@ export function plusAt(ed: Editor, it: Item, w: Point): MindButtonAt | null {
   if (w.x > it.x + inset && w.x < it.x + it.w - inset &&
       w.y > it.y + inset && w.y < it.y + it.h - inset) return null;
   let best: MindButtonAt | null = null, near = Infinity;
-  for (const b of mindButtons(it, (id) => ed.board.get(id), ed.cam.z)) {
+  for (const b of mindButtons(ed.mindControls(it), (id) => ed.board.get(id), ed.cam.z)) {
     const d = Math.hypot(w.x - b.x, w.y - b.y);
     const reach = Math.max(b.r * 1.5, (ed.byFinger ? 28 : 18) / z);
     if (d <= reach && d < near) { best = b; near = d; }
@@ -166,7 +166,7 @@ export function linkEndAt(ed: Editor, w: Point): { link: Link; start: boolean } 
   // A selected root owns its visible controls, even when a connector ends underneath.
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   if (picked?.type === 'mind' && !picked.parent && tabsFor(picked, ed.editingId, ed.cam.z)) {
-    const tab = ed.byFinger ? ed.touch.tabAt(picked, w, ed.cam.z) : tabAt(ed, picked, w);
+    const tab = ed.byFinger ? ed.touch.tabAt(ed.mindControls(picked), w, ed.cam.z) : tabAt(ed, picked, w);
     if (tab || plusAt(ed, picked, w)) return null;
   }
   const links = ed.shownLinks(), reach = Math.max(9 / ed.cam.z, ed.reach(0));
@@ -256,7 +256,7 @@ export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
 /** The same, for any item (with the line tool, every item has its dots). */
 export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
   if (it.calendar) return null;
-  it = smartFrame(it.inst ? linkBox(it) : it);
+  it = ed.mindControls(smartFrame(it.inst ? linkBox(it) : it));
   if (ed.linkDots === it.id && ed.hotDot && onOpenEdge(it, ed.hotDot, w, ed.cam.z)) return ed.hotDot;
   const r = ed.reach(DOT_GAP + 0.5);  // well beyond the dot itself, so it is easy to catch, up to the item's edge
   for (const side of SIDES) {

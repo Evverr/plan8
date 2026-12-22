@@ -140,10 +140,12 @@ export const checks = {
     await p.waitForPanels();
     for (const size of ['Маленькие', 'Средние', 'Большие']) {
       await pickSize(p, size);
-      const { w: width, r: edge } = await p.rect('.tools:not(.labs-rail)');
+      const { w: width, r: edge, b: bottom } = await p.rect('.tools:not(.labs-rail)');
       await p.click(await p.at('.tools [data-key="objects"]'));
       await sleep(240);
-      const gap = (await p.rect('.objects-menu')).l - edge;
+      const menu = await p.rect('.objects-menu');
+      expect(menu.b, size + ' objects bottom').toBeNear(bottom);
+      const gap = menu.l - edge;
       expect(gap, size + ' objects gap').toBe(9);
       for (const key of ['sticky', 'oval', 'draw', 'lines']) {
         await p.click(await p.at(`.tools [data-key="${key}"]`));
@@ -228,9 +230,11 @@ export const checks = {
   },
 
   async 'no hints while a top bar menu is open, nor while dragging'(p) {
+    await p.waitForPanels();
     await p.click(await p.at('.topbar button[aria-label="Меню"]'));
     await p.mouse('mouseMoved', ...(await p.at('.bar.zoom [aria-label="Приблизить"]')));
     await sleep(1300);
+    expect(await p.rect('.topbar .board-menu'), 'the menu is still open').toBeTruthy();
     expect(!!(await p.rect('.tip')), 'no hint with the menu open').toBeFalsy();
     await p.escape();
     const a = await p.at('.tools [data-key="sticky"]'), b = await p.at('.tools [data-key="text"]');

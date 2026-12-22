@@ -93,6 +93,35 @@ export interface TextLayout {
 export const layoutHeight = (layout: TextLayout) =>
   layout.rows?.reduce((sum, row) => sum + row.height, 0) ?? layout.lines.length * layout.lineHeight;
 
+/** Only whole rows are visible in a closed text box. Leave the cached layout intact for editing. */
+export function textBoxOverflow(layout: TextLayout, width: number, height: number) {
+  if (layoutHeight(layout) <= height + 0.01) return null;
+  let count = 0, used = 0;
+  for (; count < layout.lines.length; count++) {
+    const next = used + (layout.rows?.[count].height ?? layout.lineHeight);
+    if (next > height + 0.01) break;
+    used = next;
+  }
+  const arrow = Math.min(layout.size * .55, height * .6, width * .3);
+  const gap = arrow * 1.6;
+  return { count, arrow, reserve: height - used < gap ? gap : 0 };
+}
+
+const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+
+/** Shorten only the painted prefix. The ellipsis itself carries no link or style from hidden text. */
+export function fitTextEnd(line: string, available: number, measure: (text: string) => number) {
+  if (measure(line) <= available) return line;
+  const parts = graphemes ? Array.from(graphemes.segment(line), part => part.segment) : Array.from(line);
+  let lo = 0, hi = parts.length;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (measure(parts.slice(0, mid).join('')) <= available) lo = mid;
+    else hi = mid;
+  }
+  return parts.slice(0, lo).join('').trimEnd();
+}
+
 /** A word split after each hyphen ("north-east" → "north-", "east"), so a line can break there.
  *  (Not a lookbehind in a regex: Safari before 16.4 can't read one, and the whole script fails.) */
 const afterHyphens = (w: string): string[] => w.match(/[^-]*-|[^-]+$/g) ?? [w];

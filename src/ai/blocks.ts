@@ -1,3 +1,4 @@
+import {commandBudget} from './limits';
 import {taskSpan} from './structures';
 import {descendants,mindRoot,tidyBranches} from '../model/mind';
 import {moveMindInserts} from '../labs/linkJoint';
@@ -23,7 +24,7 @@ function integer(n:unknown,min:number,max:number) {
   valid(typeof n==='number' && Number.isInteger(n) && n>=min && n<=max);
   return n;
 }
-function array(v:unknown,min=1,max=40):unknown[] {
+function array(v:unknown,min=1,max=commandBudget):unknown[] {
   valid(Array.isArray(v) && v.length>=min && v.length<=max);
   return v;
 }
@@ -122,7 +123,7 @@ function section(raw:unknown):Item[] {
         const a=record(raw,'kind title nodes');
         let branches=0;
         const nodes:Record<string,unknown>[]=[{key:'n0',text:heading,x:0,y:0}];
-        for(const v of array(a.nodes,1,39)) {
+        for(const v of array(a.nodes,1,commandBudget-1)) {
           const n=record(v,'text parent side');
           const parent=integer(n.parent??0,0,nodes.length-1);
           const side=n.side??(parent ? undefined : (++branches%2?'right':'left'));
@@ -166,14 +167,14 @@ function section(raw:unknown):Item[] {
         });
         const f=add('frame',{color:undefined,sc:undefined,so:undefined,...kanbanSize(kb.length),kb,text:heading,members:[]});
         const cards=stages.map(s=>array(s.tasks??[],0));
-        valid(sum(cards.map(c=>c.length))<=38);
+        valid(sum(cards.map(c=>c.length))<=commandBudget-2);
         cards.forEach((tasks,i)=>appendCards(b,b.get(f.id)!,i,tasks));
         title(b.get(f.id)!,heading,'kanban','blue');
         break;
       }
       case 'timeline': {
         const a=record(raw,'kind title start tasks'),start=date(a.start);
-        const tasks=array(a.tasks??[],0,38).map(v=>{
+        const tasks=array(a.tasks??[],0,commandBudget-2).map(v=>{
           const t=record(v,'text day days start finish color');
           return {text:label(t.text),...taskSpan(start,t),color:color(t.color,'blue')};
         });

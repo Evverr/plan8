@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { defaultZoomWithKey, zoomsWithKey } from '../../labs/wheelZoom';
 import { panelRuntime, type PanelRuntime } from './panelState';
 import {
   matchesPreset,
@@ -49,9 +50,10 @@ export interface PanelPresetControllerDeps {
   runtime: PanelRuntime;
   storage: PresetStorage;
   createId: () => string;
+  startupZoom?: boolean;
 }
 
-export function createPanelPresetController({ runtime, storage, createId }: PanelPresetControllerDeps): PanelPresetController {
+export function createPanelPresetController({ runtime, storage, createId, startupZoom }: PanelPresetControllerDeps): PanelPresetController {
   let raw: string | null = null;
   try { raw = storage.getItem(PANEL_PRESETS_KEY); } catch { raw = null; }
   let parsed: unknown = null;
@@ -59,11 +61,18 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
     try { parsed = JSON.parse(raw); } catch { parsed = null; }
   }
   let file: PanelPresetFile = parsePanelPresetFile(parsed);
+  const findPreset = (id: string) => id === ADVANCED_PRESET.id ? ADVANCED_PRESET
+    : id === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find(p => p.id === id);
   // Existing users keep their current customized layout as an unsaved state after this feature appears.
   if (raw === null && JSON.stringify(normalizePanelSnapshot({ ...runtime.capture(), drawing: undefined })) !== JSON.stringify(ADVANCED_PRESET.snapshot)) file = { ...file, activeId: null };
   if (raw !== null && file.activeId) {
-    const active = file.activeId === ADVANCED_PRESET.id ? ADVANCED_PRESET : file.activeId === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((preset) => preset.id === file.activeId);
-    if (active) runtime.apply(active.snapshot);
+    const active = findPreset(file.activeId);
+    if (active) {
+      // Automatic restoration respects the host's window setting. Picking a preset still applies it in full.
+      const snapshot = active.snapshot;
+      runtime.apply(startupZoom === undefined ? snapshot :
+        { ...snapshot, settings: { ...snapshot.settings, zoomWithKey: startupZoom } });
+    }
   }
 
   const listeners = new Set<() => void>();
@@ -72,12 +81,12 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
   let view: PanelPresetViewState | undefined;
   const state = (): PanelPresetViewState => {
     if (view) return view;
-    const edited = file.lastId && file.custom.find(p => p.id === file.lastId);
+    const edited = file.lastId && findPreset(file.lastId);
     const dirty = edited && !matchesPreset(edited.snapshot, runtime.capture());
     view = {
       activeId: file.activeId ?? (edited && !dirty ? edited.id : null),
       lastId: file.activeId ?? file.lastId ?? null,
-      ...(dirty && { modifiedId: file.lastId }),
+      ...(dirty && edited !== BASIC_PRESET && edited !== ADVANCED_PRESET && { modifiedId: file.lastId }),
       presets: [
         { ...BASIC_PRESET, builtin: true },
         { ...ADVANCED_PRESET, builtin: true },
@@ -136,7 +145,7 @@ export function createPanelPresetController({ runtime, storage, createId }: Pane
       return true;
     },
     apply(id) {
-      const preset = id === ADVANCED_PRESET.id ? ADVANCED_PRESET : id === BASIC_PRESET.id ? BASIC_PRESET : file.custom.find((item) => item.id === id);
+      const preset = findPreset(id);
       if (!preset) return;
       runtime.apply(preset.snapshot);
       replace({ version: file.version, custom: file.custom, activeId: id });
@@ -166,7 +175,10 @@ const createId = () => typeof crypto !== 'undefined' && typeof crypto.randomUUID
   ? crypto.randomUUID()
   : `preset-${Date.now()}-${++fallbackId}`;
 
-export const panelPresets = createPanelPresetController({ runtime: panelRuntime, storage: browserStorage, createId });
+export const panelPresets = createPanelPresetController({
+  runtime: panelRuntime, storage: browserStorage, createId,
+  startupZoom: defaultZoomWithKey ? zoomsWithKey() : undefined,
+});
 
 export function usePanelPresets(): PanelPresetViewState {
   return useSyncExternalStore(panelPresets.subscribe, panelPresets.state, panelPresets.state);

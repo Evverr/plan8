@@ -5,8 +5,6 @@ import type { Item } from '../model/types';
 import { boxOf, center, distToSegment, fromLocal, hugsContents, inkPoints, instanceBounds, linkShape, pointInPolygon, polyPoints, toLocal } from '../canvas/geometry';
 import type { Point, Rect } from '../canvas/geometry';
 
-type Contour = { points: Point[]; closed: boolean };
-
 const cross = (a: Point, b: Point, c: Point): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
 function between(a: number, b: number, c: number): boolean {
@@ -49,30 +47,27 @@ function outline(item: Item, shown: Item[]): Point[] {
   return item.rot ? points.map(p => fromLocal(item, p)) : points;
 }
 
-function touchesEllipse(item: Item, contour: Contour): boolean {
+function touchesEllipse(item: Item, contour: Point[]): boolean {
   const c = center(item), origin = { x: 0, y: 0 };
-  const normalized = contour.points.map(p => {
+  const normalized = contour.map(p => {
     const local = toLocal(item, p);
     return { x: 2 * (local.x - c.x) / item.w, y: 2 * (local.y - c.y) / item.h };
   });
-  if (contour.closed && pointInPolygon({ x: 1, y: 0 }, normalized)) return true;
+  if (pointInPolygon({ x: 1, y: 0 }, normalized)) return true;
   return normalized.some((a, i) => {
-    const b = normalized[i + 1] ?? (contour.closed ? normalized[0] : undefined);
-    if (!b) return false;
+    const b = normalized[(i + 1) % normalized.length];
     return Math.max(Math.hypot(a.x, a.y), Math.hypot(b.x, b.y)) >= 1 && distToSegment(origin, a, b) <= 1;
   });
 }
 
-/** During drawing only the traced edge counts. On release the enclosed area counts too. */
-function touches(contour: Contour, path: Point[], closed: boolean, radius = 0): boolean {
+/** The lasso always encloses an area, even when the object's own path is open. */
+function touches(points: Point[], path: Point[], pathClosed: boolean, radius = 0): boolean {
   if (!path.length) return false;
-  const { points } = contour;
-  if (contour.closed && path.some(p => pointInPolygon(p, points))) return true;
-  const count = closed || path.length === 1 ? path.length : path.length - 1;
-  const edges = contour.closed ? points.length : points.length - 1;
+  if (path.some(p => pointInPolygon(p, points))) return true;
+  const count = pathClosed || path.length === 1 ? path.length : path.length - 1;
   for (let i = 0; i < count; i++) {
     const a = path[i], b = path[(i + 1) % path.length];
-    for (let j = 0; j < edges; j++) {
+    for (let j = 0; j < points.length; j++) {
       const c = points[j], d = points[(j + 1) % points.length];
       if (intersects(a, b, c, d)) return true;
       if (radius && Math.min(distToSegment(a, c, d), distToSegment(b, c, d), distToSegment(c, a, b), distToSegment(d, a, b)) <= radius)
@@ -82,12 +77,12 @@ function touches(contour: Contour, path: Point[], closed: boolean, radius = 0): 
   return false;
 }
 
-function touchesItem(contour: Contour, bounds: Rect, item: Item, shown: Item[]): boolean {
+function touchesItem(contour: Point[], bounds: Rect, item: Item, shown: Item[]): boolean {
   if (item.type === 'ink') {
     const points = inkPoints(item).map(p => fromLocal(item, p));
     const radius = (item.sw ?? 2) * item.w / (item.iw || item.w || 1) / 2;
     if (!points.length || !reaches(bounds, extents(points), radius)) return false;
-    const contained = points.some((point, i) => contour.points.every(p => distToSegment(p, point, points[i + 1] ?? point) < radius));
+    const contained = points.some((point, i) => contour.every(p => distToSegment(p, point, points[i + 1] ?? point) < radius));
     return !contained && touches(contour, points, false, radius);
   }
   const box = hugsContents(item) ? instanceBounds(item, shown) : boxOf(item);
@@ -99,15 +94,13 @@ function touchesItem(contour: Contour, bounds: Rect, item: Item, shown: Item[]):
     : touches(contour, outline(item, shown), true);
 }
 
-function lassoHits(ed: Editor, points: Point[], closed = false): Set<string> {
+function lassoHits(ed: Editor, contour: Point[]): Set<string> {
   const picked = new Set<string>();
-  if (points.length < 2) return picked;
-  if (closed) {
-    const start = points[0], next = points.find(p => p.x !== start.x || p.y !== start.y);
-    if (!next || !points.some(p => cross(start, next, p) !== 0)) return picked;
-  }
+  if (contour.length < 3) return picked;
+  const start = contour[0], next = contour.find(p => p.x !== start.x || p.y !== start.y);
+  if (!next || !contour.some(p => cross(start, next, p) !== 0)) return picked;
 
-  const contour = { points, closed }, bounds = extents(points), shown = ed.shown();
+  const bounds = extents(contour), shown = ed.shown();
   for (const item of shown) {
     const host = item.host ? ed.board.get(item.host) : undefined;
     if (item.pt || isLocked(item) || isLocked(host) || (item.tie && isLocked(ed.board.get(item.tie))) || (host && ed.cardParts(host))) continue;
@@ -121,8 +114,10 @@ function lassoHits(ed: Editor, points: Point[], closed = false): Set<string> {
   return picked;
 }
 
-/** Shift keeps the previous selection in both the open preview and the closed contour. */
-export function lassoSelection(ed: Editor, points: Point[], { closed = false, addOnly = false } = {}): Set<string> {
-  const hits = lassoHits(ed, points, closed);
-  return addOnly ? new Set([...ed.selection, ...hits]) : toggleHits(ed.selection, hits);
+/** Close the contour only for hit testing. Release commits exactly this preview. */
+export function lassoPreview(ed: Editor, samples: Point[], addOnly: boolean, tip?: Point) {
+  const points = tip ? [...samples, tip] : samples;
+  const hits = lassoHits(ed, points);
+  const picked = addOnly ? new Set([...ed.selection, ...hits]) : toggleHits(ed.selection, hits);
+  return { points, picked };
 }

@@ -154,3 +154,36 @@ it('keeps a new component together during the final placement check',()=>{
     expect(i.x>=frame.x&&i.y>=frame.y&&i.x+i.w<=frame.x+frame.w&&i.y+i.h<=frame.y+frame.h).toBe(true);
   }
 });
+
+it('accepts echoed metadata only for the same kind and actual type',()=>{
+  const b=new Board();
+  prepare(b,[],[{op:'add_blocks',blocks:[{kind:'document',title:'Памятка',text:'Открыть дверь'}]}]).commit();
+  const doc=b.list().find(i=>i.type==='page')!;
+  const edit=(extra:object)=>prepare(b,[doc.id],[{op:'update_items',changes:[{id:doc.id,text:'Сверить кассу. Открыть дверь',...extra}]}]);
+  for(const data of [{kind:'table'},{kind:'document',type:'task'},{kind:'document',selected:true}]){
+    expect(()=>edit(data)).toThrow();
+    expect(b.get(doc.id)).toEqual(doc);
+  }
+  edit({kind:'document',type:'page'}).commit();
+  expect(b.get(doc.id)).toMatchObject({type:'page',text:'Сверить кассу. Открыть дверь'});
+  b.undo();
+  expect(b.get(doc.id)).toEqual(doc);
+});
+
+it('shows a new checklist as one native task, carries ticks across edits and undoes them',async()=>{
+  const {toggleSub}=await import('../src/model/task');
+  const b=new Board();
+  const subs=[{t:'Паспорт',done:true},{t:'Зарядка',done:false}];
+  prepare(b,[],[{op:'add_items',items:[{type:'task',text:'Сборы',subs}]}],undefined,undefined,[],undefined,{checklists:true}).commit();
+  const item=b.list()[0];
+  expect(item).toMatchObject({type:'task',tv:'full',tsb:true,subs});
+  const updated=[...subs,{t:'Переходник',done:false}];
+  prepare(b,[item.id],[{op:'update_items',changes:[{id:item.id,kind:'task',subs:updated}]}],
+    undefined,undefined,[item.id],undefined,{checklists:true}).commit();
+  expect(b.get(item.id)!.h).toBeGreaterThan(item.h);
+  expect(b.get(item.id)?.subs).toEqual(updated);
+  b.undo();
+  expect(b.get(item.id)?.subs).toEqual(subs);
+  toggleSub(b,b.get(item.id)!,1);
+  expect(b.get(item.id)?.subs?.every(s=>s.done)).toBe(true);
+});
