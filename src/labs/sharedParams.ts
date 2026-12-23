@@ -1,15 +1,17 @@
-import { cornerCount, fillable, HAS_FONT, isOrdinaryFrame, strokable, type Item } from '../model/types';
+import { cornerCount, fillable, HAS_FONT, isOrdinaryFrame, isShape, strokable, type Item } from '../model/types';
 import { mindRoot } from '../model/mind';
 import { labOn } from './labs';
 import { supportsShadow } from './shapeShadow';
+import { geometryKey, type GeometryKey } from './shapeGeometry';
 
-export type Param = 'fill' | 'iconFill' | 'stroke' | 'imageWidth' | 'color' | 'ink' | 'opacity'
-  | 'text' | 'author' | 'corners' | 'rays' | 'rounding' | 'shadow' | 'frame' | 'format'
-  | 'mind' | 'timeline' | 'tableSize' | 'opinion' | 'calendar' | 'cardEmoji';
+export type Param = GeometryKey | 'fill' | 'iconFill' | 'stroke' | 'strokeWidth' | 'color' | 'ink' | 'opacity'
+  | 'text' | 'padding' | 'author' | 'corners' | 'rays' | 'rounding' | 'shadow' | 'frame' | 'format'
+  | 'mind' | 'timeline' | 'tableSize' | 'chartKind' | 'opinion' | 'calendar' | 'cardEmoji';
 
 export function parameters(it: Item, get: (id: string) => Item | undefined, cardEmoji = false): Set<Param> {
   if (it.opinion) return new Set(['opinion']);
   if (it.calendar) return new Set(['calendar']);
+  if (it.type === 'chart') return new Set<Param>(it.chart && labOn('tableChart') ? ['chartKind'] : []);
   if (it.type === 'table' && labOn('tableSize')) return new Set(['tableSize']);
   if (it.webObject) return new Set<Param>(labOn('shapeShadow') ? ['rounding', 'shadow'] : ['rounding']);
   if (it.tl) return new Set(['timeline']);
@@ -17,19 +19,23 @@ export function parameters(it: Item, get: (id: string) => Item | undefined, card
   const keys = new Set<Param>();
   const frame = isOrdinaryFrame(it);
   const image = it.type === 'image' && !it.doodle;
+  const shape = isShape(it) && !it.pt;
   const fill = fillable(it) && (it.type !== 'mind' || !mindRoot(it, get).mnb);
   const text = HAS_FONT.includes(it.type) && it.type !== 'table' && !!it.text?.trim();
   const color = it.type === 'icon' || it.type === 'formula' || it.type === 'ink';
   if (fill) keys.add(it.hd ? 'iconFill' : 'fill');
   if (image || (strokable(it) && !it.hd)) keys.add('stroke');
-  if (image) keys.add('imageWidth');
+  if (image || (shape && labOn('shapeStrokeWidth'))) keys.add('strokeWidth');
   if (color) keys.add('color');
   if (it.type === 'ink' && it.sharp) keys.add('ink');
   if (!fill && !color && !text) keys.add('opacity');
   if (text) keys.add('text');
+  if (shape && labOn('shapePadding')) keys.add('padding');
   if (it.type === 'sticky' && !it.pad) keys.add('author');
   if (it.type === 'polygon' && cornerCount(it) !== undefined) keys.add(it.shape === 'star' ? 'rays' : 'corners');
-  if (frame || it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud' && it.shape !== 'cylinder')) keys.add('rounding');
+  const geometry = geometryKey(it);
+  if (geometry && labOn('shapeGeometry')) keys.add(geometry);
+  if (frame || it.type === 'rect' || (it.type === 'polygon' && it.shape !== 'cloud' && it.shape !== 'cylinder' && it.shape !== 'flowActor')) keys.add('rounding');
   if (labOn('shapeShadow') && supportsShadow(it)) keys.add('shadow');
   if (frame) { keys.add('frame'); keys.add('format'); }
   if (it.type === 'mind' && !it.parent) keys.add('mind');

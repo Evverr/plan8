@@ -38,9 +38,10 @@ import { WebObjects } from './WebObjects';
 import { ContextMenu } from './ContextMenu';
 import { CommentsLayer } from './CommentsLayer';
 import { drawNib } from './nib';
+import { drawLineCorners } from './lineCornerHandles';
 import { drawEditedPath } from './paths';
 import { drawEraser, eraserStyle, subscribeEraser } from './eraseArea';
-import { drawGroup, endGroupScale, groupScaling, moveGroupScale, onGroupHandle, startGroupScale } from './multi';
+import { drawGroup, endGroupScale, groupCursor, groupGripAt, groupScaling, moveGroupScale, startGroupScale } from './multi';
 import { subscribeGrid } from './boardGrid';
 import { useRightPanel } from './rightPanel';
 import { cropDragging, croppingId, drawCrop, endCropDrag, hoverCrop, moveCrop, pressCrop } from './imageCrop';
@@ -110,7 +111,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   // Their drawing over the board, redrawn whenever one is switched on or off (the editor asks about
   // locks as it goes, so its handles change too).
   useEffect(() => {
-    const draw = (ctx: CanvasRenderingContext2D) => { const more = drawLabs(ctx, editor); if (labOn('tidy')) { drawTidy(ctx, editor); drawMindTidy(ctx, editor); } drawPuffs(ctx, editor); if (labOn('tableMove')) drawGrips(ctx, editor); if (labOn('docMargins')) drawMargins(ctx, editor); if (labOn('linkJoint')) drawJoint(ctx, editor); drawCrop(ctx, editor); drawGroup(ctx, editor); drawNib(ctx, editor); if (labOn('nib')) drawEditedPath(ctx, editor); if (labOn('softEraser')) drawEraser(ctx, editor); return more; };
+    const draw = (ctx: CanvasRenderingContext2D) => { const more = drawLabs(ctx, editor); if (labOn('tidy')) { drawTidy(ctx, editor); drawMindTidy(ctx, editor); } drawPuffs(ctx, editor); if (labOn('tableMove')) drawGrips(ctx, editor); if (labOn('docMargins')) drawMargins(ctx, editor); if (labOn('linkJoint')) drawJoint(ctx, editor); drawCrop(ctx, editor); drawGroup(ctx, editor); drawNib(ctx, editor); if (labOn('nib')) drawEditedPath(ctx, editor); drawLineCorners(ctx, editor); if (labOn('softEraser')) drawEraser(ctx, editor); return more; };
     // (Locks and reactions under the selection frames.)
     const marks = (ctx: CanvasRenderingContext2D) => drawMarks(ctx, editor);
     editor.overlays.add(draw);
@@ -247,11 +248,12 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
         return;
       }
       // The handle of several picked: they're scaled together.
-      if (e.button === 0 && onGroupHandle(editor, local(e))) {
+      const groupGrip = e.button === 0 ? groupGripAt(editor, local(e)) : null;
+      if (groupGrip) {
         e.stopPropagation();
         canvas()!.setPointerCapture(e.pointerId);
         const p = local(e);
-        startGroupScale(editor, editor.toWorld(p.x, p.y));
+        startGroupScale(editor, editor.toWorld(p.x, p.y), groupGrip);
         return;
       }
       // One of the grid's items taken up: dragged within it, the others making room.
@@ -298,7 +300,10 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       }
       if (tidyDragging()) { const p = local(e); moveTidyDrag(editor, editor.toWorld(p.x, p.y)); return; }
       if (groupScaling()) { const p = local(e); moveGroupScale(editor, e.shiftKey, editor.toWorld(p.x, p.y)); return; }
-      if (e.target === canvas() && !e.buttons && onGroupHandle(editor, local(e))) canvas()!.style.cursor = 'nwse-resize';
+      if (e.target === canvas() && !e.buttons) {
+        const grip = groupGripAt(editor, local(e));
+        if (grip) editor.setCursor(groupCursor(grip), true);
+      }
       if (mindGap) {
         gapCursor(mindGap.h.axis);
         const d = ((mindGap.h.axis === 'col' ? e.clientX : e.clientY) - mindGap.from) / editor.cam.z;

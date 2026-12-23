@@ -1,14 +1,23 @@
 import { cellText, colsOf, rowsOf } from '../model/table';
 import type { Item } from '../model/types';
 
-export type ChartKind = 'bar' | 'line' | 'pie';
+export const chartKinds = [
+  ['bar', 'Столбчатая', 'Столбчатый', 'graphs-diagram'],
+  ['line', 'Линейная', 'Линейный', 'trend-up'],
+  ['pie', 'Круговая', 'Круговой', 'chart-pie'],
+  ['radar', 'Лепестковая', 'Лепестковый', 'chart-radar'],
+] as const;
+export type ChartKind = typeof chartKinds[number][0];
 export const HEADER_LABELS = -1;
+const SERIES_LIMIT = 8;
 interface ColumnRef { index: number; name: string }
 interface Series extends ColumnRef { values: (number | null)[]; unit: string }
 export interface TableChart {
   kind: ChartKind;
   source?: string;
   unavailable?: boolean;
+  /** Selecting every compatible column opts into future columns. Absent on older boards. */
+  followColumns?: boolean;
   width: number;
   category: ColumnRef;
   headers?: ColumnRef[];
@@ -56,11 +65,14 @@ export function chartColumns(it: Item): ChartColumn[] {
   const columns: ChartColumn[] = [];
   for (let index = 0; index < w; index++) {
     const name = cellText(it, index).trim();
-    if (!name) continue;
+    if (!name && index !== 0) continue;
     const labels = Array.from({length: h - 1}, (_, r) => cellText(it, (r + 1) * w + index).trim());
     if (!labels.some(Boolean)) continue;
     const ref = { index, name };
-    columns.push({ ...ref, labels, measure: measure(ref, labels) });
+    const numeric = measure(ref, labels);
+    // An empty corner is fine for row captions, never for an unnamed series.
+    if (!name && numeric) continue;
+    columns.push({ ...ref, labels, measure: numeric });
   }
   // One row of numbers under e.g. January, February, March. The first
   // number is a value too, not a label for the rest of the row.
@@ -80,16 +92,19 @@ export function initialColumns(columns: ChartColumn[]) {
   const series = values.filter(c => c !== category);
   if (!series.length) return;
   return { category, series: series.filter(c => c.measure!.unit === series[0].measure!.unit)
-    .slice(0, category.index === HEADER_LABELS ? series.length : 8) };
+    .slice(0, category.index === HEADER_LABELS ? series.length : SERIES_LIMIT) };
 }
 
-export function makeChart(table: Item, kind: ChartKind, category: ChartColumn, selected: ChartColumn[]): TableChart | undefined {
+export function makeChart(table: Item, kind: ChartKind, category: ChartColumn, selected: ChartColumn[], follow?: boolean): TableChart | undefined {
   const series = selected.flatMap(c => c.measure && c !== category ? [c.measure] : []);
   if (!series.length || series.some(s => s.unit !== series[0].unit)) return;
+  const followColumns = follow ?? chartColumns(table).every(c =>
+    c.index === category.index || c.measure?.unit !== series[0].unit || series.some(s => s.index === c.index));
+  const source = { source: table.id, kind, width: colsOf(table).length, followColumns };
   if (category.index === HEADER_LABELS) {
     const headers = series.map(({ index, name }) => ({ index, name }));
     return {
-      source: table.id, kind, width: colsOf(table).length, headers,
+      ...source, headers,
       category: { index: HEADER_LABELS, name: '' }, labels: headers.map(h => h.name),
       series: [{ index: HEADER_LABELS, name: '', unit: series[0].unit,
         values: series.map(s => s.values.find(v => v !== null) ?? null) }],
@@ -98,7 +113,7 @@ export function makeChart(table: Item, kind: ChartKind, category: ChartColumn, s
   const rows = category.labels.flatMap((label, r) => label || series.some(s => s.values[r] != null) ? [r] : []);
   if (!rows.length) return;
   return {
-    source: table.id, kind, width: colsOf(table).length,
+    ...source,
     category: { index: category.index, name: category.name },
     labels: rows.map(r => category.labels[r] || String(r + 1)),
     series: series.map(s => ({ ...s, values: rows.map(r => s.values[r]) })),
@@ -108,24 +123,57 @@ export function makeChart(table: Item, kind: ChartKind, category: ChartColumn, s
 export const pieAllowed = (values: Series['values']) =>
   values.every(v => v === null || v >= 0) && values.some(v => v !== null && v > 0);
 
+/** Each axis needs a real value. Connecting across a blank would imply a measurement. */
+export function radarWarning({ labels, series }: TableChart) {
+  if (labels.length < 3) return 'Для лепестковой диаграммы нужны хотя бы три параметра.';
+  if (series.some(s => s.values.length !== labels.length || s.values.some(v => v == null || v < 0)))
+    return 'Для лепестковой диаграммы заполните все значения числами от нуля и выше.';
+  if (!series.some(s => s.values.some(v => v !== null && v > 0)))
+    return 'Хотя бы одно значение должно быть больше нуля.';
+}
+
 /** Follow a moved column by name. On a header rename keep its position, but never
  * silently substitute a neighbouring column when one is removed. */
 export function chartSelection(table: Item, chart: TableChart, columns: ChartColumn[]) {
   const find = (ref: ColumnRef) => {
+    if (ref.index === HEADER_LABELS) return columns.find(c => c.index === HEADER_LABELS);
     const named = columns.filter(c => c.name === ref.name);
     return named.find(c => c.index === ref.index) ?? (named.length === 1 ? named[0]
       : chart.width === colsOf(table).length ? columns.find(c => c.index === ref.index) : undefined);
   };
-  const category = find(chart.category);
+  const category = find(chart.category) ?? (chart.category.index === 0
+    ? columns.find(c => c.index === 0 && !c.name) : undefined);
   const series = (chart.headers ?? chart.series).map(find).filter((c): c is ChartColumn => !!c?.measure && c !== category);
   return { category, series };
 }
 
 export function resolveChart(table: Item, chart: TableChart): TableChart | undefined {
-  const { category, series } = chartSelection(table, chart, chartColumns(table));
-  if (!category || series.length !== (chart.headers ?? chart.series).length || new Set(series).size !== series.length) return;
-  const next = makeChart(table, chart.kind, category, series);
-  // A temporary negative or all-zero series cannot replace the last drawable pie.
+  const columns = chartColumns(table);
+  const { category, series } = chartSelection(table, chart, columns);
+  const refs = chart.headers ?? chart.series;
+  const picked = new Set(series);
+  if (!category || !series.length || series.length !== refs.length || picked.size !== series.length) return;
+  // Older charts only recorded the original table width. Expand them only when
+  // every original column is accounted for, so an explicit subset stays intact.
+  const follow = chart.followColumns ?? chart.width === refs.length + (chart.headers ? 0 : 1);
+  if (follow && (chart.kind !== 'pie' || chart.headers)) {
+    const unit = series[0].measure!.unit;
+    for (const c of columns) {
+      if (!chart.headers && series.length >= SERIES_LIMIT) break;
+      if (c === category || picked.has(c) || c.measure?.unit !== unit) continue;
+      const { values } = c.measure;
+      if ((chart.kind === 'radar' || chart.kind === 'pie') && values.some(v => v !== null && v < 0)) continue;
+      // Wait for a complete new polygon while the user fills the column cell by cell.
+      if (chart.kind === 'radar' && !chart.headers && values.some((v, i) =>
+        v == null ? category.labels[i] || series.some(s => s.measure!.values[i] != null)
+          : series.some(s => s.measure!.values[i] == null))) continue;
+      series.push(c);
+    }
+    if (chart.headers) series.sort((a, b) => a.index - b.index);
+  }
+  const next = makeChart(table, chart.kind, category, series, follow);
+  // Keep the last drawable snapshot during incomplete edits to the table.
   if (next?.kind === 'pie' && !pieAllowed(next.series[0].values)) return;
+  if (next?.kind === 'radar' && radarWarning(next)) return;
   return next;
 }

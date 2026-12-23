@@ -6,6 +6,7 @@ import { pdfPageSize } from './docFormats';
 import { FILLS, STROKE_COLORS, TEXT_COLORS, alignOf, textPad, textPadY, type Item } from '../model/types';
 import type { TextLink, TextRun } from '../model/textLinks';
 import { font, fontOf, layoutText, type FontStyle } from '../canvas/text';
+import { gridPath, gridRuns } from './tableGrid';
 import { cellItem, cellRect, cellText, colsOf, rowsOf } from '../model/table';
 import { lightTheme } from './exportPng';
 import { linkInk } from '../model/boardColors';
@@ -196,7 +197,7 @@ function box(pg: Page, x: number, mid: number, size: number, ticked: boolean, in
 /** A table at `x`, `y` on its page: its cells filled as theirs, their text as they mark it, its lines. */
 function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: string, line0: string, paper: string, tint: (c: string) => string): void {
   const lineOf = (c?: string) => (c === 'none' ? null : c ? (c === 'ink' ? ink : c.startsWith('#') ? c : STROKE_COLORS[c] || line0) : line0);
-  const line = lineOf(t.sc), down = t.vc !== undefined ? lineOf(t.vc) : line, cols = colsOf(t), rows = rowsOf(t), r8 = Math.min(8, t.w / 2, t.h / 2), m = ctx();
+  const cols = colsOf(t), rows = rowsOf(t), r8 = Math.min(8, t.w / 2, t.h / 2), m = ctx();
   pg.rect(x, y, t.w, t.h, paper, 1, r8);
   const n = cols.length * rows.length, dx = x - t.x, dy = y - t.y;
   for (let i = 0; i < n; i++) {
@@ -226,11 +227,13 @@ function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: strin
       ly += lay.lineHeight;
     }
   }
-  // Its lines: down between columns, across between rows, and round it.
-  let lx = x, ly = y;
-  if (down) for (const w of cols.slice(0, -1)) { lx += w; pg.stroke(`${n2(lx)} ${n2(y)} m ${n2(lx)} ${n2(y + t.h)} l`, down, 1, t.vo ?? t.so ?? 1); }
-  if (line) for (const h of rows.slice(0, -1)) { ly += h; pg.stroke(`${n2(x)} ${n2(ly)} m ${n2(x + t.w)} ${n2(ly)} l`, line, 1, t.so ?? 1); }
-  if (line) pg.stroke(roundRect(x, y, t.w, t.h, r8), line, 1, t.so ?? 1);
+  for (const run of gridRuns(t)) {
+    const color = lineOf(run.color);
+    if (!color || !run.opacity) continue;
+    const path = gridPath(run, x, y, t.w, t.h, r8).map((coords, i) =>
+      coords.map(n2).join(' ') + (i === 0 ? ' m' : coords.length === 2 ? ' l' : ' c')).join(' ');
+    pg.stroke(path, color, 1, run.opacity);
+  }
 }
 
 /** A document as the bytes of a PDF of its pages, titled `name`. */

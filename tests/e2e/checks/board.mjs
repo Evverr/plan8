@@ -1200,17 +1200,37 @@ export const checks = {
     const h = await handle(), x = h.x + h.w/2, y = h.y + h.h/2;
     await p.mouse('mousePressed', x, y);
     await p.mouse('mouseMoved', x+250, y);
-    expect(await size(), 'keeps proportions').toBe('200,200,300,100,200,200');
+    expect(await size(), 'width only by default').toBe('200,100,300,50,200,100');
     await shift(true);
-    expect(await size(), 'width only').toBe('200,100,300,50,200,100');
+    expect(await size(), 'Shift keeps proportions').toBe('200,200,300,100,200,200');
     await shift(false);
-    expect(await size(), 'proportions restored').toBe('200,200,300,100,200,200');
-    await p.mouse('mouseMoved', x+250, y-75, 8);
-    await p.mouse('mouseReleased', x+250, y-75, 8);
+    expect(await size(), 'independent axes restored').toBe('200,100,300,50,200,100');
+    await p.mouse('mouseMoved', x+250, y-75);
+    await p.mouse('mouseReleased', x+250, y-75);
     expect(await size(), 'free resize').toBe('200,50,300,25,200,50');
     await p.key('z', 'KeyZ', 90, 4);
     await sleep(200);
     expect(await size(), 'undo the whole drag').toBe('100,100,150,50,100,100');
+  },
+
+  async 'shared resize edges ignore sideways motion and Shift keeps proportions'(p) {
+    await setLab(p, 'multi', true);
+    await put(p, `
+      b.add(e.newItem('rect', X, Y, {id:'a', w:100, h:100}));
+      b.add(e.newItem('rect', X+150, Y+50, {id:'b', w:100, h:100}));
+      e.setSelection(['a','b']);`);
+    await p.waitForPanels();
+    const bounds = () => p.ev(`(() => {
+      const e = planx.editor, a = planx.board.get('a'), b = planx.board.get('b');
+      const p = e.toScreen(a), q = e.toScreen({ x:b.x+b.w, y:b.y+b.h });
+      return [p.x,p.y,q.x,q.y].map(Math.round).join();
+    })()`);
+    await p.drag([297,275],[247,305]);
+    expect(await bounds(), 'left edge, right fixed').toBe('250,200,550,350');
+    await p.drag([400,353],[465,413]);
+    expect(await bounds(), 'bottom edge, top fixed').toBe('250,200,550,410');
+    await p.drag([553,305],[453,340],{modifiers:8});
+    expect(await bounds(), 'right edge with Shift, opposite midpoint fixed').toBe('250,235,450,375');
   },
 
   async 'text panel reads the actual font and toggles across shapes and sticky notes'(p) {
@@ -1476,12 +1496,12 @@ export const checks = {
     await p.key('z', 'KeyZ', 90, 2);
     l = await p.ev(`planx.board.getLink('L2')`);
     expect([l.from, l.to].join(), 'undo restores the link').toBe([ids.c, ids.a].join());
-    // Taken by its start and let go back on the same item: turned round, the arrow into that.
+    // Moving the start on its own object keeps the end arrow.
     const first = await p.ev(`(async () => { const g = await import('/src/canvas/geometry.ts'); const s = planx.editor.toScreen(g.linkShape(planx.board.getLink('L2'), (k) => planx.board.get(k)).pts[0]); return [s.x, s.y]; })()`);
     const a2 = await p.ev(`planx.board.get('${ids.c}')`);
     await p.drag(first, await screen(p, a2.x + 60, a2.y + 60));
     l = await p.ev(`planx.board.getLink('L2')`);
-    expect(`${l.from === ids.a} ${l.to === ids.c}`, 'turned round onto its own start').toBe('true true');
+    expect(`${l.from === ids.c} ${l.to === ids.a}`, 'sliding along the same item keeps the direction').toBe('true true');
   },
 
   async 'component exit: Escape finishes a new component and Cmd+Enter restores its instance after editing'(p) {
@@ -1583,7 +1603,7 @@ export const checks = {
     const a = await p.at('.tools [data-key="oval"]');
     await p.mouse('mouseMoved', ...a); await p.mouse('mousePressed', ...a); await sleep(400); await p.mouse('mouseReleased', ...a); await sleep(200);
     const tools = await p.ev(`[...document.querySelectorAll('.shape-panel .shape-choices [data-key]')].map(el => el.dataset.key)`);
-    expect(tools.join(','), 'thirteen shapes followed by the line tool').toBe('rect,ellipse,cloud,cylinder,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,arrow,cross,nib');
+    expect(tools.join(','), 'thirteen shapes followed by the line tool').toBe('rect,ellipse,cloud,cylinder,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,cross,arrow,nib');
     const fits = await p.ev(`(() => {
       const list = document.querySelector('.shape-choices'), r = list.getBoundingClientRect();
       const buttons = [...list.querySelectorAll('button.fb')];
@@ -2404,7 +2424,40 @@ export const checks = {
     expect(await p.ev(`planx.board.list().filter((i) => i.pt).length + ' ' + planx.board.linkList().length`), 'gone with its line').toBe('0 0');
   },
 
-  async '"Текст рамкой": the text tool dragged makes a text the box\'s size, its lines wrapping in it, what doesn\'t fit past it; stretched both ways; a click makes auto-width text'(p) {
+  async '"Текст рамкой": only a selected overflowing box shows the corner arrow'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('text', 350, 300, { id:'box', tb:true, text:'First\\nSecond\\nThird', fs:32,
+        w:300, h:84, tc:'#d92424' }));
+      e.setSelection([]);`);
+    const paint = () => p.ev(`(() => {
+      const e = planx.editor, c = e.canvas, ctx = c.getContext('2d'), fill = ctx.fillText;
+      const text = [];
+      ctx.fillText = function (line, ...args) {
+        text.push(line);
+        return fill.call(this, line, ...args);
+      };
+      try { e.render(); } finally { ctx.fillText = fill; }
+      // The final word is well clear of the corner. Look for the red text's
+      // arrow, ignoring the blue selection frame and its resize handle.
+      const k = c.width / c.clientWidth, bottom = 300 + e.board.get('box').h;
+      const pixels = ctx.getImageData(627*k, (bottom-23)*k, 21*k, 21*k).data;
+      const arrow = pixels.some((v,i) => i%4 === 0 && v - pixels[i+1] > 40 && v - pixels[i+2] > 40);
+      return [text.includes('…'), text.includes('Third'), arrow].join();
+    })()`);
+    expect(await paint(), 'ellipsis alone').toBe('true,false,false');
+    await p.click([380,320]);
+    expect(await paint(), 'hidden row stays hidden and the arrow appears').toBe('true,false,true');
+    await p.click([850,520]);
+    expect(await paint(), 'deselect hides the arrow').toBe('true,false,false');
+    await p.ev("planx.board.update('box', { h:14 })");
+    expect(await paint(), 'ellipsis even when no full row fits').toBe('true,false,false');
+    await p.ev("planx.editor.setSelection(['box']); planx.board.update('box', { h:160 })");
+    expect(await paint(), 'all text fits, no indicators').toBe('false,true,false');
+  },
+
+  async '"Текст рамкой": drag creates a fixed text box that resizes both ways, click makes auto-width text'(p) {
     await p.ev(`(() => { const e = planx.editor; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged(); e.setTool('text'); })()`);
     const a = await p.ev(`(() => { const r = planx.editor.canvas.getBoundingClientRect(), s = planx.editor.toScreen({ x: 400, y: 300 }); return [r.left + s.x, r.top + s.y]; })()`);
     await p.drag(a, [a[0] + 380, a[1] + 120]);
@@ -2413,7 +2466,7 @@ export const checks = {
     await p.cdp('Input.insertText', { text: 'Длинный текст, который должен переноситься по строкам внутри рамки нужной ширины.' });
     await sleep(200);
     expect(await p.ev(`(() => { const t = planx.board.list().find((i) => i.type === 'text'); return [t.x, t.y, t.w, t.h].join(); })()`), 'the box: its width, lines wrapping, its height').toBe('400,300,380,120');
-    // More than fits: as it is, the text showing past it.
+    // Editing all the text doesn't change the box height.
     await p.cdp('Input.insertText', { text: ' Ещё и ещё строки, чтобы текст точно не поместился в рамку такой высоты.'.repeat(4) });
     await sleep(200);
     expect(await p.ev(`planx.board.list().find((i) => i.type === 'text').h`), 'more than fits: as it is').toBe(120);

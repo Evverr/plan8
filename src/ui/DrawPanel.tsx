@@ -70,13 +70,15 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
   const pen = tool === 'nib' || tool === 'smart' ? 'pen' : tool === 'pen' || tool === 'marker' ? tool : null;
   const dark = useDarkTheme();
   const finePen = pen === 'pen' && labs.penScale;
+  const penSet = editor.penSet('pen');
   const set = pen === 'pen' ? {
-    ...pens.pen,
-    presets: pens.pen.presets.map((p, i) => ({ ...p, size: penSize(p.size, finePen), color: resolveInk(penColor(p, i), dark) })),
+    ...penSet,
+    presets: penSet.presets.map((p, i) => ({ ...p, size: penSize(p.size, finePen), color: resolveInk(penColor(p, i), dark) })),
   } : pen ? pens[pen] : null;
   // "Ластик кружком" (src/labs): its size, or whole lines.
   const eraser = useSyncExternalStore(subscribeEraser, eraserStyle);
   const erasing = tool === 'eraser' && labs.softEraser;
+  const arrow = !!backToShapes && editor.lineFromShapes === 'arrow';
   const popup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = popup.current;
@@ -114,9 +116,18 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label={backToShapes ? 'Линия' : 'Рисование'}
       {...sort.container}>
       {backToShapes ? (
-        <button className="fb on" title="Вернуться к фигурам" aria-label="Вернуться к фигурам" onClick={backToShapes}>
-          <PanelIcon name="shape-line" />
-        </button>
+        <>
+          <button className={arrow ? 'fb' : 'fb on'} title={arrow ? 'Линия' : 'Вернуться к фигурам'}
+            aria-label={arrow ? 'Линия' : 'Вернуться к фигурам'} aria-pressed={!arrow}
+            onClick={() => { setEditing(false); if (arrow) editor.setTool('nib', 'shapes'); else backToShapes(); }}>
+            <PanelIcon name="shape-line" />
+          </button>
+          {labs.taperedArrow && <button className={arrow ? 'fb on' : 'fb'} title="Клиновидная стрелка"
+            aria-label="Клиновидная стрелка" aria-pressed={arrow}
+            onClick={() => { setEditing(false); editor.setTool('nib', 'shapeArrow'); }}>
+            <PanelIcon name="tapered-arrow" />
+          </button>}
+        </>
       ) : sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
           onClick={() => {
@@ -131,14 +142,14 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
         <>
           <div className="tsep" />
           {set.presets.map((p, i) => (
-            <button key={i} className={`ink-preset ${set.active === i ? 'on' : ''}`} title="Цвет и толщина"
+            <button key={i} className={`ink-preset ${set.active === i ? 'on' : ''}`} title={arrow ? 'Цвет' : 'Цвет и толщина'}
               aria-label={`Набор ${i + 1}`} aria-pressed={set.active === i}
               onClick={() => { if (set.active === i) setEditing(!editing); else { setEditing(false); editor.pickPen(pen, i); } }}>
               <i style={{ ...swatchStyle(swatch(p.color)), ...dot(p.size, finePen ? PEN_MAX : INK_RANGE[pen][1]), opacity: p.op ?? penOpacity(pen) }} />
             </button>
           ))}
           {editing && (
-            <div ref={popup} className="ink-style ink-style-color" role="dialog" aria-label="Цвет и толщина" data-nosort>
+            <div ref={popup} className="ink-style ink-style-color" role="dialog" aria-label={arrow ? 'Цвет' : 'Цвет и толщина'} data-nosort>
               <div className="ink-color-rows">
                 <div className="ink-colors">
                   {[...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH].map(([c, color]) => (
@@ -164,7 +175,7 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
                 {/* How opaque its lines really come out (a highlighter's see-through by default), and how thick; kept for each set. */}
                 <Slider label="Прозрачность" unit="%" min={0} max={100} value={Math.round((set.presets[set.active].op ?? penOpacity(pen)) * 100)}
                   onChange={(n) => { const v = n / 100; editor.setPenStyle(pen, set.active, { op: v === penOpacity(pen) ? undefined : v }); }} />
-                {finePen ? (
+                {arrow ? null : finePen ? (
                   <PenScale size={set.presets[set.active].size} onChange={size => editor.setPenStyle(pen, set.active, { size })} />
                 ) : (
                   <Slider label="Толщина" unit=" px" min={INK_RANGE[pen][0]} max={INK_RANGE[pen][1]} value={set.presets[set.active].size}

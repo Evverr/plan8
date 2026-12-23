@@ -102,7 +102,7 @@
 .ink-preset i, .ink-size i { display: block; border-radius: 50%; }
 .ink-size i { background: var(--ink); }
 /* Keep the shared swatch highlight above the popup background. */
-.ink-style { position: absolute; isolation: isolate; width: calc(var(--e196) + 12px); max-width: calc(100vw - 16px); padding: var(--s18) calc(var(--s18) + 6px); display: flex; flex-direction: column; gap: var(--s16);
+.ink-style { position: absolute; isolation: isolate; width: var(--e196); max-width: calc(100vw - 16px); padding: var(--s18) var(--params-inset); display: flex; flex-direction: column; gap: var(--s16);
   background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); }
 .ink-style-color { width: max-content; flex-direction: row; align-items: center; gap: var(--s20); }
 .ink-color-rows { display: grid; gap: var(--s10); }

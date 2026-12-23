@@ -35,7 +35,7 @@ function choicesFor(editor: Editor, labs: ReturnType<typeof useLabs>, onPicker: 
   add('text', 'text', 'Текст', drop('text'));
   add('task', 'circle-check', 'Задача', drop('task'));
   for (const [tool, icon, label] of SHAPES.filter(shapeAvailable)) {
-    add(tool, icon, label.replace(/ \([A-Z]\)$/, ''), drop(tool), 'Фигуры', ...(
+    add(tool, icon, tool === 'flowDocument' ? 'Документ (фигура)' : label.replace(/ \([A-Z]\)$/, ''), drop(tool), 'Фигуры', ...(
       tool === 'ellipse' ? ['Круг', 'Овал'] : tool === 'rect' ? ['Квадрат'] : []));
   }
   if (labs.docPage) add('page', 'file', 'Документ', drop('page'));

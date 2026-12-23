@@ -7,6 +7,50 @@ const pickSize = async (p, size) => {
 };
 
 export const checks = {
+  async 'shape shadow: translucent fills stay clear on the board and in transparent PNGs'(p) {
+    await p.waitForPanels();
+    const results = await p.ev(`(async () => {
+      const {renderPicture} = await import('/src/labs/exportPng.ts');
+      const e = planx.editor, b = e.board, c = e.canvas, k = c.width / c.clientWidth;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      const sample = (canvas, x, y) => [...canvas.getContext('2d').getImageData(x,y,1,1).data];
+      const cases = [
+        { type:'rect', rad:30, fo:.09 },
+        { type:'ellipse', fo:.5 },
+        { type:'polygon', shape:'rhombus', fo:.5 },
+        { type:'polygon', shape:'cylinder', fo:.5 },
+        { type:'polygon', fo:.5, vectorParts:[
+          { paint:'fill', xy:[0,0,.8,0,.8,1,0,1] },
+          { paint:'fill', xy:[.55,.2,1,.2,1,.8,.55,.8] },
+        ] },
+      ];
+      return cases.map(({type,...props}, i) => {
+        const id = 'translucent'+i;
+        b.add(e.newItem(type, 300,240,{id,w:160,h:100,color:'#2299ff',sc:'none',...props,
+          shadow:false,shadowColor:'#ff0000',shadowOpacity:.8,shadowBlur:0,shadowX:50,shadowY:0}));
+        e.render();
+        const inside = () => [380,400,446].flatMap(x => sample(c, x*k, 290*k));
+        const clear = inside();
+        b.update(id, {shadow:true});
+        e.render();
+        // Canvas readback can switch the compositor, rounding a colour channel by one.
+        const delta = Math.max(...inside().map((value,j) => Math.abs(value-clear[j])));
+        const png = renderPicture(e, {what:'all',bg:'none',scale:2});
+        const pixel = (x,y=50) => sample(png, (32+x)*2, (32+y)*2);
+        const centre = pixel(80), outside = pixel(170);
+        const corner = type === 'ellipse' ? pixel(142,9) : type === 'rect' ? pixel(157,8) : outside;
+        b.remove([id]);
+        return { delta, alpha:centre[3], expected:Math.round(props.fo*255),
+          red:[outside,corner].every(([r,,b,a]) => r>b && a>0) };
+      });
+    })()`);
+    for (const [i, r] of results.entries()) {
+      expect(r.delta, 'no darkening inside shape '+i).toBeNear(0, 1);
+      expect(r.alpha, 'original fill alpha '+i).toBeNear(r.expected, 1);
+      expect(r.red, 'exterior still casts a shadow '+i).toBe(true);
+    }
+  },
+
   async 'at eight percent tiny text and backgroundless mind nodes keep their lines'(p) {
     await p.waitForPanels();
     await p.ev(`(() => {
@@ -76,6 +120,14 @@ export const checks = {
     })()`);
     const tap = async q => { await p.click(await p.at(q)); await sleep(240); };
     const palette = '.palette-pop:not(.gone)';
+    const checkInsets = async selector => {
+      const [left, right, scale] = await p.ev(`(() => {
+        const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+        return [s.paddingLeft, s.paddingRight, s.getPropertyValue('--k')].map(parseFloat);
+      })()`);
+      expect(left, selector + ' scaled inset').toBe(Math.round(18 * scale));
+      expect(right, selector + ' symmetric insets').toBe(left);
+    };
     for (const [size, swatch, icon, extra] of [['m', 24, 22, 22], ['s', 20, 20, 19], ['l', 26, 24, 24]]) {
       await p.ev(`import('/src/ui/panels/size.ts').then(m => m.setPanelSize('${size}'))`);
       await p.ev("planx.editor.setSelection(['a', 'b', 'ab'])");
@@ -113,6 +165,7 @@ export const checks = {
       expect((await p.rect(palette)).h, size + ' line toolbar height').toBe(h);
       expect((await p.rect(palette + ' .pi')).w, size + ' line icon').toBe((await p.rect('.bar.panel .pi')).w);
       await tap(palette + ' [aria-label="Параметры линий"]');
+      await checkInsets(palette);
       expect((await p.rect(palette + ' .params-btn .pi')).w, size + ' line style').toBe(icon);
       expect((await p.rect(palette + ' .sw')).w, size + ' line colour').toBe(swatch);
       await p.ev("planx.editor.setSelection(['a'])");
@@ -126,8 +179,10 @@ export const checks = {
         return parseFloat(s.paddingBottom) - parseFloat(s.paddingTop);
       })()`);
       expect(await padding(), 'text colour bottom padding').toBe(6);
+      await checkInsets('.tf-menu.params-menu:not(.gone)');
       await tap('.tfmt [aria-label="Выделение цветом"]');
       expect(await padding(), 'highlight bottom padding').toBe(6);
+      await checkInsets('.tf-menu.params-menu:not(.gone)');
       await p.ev('planx.editor.setSelection([])');
       await sleep(240);
     }

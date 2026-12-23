@@ -1,7 +1,7 @@
 import { expect, sleep, until } from '../lib.mjs';
 
 const filter = '.params-pop .params-shared';
-async function open(p, types, english = false) {
+async function open(p, types, english = false, extra = {}) {
   await p.waitForPanels();
   if (english) await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('en'))");
   await p.ev(`(() => {
@@ -9,7 +9,7 @@ async function open(p, types, english = false) {
     e.cam={x:0,y:0,z:1}; e.camChanged();
     ${JSON.stringify(types)}.forEach((type,i)=>b.add(e.newItem(type,240+270*i,270,{
       id:'s'+i, w:180, h:140, text:type==='frame'?'Project':type==='text'?(i?'Heading':'Sample'):'',
-      rad:i?16:8, color:i?'blue':'red', sc:i?'purple':'green', so:i ? 0.35 : 0.8
+      rad:i?16:8, color:i?'blue':'red', sc:i?'purple':'green', so:i ? 0.35 : 0.8, ...${JSON.stringify(extra)}
     })));
     e.setSelection(${JSON.stringify(types.map((_,i)=>'s'+i))});
   })()`);
@@ -22,6 +22,63 @@ async function open(p, types, english = false) {
 }
 const pair = (p, key) => p.ev(`['s0','s1'].map(id=>planx.board.get(id).${key}).join()`);
 export const checks = {
+  async 'actor has stroke width instead of rounding and can turn its outline back on'(p) {
+    await open(p, ['polygon'], true, { shape:'flowActor', sc:'none' });
+    expect(await p.rect('.params-rounding'), 'no rounding on the actor').toBe(null);
+    const width = '.params-pop input[aria-label="Stroke width, px"]';
+    expect(await p.ev(`document.querySelector('${width}').value`), 'default stroke').toBe('2');
+    await p.click(await p.at(width));
+    expect(await p.ev("planx.board.get('s0').sw > 2 && planx.board.get('s0').sc !== 'none'"), 'visible stroke').toBe(true);
+  },
+  async 'shape stroke width changes together without replacing colours or opacity'(p) {
+    await open(p, ['rect','ellipse']);
+    await p.ev("planx.board.update('s1',{sw:5})");
+    await p.click(await p.at(filter));
+    const width = '.params-pop input[aria-label="Толщина обводки, px"]';
+    expect(await p.ev("document.querySelector('.params-pop .pen-width span:last-child').textContent"), 'mixed widths').toBe('—');
+    const [x,y] = await p.at(width);
+    await p.drag([x,y], [x-25,y]);
+    const [a,b] = (await pair(p,'sw')).split(',').map(Number);
+    expect(a === b && a > 2,'same width').toBe(true);
+    expect(await pair(p,'sc'),'stroke colours').toBe('green,purple');
+    expect(await pair(p,'so'),'stroke opacity').toBe('0.8,0.35');
+    await p.ev('planx.board.undo()');
+    expect(await pair(p,'sw'),'one undo for a whole drag').toBe(',5');
+  },
+  async 'shape text padding can be shared, edited independently and reset'(p) {
+    await open(p, ['rect','ellipse']);
+    await p.click(await p.at(filter));
+    const x = '.shape-padding input[aria-label="По горизонтали"]';
+    const y = '.shape-padding input[aria-label="По вертикали"]';
+    await p.click(await p.at(x));
+    await p.cdp('Input.insertText',{text:'7'});
+    expect(await pair(p,'textPaddingX'),'same horizontal padding').toBe('7,7');
+    expect(await pair(p,'textPaddingY'),'vertical still automatic').toBe(',');
+    await p.click(await p.at(y));
+    await p.cdp('Input.insertText',{text:'0'});
+    expect(await pair(p,'textPaddingY'),'zero vertical padding').toBe('0,0');
+    await p.click(await p.at('.shape-padding button[aria-label="Увеличить: По горизонтали"]'));
+    expect(await pair(p,'textPaddingX'),'one more pixel').toBe('8,8');
+    await p.click(await p.at('.padding-heading button'));
+    expect(await pair(p,'textPaddingX'),'automatic horizontal').toBe(',');
+    expect(await pair(p,'textPaddingY'),'automatic vertical').toBe(',');
+  },
+
+  async 'diagram action and rounding align with the title, with equal side insets'(p) {
+    await open(p, ['rect'], false, { nt:true, webObject:{kind:'mermaid', code:'graph LR; A-->B', preview:''} });
+    const popup = await p.rect('.params-pop');
+    const textLeft = selector => p.ev(`(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(${JSON.stringify(selector)}));
+      return Math.round(range.getBoundingClientRect().left);
+    })()`);
+    const left = await textLeft('.params-title');
+    expect(left - popup.l, 'title inset').toBeNear(18, 1);
+    expect(await textLeft('.params-item > .menu-row'), 'edit code').toBe(left);
+    expect(await textLeft('.params-rounding .params-label'), 'corner radius').toBe(left);
+    expect(popup.r - (await p.rect('.params-pop .shadow-toggle')).r, 'right inset').toBeNear(left - popup.l, 1);
+  },
+
   async 'common fill and rounding apply once and undo together'(p) {
     await open(p, ['rect','frame']);
     expect(await p.ev("document.querySelector('.params-shared').textContent"), 'caption').toBe('Совпадающие');
@@ -52,6 +109,9 @@ export const checks = {
     expect(await p.ev("!!planx.board.get('s0').shadow"), 'off by default').toBe(false);
     await p.click(await p.at(toggle));
     await p.click(await p.at('.params-pop .shadow-link'));
+    const box = await p.rect('.shadow-pop'), row = await p.rect('.shadow-pop .shadow-field');
+    expect((await p.rect('.shadow-header span')).l, 'shadow heading').toBe(row.l);
+    expect(row.l - box.l, 'shadow insets').toBeNear(box.r - row.r, 1);
     for (const [label, value] of [['Размытие', '0'], ['Смещение по X', '45']]) {
       await p.click(await p.at(`.shadow-pop input[type="number"][aria-label="${label}"]`));
       await p.cdp('Input.insertText', { text: value });

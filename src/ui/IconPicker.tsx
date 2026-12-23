@@ -1,3 +1,4 @@
+import { inRailGap } from './railGap';
 import { EDGE, shownRects } from '../layout';
 import { useRailLayout } from './panels/railLayout';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
@@ -296,7 +297,7 @@ export function IconPicker({ zoom, onPick: place, initialTab = 'emoji' }: { zoom
         )}
       </div>
       {/* The picker is a transformed box, so the ghost goes to the body to be placed by the screen. */}
-      {drag && createPortal(
+      {drag && !inRailGap(drag.x, drag.y) && createPortal(
         <div className={`pick-ghost ${KIND[drag.tab]} ${drag.outside ? 'preview' : ''}`} style={{ left: drag.x, top: drag.y }}>
           <Tile kind={KIND[drag.tab]} id={drag.id} px={drag.outside ? boardPx : undefined} />
         </div>,

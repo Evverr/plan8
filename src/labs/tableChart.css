@@ -25,3 +25,6 @@
   .table-chart .modal-foot { flex-wrap: wrap; }
   .table-chart small { width: 100%; margin-bottom: 6px; }
 }
+@media (max-width: 480px) {
+  .table-chart .labs-seg { display: grid; grid-template-columns: 1fr 1fr; border-radius: 18px; }
+}

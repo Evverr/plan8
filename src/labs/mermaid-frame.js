@@ -3,18 +3,25 @@ window.addEventListener('message', event => {
   if (event.source !== parent || !event.ports[0]) return;
   const port = event.ports[0];
   let last = 0;
-  port.onmessage = async ({ data: { code, id } }) => {
+  port.onmessage = async ({ data: { code, id, convert } }) => {
     last = id;
     try {
       mermaid.initialize({
         startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, maxTextSize: 50000,
         htmlLabels: false, flowchart: { htmlLabels: false }, theme: 'default',
       });
+      const prepared = convert ? await mermaid.prepare(code) : null;
+      if (convert && !/^(?:flowchart(?:-v2)?|sequence)$/.test(prepared.diagramType)) throw new Error();
       const { svg } = await mermaid.render('diagram' + id, code);
       if (last !== id) return;
-      // Rasterise inside the sandbox. Only pixels and dimensions cross back to Plan.
+      // Neither the SVG nor any Mermaid-supplied markup leaves the sandbox.
       const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
       const root = xml.documentElement;
+      if (convert) {
+        const extract = prepared.diagramType === 'sequence' ? extractSequence : extractFlowchart;
+        port.postMessage({ id, flow: extract(root, prepared.parse.model) });
+        return;
+      }
       const [, , w, h] = root.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);
       if (!(w > 0 && h > 0 && Number.isFinite(w + h))) throw new Error();
       const scale = Math.min(3, 2400 / Math.max(w, h), Math.sqrt(3200000 / (w * h)));

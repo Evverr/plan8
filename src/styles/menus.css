@@ -130,7 +130,10 @@
   --menu-highlight-radius: 6px;
   --menu-highlight-opacity: .5;
 }
-:is(.tf-menu.params-menu, .op-pop.palette-pop) { --menu-pad-l: var(--s16); --menu-pad-r: var(--s16); }
+.op-pop.palette-pop { --menu-pad-l: var(--s16); --menu-pad-r: var(--s16); }
+.board-menu:is(.params-pop, .params-child, .shape-menu), .tf-menu.params-menu, .op-pop.palette-pop:has(.params-list) {
+  --menu-pad-l: var(--params-inset); --menu-pad-r: var(--params-inset);
+}
 .menu-row { isolation: isolate; }
 /* Keep the full clickable strip between the label and each edge, including beside submenus. */
 .menu-row::after {
@@ -211,7 +214,7 @@
    number to type (the corners' rounding), in px. */
 .board-menu.shape-menu {
   top: auto; bottom: 0; left: calc(100% + var(--s12));
-  --menu-pad-l: var(--s20); --menu-pad-r: var(--s20); padding-block: var(--s12);
+  padding-block: var(--s12);
 }
 :root[data-rail="right"] .board-menu.drawing-settings { left: auto; right: calc(100% + var(--s12)); }
 .board-menu.shape-menu > .menu-item > .menu-row { cursor: default; padding: var(--s9) 0; }

@@ -1,3 +1,4 @@
+import { DIAGRAM_SHAPES, diagramTools, isDiagramShape } from '../labs/diagramShapes';
 import { useEscape } from './useEscape';
 import { NumberField } from './NumberField';
 import { useEffect, useRef, useState } from 'react';
@@ -8,6 +9,7 @@ import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { useSortable } from './sortable';
 import { ToolPreview } from './ToolPreview';
 import { labOn } from '../labs/labs';
+import { ExtraShapes } from '../labs/ExtraShapes';
 
 export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['rect', 'landscape', 'Прямоугольник (R)'],
@@ -21,19 +23,24 @@ export const SHAPES: Array<[Tool, PanelIconName, string]> = [
   ['hexagon', 'hexagon', 'Шестиугольник'],
   ['parallelogram', 'parallelogram', 'Параллелограмм'],
   ['trapezoid', 'trapezoid', 'Трапеция'],
-  ['arrow', 'arrow', 'Стрелка-фигура'],
   ['cross', 'shape-cross', 'Крест'],
+  ['arrow', 'arrow', 'Стрелка-фигура'],
+  ['longHexagon', 'long-hexagon', 'Вытянутый шестиугольник'],
+  ...diagramTools.map((key): [Tool, PanelIconName, string] => [key, key, DIAGRAM_SHAPES[key].label]),
 ];
 
-export const shapeAvailable = ([tool]: typeof SHAPES[number]) => tool !== 'cylinder' || labOn('cylinder');
+export const extraTool = (t: Tool) => t === 'longHexagon' || isDiagramShape(t);
+
+export const shapeAvailable = ([tool]: typeof SHAPES[number]) =>
+  (tool !== 'cylinder' || labOn('cylinder')) && (!extraTool(tool) || labOn('extraShapes'));
 
 // The line uses the pen, but is not a replacement shape in the swap picker.
-const tools: typeof SHAPES = [...SHAPES, ['nib', 'shape-line', 'Линия']];
+const tools: typeof SHAPES = [...SHAPES.filter(([t]) => !extraTool(t)), ['nib', 'shape-line', 'Линия']];
 
 /** Figures next to the tool rail, opened by holding its shapes button; pick one, then drag out its box
  *  on the board, or drag it off the panel onto the board. Under them a gear: how they come out (see
  *  ShapeMenu). */
-export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; tool: Tool; zoom: number; onLine: () => void }) {
+export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; tool: Tool; zoom: number; onLine: (button: HTMLButtonElement) => void }) {
   const sort = useSortable('planx-order-shapes', tools.map(([t]) => t), 'y', {}, {
     preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="shape-line" /></span> : <ToolPreview editor={editor} tool={key as Tool} zoom={zoom} />,
     drop: (key, at) => {
@@ -41,17 +48,26 @@ export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; too
       editor.addLine([-1, 1].map(sign => {
         const p = editor.toWorld(at.x + sign * 60, at.y - sign * 60);
         return { p, i: p, o: p };
-      }));
+      }), { shapeLine: true });
     },
   });
   const [menu, setMenu] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const extra = labOn('extraShapes');
   useEscape(menu, () => setMenu(false));
   return (
     <div ref={sort.ref as React.RefObject<HTMLDivElement>} className={`draw-panel shape-panel sortable ${sort.sorting ? 'sorting' : ''}`} role="toolbar" aria-label="Фигуры"
       {...sort.container}>
-      <div className="shape-choices" data-scroll-y>{sort.render(Object.fromEntries(tools.filter(shapeAvailable).map(([t, icon, label]) => [t, (
+      <div className="shape-choices" data-scroll-y onScroll={() => setAnchor(null)}>{sort.render(Object.fromEntries(tools.filter(shapeAvailable).map(([t, icon, label]) => [t,
+        t === 'arrow' && extra ? (
+        <button className={`fb ${anchor || tool === 'arrow' || extraTool(tool) ? 'on' : ''}`} title="Дополнительные фигуры"
+          aria-label="Дополнительные фигуры" aria-expanded={!!anchor} aria-haspopup="dialog" data-more-shapes
+          onClick={e => setAnchor(anchor ? null : e.currentTarget)}>
+          <PanelIcon name={icon} />
+        </button>
+      ) : (
         <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label.replace(/ \(.*\)$/, '')} aria-pressed={tool === t}
-          onClick={() => { if (t === 'nib') onLine(); else editor.setTool(t); }}>
+          onClick={e => { if (t === 'nib') onLine(e.currentTarget); else editor.setTool(t); }}>
           <PanelIcon name={icon} />
         </button>
       )])))}</div>
@@ -61,6 +77,7 @@ export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; too
         <PanelIcon name="settings" />
       </button>
       {menu && <ShapeMenu editor={editor} onClose={() => setMenu(false)} />}
+      {anchor && extra && <ExtraShapes editor={editor} anchor={anchor} shapes={SHAPES} onClose={() => setAnchor(null)} />}
       {sort.ghost}
     </div>
   );

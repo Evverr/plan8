@@ -1,15 +1,126 @@
-import { expect, it } from 'vitest';
-import { arcBetween, arcMiddle, bendAt, inkPoints, nearInk, type PathNode } from '../src/canvas/geometry';
+import { expect, it, vi } from 'vitest';
+import { drawScene, handleOpacity, type Scene } from '../src/canvas/renderer';
+import { arcBetween, arcMiddle, bendAt, fromLocal, hitItem, inkPoints, nearInk, type PathNode } from '../src/canvas/geometry';
+import { pickedUnder } from '../src/editor/hover';
 import { Board } from '../src/model/board';
 import type { Editor } from '../src/editor/editor';
 import { onKeyDown } from '../src/editor/keys';
 import { nibPress, nibRelease, nibPoints } from '../src/labs/nib';
-import { moveNode, penGripAt, pressPenGrip, withPenWidth, nodesOf, shapedBy } from '../src/labs/paths';
+import { moveNode, penGripAt, pressPenGrip, shapeGripKey, withLineStyle, withPenWidth, nodesOf, shapedBy } from '../src/labs/paths';
 import type { Item } from '../src/model/types';
 
 const p = { x: 0, y: 0 }, q = { x: 100, y: 0 };
 const node = (p: typeof q): PathNode => ({ p, i: p, o: p });
 const line = (nodes: PathNode[]) => ({ type: 'ink', sharp: true, ...shapedBy({ type: 'ink', w: 1, sw: 4 }, nodes) } as Item);
+
+it('fades arrow grips in and out in 50 ms while line grips take 150 ms', () => {
+  const ctx = new Proxy({}, { get: () => () => {} }) as CanvasRenderingContext2D;
+  const scene = { live: true, noBackground: true, cam: { x: 0, y: 0, z: 1 }, theme: {}, dpr: 1,
+    width: 900, height: 600, items: [], links: [], selection: new Set<string>(), guides: [], peers: [] } as unknown as Scene;
+  let now = 1000;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  try {
+    for (const [shapeLine, ms] of [['arrow', 50], [true, 150]] as const) {
+      const key = shapeGripKey({ ...line([node(p), node(q)]), id: 'test', shapeLine }, { part: 'p', index: 0, p });
+      drawScene(ctx, { ...scene, hotShapeGrip: key });
+      expect(handleOpacity(key)).toBe(.55);
+      expect(handleOpacity(key, now + ms / 2)).toBeCloseTo(.7375);
+      now += ms;
+      expect(handleOpacity(key)).toBe(.8);
+      drawScene(ctx, scene);
+      expect(handleOpacity(key, now + ms / 2)).toBeCloseTo(.6125);
+      now += ms;
+      expect(handleOpacity(key)).toBe(.55);
+    }
+  } finally { clock.mockRestore(); }
+});
+
+it('stores only the two arrow ends and rotates the entire silhouette as their distance changes', () => {
+  const board = new Board();
+  const arrow = { id: 'arrow', type: 'ink', z: 1, w: 1, sw: 0, shapeLine: 'arrow' } as const;
+  board.add({ x: 0, y: 0, h: 1, ...arrow, ...shapedBy(arrow, [node(p), node(q)]) });
+  const ed = { tool: 'select', board, cam: { z: 1 }, reach: (px: number) => px, requestRender() {} } as Editor;
+  const first = board.get(arrow.id)!;
+  const outline = inkPoints(first);
+  expect(penGripAt(ed, first, { x: 50, y: 0 })).toBeUndefined();
+  expect(nearInk(first, { x: 80, y: 7 }, 0)).toBe(true);
+  expect(nearInk(first, { x: 20, y: 7 }, 0)).toBe(false);
+  pressPenGrip(ed, first, penGripAt(ed, first, q)!, q);
+  if (ed.gesture?.type !== 'pathNode') throw new Error('Missing arrow endpoint drag');
+  moveNode(ed, ed.gesture, { x: 0, y: -200 }, false);
+  board.endGesture();
+  const moved = board.get(arrow.id)!;
+  expect(nodesOf(moved).map(n => n.p)).toEqual([p, { x: 0, y: -200 }]);
+  const after = inkPoints(moved);
+  expect(after).toHaveLength(outline.length);
+  outline.forEach(({ x, y }, i) => {
+    expect(after[i].x).toBeCloseTo(2 * y, 3);
+    expect(after[i].y).toBeCloseTo(-2 * x, 3);
+  });
+  board.undo();
+  expect(inkPoints(board.get(arrow.id)!)).toEqual(outline);
+});
+
+it('keeps empty corners free after picking a straight shape line or a tapered arrow', () => {
+  for (const shapeLine of [true, 'arrow'] as const) {
+    const shape = { id: 'shape', type: 'ink', z: 1, shapeLine, w: 1, sw: shapeLine === 'arrow' ? 0 : 4 } as const;
+    const ends = [node({ x: 0, y: 300 }), node({ x: 300, y: 0 })];
+    for (const rot of [0, 15, 41]) {
+      const it: Item = { x: 0, y: 0, h: 1, ...shape, ...shapedBy(shape, ends), rot };
+      for (const z of [.5, 1, 2]) {
+        const ed = { tool: 'select', cam: { z }, selectedItems: () => [it], shown: () => [it], reach: (px: number) => px / z } as Editor;
+        const pick = (x: number, y: number) => pickedUnder(ed, fromLocal(it, { x, y }));
+        expect(pick(50, 90)).toBeNull();
+        expect(pick(260, 240)).toBeNull();
+        expect(pick(100, 200)).toBe(it);
+        expect(pick(100 + 6 / z, 200 + 6 / z)).toBe(it);
+        if (shapeLine === 'arrow') expect(pick(265, 95)).toBe(it);
+      }
+    }
+  }
+});
+
+it('picks a shape line ten screen pixels beyond its stroke, only along its path', () => {
+  const pen = line([node(p), node(q)]);
+  const straight = { ...pen, shapeLine: true };
+  for (const zoom of [.5, 1, 2]) {
+    for (const sign of [-1, 1]) {
+      const y = sign * (2 + 9 / zoom);
+      expect(hitItem([straight], { x: 50, y }, zoom)).toBe(straight);
+      expect(hitItem([straight], { x: 50, y: sign * (2 + 11 / zoom) }, zoom)).toBeNull();
+      expect(hitItem([pen], { x: 50, y }, zoom)).toBeNull();
+    }
+  }
+  const arc = { ...straight, ...withLineStyle(straight, 'arc') };
+  expect(hitItem([arc], { x: 50, y: -29 }, 1)).toBe(arc);
+  expect(hitItem([arc], { x: 50, y: 0 }, 1)).toBeNull();
+});
+
+it('keeps the endpoints and a matching hit area for each automatic route, with a bend grip only on straight lines', () => {
+  const end = { x: 200, y: 100 }, mid = { x: 100, y: 50 };
+  const ed = { tool: 'select', reach: (px: number) => px } as Editor;
+  let it: Item = { ...line([node(p), node(end)]), shapeLine: true, id: 'line' };
+  expect(penGripAt(ed, it, mid)?.part).toBe('bend');
+  for (const style of ['curve', 'elbow', 'arc'] as const) {
+    it = { ...it, ...withLineStyle(it, style) };
+    const path = inkPoints(it);
+    expect(nodesOf(it).map(n => n.p)).toEqual([p, end]);
+    expect(penGripAt(ed, it, mid)).toBeUndefined();
+    expect(penGripAt(ed, it, p)?.index).toBe(0);
+    expect(penGripAt(ed, it, end)?.index).toBe(1);
+    expect(path.some(v => Math.abs(v.x / 2 - v.y) > 5)).toBe(true);
+    expect(path.every(v => v.x >= it.x && v.x <= it.x + it.w && v.y >= it.y && v.y <= it.y + it.h)).toBe(true);
+    expect(nearInk(it, path[Math.floor(path.length / 3)], 1)).toBe(true);
+    if (style === 'arc') {
+      expect(nearInk(it, mid, 1)).toBe(false);
+      expect(nearInk(it, arcMiddle(p, end, -.4), 1)).toBe(true);
+    }
+    if (style === 'elbow') expect(nearInk(it, {x: 50, y: 0}, 1)).toBe(true);
+  }
+  it = { ...it, ...withLineStyle(it, undefined) };
+  expect(inkPoints(it)).toEqual([p, end]);
+  expect(penGripAt(ed, it, mid)?.part).toBe('bend');
+});
 
 it('bends on either side, passes a semicircle and snaps back to straight', () => {
   for (const y of [-500, -50, 25, 50, 500]) {

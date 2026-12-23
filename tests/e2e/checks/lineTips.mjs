@@ -1,6 +1,48 @@
 import { expect, sleep } from '../lib.mjs';
 
 export const checks = {
+  async 'line scaling affects only the chosen connector and its arrowhead at quarter zoom'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor, b = planx.board;
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      for (const y of [220,580]) {
+        for (const x of [180,840]) b.add(e.newItem('rect', x,y, {id:x+'-'+y,w:40,h:40}));
+        b.addLink({id:String(y),from:'180-'+y,to:'840-'+y,style:'straight',lw:8,color:'#ff0000',endTip:'triangle',tipScale:150});
+      }
+      e.setSelection(['580']);
+    })()`);
+    await sleep(320);
+    await p.click(await p.at('.bar.panel button[aria-label="Цвет и стрелки линий"]'));
+    const toggle = '.palette-pop button[role=switch]';
+    const size = () => p.ev(`(() => {
+      const e = planx.editor, c = e.canvas, k = c.width / c.clientWidth;
+      const old = e.cam;
+      e.cam = {x:0,y:0,z:.25}; e.render();
+      const red = (x,y) => {
+        const [r,g,b] = c.getContext('2d').getImageData(Math.round(k*x),Math.round(k*y),1,1).data;
+        return r>g+100 && r>b+100;
+      };
+      let head=0, line=0, other=0;
+      for (let y=114; y<186; y++) {
+        if (red(90,y)) line++;
+        if (red(90,y-90)) other++;
+        for (let x=150; x<210; x++) if (red(x,y)) {head++; break;}
+      }
+      e.cam = old; e.render();
+      return [line,head,other];
+    })()`);
+    const [width,head,other] = await size();
+    await p.click(await p.at(toggle));
+    expect(await p.ev("planx.board.getLink('580').scaleWithZoom"), 'on for the selected line').toBe(true);
+    const [scaled,tip,unchanged] = await size();
+    expect([other,unchanged].join(), 'neighbour stays fixed').toBe('8,8');
+    expect([width,scaled].join(), 'stroke in screen pixels').toBe('8,2');
+    expect(tip <= head/3 && tip > scaled, 'arrowhead scales too').toBe(true);
+    await p.click(await p.at(toggle));
+    expect((await size()).join(), 'back to fixed width').toBe([width,head,other].join());
+  },
+
   async 'transverse bars follow the attached sides of a diagonal connector'(p) {
     const samples = await p.ev(`(async () => {
       const e = planx.editor, b = planx.board;
@@ -99,6 +141,18 @@ export const checks = {
     await p.click(await p.at('.palette-pop .menu-row[role=menuitemcheckbox]'));
     expect(await p.ev("['a','b','c'].map(id=>{const l=planx.board.getLink(id);return [l.endTip, l.dash].join(':')}).join()"),
       'only the selected connectors change').toBe('dot:true,dot:true,:');
+    const row = '.palette-pop .dash-row';
+    expect(await p.ev("Array.from(document.querySelectorAll('.dash-row input'),i=>i.value).join()"), 'dash and gap defaults').toBe('8,6');
+    expect(await p.rect(row + ' .number-steps'), 'no chevrons').toBe(null);
+    for (const [label, text] of [['Длина штриха','19'], ['Длина промежутка','12']]) {
+      await p.click(await p.at(row + ' input[aria-label="' + label + '"]'));
+      await p.cdp('Input.insertText', { text });
+    }
+    await p.click(await p.at(row + ' button'));
+    expect(await p.rect(row + ' input'), 'solid hides fields').toBe(null);
+    await p.click(await p.at(row + ' button'));
+    expect(await p.ev("['a','b','c'].map(id=>{const l=planx.board.getLink(id);return [l.dashLength,l.dashGap].join(':')}).join()"),
+      'dash settings survive a toggle on just the selected lines').toBe('19:12,19:12,:');
     expect(await selected(), 'preserves selection').toBe('a,a220,b,b220');
   },
   async 'choose line endings separately and scale both without changing thickness'(p) {

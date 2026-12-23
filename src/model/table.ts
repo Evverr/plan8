@@ -13,7 +13,17 @@ export const rowsOf = (it: Item): number[] => (it.rows?.length ? it.rows : [ROW_
 export const cellText = (it: Item, i: number): string => it.cells?.[i] ?? '';
 
 const sum = (a: number[]) => a.reduce((s, v) => s + v, 0);
-const starts = (a: number[]) => a.map((_, i) => sum(a.slice(0, i)));
+// Row and column arrays are replaced on resize. Reuse their offsets when painting many cells.
+const offsets = new WeakMap<number[], number[]>();
+function starts(sizes: number[]) {
+  let result = offsets.get(sizes);
+  if (!result) {
+    let at = 0;
+    result = sizes.map(size => { const start = at; at += size; return start; });
+    offsets.set(sizes, result);
+  }
+  return result;
+}
 /** Index of the last start at or before v, -1 if none. */
 const lastAtOrBefore = (a: number[], v: number) => a.reduce((found, s, i) => (v >= s ? i : found), -1);
 
@@ -81,6 +91,13 @@ export function withCount(it: Item, axis: 'col' | 'row', delta: 1 | -1): Partial
   return withCounts(it, colsOf(it).length + (axis === 'col' ? delta : 0), rowsOf(it).length + (axis === 'row' ? delta : 0));
 }
 
+// A new header inherits text and background, never a neighbouring cell's borders.
+export function headerFormat(cell: NonNullable<Item['cellFmt']>[number] | undefined) {
+  if (!cell?.edges) return cell ?? null;
+  const { edges: _, ...rest } = cell;
+  return Object.keys(rest).length ? rest : null;
+}
+
 /** Resize both axes in a single pass. Keep the top-left cells and extend the header style to the right. */
 export function withCounts(it: Item, columns: number, rows: number): Partial<Item> {
   const widths = colsOf(it), heights = rowsOf(it), n = widths.length, m = heights.length;
@@ -92,7 +109,7 @@ export function withCounts(it: Item, columns: number, rows: number): Partial<Ite
   for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
     const existing = r < m && c < n, index = r * n + c;
     cells.push(existing ? cellText(it, index) : '');
-    fmt.push((existing ? it.cellFmt?.[index] : r === 0 ? it.cellFmt?.[n - 1] : null) ?? null);
+    fmt.push((existing ? it.cellFmt?.[index] : r === 0 ? headerFormat(it.cellFmt?.[n - 1]) : null) ?? null);
   }
   return {
     ...(columns !== n && { cols, w: sum(cols) }),
@@ -120,16 +137,25 @@ export function cellStyle(it: Item, i: number): Item {
 /** Fields for formatting cell i by `patch`; a field set back to the usual (undefined) is a null when
  *  the table has formatting of its own there, so the cell keeps the usual look. */
 export function withCellFormat(it: Item, i: number, patch: Partial<Item>): Partial<Item> {
+  return withCellFormats(it, [i], patch);
+}
+
+/** Format a selection (empty means the entire table), copying the formatting array only once. */
+export function withCellFormats(it: Item, cells: number[], patch: Record<string, unknown>): Partial<Item> {
   const size = colsOf(it).length * rowsOf(it).length;
   const fmt = Array.from({ length: size }, (_, k) => it.cellFmt?.[k] ?? null);
-  const own: Record<string, unknown> = { ...(fmt[i] ?? {}) };
-  for (const [k, v] of Object.entries(patch)) {
-    if (!(CELL_FORMAT as readonly string[]).includes(k)) continue;
-    if (v !== undefined) own[k] = v;
-    else if ((it as unknown as Record<string, unknown>)[k] !== undefined) own[k] = null;
-    else delete own[k];
+  const fields = Object.entries(patch).filter(([k]) => (CELL_FORMAT as readonly string[]).includes(k));
+  for (let j = 0; j < (cells.length || size); j++) {
+    const i = cells.length ? cells[j] : j;
+    if (i < 0 || i >= size) continue;
+    const own: Record<string, unknown> = { ...(fmt[i] ?? {}) };
+    for (const [k, v] of fields) {
+      if (v !== undefined) own[k] = v;
+      else if ((it as unknown as Record<string, unknown>)[k] !== undefined) own[k] = null;
+      else delete own[k];
+    }
+    fmt[i] = Object.keys(own).length ? own : null;
   }
-  fmt[i] = Object.keys(own).length ? own : null;
   return { cellFmt: fmt.some(Boolean) ? fmt : undefined };
 }
 

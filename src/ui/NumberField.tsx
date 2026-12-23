@@ -12,11 +12,12 @@ interface Props {
   max: number;
   step?: 1 | 0.1;
   unit?: string;
+  hideSteps?: boolean;
   onChange: (value: number) => void;
 }
 
 /** Keep native keyboard stepping, with visible controls for mouse and touch. */
-export function NumberField({ editor, label, value, mixed, min, max, unit, step: increment = 1, onChange }: Props) {
+export function NumberField({ editor, label, value, mixed, min, max, unit, hideSteps, step: increment = 1, onChange }: Props) {
   const [editing, setEditing] = useState(false);
   // Allow an unfinished number below the minimum, e.g. the first digit of 12 corners.
   const [partial, setPartial] = useState<string | null>(null);
@@ -110,10 +111,10 @@ export function NumberField({ editor, label, value, mixed, min, max, unit, step:
             setPartial(min > 0 && Number(raw) < min ? raw : null);
             change(Number(raw) || 0);
           }} />
-        <span className="number-steps">
+        {!hideSteps && <span className="number-steps">
           <button type="button" aria-label={`Увеличить: ${label}`} disabled={value >= max} {...step(1)} />
           <button type="button" aria-label={`Уменьшить: ${label}`} disabled={value <= min} {...step(-1)} />
-        </span>
+        </span>}
       </span>
       {unit && <i>{unit}</i>}
     </span>

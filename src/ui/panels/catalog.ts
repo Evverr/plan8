@@ -39,7 +39,7 @@ export const PANEL_ORDER_DEFAULTS = {
   'planx-order-zoom': ['zoom', 'zoom-out', 'zoom-in', 'map', 'sep', 'comment', 'fit', 'dock', 'people'],
   'planx-order-draw': ['pen', 'marker', 'eraser', 'nib', 'smart', 'formula'],
   'planx-order-selection': ['hdIcon', 'sepHd', 'fold', 'grouped', 'lang', 'sepLang', 'docSave', 'margins', 'sepDoc', 'colors', 'constraints', 'text', 'notext', 'align', 'tidy', 'crop', 'lines', 'editComponent', 'detach', 'front', 'back', 'duplicate', 'lock', 'react'],
-  'planx-order-shapes': ['rect', 'ellipse', 'cloud', 'cylinder', 'triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'arrow', 'cross', 'nib'],
+  'planx-order-shapes': ['rect', 'ellipse', 'cloud', 'cylinder', 'triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'parallelogram', 'trapezoid', 'cross', 'arrow', 'nib'],
   'planx-order-text': ['font', 'gap', 'style', 'gap2', 'size', 'gap3', 'bold', 'italic', 'underline', 'strike', 'code', 'sep', 'color', 'mark', 'sep2', 'align', 'sep3', 'list', 'link', 'constraints'],
   'planx-tools-order': [...DEFAULT_LEFT_RAIL.slice(0, 2), 'sep', ...DEFAULT_LEFT_RAIL.slice(2)],
   'planx-labs-order': [...DEFAULT_RIGHT_RAIL],

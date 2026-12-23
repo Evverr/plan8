@@ -2,10 +2,12 @@ import type { Rect } from '../canvas/geometry';
 import type { Theme } from '../canvas/renderer';
 import { fitTextEnd, font } from '../canvas/text';
 import { currentLocale, interfaceText as tr } from '../i18n/english';
-import { DEFAULTS, STRONG_COLORS as colors } from '../model/types';
-import { pieAllowed, type TableChart } from './tableChart';
+import { DEFAULTS, STRONG_SWATCHES, STRONG_COLORS as colors } from '../model/types';
+import { pieAllowed, radarWarning, type ChartKind, type TableChart } from './tableChart';
 
 export const chartColors = ['blue', 'purple', 'orange', 'teal', 'pink', 'green', 'yellow', 'red'].map(key => colors[key]);
+const radarColors = STRONG_SWATCHES.filter(([key]) => key !== 'graphite' && key !== 'gray').map(([, color]) => color).reverse();
+export const seriesColors = (kind: ChartKind) => kind === 'radar' ? radarColors : chartColors;
 export const chartSize = DEFAULTS.chart;
 
 export function pieParts(chart: TableChart) {
@@ -26,9 +28,91 @@ export function chartWarning(chart: TableChart) {
   if (chart.unavailable || !chart.series.length) return tr('Проверьте выбранные столбцы таблицы.');
   if (chart.kind === 'pie' && !pieAllowed(chart.series[0].values))
     return tr('Для круговой диаграммы выберите столбец без отрицательных чисел и хотя бы с одним значением больше нуля.');
+  if (chart.kind === 'radar') {
+    const message = radarWarning(chart);
+    if (message) return tr(message);
+  }
 }
 
 type Palette = Pick<Theme, 'surface' | 'ink' | 'muted' | 'line'>;
+type Label = (s: string, x: number, y: number, width: number, size?: number, ink?: string, align?: CanvasTextAlign) => void;
+
+function drawRadar(ctx: CanvasRenderingContext2D, w: number, h: number, { labels, series }: TableChart, theme: Palette, text: Label) {
+  const pad = 24, gap = 20, perRow = 4;
+  const legendTop = h - 28 - (Math.ceil(series.length / perRow) - 1) * 22;
+  ctx.font = font(13, 500);
+  for (let first = 0; first < series.length; first += perRow) {
+    const row = series.slice(first, first + perRow);
+    const maxWidth = (w - 2 * pad - gap * (row.length - 1)) / row.length;
+    const widths = row.map(s => Math.min(maxWidth, 18 + ctx.measureText(s.name || tr('Значения')).width));
+    let x = pad;
+    const y = legendTop + first / perRow * 22;
+    row.forEach((s, j) => {
+      ctx.beginPath();
+      ctx.roundRect(x, y - 6, 12, 12, 3);
+      ctx.fillStyle = radarColors[first + j];
+      ctx.fill();
+      text(s.name || tr('Значения'), x + 18, y, widths[j] - 18);
+      x += widths[j] + gap;
+    });
+  }
+
+  // For an odd number of spokes the two lowest labels sit above the bottom of the circle.
+  const n = labels.length, bottom = n % 2 ? Math.cos(Math.PI / n) : 1;
+  const labelRadius = Math.min(w * .29, (legendTop - 42 - pad) / (1 + bottom));
+  const cx = w / 2, cy = (pad + legendTop - 42 + labelRadius * (1 - bottom)) / 2;
+  const radius = labelRadius - 19;
+  const axes = labels.map((_, i) => {
+    const a = i * 2 * Math.PI / n;
+    return { x: Math.sin(a), y: -Math.cos(a) };
+  });
+  ctx.save();
+  ctx.strokeStyle = theme.line;
+  ctx.globalAlpha *= .325;
+  ctx.beginPath();
+  for (const { x, y } of axes) {
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + x * radius, cy + y * radius);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Use one scale for all series. Divide before multiplying to handle very large values.
+  let peak = 0;
+  for (const s of series) for (const v of s.values) peak = Math.max(peak, v!);
+  series.forEach((s, j) => {
+    ctx.save();
+    ctx.beginPath();
+    axes.forEach(({ x, y }, i) => {
+      const r = s.values[i]! / peak * radius * .92;
+      if (i === 0) ctx.moveTo(cx + x * r, cy + y * r);
+      else ctx.lineTo(cx + x * r, cy + y * r);
+    });
+    ctx.closePath();
+    ctx.fillStyle = radarColors[j];
+    ctx.globalAlpha *= .3;
+    ctx.fill();
+    // Isolated non-zero measurements have no polygon area.
+    if (!s.values.some((v, i) => v && s.values[(i + 1) % n])) {
+      ctx.strokeStyle = radarColors[j];
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+    ctx.restore();
+  });
+
+  // On dense tables thin out only the captions, never the measurements.
+  const count = Math.min(n, Math.floor(2 * Math.PI * labelRadius / 44));
+  for (let j = 0; j < count; j++) {
+    const i = Math.round(j * n / count), { x, y } = axes[i];
+    const dx = x * labelRadius, space = cx - Math.abs(dx) - pad;
+    const center = Math.abs(x) < .01 || (n <= 7 && Math.abs(x) < .7);
+    const centeredWidth = Math.abs(x) < .01 ? (n > 7 ? labelRadius * .6 : labelRadius) : 2 * Math.abs(dx) - 10;
+    const width = center ? Math.min(space * 2, centeredWidth) : space;
+    text(labels[i], cx + dx, cy + y * labelRadius, width, 13, theme.muted, center ? 'center' : x < 0 ? 'right' : 'left');
+  }
+}
 
 /** The dialog, canvas and exported board share the same layout. */
 export function drawTableChart(ctx: CanvasRenderingContext2D, box: Rect, chart: TableChart, theme: Palette) {
@@ -64,16 +148,22 @@ export function drawTableChart(ctx: CanvasRenderingContext2D, box: Rect, chart: 
   const warning = chartWarning(chart);
   if (warning) {
     text(tr('Проверьте выбранные столбцы таблицы.'), w / 2, h / 2, w - 2 * pad, 16, theme.muted, 'center');
+  } else if (chart.kind === 'radar') {
+    drawRadar(ctx, w, h, chart, theme, text);
   } else {
     const { series, labels } = chart;
-    const one = series.length === 1;
+    const one = chart.kind === 'pie' || series.length === 1;
     const locale = currentLocale();
     text((one ? series[0].name : chart.category.name) || tr('Значения'), pad, 32, w - pad * 2, 19, theme.ink, 'left', 600);
     if (chart.kind === 'pie') {
       const parts = pieParts(chart);
       const pct = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
-      const cx = w * 0.27, cy = h / 2 + 16, r = Math.min(cx - pad, (h - 84) / 2);
+      const cx = w * 0.27, cy = h / 2 + 16;
+      // Keep the centre aligned with the legend. Allow extra space at the sides and below the title.
+      const insetScale = 1.25;
+      const r = Math.min(cx - pad * insetScale, h - cy - 26 * insetScale);
       const gap = Math.min(36, (h - 78) / parts.length);
+      const percentX = w - pad * 1.5, percentWidth = 74;
       let angle = -Math.PI / 2;
       parts.forEach((p, i) => {
         const next = angle + p.fraction * Math.PI * 2;
@@ -91,9 +181,11 @@ export function drawTableChart(ctx: CanvasRenderingContext2D, box: Rect, chart: 
         angle = next;
         const x = w * 0.57, y = cy + (i - (parts.length - 1) / 2) * gap;
         dot(x, y, chartColors[i]);
-        text(p.label, x + 14, y, w - x - 116, 14, theme.ink);
-        text(pct.format(p.fraction), w - pad, y, 74, 14, theme.ink, 'right', 600);
+        const labelX = x + 14;
+        text(p.label, labelX, y, percentX - percentWidth - 4 - labelX, 14, theme.ink);
+        text(pct.format(p.fraction), percentX, y, percentWidth, 14, theme.ink, 'right', 600);
       });
+      dot(cx, cy, '#fff', r * 0.45);
     } else {
       const perRow = Math.min(3, series.length);
       const col = (w - pad * 2) / perRow;

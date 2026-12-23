@@ -43,6 +43,18 @@ export function snapToGuides(box: Rect, others: Rect[], tol: number): { dx: numb
   return { dx, dy, guides };
 }
 
+/** Project onto the nearest axis or diagonal within 5 screen pixels.
+ * Limit the angle to 5° too, so short lines can still be drawn freely. */
+export function snapLineEnd(anchor: Point, raw: Point, zoom: number): Point {
+  const dx = raw.x - anchor.x, dy = raw.y - anchor.y;
+  const tolerance = Math.min(5 / zoom, Math.hypot(dx, dy) * Math.sin(Math.PI / 36));
+  if (Math.abs(dy) <= tolerance) return { x: raw.x, y: anchor.y };
+  if (Math.abs(dx) <= tolerance) return { x: anchor.x, y: raw.y };
+  if (Math.abs(Math.abs(dx) - Math.abs(dy)) * Math.SQRT1_2 > tolerance) return raw;
+  const span = (Math.abs(dx) + Math.abs(dy)) / 2;
+  return { x: anchor.x + Math.sign(dx) * span, y: anchor.y + Math.sign(dy) * span };
+}
+
 function guideThrough(a: Point, b: Point, zoom: number): Guide {
   const k = 20 / zoom / (Math.hypot(b.x - a.x, b.y - a.y) || 1);
   const dx = (b.x - a.x) * k, dy = (b.y - a.y) * k;

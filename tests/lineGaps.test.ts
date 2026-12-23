@@ -118,6 +118,14 @@ describe('gaps at crossings', () => {
     expect(crossings([horizontal, path1], view, 1).get('h')?.map(g => g.x)).toEqual([0, 10]);
   });
 
+  it('uses the actual stroke widths when only one connector scales with zoom', () => {
+    const links = [{ ...link, id: 'h', lw: 2, born: 1 }, { ...link, lw: 2, born: 2, scaleWithZoom: true }];
+    const shapes = [{ ...horizontal, width: 8, lineZ: .25 }, { ...vertical, width: 2, lineZ: 1 }];
+    const gap = lineGaps([], () => undefined, links, shapes, view, .25, 1, null).get('h')![0];
+    expect(gap.halfWidth).toBe(4);
+    expect(gap.halfLength).toBeCloseTo(12);
+  });
+
   it('uses the rounded elbow instead of the hidden sharp corner', () => {
     const elbow = path('v', [-20, 0], [0, 0], [0, 20]);
     const cross = path('other', [-20, 2], [10, 2]);

@@ -1,0 +1,53 @@
+.draw-panel.shape-panel:has(.extra-shapes) { z-index: 6; }
+.shape-choices:has([data-more-shapes][aria-expanded="true"]) .fb.on[aria-pressed="true"]::before {
+  opacity: .5;
+}
+.draw-panel .pop.extra-shapes {
+  --k: inherit;
+  --in-x: 0px;
+  --in-y: var(--slide);
+  position: absolute;
+  left: calc(100% + 9px);
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: calc(100vw - var(--tool-panel-offset) - var(--rail-w) - 17px);
+  padding: var(--s14) var(--s4);
+  background: var(--panel-bg);
+  box-shadow: var(--panel-shadow);
+  border-radius: var(--panel-radius);
+}
+/* Keep the first pair visible at bottom left even when the window is too small. */
+.extra-shape-scroll {
+  display: flex;
+  flex-direction: column-reverse;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.extra-shape-scroll::-webkit-scrollbar-track:horizontal { margin-inline: var(--s10); }
+:root[data-rail="right"] .draw-panel .extra-shapes {
+  left: auto; right: calc(100% + 9px);
+}
+.extra-shape-groups {
+  --divider-gap: calc(var(--s22) + 4px);
+  display: flex;
+  flex: none;
+  width: max-content;
+  gap: calc(2 * var(--divider-gap));
+  padding: var(--s14) var(--s24);
+}
+.extra-shape-group {
+  position: relative;
+  display: flex;
+  flex-flow: row wrap-reverse;
+  align-content: flex-start;
+  width: calc(2 * var(--e30) + var(--s18));
+  gap: var(--s18);
+  flex: none;
+}
+.extra-shape-group + .extra-shape-group::before {
+  content: ""; position: absolute; inset: 0 auto 0 calc(-1 * var(--divider-gap));
+  width: 1px; background: var(--fmt-line);
+}
+.extra-shapes .fb { touch-action: pan-x pan-y; }
+.draw-panel .extra-shapes .fb::after { width: auto; inset: calc(-1 * var(--s7)); transform: none; }

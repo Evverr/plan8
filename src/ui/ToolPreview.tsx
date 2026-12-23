@@ -15,9 +15,9 @@ export function paintToolPreview(canvas: HTMLCanvasElement, editor: Editor, tool
   paintPreview(canvas, z, item, item.calendar ? [item, ...calendarStickers(item)] : [item], [], cx, cy);
 }
 
-export function paintObjectPreview(canvas: HTMLCanvasElement, z: number, { frame, parts, links }: NonNullable<Item['objectLayout']>) {
+export function paintObjectPreview(canvas: HTMLCanvasElement, editor: Editor, { frame, parts, links }: NonNullable<Item['objectLayout']>) {
   const box = frame.fold ?? frame;
-  paintPreview(canvas, z, box, parts, links, frame.x + box.w / 2, frame.y + box.h / 2);
+  paintPreview(canvas, editor.cam.z, box, parts, links, frame.x + box.w / 2, frame.y + box.h / 2);
 }
 
 function paintPreview(canvas: HTMLCanvasElement, z: number, box: Pick<Item, 'w' | 'h'>, items: Item[], links: Link[], cx: number, cy: number) {

@@ -5,12 +5,10 @@ import type { Editor } from '../editor/editor';
 import { interfaceText as tr } from '../i18n/english';
 import type { Item } from '../model/types';
 import { Modal } from '../ui/Dialogs';
-import { chartColors, chartSize, chartWarning, drawTableChart } from './drawTableChart';
+import { seriesColors, chartSize, chartWarning, drawTableChart } from './drawTableChart';
 import { isLocked } from './labs';
-import { chartColumns, chartSelection, HEADER_LABELS, initialColumns, makeChart, type ChartKind, type TableChart } from './tableChart';
+import { chartColumns, chartKinds, chartSelection, HEADER_LABELS, initialColumns, makeChart, type ChartKind, type TableChart } from './tableChart';
 import './tableChart.css';
-
-const kinds = [['bar', 'Столбчатая'], ['line', 'Линейная'], ['pie', 'Круговая']] as const;
 
 function Preview({ chart }: { chart: TableChart }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -68,6 +66,7 @@ export function TableChartDialog({ editor, id, close }: { editor: Editor; id: st
   const columns = table ? chartColumns(table) : [];
   const initial = previous && table ? chartSelection(table, previous, columns) : initialColumns(columns);
   const [kind, setKind] = useState<ChartKind>(previous?.kind ?? 'bar');
+  const chartColors = seriesColors(kind);
   const [key, setKey] = useState(initial?.category?.index);
   const [selected, setSelected] = useState(() => initial?.series.map(c => c.index) ?? []);
   const category = columns.find(c => c.index === key);
@@ -89,7 +88,7 @@ export function TableChartDialog({ editor, id, close }: { editor: Editor; id: st
   };
   return <Modal title={tr(previous ? 'Изменить график' : 'Конвертация в график')} onClose={close} className="table-chart" iconClose fadeOnClose>
     <div className="labs-seg" role="group" aria-label={tr('Вид диаграммы')}>
-      {kinds.map(([value, label]) => <button key={value} className={kind === value ? 'on' : ''} aria-pressed={kind === value}
+      {chartKinds.map(([value, label]) => <button key={value} value={value} className={kind === value ? 'on' : ''} aria-pressed={kind === value}
         onClick={() => setKind(value)}>{tr(label)}</button>)}
     </div>
     <div className="chart-body">
@@ -106,7 +105,9 @@ export function TableChartDialog({ editor, id, close }: { editor: Editor; id: st
             setSelected(keep.length || !next ? keep : [next.index]);
           }}>
             {!category && <option disabled value="">—</option>}
-            {columns.map(c => <option translate="no" key={c.index} value={c.index}>{c.name || tr('Заголовки столбцов')}</option>)}
+            {columns.map(c => <option translate="no" key={c.index} value={c.index}>
+              {c.name || tr(c.index === HEADER_LABELS ? 'Заголовки столбцов' : 'Первый столбец')}
+            </option>)}
           </select></span>
         </label>
         <fieldset>

@@ -1,5 +1,5 @@
 import type { Editor } from '../editor/editor';
-import { alignOf, DEFAULTS, HAS_FONT, itemWeight, type Item } from '../model/types';
+import { alignOf, DEFAULTS, HAS_FONT, itemWeight, type Item, type Link, type Side } from '../model/types';
 import { boxOf, instanceBounds, type Point, type Rect } from '../canvas/geometry';
 import { cellStyle, colsOf, rowsOf, withScale } from '../model/table';
 import { DEFAULT_FONT } from '../canvas/text';
@@ -7,10 +7,11 @@ import { descLook } from '../canvas/task';
 import { autoInk } from '../model/color';
 import { darkThemeOn } from './theme';
 import { isLocked, labOn } from './labs';
+import { stretchSequence, wholeSequence } from './sequence';
 
 /**
- * "Несколько сразу": two or more picked share the text panel (with what they have alike), and get one
- * handle that scales them from the top left. Shift lets the axes move independently.
+ * "Несколько сразу": selected items share a text panel and a resize box.
+ * The corner moves freely, an edge changes one dimension and Shift keeps the aspect ratio.
  */
 
 /** Only the toolbar carries mixed values. They never go into board data. */
@@ -99,8 +100,12 @@ const around = (rs: Rect[]): Rect => {
 /** What the group handle scales: the picked (but what's in instances, which goes with them), unless
  *  fewer than two, something's locked or a mind map node, or one is being typed in. */
 function group(ed: Editor): Item[] | null {
-  if (!labOn('multi') || ed.selection.size < 2 || ed.editingId) return null;
-  const items = ed.selectedItems().filter((i) => !i.host);
+  if (ed.selection.size < 2 || ed.editingId) return null;
+  let items = ed.selectedItems().filter((i) => !i.host);
+  // Select All on a framed sequence includes its backdrop. Only resize its contents when locked.
+  const backdrop = items.find(i => i.type === 'frame' && isLocked(i));
+  if ((backdrop || !labOn('multi')) && !wholeSequence(ed.board, items)) return null;
+  if (backdrop) items = items.filter(i => i !== backdrop);
   // Not for mind map nodes: they size themselves by their text and lay out by their map.
   return items.length >= 2 && !items.some(isLocked) && !items.some((i) => i.type === 'mind') ? items : null;
 }
@@ -112,47 +117,79 @@ export function groupBox(ed: Editor): Rect | null {
 }
 
 /** The handle at its lower right corner, on the screen. */
-export function groupHandle(ed: Editor): Rect | null {
-  const b = groupBox(ed);
+export function groupHandle(ed: Editor, b = groupBox(ed)): Rect | null {
   if (!b) return null;
   const p = ed.toScreen({ x: b.x + b.w, y: b.y + b.h }), s = 12;
   return { x: p.x + 3 - s / 2, y: p.y + 3 - s / 2, w: s, h: s };
 }
 
-/** Whether a screen point is on the handle (a little round it). */
-export function onGroupHandle(ed: Editor, sp: Point): boolean {
-  const h = groupHandle(ed);
-  return !!h && sp.x >= h.x - 4 && sp.x <= h.x + h.w + 4 && sp.y >= h.y - 4 && sp.y <= h.y + h.h + 4;
+type GroupGrip = 'corner' | Side;
+export const groupCursor = (grip: GroupGrip) => grip === 'corner' ? 'nwse-resize'
+  : grip === 'left' || grip === 'right' ? 'ew-resize' : 'ns-resize';
+
+/** The dashed border sits three screen pixels outside the selection. */
+export function groupGripAt(ed: Editor, sp: Point): GroupGrip | null {
+  const b = groupBox(ed);
+  if (!b) return null;
+  const h = groupHandle(ed, b)!;
+  if (sp.x >= h.x - 4 && sp.x <= h.x + h.w + 4 && sp.y >= h.y - 4 && sp.y <= h.y + h.h + 4) return 'corner';
+  if (!labOn('multi') || ed.tool !== 'select' || ed.spaceDown) return null;
+  const p = ed.toScreen(b), near = ed.reach(5) * ed.cam.z;
+  const l = p.x - 3, t = p.y - 3, r = h.x + h.w / 2, bottom = h.y + h.h / 2;
+  if (sp.y >= t && sp.y <= bottom) {
+    if (Math.abs(sp.x - l) <= near) return 'left';
+    if (Math.abs(sp.x - r) <= near) return 'right';
+  }
+  if (sp.x >= l && sp.x <= r) {
+    if (Math.abs(sp.y - t) <= near) return 'top';
+    if (Math.abs(sp.y - bottom) <= near) return 'bottom';
+  }
+  return null;
 }
 
 /** A scaling under way: the box and everything it moves as it was at the start. */
-let scaling: { box: Rect; start: Point; last?: Point; orig: Item[] } | null = null;
+let scaling: { box: Rect; grip: GroupGrip; start: Point; last?: Point; orig: Item[]; sequenceBends?: Link[] } | null = null;
 export const groupScaling = () => !!scaling;
 
-export function startGroupScale(ed: Editor, w: Point): void {
-  const items = group(ed), box = groupBox(ed);
-  if (!items || !box) return;
+export function startGroupScale(ed: Editor, w: Point, grip: GroupGrip): void {
+  const items = group(ed);
+  if (!items) return;
+  const box = around(items.map(i => shownBox(ed, i)));
   // What goes with them: what frames hold, mind map branches.
-  const ids = [...ed.carried(items).keys()];
-  scaling = { box, start: w, orig: ids.map((id) => ed.board.get(id)).filter((i): i is Item => !!i && !i.host) };
+  const ids = ed.carried(items);
+  const orig = [...ids.keys()].map((id) => ed.board.get(id)).filter((i): i is Item => !!i && !i.host);
+  const sequenceBends = wholeSequence(ed.board, orig)
+    ? ed.board.linkList().filter(l => l.via?.length && ids.has(l.from) && ids.has(l.to)) : undefined;
+  scaling = { box, grip, start: w, orig, sequenceBends };
   ed.board.beginGesture();
   ed.setMoving(true);
+  ed.setCursor(groupCursor(grip), true);
 }
 
-/** Without Shift the larger ratio drives both axes. Never flip the selection. */
-export function scaleFor(box: Rect, start: Point, w: Point, free = false): [number, number] {
-  const kx = Math.max(0.1, 1 + (w.x - start.x) / box.w);
-  const ky = Math.max(0.1, 1 + (w.y - start.y) / box.h);
+/** With Shift an edge scales around the midpoint of the opposite edge. */
+export function scaleOrigin(box: Rect, grip: GroupGrip): Point {
+  if (grip === 'corner') return box;
+  const { x, y, w, h } = box;
+  if (grip === 'left' || grip === 'right') return { x: grip === 'left' ? x + w : x, y: y + h / 2 };
+  return { x: x + w / 2, y: grip === 'top' ? y + h : y };
+}
+
+export function scaleFor(box: Rect, start: Point, w: Point, proportional = false, grip: GroupGrip = 'corner'): [number, number] {
+  const ratio = (delta: number, span: number) => span ? Math.max(0.1, 1 + delta / span) : 1;
+  const kx = ratio(grip === 'left' ? start.x - w.x : w.x - start.x, box.w);
+  const ky = ratio(grip === 'top' ? start.y - w.y : w.y - start.y, box.h);
+  if (grip === 'left' || grip === 'right') return [kx, proportional ? kx : 1];
+  if (grip === 'top' || grip === 'bottom') return [proportional ? ky : 1, ky];
   const k = Math.max(kx, ky);
-  return free ? [kx, ky] : [k, k];
+  return proportional ? [k, k] : [kx, ky];
 }
 
 /** Instances only move. Text follows the smaller scale to keep its proportions. */
 export function scaled(it: Item, o: Point, kx: number, ky = kx): Partial<Item> {
   const r = (v: number) => Math.round(v * 10) / 10;
-  const p: Partial<Item> = { x: r(o.x + (it.x - o.x) * kx), y: r(o.y + (it.y - o.y) * ky) };
+  const p: Partial<Item> = { x: kx === 1 ? it.x : r(o.x + (it.x - o.x) * kx), y: ky === 1 ? it.y : r(o.y + (it.y - o.y) * ky) };
   if (it.inst) return p;
-  const w = Math.max(4, r(it.w * kx)), h = Math.max(4, r(it.h * ky));
+  const w = kx === 1 ? it.w : Math.max(4, r(it.w * kx)), h = ky === 1 ? it.h : Math.max(4, r(it.h * ky));
   Object.assign(p, it.type === 'table' ? withScale(it, w, h) : { w, h });
   if (HAS_FONT.includes(it.type)) {
     const fs = it.fs ?? DEFAULTS[it.type].fs;
@@ -161,12 +198,17 @@ export function scaled(it: Item, o: Point, kx: number, ky = kx): Partial<Item> {
   return p;
 }
 
-export function moveGroupScale(ed: Editor, free: boolean, w = scaling?.last): void {
+export function moveGroupScale(ed: Editor, shift: boolean, w = scaling?.last): void {
   if (!scaling || !w) return;
   scaling.last = w;
-  const { box, start, orig } = scaling;
-  const [kx, ky] = scaleFor(box, start, w, free);
-  ed.board.transact(() => orig.forEach((it) => ed.board.update(it.id, scaled(it, box, kx, ky))));
+  const { box, grip, start, orig, sequenceBends } = scaling;
+  const [kx, ky] = scaleFor(box, start, w, shift, grip);
+  const origin = scaleOrigin(box, grip);
+  ed.board.transact(() => {
+    if (sequenceBends) stretchSequence(ed.board, orig, sequenceBends, { ...box, ...origin }, kx, ky);
+    else orig.forEach((it) => ed.board.update(it.id, scaled(it, origin, kx, ky)));
+  });
+  ed.setCursor(groupCursor(grip), true);
 }
 
 export function endGroupScale(ed: Editor): void {
@@ -178,7 +220,7 @@ export function endGroupScale(ed: Editor): void {
 
 /** The box round the picked and its handle, over the board. */
 export function drawGroup(ctx: CanvasRenderingContext2D, ed: Editor): void {
-  const b = groupBox(ed), h = groupHandle(ed);
+  const b = groupBox(ed), h = groupHandle(ed, b);
   if (!b || !h) return;
   const a = ed.toScreen({ x: b.x, y: b.y }), c = ed.toScreen({ x: b.x + b.w, y: b.y + b.h });
   ctx.save();

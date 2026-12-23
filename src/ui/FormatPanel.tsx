@@ -6,10 +6,10 @@ import { swatchStyle, textSwatch } from './ColorChoices';
 import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
 import { Drop, FontSizeDrop } from './FormatDrop';
 import { PanelHeading } from './PanelHeading';
-import { interfaceText } from '../i18n/english';
+import { currentLocale, interfaceText } from '../i18n/english';
 
 import type { Editor } from '../editor/editor';
-import { alignOf, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
+import { alignOf, roundTenth, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
 import { FRAME_TITLE_GAP, FRAME_TITLE_H, frameTitleScale } from '../model/frame';
 import { contrastInk, standaloneText, textContrastOn, textPalette } from '../labs/textContrast';
 import { useDarkTheme } from '../labs/theme';
@@ -294,8 +294,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
     return true;
   };
   // A mixed selection has no single size to show.
-  const partSize = picked && item.type === 'text' ? runSize(runsOf(picked), picked.s, picked.e, fs)
-    : (rich ? rich.z : caret ? paraAt(caret.text, runsOf(caret), caret.s, 'z') : undefined) ?? fs;
+  const partSize = roundTenth(picked && item.type === 'text' ? runSize(runsOf(picked), picked.s, picked.e, fs)
+    : (rich ? rich.z : caret ? paraAt(caret.text, runsOf(caret), caret.s, 'z') : undefined) ?? fs);
   /** Aligns the paragraphs the caret's in (or what's picked) on their own; false with no document being
    *  typed in (the whole text's then). The menu stays open. */
   const alignPart = (a: TextAlign): boolean => {
@@ -349,7 +349,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         // (In a document being typed in, the selected text: see sizePart.)
         size: <span className="sort-wrap"><FontSizeDrop open={menu === 'size'} value={partSize} onPick={s => sizePart(s) || set({ fs: s })}>
           {/* Several picked of different sizes (fs 0): none to show. */}
-          <Pick value={partSize ? String(partSize) : '—'} label="Размер" onClick={() => toggle('size')} />
+          <Pick value={partSize ? partSize.toLocaleString(currentLocale()) : '—'} label="Размер" onClick={() => toggle('size')} />
         </FontSizeDrop></span>,
         gap3: <div className="fsep" />,
         bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,

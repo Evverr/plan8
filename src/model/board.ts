@@ -1,10 +1,11 @@
 import * as Y from 'yjs';
 import { resolveChart, type TableChart } from '../labs/tableChart';
-import { linkShape, pathAt } from '../canvas/geometry';
+import { linkShape, linkTrack, pathAt } from '../canvas/geometry';
 import type { Item, Link, LinkStyle, Side } from './types';
 import { OVERRIDES, type SyncOps } from './components';
 import { branchColor, branchEdges } from './mind';
 import { mindJoints, mindLink, mindLinkChild, mindPath } from './mindLinks';
+import { identifyOldSequences, includeFlowchartLabels, positionLineInsert } from './flowchartLabels';
 
 /** Transaction origin for changes made by this client. Only these are undoable. */
 export const LOCAL = { local: true };
@@ -25,7 +26,7 @@ function mindSettings(it: MindSettings): MindSettings {
   };
 }
 
-const LINK_FIELDS = ['style', 'fromSide', 'toSide', 'color', 'lo', 'dash', 'heads', 'startTip', 'endTip', 'tipScale', 'inserts', 'via', 'fromAt', 'toAt', 'lw', 'mind', 'mindStart', 'born', 'noGaps'] as const;
+const LINK_FIELDS = ['style', 'fromSide', 'toSide', 'color', 'lo', 'dash', 'dashLength', 'dashGap', 'elbowRadius', 'elbowCorners', 'heads', 'startTip', 'endTip', 'tipScale', 'scaleWithZoom', 'inserts', 'via', 'fromAt', 'toAt', 'fromContour', 'toContour', 'lw', 'mind', 'mindStart', 'born', 'noGaps', 'endGap'] as const;
 
 function linkRecord(link: Link): YItem {
   const m = new Y.Map<unknown>();
@@ -146,15 +147,21 @@ export class Board {
           place(owners.get(link.to));
           const shape = linkShape(this.withMindEdge(link), id => this.itemIndex.get(id));
           if (!shape) return;
+          const track = linkTrack(link, shape.pts);
           for (const { id, t } of link.inserts ?? []) {
             const it = this.itemIndex.get(id);
             if (!it?.joint) continue;
-            const { p } = pathAt(shape.pts, t);
-            it.x = p.x - it.w / 2;
-            it.y = p.y - it.h / 2;
+            const { p } = pathAt(track, t);
+            positionLineInsert(it, p, link.from === link.to);
           }
         };
         owners.forEach(place);
+        // Earlier Mermaid conversions omitted captions from frame membership.
+        // Resolve those in the snapshot only, without writing on load or on undo.
+        if (owners.size) {
+          includeFlowchartLabels(this.itemIndex, this.linkList());
+          identifyOldSequences(out, this.linkList());
+        }
       }
       // Resolve linked charts on read. Table edits (including remote edits and undo)
       // don't write another item or overwrite a collaborator's choice of series.
@@ -196,6 +203,7 @@ export class Board {
     if (!this.itemCache) this.list();
     if (!this.linkCache) {
       const out: Link[] = [];
+      const legacyScale = this.legacyLineScale;
       this.links.forEach((m, id) => {
         const child = m.get('mind') as string | undefined, owner = child ? this.get(child) : undefined;
         if (child && (owner?.type !== 'mind' || !owner.parent || this.get(owner.parent)?.type !== 'mind')) return;
@@ -205,6 +213,7 @@ export class Board {
         for (const k of LINK_FIELDS) {
           if (m.has(k) && ((k !== 'fromSide' && k !== 'toSide') || (m.has('fromSide') && m.has('toSide')))) (look as Record<string, unknown>)[k] = m.get(k);
         }
+        if (legacyScale && look.scaleWithZoom === undefined) look.scaleWithZoom = true;
         if (owner && !look.color) look.color = branchColor(owner, (key) => this.get(key));
         out.push({ id, from, to, ...look });
       });
@@ -237,7 +246,7 @@ export class Board {
 
   private detachInsert(id: string): void {
     const it = this.get(id);
-    if (it) this.update(id, { x: it.x, y: it.y, joint: undefined, lineLabel: undefined });
+    if (it) this.update(id, { x: it.x, y: it.y, joint: undefined, lineLabel: undefined, aboveLine: undefined });
   }
 
   /** Restoring the default branch leaves its topics and any inserted objects on the board. */
@@ -265,6 +274,9 @@ export class Board {
     const raw = (this.meta.get('title') as string) ?? '';
     return this.presentation?.title(raw) ?? raw;
   }
+
+  /** Older boards stored one flag. Preserve existing strokes without changing the default for new ones. */
+  private get legacyLineScale(): boolean { return this.meta.get('scaleLines') === true; }
 
   mindDefaults(): MindSettings {
     const saved = this.meta.get('mindDefaults') as MindSettings | undefined;
@@ -432,8 +444,8 @@ export class Board {
       });
       ops.remove.forEach((id) => this.items.delete(id));
       for (const l of ops.addLinks) {
-        const { id, from, to, fromSide, toSide, style, born, noGaps, heads, startTip, endTip, tipScale, inserts } = l;
-        this.links.set(id, linkRecord(l.mind ? l : { id, from, to, fromSide, toSide, style, born, noGaps, heads, startTip, endTip, tipScale, inserts }));
+        const { id, from, to, fromSide, toSide, fromAt, toAt, fromContour, toContour, style, born, noGaps, endGap, heads, startTip, endTip, tipScale, scaleWithZoom, inserts } = l;
+        this.links.set(id, linkRecord(l.mind ? l : { id, from, to, fromSide, toSide, fromAt, toAt, fromContour, toContour, style, born, noGaps, endGap, heads, startTip, endTip, tipScale, scaleWithZoom, inserts }));
       }
       ops.removeLinks.forEach((id) => this.links.delete(id));
     };
@@ -483,6 +495,7 @@ export class Board {
   addLink(link: Link): void {
     if (link.mindVirtual) return;
     if (!link.mind && link.born == null) link = { ...link, born: this.lineTime() };
+    if (this.legacyLineScale && link.scaleWithZoom === undefined) link = { ...link, scaleWithZoom: false };
     this.transact(() => this.links.set(link.id, linkRecord(link)));
   }
 
@@ -491,6 +504,7 @@ export class Board {
     const m = this.links.get(id);
     if (!m) return;
     this.transact(() => {
+      if (m.get('to') !== to) m.delete('toContour');
       m.set('to', to);
       if (toSide && m.get('fromSide')) m.set('toSide', toSide);
     });
@@ -498,7 +512,7 @@ export class Board {
 
   /** Leads a link's ends anew: from and to which items, by which sides and where along them (an
    *  undefined field goes). */
-  relink(id: string, ends: Pick<Link, 'from' | 'to' | 'fromSide' | 'toSide' | 'fromAt' | 'toAt'>): void {
+  relink(id: string, ends: Pick<Link, 'from' | 'to' | 'fromSide' | 'toSide' | 'fromAt' | 'toAt' | 'fromContour' | 'toContour'>): void {
     const m = this.links.get(id);
     if (!m) return;
     this.transact(() => {
@@ -525,11 +539,14 @@ export class Board {
 
   /** Changes how a link looks: its colour, opacity, dashes, arrowheads (an undefined field goes back
    *  to the usual). */
-  updateLink(id: string, patch: Pick<Link, 'color' | 'lo' | 'dash' | 'heads' | 'startTip' | 'endTip' | 'tipScale' | 'inserts' | 'via' | 'fromSide' | 'toSide' | 'lw' | 'noGaps'>): void {
+  updateLink(id: string, patch: Pick<Link, 'color' | 'lo' | 'dash' | 'dashLength' | 'dashGap' | 'elbowRadius' | 'elbowCorners' | 'heads' | 'startTip' | 'endTip' | 'tipScale' | 'scaleWithZoom' | 'inserts' | 'via' | 'fromSide' | 'toSide' | 'fromContour' | 'toContour' | 'lw' | 'noGaps'>): void {
     this.transact(() => {
       const m = this.editableLink(id);
       if (!m) return;
-      for (const [k, v] of Object.entries(patch)) { if (v === undefined) m.delete(k); else m.set(k, v); }
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || (k === 'scaleWithZoom' && !v && !this.legacyLineScale)) m.delete(k);
+        else m.set(k, v);
+      }
     });
   }
 

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import renderer from 'mermaid/dist/mermaid.min.js?url';
-import runner from './mermaid-frame.js?raw';
+import { connectMermaid } from './mermaidEngine';
 import { interfaceText as tr } from '../i18n/english';
 import { FONTS } from '../canvas/text';
 import { CODE_FS, CODE_LINE, codeCard, diagramPieces } from './codeBlock';
@@ -47,20 +46,7 @@ export function Mermaid({ initial, save, close }: {
   const [channel, setChannel] = useState<MessagePort>();
   const frame = useRef<HTMLIFrameElement>(null);
   const revision = useRef(0);
-  useEffect(() => {
-    const el = frame.current!;
-    const { port1, port2 } = new MessageChannel();
-    const nonce = crypto.getRandomValues(new Uint32Array(4)).join('');
-    const url = new URL(renderer, location.href).href;
-    el.onload = () => {
-      el.contentWindow?.postMessage('connect', '*', [port2]);
-      setChannel(port1);
-    };
-    el.srcdoc = `<!doctype html><meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-      <body><script nonce="${nonce}" src="${url}"></script><script nonce="${nonce}">${runner}</script></body>`;
-    return () => { el.onload = null; port1.close(); port2.close(); };
-  }, []);
+  useEffect(() => connectMermaid(frame.current!, setChannel), []);
   useEffect(() => {
     if (!code.trim()) return;
     const id = ++revision.current;

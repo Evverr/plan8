@@ -1,3 +1,4 @@
+import { contourAt, contourFromSide, contourPort, nearContour } from '../labs/contourLinks';
 import { firstInstance } from '../model/components';
 import { canDragWindow, startWindowDrag } from '../labs/windowDrag';
 import { SELECTION_PREVIEW_PX } from '../device';
@@ -19,7 +20,7 @@ import { marginSide } from '../labs/pageSwipe';
 import { offPad } from '../labs/stickyPad';
 import { paraAt, setPara } from '../model/textLinks';
 import { toggleAudio } from '../canvas/audio';
-import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, frameButtonUnder, offComponent, sideAt, linkEndAt, onHandle, onInstanceGlyph, onRotate, onTopRight, onTopLeft, onBottomLeft, plusAt, rootPlusAt, ringAt, tickAt, pickedUnder } from './hover';
+import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, frameButtonUnder, offComponent, sideAt, linkEndAt, onHandle, onInstanceGlyph, onRotate, onTopRight, onTopLeft, onBottomLeft, plusAt, rootPlusAt, ringAt, tickAt, pickedUnder, textExpansionAt } from './hover';
 import { grabbableLine } from './tables';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
@@ -30,6 +31,7 @@ import { startMindRingDrag } from '../labs/mindRingDrag';
 import { isLocked, labOn } from '../labs/labs';
 import { under } from '../labs/clickThrough';
 import { zoomBoxHeld } from '../labs/zoomBox';
+import { lineCornerAt } from '../labs/lineCornerHandles';
 import { nibPress } from '../labs/nib';
 import { nodeEditing, penGripAt, pressPenGrip, pressNode } from '../labs/paths';
 import { componentLinkAt, linkPartAt, openLink } from '../labs/textLink';
@@ -197,6 +199,14 @@ export function press(ed: Editor, e: PointerEvent): void {
   // What's picked is taken first, over what lies on it (see pickedUnder); Shift picks what's on it.
   const ctx = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !e.shiftKey && !zoomBoxHeld()
     ? ed.canvas?.getContext('2d') : null;
+  const corner = ctx && lineCornerAt(ed, w, e.metaKey || e.ctrlKey);
+  if (corner) {
+    board.beginGesture();
+    ed.gesture = corner;
+    ed.canvas!.style.cursor = 'grabbing';
+    ed.requestRender();
+    return;
+  }
   const title = ctx && frameTitleAt(ctx, ed.shown(), w, ed.cam.z);
   // Inside the frame the plaque can overlap content and resize handles. Keep
   // dragging available, and rename only on release after a double press.
@@ -219,6 +229,10 @@ export function press(ed: Editor, e: PointerEvent): void {
   if (e.button === 0 && ed.pickForLink && pickLineObject(ed, hit)) return;
   // Resolve the visible control once, before the background or an existing line can take the press.
   const selecting = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld();
+  if (selecting && !wasEditing && hit && textExpansionAt(ed, hit, w) !== null) {
+    ed.gesture = { type: 'expandText', id: hit.id };
+    return;
+  }
   const tab = selecting && tabsFor(picked, ed.editingId, ed.cam.z) && !ed.scalesTimeline(picked) && !ed.linesOnly(picked)
     ? ed.byFinger ? ed.touch.tabAt(ed.mindControls(picked), w, ed.cam.z) : onHandle(ed, picked, w) ? null : tabAt(ed, picked, w)
     : null;
@@ -394,6 +408,17 @@ export function press(ed: Editor, e: PointerEvent): void {
     return;
   }
 
+  const t = ed.tool;
+  if (isPoly(t) || t === 'rect' || t === 'ellipse' || t === 'frame') {
+    board.beginGesture();
+    const it = isPoly(t)
+      ? ed.newItem('polygon', w.x, w.y, { w: 1, h: 1, shape: t, ...(t === 'triangle' && { va: 'bottom' as const }) })
+      : ed.newItem(t, w.x, w.y, { w: 1, h: 1 });
+    board.add(it);
+    ed.gesture = { type: 'create', id: it.id, origin: w };
+    return;
+  }
+
   switch (ed.tool) {
     case 'lasso':
       ed.gesture = { type: 'lasso', points: [w], addOnly: e.shiftKey };
@@ -418,28 +443,6 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'code':
       ed.gesture = { type: 'place', at: w, tool: ed.tool };
       return;
-    case 'rect':
-    case 'ellipse':
-    case 'triangle':
-    case 'rhombus':
-    case 'cloud':
-    case 'cylinder':
-    case 'pentagon':
-    case 'star':
-    case 'hexagon':
-    case 'parallelogram':
-    case 'trapezoid':
-    case 'arrow':
-    case 'cross':
-    case 'frame': {
-      board.beginGesture();
-      const t = ed.tool;
-      // (A triangle's text at its bottom, where it's widest.)
-      const it = isPoly(t) ? ed.newItem('polygon', w.x, w.y, { w: 1, h: 1, shape: t, ...(t === 'triangle' && { va: 'bottom' as const }) }) : ed.newItem(t, w.x, w.y, { w: 1, h: 1 });
-      board.add(it);
-      ed.gesture = { type: 'create', id: it.id, origin: w };
-      return;
-    }
     // "Комментарии" (src/labs): a new comment where pressed, on what's there.
     case 'comment':
       startComment(w, commentTarget(ed, w));
@@ -447,8 +450,15 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'link': {
       // From the dot pressed of the item showing them (see lineToolHover), or from the item pressed.
       const shown = ed.linkDots ? board.get(ed.linkDots) : undefined, side = shown ? anyDotAt(ed, shown, w) : null;
-      if (shown && side) ed.gesture = { type: 'link', from: shown.id, fromSide: side, to: w, target: null };
-      else if (hit && !hit.calendar) ed.gesture = { type: 'link', from: hit.id, fromSide: null, to: w, target: null };
+      if (shown && side) ed.gesture = { type: 'link', from: shown.id, fromSide: side, fromContour: contourFromSide(shown, side, e.altKey), to: w, target: null };
+      else {
+        const from = nearContour(ed.shown(), hit, w, ed.cam.z, e.altKey);
+        if (from && !from.calendar) {
+          const pin = contourAt(from, w, ed.cam.z, e.altKey);
+          const port = pin && pin !== 'auto' ? contourPort(from, pin, w) : undefined;
+          ed.gesture = { type: 'link', from: from.id, fromSide: port?.side ?? null, fromContour: pin, to: w, target: null };
+        }
+      }
       return;
     }
     case 'smart':
@@ -531,11 +541,11 @@ export function press(ed: Editor, e: PointerEvent): void {
   // «Полукруги на рамке» (src/labs): a half circle: a copy that way on a click, a link when dragged.
   // (Not on its resize handle: that comes first.)
   if (single && tab) {
-    ed.gesture = { type: 'tab', id: single.id, side: tab, start: w };
+    ed.gesture = { type: 'tab', id: single.id, side: tab, fromContour: contourFromSide(single, tab, e.altKey), start: w };
     return;
   }
   if (single && dot) {
-    ed.gesture = { type: 'link', from: single.id, fromSide: dot, to: w, target: null };
+    ed.gesture = { type: 'link', from: single.id, fromSide: dot, fromContour: contourFromSide(single, dot, e.altKey), to: w, target: null };
     return;
   }
   if (startTransform(ed, e, w, single, items)) return;

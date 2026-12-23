@@ -9,6 +9,39 @@ const count = (p, type) => p.ev(`planx.board.list().filter((i) => i.type === '${
 const sticky = (p, dx = 0) => put(p, `const s = e.newItem('sticky', X + ${dx}, Y, { w: 160, h: 160 }); b.add(s); return s.id;`);
 
 export const checks = {
+  async '"Текст рамкой": the arrow fits the height on click and leaves the resize handle usable'(p) {
+    await p.waitForPanels();
+    await put(p, `
+      e.cam = { x:0, y:0, z:1 }; e.camChanged();
+      b.add(e.newItem('text', 350, 300, { id:'box', tb:true, w:260, h:43, fs:16,
+        text:'First\\nSecond\\nThird line with enough words to wrap onto a fourth line' }));
+      e.setSelection([]);`);
+    const before = await item(p, 'box'), arrow = [603, 336];
+    await p.click(arrow);
+    expect((await item(p, 'box')).h, 'first click just selects').toBe(43);
+    await p.drag(arrow, [620, 365], { steps: 3 });
+    expect((await item(p, 'box')).h, 'release outside cancels').toBe(43);
+    await p.mouse('mouseMoved', ...arrow);
+    await until(() => p.ev("planx.editor.canvas.style.cursor === 'pointer'"), 'clickable arrow');
+    await p.click(arrow);
+    const after = await item(p, 'box');
+    const full = await p.ev("import('/src/canvas/text.ts').then(m => m.itemTextHeight(planx.board.get('box')))");
+    expect(after.h, 'all wrapped rows fit').toBe(full);
+    expect([after.x,after.y,after.w,after.tb,after.text].join(), 'only height changes').toBe([350,300,260,true,before.text].join());
+    expect(await p.ev("planx.editor.selection.has('box') && !planx.editor.editingId"), 'still selected').toBe(true);
+    await p.ev("planx.editor.undo(); planx.editor.setSelection(['box'])");
+    expect((await item(p, 'box')).h, 'one undo restores height').toBe(43);
+    await p.drag([613,346], [653,376]);
+    expect((await item(p, 'box')).w, 'manual resize still works').toBeNear(300, 1);
+    await put(p, `
+      b.update('box', { w:260, h:43 });
+      b.add(e.newItem('text', 680, 300, { ...b.get('box'), id:'other', x:680 }));
+      e.setSelection(['box','other']);`);
+    await p.click(arrow);
+    expect((await item(p, 'box')).h, 'clicked box expands in a selection').toBe(full);
+    expect((await item(p, 'other')).h, 'other selected box unchanged').toBe(43);
+  },
+
   async 'inline text: format a word, edit both sides and reopen it'(p) {
     await p.waitForPanels();
     await put(p, `b.add(e.newItem('text', X, Y, { id:'word', text:'Это слово тут', autoWidth:true, fs:32, w:360, h:44 }));

@@ -4,9 +4,10 @@ import { mindLink, mindLinkId } from '../model/mindLinks';
 import type { Item, Link } from '../model/types';
 
 // Only appearance travels to a new branch. Bends, attachments and labels belong to the old line.
-function appearance({ color, style, lw, lo, heads, startTip, endTip, tipScale, dash, noGaps }: Link) {
-  return { color, style, lw, lo: lo === 1 ? undefined : lo, heads, startTip, endTip,
-    tipScale: tipScale === 100 ? undefined : tipScale, dash: dash || undefined, noGaps: noGaps || undefined };
+function appearance({ color, style, elbowRadius, lw, scaleWithZoom, lo, heads, startTip, endTip, tipScale, dash, dashLength, dashGap, noGaps }: Link) {
+  return { color, style, elbowRadius: style === 'elbow' ? elbowRadius : undefined, lw, scaleWithZoom, lo: lo === 1 ? undefined : lo, heads, startTip, endTip,
+    tipScale: tipScale === 100 ? undefined : tipScale, dash: dash || undefined, dashLength: dash ? dashLength : undefined, dashGap: dash ? dashGap : undefined,
+    noGaps: noGaps || undefined };
 }
 
 export function matchingMindLine(board: Board, parent: Item, node: Item): Link | undefined {

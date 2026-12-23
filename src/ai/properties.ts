@@ -1,7 +1,7 @@
 import {changeCornerCount,cornerCount,MAX_CORNERS} from '../canvas/geometry';
 import {FONTS} from '../canvas/text';
 import {SHADOW_LIMIT,supportsShadow} from '../labs/shapeShadow';
-import {INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
+import {POLYGONS,INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
 import {paintMindFill,paintMindStroke} from '../model/mind';
 import {OVERRIDES} from '../model/components';
 import {EMOJI} from '../emoji/emoji';
@@ -52,10 +52,11 @@ const asset=(k:keyof typeof assets,v:unknown)=>{
   requireValue(k==='icon'?ICON_BY_ID.has(id):assets[k].includes(id),'Нет такого варианта в палитре Plan.');
   return id;
 };
-const shape='cloud cylinder triangle rhombus pentagon star hexagon parallelogram trapezoid arrow cross';
+const shape=POLYGONS.join(' ');
 const tips={
   startTip:(v:unknown)=>one(v,'dot ring bar triangle'),endTip:(v:unknown)=>one(v,'dot ring bar triangle'),
   tipScale:(v:unknown)=>number(v,50,200),noGaps:bool,
+  dashLength:(v:unknown)=>number(v,1,999),dashGap:(v:unknown)=>number(v,1,999),
 };
 const itemFields:Record<string,(v:unknown)=>unknown>={
   x:coord,y:coord,z:coord,w:size,h:size,rot:coord,text:v=>string(v),desc:v=>string(v),

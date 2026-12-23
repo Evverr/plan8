@@ -104,8 +104,8 @@ export const frameStrokeWidth = (zoom: number): number => 1 / zoom;
 
 /** Picking a frame fill pairs it with its outline. The special light-grey pair alone starts at 25%;
  * every other automatic pair starts at 30%. */
-export const frameColorPatch = (color: string, contrast = false): Partial<Item> => color === 'none' ? { color, frameContrast: undefined }
-  : { color, frameContrast: contrast || undefined, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
+export const frameColorPatch = (color: string, contrast = false): Partial<Item> => color === 'none' ? { color, frameContrast: undefined, frameExactFill: undefined }
+  : { color, frameContrast: contrast || undefined, frameExactFill: undefined, sc: color, so: color === 'gray' ? 0.25 : 0.3 };
 
 /** Old frames without saved colours receive the new default outline too. An explicitly selected
  * outline without an opacity remains fully visible, as it was before. */
@@ -119,7 +119,7 @@ export const frameStrokeKey = (it: FramePaint) => it.sc ?? it.color ?? 'gray';
  * when the user edits just the fill, including when removing it entirely. */
 export function frameFillPatch(it: FramePaint, color: string, contrast = false): Partial<Item> {
   return {
-    color, frameContrast: contrast || undefined,
+    color, frameContrast: contrast || undefined, frameExactFill: undefined,
     ...(it.sc === undefined && { sc: frameStrokeKey(it), so: frameStrokeOpacity(it) }),
   };
 }
@@ -131,13 +131,13 @@ export function frameStrokePatch(it: FramePaint, sc: string): Partial<Item> {
 
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
-export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'rad'>, dark: boolean, previewFill?: string): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
+export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'frameExactFill' | 'rad'>, dark: boolean, previewFill?: string): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = frameStrokeKey(it);
   const opacity = frameStrokeOpacity(it);
   return {
     fill: it.color === 'none' ? null : previewFill
       ?? (dark && !it.frameContrast ? darkSwatch('frame', FILLS[it.color ?? 'gray'] ?? '') : undefined)
-      ?? frameFillColor(it.color ?? 'gray', dark, it.frameContrast),
+      ?? (!dark && it.frameExactFill && it.color?.startsWith('#') ? it.color : frameFillColor(it.color ?? 'gray', dark, it.frameContrast)),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),
     opacity: dark && sc !== 'gray' && opacity === 0.3 ? darkFrame.outline : opacity,
     radius: Math.max(0, it.rad ?? FRAME_RADIUS),

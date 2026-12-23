@@ -1,4 +1,8 @@
+import { inRailGap } from '../ui/railGap';
 import { paintObjectPreview, paintToolPreview } from '../ui/ToolPreview';
+import { chartExample, placeChartExample } from './chartExample';
+import { chartKinds } from './tableChart';
+import { interfaceText } from '../i18n/english';
 import { cardLayout } from '../model/card';
 import { onEmojiLoad } from '../emoji/emoji';
 import { onPictureLoad } from '../canvas/pictures';
@@ -14,7 +18,7 @@ import { labOn } from './labs';
 import { layerRoot } from './sideViewport';
 
 export function ObjectIcon({ id, className }: { id: string; className?: string }) {
-  return id === 'thread' || id === 'developer-resources' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
+  return id === 'chart-pie' || id === 'chart-radar' || id === 'thread' || id === 'developer-resources' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
 }
 
 /** The objects there are ("Объекты"): their tool, icon and name. */
@@ -34,6 +38,7 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
   const ref = useRef<HTMLDivElement>(null);
   const { sub: open, hover, enter, page, rootEvents } = useSubmenu();
   const [, redraw] = useState(0);
+  const objects = availableObjects();
   const mine = myObjects(), kept = new Set(mine.map((o) => o.id));
   const doc = editor.objects().filter((c) => !c.lib || !kept.has(c.lib));
   // Match the rail's bottom edge, leaving room above the menu in short windows.
@@ -64,7 +69,7 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
     if (!frame?.comp) return;
     const parts = contents(frame, new Map(items.map(it => [it.id, it])), items).sort((a, b) => a.z - b.z);
     const ids = new Set(parts.map(it => it.id));
-    paintObjectPreview(canvas, editor.cam.z, { frame, parts, links: links.filter(l => ids.has(l.from) && ids.has(l.to)) });
+    paintObjectPreview(canvas, editor, { frame, parts, links: links.filter(l => ids.has(l.from) && ids.has(l.to)) });
   };
   // Move the preview at board zoom. Repaint only when missing artwork loads.
   const press = (put: (at?: { x: number; y: number }) => void, e: React.PointerEvent, paint: (canvas: HTMLCanvasElement) => void) => {
@@ -85,7 +90,10 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
         ghost.appendChild(canvas);
         layerRoot().appendChild(ghost);
       }
-      if (ghost) ghost.style.translate = `${ev.clientX}px ${ev.clientY}px`;
+      if (ghost) {
+        ghost.style.visibility = inRailGap(ev.clientX, ev.clientY) ? 'hidden' : '';
+        ghost.style.translate = `${ev.clientX}px ${ev.clientY}px`;
+      }
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== pointer) return;
@@ -121,32 +129,44 @@ export function ObjectsMenu({ editor, tool, onPick, onClose }: { editor: Editor;
       </button>
     </div>
   );
-  const level = (which: 'mine' | 'doc', label: string, rows: React.ReactNode[]) => rows.length > 0 && (
+  const level = (which: 'mine' | 'doc' | 'charts', label: string, rows: React.ReactNode[]) => rows.length > 0 && (
     <div className="menu-item" onPointerEnter={() => hover(which)}>
       <button className="menu-row" role="menuitem" aria-haspopup aria-expanded={open === which} onClick={(e) => enter(which, e)}>
-        <Glyph id="package" className="menu-icon" />
+        <Glyph id={which === 'charts' ? 'graphs-diagram' : 'package'} className="menu-icon" />
         <span>{label}</span>
         <i className="menu-more" aria-hidden="true" />
       </button>
       {open === which && page(
-        <div className={`board-menu sub objects-mine ${leftward ? 'leftward' : ''}`} role="menu" aria-label={label}>{rows}</div>
+        <div className={`board-menu sub ${which === 'charts' ? 'objects-charts' : 'objects-mine'} ${leftward ? 'leftward' : ''}`} role="menu" aria-label={label}>{rows}</div>
       )}
+    </div>
+  );
+  const toolRow = ([t, icon, label]: typeof OBJECTS[number]) => (
+    <div key={t} className="menu-item" onPointerEnter={() => hover(null)}>
+      <button className={`menu-row ${tool === t ? 'on' : ''}`} role="menuitem" title="Клик — выбрать, или перетащите на доску"
+        onPointerDown={(e) => press((at) => (at ? editor.dropItem(t, at) : onPick(t)), e, canvas => paintToolPreview(canvas, editor, t, editor.cam.z))}>
+        <ObjectIcon id={icon} className="menu-icon" />
+        <span>{label}</span>
+      </button>
     </div>
   );
   return (
     <div ref={ref} className="board-menu objects-menu drill-menu" role="menu" aria-label="Объекты" {...rootEvents}>
-      {availableObjects().map(([t, icon, label]) => (
-        <div key={t} className="menu-item" onPointerEnter={() => hover(null)}>
-          <button className={`menu-row ${tool === t ? 'on' : ''}`} role="menuitem" title="Клик — выбрать, или перетащите на доску"
-            onPointerDown={(e) => press((at) => (at ? editor.dropItem(t, at) : onPick(t)), e, canvas => paintToolPreview(canvas, editor, t, editor.cam.z))}>
+      {objects.filter(([t]) => t !== 'opinion').map(toolRow)}
+      {labOn('tableChart') && level('charts', interfaceText('Графики'), chartKinds.map(([kind, , label, icon]) => (
+        <div key={kind} className="menu-item">
+          <button className="menu-row" role="menuitem" title="Клик — в середину экрана, или перетащите на доску"
+            onPointerDown={e => press(at => placeChartExample(editor, kind, at), e,
+              canvas => paintObjectPreview(canvas, editor, chartExample(kind)))}>
             <ObjectIcon id={icon} className="menu-icon" />
-            <span>{label}</span>
+            <span>{interfaceText(label)}</span>
           </button>
         </div>
-      ))}
+      )))}
+      {objects.filter(([t]) => t === 'opinion').map(toolRow)}
       <div className="menu-item" onPointerEnter={() => hover(null)}>
         <button className="menu-row" role="menuitem" title="Клик — в середину экрана, или перетащите на доску"
-          onPointerDown={e => press(at => editor.addCard(at), e, canvas => paintObjectPreview(canvas, editor.cam.z, cardLayout()))}>
+          onPointerDown={e => press(at => editor.addCard(at), e, canvas => paintObjectPreview(canvas, editor, cardLayout()))}>
           <PanelIcon name="topic" className="menu-icon" />
           <span>Карточка</span>
         </button>

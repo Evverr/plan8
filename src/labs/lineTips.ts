@@ -2,6 +2,7 @@ import { anchorAt, angleOf, linkBox, linkEndScale, type Point } from '../canvas/
 import type { Item, Link, Side } from '../model/types';
 
 export type TipStyle = Pick<Link, 'startTip' | 'endTip' | 'tipScale'>;
+export type LineEnds = TipStyle & Pick<Link, 'heads'>;
 export type TipSide = 'start' | 'end';
 export const tipTypes = [
   [undefined, 'tip-arrow', 'Открытая стрелка'],
@@ -13,22 +14,33 @@ export const tipTypes = [
 
 export const tipPercent = (value?: number) => Math.max(50, Math.min(200, value ?? 100));
 
-export function linkHeads(l: Link) {
+export function linkHeads(l: Link | LineEnds) {
   return { start: l.heads === 'start' || l.heads === 'both', end: l.heads !== 'start' && l.heads !== 'none',
     startTip: l.startTip, endTip: l.endTip, tipScale: l.tipScale };
 }
 
-export function hasTip(l: Link, tip: Link['endTip'], side: TipSide): boolean {
+export function hasTip(l: Link | LineEnds, tip: Link['endTip'], side: TipSide): boolean {
   return linkHeads(l)[side] && (side === 'start' ? l.startTip : l.endTip) === tip;
 }
 
 /** Toggle one end. A group shares the same decision, but each line keeps its other end. */
-export function chooseTip(l: Link, tip: Link['endTip'], side: TipSide, enabled = !hasTip(l, tip, side)) {
+export function chooseTip(l: Link | LineEnds, tip: Link['endTip'], side: TipSide, enabled = !hasTip(l, tip, side)) {
   const { start, end } = linkHeads(l);
   const showStart = side === 'start' ? enabled : start;
   const showEnd = side === 'end' ? enabled : end;
   const heads: Link['heads'] = showStart ? (showEnd ? 'both' : 'start') : showEnd ? undefined : 'none';
   return side === 'start' ? { startTip: tip, heads } : { endTip: tip, heads };
+}
+
+/** An unset connector head means an end arrow. For ink it means no heads. */
+export function inkLineEnds(it: Item): LineEnds {
+  return { heads: it.inkHeads === 'end' ? undefined : it.inkHeads ?? 'none',
+    startTip: it.startTip, endTip: it.endTip, tipScale: it.tipScale };
+}
+
+export function inkEndPatch(patch: LineEnds): Partial<Item> {
+  const { heads, ...tips } = patch;
+  return 'heads' in patch ? { ...tips, inkHeads: heads === 'none' ? undefined : heads ?? 'end' } : tips;
 }
 
 /** On reconnection a single head follows the pointer. With two, keep each on its own end. */

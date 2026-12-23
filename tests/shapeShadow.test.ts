@@ -21,6 +21,27 @@ it('saves a full-alpha shadow layer in Safari and restores the opacity from The 
   expect(ctx.globalAlpha).toBe(0.09);
 });
 
+it('clips just the shadow pass and paints a translucent shape once at its original opacity', () => {
+  const passes: number[][] = [];
+  let clipped = false;
+  const ctx = {
+    globalAlpha: .09,
+    save() { expect(this.globalAlpha).toBe(1); },
+    restore() { clipped = false; this.globalAlpha = 1; },
+    fill() { passes.push([Number(clipped), this.globalAlpha]); },
+  };
+  const paint = (shadow: boolean) => paintShadow(ctx as unknown as CanvasRenderingContext2D,
+    { ...rect, shadow }, 1, 'fill', () => { clipped = true; });
+  paint(true);
+  expect(passes).toEqual([[1, .09], [0, .09]]);
+  expect(ctx.globalAlpha).toBe(.09);
+  passes.length = 0;
+  paint(false);
+  ctx.globalAlpha = 1;
+  paint(true);
+  expect(passes).toEqual([[0, .09], [0, 1]]);
+});
+
 it('leaves legacy shapes alone and expands only the painted bounds for signed offsets and blur', () => {
   const shape = { ...rect, shadow: true, shadowX: -25, shadowY: 12, shadowBlur: 4 };
   const original = boundsOf([rect]);

@@ -1,6 +1,6 @@
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
-import { colsOf, lineAt, rowsOf, withCellFormat, type TableLine } from '../model/table';
+import { colsOf, lineAt, withCellFormats, type TableLine } from '../model/table';
 import type { Editor } from './editor';
 import { labOn } from '../labs/labs';
 import { showGrips, tablePlusAt } from '../labs/tableMove';
@@ -41,10 +41,7 @@ export function formatCells(ed: Editor, fields: Record<string, unknown>): void {
 }
 
 export function formatTableCells(ed: Editor, it: Item, cells: number[], fields: Record<string, unknown>): void {
-  const all = Array.from({ length: colsOf(it).length * rowsOf(it).length }, (_, i) => i);
-  let patch: Partial<Item> = {};
-  for (const i of cells.length ? cells : all) patch = withCellFormat({ ...it, ...patch }, i, fields as Partial<Item>);
-  ed.board.update(it.id, patch);
+  ed.board.update(it.id, withCellFormats(it, cells, fields));
 }
 
 /** The selected table's lines: their colour ('gray' the usual, 'none' none) and opacity; vc and vo

@@ -71,6 +71,45 @@ export const checks = {
     expect(await value(), 'whole field undone').toBe('');
   },
 
+  async 'rail placement: previews disappear only in the gaps between panels on both sides'(p) {
+    await p.waitForPanels();
+    const move = async (x,y) => { await p.mouse('mouseMoved',x,y); await sleep(60); };
+    const preview = () => p.ev('!!planx.editor.placementPreview()');
+    const between = (a,b) => [Math.round((a.l < b.l ? a.r+b.l : b.r+a.l)/2),
+      Math.round((Math.max(a.t,b.t)+Math.min(a.b,b.b))/2)];
+    await p.click(await p.at('.tools [data-key="oval"] button'));
+    await p.click(await p.at('.shape-panel [data-more-shapes]'));
+    for (const side of ['left','right']) {
+      if (side === 'right') await p.ev(`import('/src/ui/panels/store.ts').then(m =>
+        m.applyPanelNumbers({...m.panelNumbers(), 'planx-tools-right':1, 'planx-labs-left':1}))`);
+      await sleep(280);
+      const rail = await p.rect('.tools:not(.labs-rail)'), shapes = await p.rect('.shape-panel');
+      const popup = await p.rect('.extra-shapes');
+      expect(rail.l > shapes.l, 'rail position matches its side').toBe(side === 'right');
+      await move(570,280);
+      expect(await preview(), 'visible on canvas').toBe(true);
+      await move(...between(rail,shapes));
+      expect(await preview(), 'hidden between rails on ' + side).toBe(false);
+      await move(...between(shapes,popup));
+      expect(await preview(), 'hidden before the popup').toBe(false);
+      await move(between(shapes,popup)[0],popup.b+22);
+      expect(await preview(), 'the rest of the canvas stays usable').toBe(true);
+    }
+    const pt = await p.at('.extra-shapes .extra-shape-group button');
+    const gap = between(await p.rect('.shape-panel'),await p.rect('.extra-shapes'));
+    await move(...pt);
+    await p.mouse('mousePressed',...pt);
+    await move(550,250);
+    expect(!!await p.rect('.pick-ghost.preview'), 'drag preview').toBe(true);
+    await move(...gap);
+    expect(!!await p.rect('.pick-ghost.preview'), 'hidden on the way back').toBe(false);
+    await move(560,270);
+    expect(!!await p.rect('.pick-ghost.preview'), 'restored').toBe(true);
+    await p.mouse('mouseReleased',560,270);
+    await sleep(200);
+    expect(await p.ev('planx.board.list().length'), 'single drop').toBe(1);
+  },
+
   async 'rail placement: cursor previews match the click without creating extra items'(p) {
     for (const tool of ['sticky', 'triangle', 'rect', 'ellipse', 'task', 'page', 'table', 'mind', 'pad', 'kanban', 'timeline', 'form', 'poll', 'header', 'code']) {
       await p.ev(`(() => { const e = planx.editor; e.setTool('${tool}'); e.cam = { x: 15, y: 40, z: .7 }; e.camChanged(); })()`);
@@ -975,7 +1014,8 @@ export const checks = {
     expect(await edge('.bar.panel'), 'answers at the panel\'s very edge').toBe(true);
     await p.click(await p.at('.bar.panel .item-menu'));
     expect((await rows()).includes('Вставить'), 'the menu').toBe(true);
-    expect((await rows()).endsWith('Параметры'), 'all of it').toBe(true);
+    expect((await rows()).startsWith('Параметры,'), 'parameters first').toBe(true);
+    expect(!!await p.rect('.context-menu > .menu-item:first-child + .menu-line'), 'separator below parameters').toBe(true);
     const menu = await p.rect('.context-menu'), bar = await p.rect('.bar.panel');
     expect(menu.b <= bar.t, 'above the panel').toBe(true);
     const dots = await p.rect('.bar.panel .item-menu');
@@ -1013,7 +1053,8 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; b.add(e.newItem('sticky', 200, 500, { id: 'z' })); b.addLink({ id: 'l', from: '${ids.c}', to: 'z' }); e.setSelection(['l']); })()`);
     await sleep(300);
     await p.click(await p.at('.bar.panel .item-menu'));
-    expect(await rows(), 'a link\'s').toBe('Вставить текст,Вставить объект,Лассо,Вставить,Копировать стиль,Удалить,Параметры');
+    expect(await rows(), 'a link\'s').toBe('Параметры,Вставить текст,Вставить объект,Лассо,Вставить,Копировать стиль,Удалить');
+    expect(!!await p.rect('.context-menu > .menu-item:first-child + .menu-line'), 'separator for links').toBe(true);
   },
 
   async '"Сплошная выбранная иконка": the tool that\'s on is white on blue, solid where there\'s a solid one'(p) {
@@ -4701,9 +4742,9 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: at[0], y: at[1], button: 'right', buttons: 2, clickCount: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'right', buttons: 0, clickCount: 1 });
     await sleep(200);
-    expect(await p.ev(`document.querySelector('.context-menu .menu-row span')?.textContent`), 'a right click on it: the way to it first').toBe('Перейти по ссылке');
+    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].slice(0,2).map(b => b.textContent).join()`), 'link action follows parameters').toBe('Параметры,Перейти по ссылке');
     await p.ev('window.opened = null');
-    await p.click(await p.at('.context-menu .menu-row'));
+    await p.click(await p.row('Перейти по ссылке'));
     expect(await p.ev('window.opened'), 'and it goes there').toBe('https://docs.example.com');
   },
 
@@ -4884,7 +4925,7 @@ export const checks = {
     await sleep(200);
     expect(await p.ev('[...planx.editor.selection].join()'), 'picked').toBe(a[2]);
     expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row span')].map((s) => s.textContent).join(', ')`), 'its rows')
-      .toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Вставить, Сделать компонентом, Удалить, Параметры');
+      .toBe('Параметры, Комментарий, Ссылка на объект, Лассо, Копировать, Вставить, Сделать компонентом, Удалить');
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Удалить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     expect(await p.ev(`planx.board.get('${a[2]}') ?? null`), 'deleted').toBe(null);
     expect(await p.ev(`document.querySelectorAll('.context-menu').length`), 'and the menu gone').toBe(0);
@@ -5193,7 +5234,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, { x, y } = e.toWorld(300, 300); planx.board.add(e.newItem('rect', x, y, { id: 'r', w: 200, h: 120, text: 'Фигура' })); })()`);
     const r = await p.ev(`(() => { const i = planx.board.get('r'), s = planx.editor.toScreen({ x: i.x + 30, y: i.y + 30 }); return [s.x, s.y]; })()`);
     await right(r);
-    expect(await rows(), 'parameters last').toBe('Комментарий, Ссылка на объект, Лассо, Копировать, Копировать стиль, Сделать компонентом, Удалить, Параметры');
+    expect(await rows(), 'parameters first').toBe('Параметры, Комментарий, Ссылка на объект, Лассо, Копировать, Копировать стиль, Сделать компонентом, Удалить');
     await pick('Параметры');
     expect(await p.ev(`!!document.querySelector('.params-pop .params-colors')`), 'the popup: colours').toBe(true);
     // In a small window what's in it scrolls inside: the popup itself stays, and its glass with it.
@@ -5302,7 +5343,7 @@ export const checks = {
     await p.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: 500, y: 350, button: 'right', buttons: 2, clickCount: 1 });
     await p.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 500, y: 350, button: 'right', buttons: 0, clickCount: 1 });
     await sleep(200);
-    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].map((r) => r.querySelector('span:not(.menu-switch)')?.textContent ?? '').join(', ')`), 'its menu').toBe('Вставить текст, Вставить объект, Лассо, Копировать стиль, Удалить, Параметры');
+    expect(await p.ev(`[...document.querySelectorAll('.context-menu .menu-row')].map((r) => r.querySelector('span:not(.menu-switch)')?.textContent ?? '').join(', ')`), 'its menu').toBe('Параметры, Вставить текст, Вставить объект, Лассо, Копировать стиль, Удалить');
     await p.click(await p.row('Параметры'));
     await p.click(await p.at('.params-pop button[aria-label="Цвет: red"]'));
     await p.ev(`(() => { const r = document.querySelector('.params-pop input[type=range]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '60'); r.dispatchEvent(new Event('input', { bubbles: true })); })()`);

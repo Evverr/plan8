@@ -1,7 +1,7 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import type { Point } from '../canvas/geometry';
-import { cellRect, cellText, colsOf, rowsOf, withCount } from '../model/table';
+import { cellRect, cellText, colsOf, headerFormat, rowsOf, withCount } from '../model/table';
 import { isLocked } from './labs';
 import { PICK_FRAME } from '../canvas/renderer';
 import { inDocLimit } from './docObjects';
@@ -52,7 +52,7 @@ export function withInserted(it: Item, axis: 'col' | 'row', at: number): Partial
   if (axis === 'col') {
     const next = [...cols.slice(0, at), cols[Math.max(0, at - 1)], ...cols.slice(at)];
     const regrid = <T>(all: T[], blank: (r: number, row: T[]) => T) => rows.flatMap((_, r) => { const row = all.slice(r * n, r * n + n); return [...row.slice(0, at), blank(r, row), ...row.slice(at)]; });
-    return { cols: next, w: sum(next), cells: regrid(cells, () => ''), cellFmt: keepFmt(regrid(fmt, (r, row) => (r === 0 ? row[Math.max(0, at - 1)] : null))) };
+    return { cols: next, w: sum(next), cells: regrid(cells, () => ''), cellFmt: keepFmt(regrid(fmt, (r, row) => (r === 0 ? headerFormat(row[Math.max(0, at - 1)]) : null))) };
   }
   const next = [...rows.slice(0, at), rows[Math.max(0, at - 1)], ...rows.slice(at)];
   return { rows: next, h: sum(next), cells: [...cells.slice(0, at * n), ...Array<string>(n).fill(''), ...cells.slice(at * n)],

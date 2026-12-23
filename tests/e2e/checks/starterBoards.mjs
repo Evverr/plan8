@@ -69,7 +69,7 @@ export const checks = {
     };
     const id = await visit();
     const entries = await p.ev(readBoards);
-    expect(entries.length, 'one complete set').toBe(8);
+    expect(entries.length, 'one complete set').toBe(10);
     expect(entries.find(b => b.starter.key === 'welcome').id, 'personal welcome').toBe(id);
     for (const [label, key] of [['Панели', 'panels'], ['Базовые действия', 'basics'], ['Объекты', 'objects']]) {
       const entry = entries.find(b => b.starter.key === key);
@@ -83,7 +83,90 @@ export const checks = {
     await p.cdp('Page.navigate', { url: 'about:blank' });
     await until(() => p.ev("location.href === 'about:blank'"), 'left welcome');
     expect(await visit(), 'kept the same local welcome').toBe(id);
-    expect(await p.ev(readBoards + '.length'), 'no duplicate set').toBe(8);
+    expect(await p.ev(readBoards + '.length'), 'no duplicate set').toBe(10);
+  }),
+
+  'Ticket opens from Templates and follows the interface language without rewriting edits': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const entry = await p.ev(readBoards + ".find(b=>b.starter.key==='ticket')");
+    expect(entry.title, 'English title').toBe('Ticket');
+    const folder = await p.ev("JSON.parse(localStorage.getItem('planx-folders')).find(f=>f.defaultTitle==='Шаблоны')");
+    expect(entry.folder, 'Templates').toBe(folder.id);
+    await p.click(await p.at('[data-shelf-item="folder:' + entry.folder + '"]'));
+    const tile = '[data-shelf-item="board:' + entry.id + '"]';
+    await until(() => p.rect(tile), 'ticket on shelf');
+    await p.ev(`document.querySelector('${tile}').scrollIntoView({block:'center'})`);
+    await until(() => p.rect(tile + ' .page-thumbnail img'), 'ticket preview', 7000);
+    await p.click(await p.at(tile));
+    await until(() => p.ev("window.planx?.board?.title === 'Ticket' && planx.board.linkList().length === 23"), 'open Ticket', 7000);
+    await p.waitForPanels();
+    expect(await p.ev("planx.board.get('ticket22').text"), 'English column').toBe('Box office');
+    const caption = () => p.ev(`import('/src/canvas/text.ts').then(m => {
+      const i = planx.board.get('ticket87');
+      return { center: i.x + i.w / 2, fits: m.itemTextHeight(i) <= i.h };
+    })`);
+    const before = await caption();
+    expect(before.fits, 'Ticket and receipt fits on one line').toBe(true);
+    await p.ev("planx.board.update('ticket76',{text:'Row A'})");
+    await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('ru'))");
+    await until(() => p.ev("planx.board.title==='Тикет' && planx.board.get('ticket22').text==='Касса'"), 'Russian title and header');
+    expect(await p.ev("planx.board.get('ticket76').text"), 'custom label preserved').toBe('Row A');
+    expect(await p.ev("planx.board.get('ticket86').text"), 'Russian label').toBe('Создать уникальный QR-код');
+    expect((await caption()).center, 'caption stays centred on its arrow').toBeNear(before.center, 0.01);
+
+    // Select All includes the locked backdrop of this template.
+    await p.key('a', 'KeyA', 65, 4);
+    const grip = await p.ev("import('/src/labs/multi.ts').then(m => m.groupHandle(planx.editor))");
+    expect(!!grip, 'the whole Ticket can be resized over its locked frame').toBe(true);
+    const fixed = () => p.ev(`JSON.stringify(planx.board.list()
+      .filter(i => i.lock || ['header','number','tab'].includes(i.sequence?.role))
+      .map(i => [i.id, i.w, i.h, i.fs, i.lock && i.x, i.lock && i.y]))`);
+    const area = () => p.ev("planx.board.list().find(i => i.sequence?.role === 'area')");
+    const sizes = await fixed(), initial = await area();
+    const x = grip.x + grip.w / 2, y = grip.y + grip.h / 2;
+    await p.drag([x, y], [x - 40, y]);
+    const narrower = await area();
+    expect(narrower.w < initial.w, 'horizontal drag narrows Ticket').toBe(true);
+    expect(narrower.h, 'vertical spacing stays put').toBe(initial.h);
+    expect(await fixed(), 'frame, actors, headers, numbers and tabs keep their sizes').toBe(sizes);
+    await p.key('z', 'KeyZ', 90, 4);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('multi', true))");
+    await p.drag([x, y], [x + 25, y], { modifiers: 8 });
+    const larger = await area();
+    expect(larger.w > initial.w, 'Shift drag grows Ticket').toBe(true);
+    expect(larger.h / initial.h, 'Shift preserves spacing proportions').toBeNear(larger.w / initial.w, 0.001);
+    expect(await fixed(), 'fixed elements survive proportional resizing too').toBe(sizes);
+  }),
+
+  'Museum diagram opens from Templates and moves as one after unlocking the white frame': inFreshTab(async p => {
+    await startHome(p, 'en');
+    const folder = await p.ev("JSON.parse(localStorage.getItem('planx-folders')).find(f=>f.defaultTitle==='Шаблоны')");
+    const entry = await p.ev(readBoards + ".find(b=>b.starter.key==='diagram')");
+    expect(entry.title, 'localized title').toBe('Diagram');
+    await p.click(await p.at('[data-shelf-item="folder:' + folder.id + '"]'));
+    const tile = '[data-shelf-item="board:' + entry.id + '"]';
+    await until(() => p.rect(tile + ' .page-thumbnail img'), 'diagram preview', 7000);
+    await p.ev(`document.querySelector('${tile}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(tile));
+    await until(() => p.ev("window.planx?.board?.title === 'Diagram' && planx.board.linkList().length === 50"), 'diagram', 6000);
+    await p.waitForPanels();
+    const frame = await p.ev("planx.board.list().find(i=>i.type==='frame' && i.text==='Diagram')");
+    expect(frame.lock, 'only the white backdrop is locked').toBe(true);
+    expect(await p.ev("planx.board.list().filter(i=>i.lock).length"), 'editable contents').toBe(1);
+    await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('ru'))");
+    await until(() => p.ev("planx.board.title==='Схема' && planx.board.get('diagram29').text==='Выдать билеты'"), 'Russian diagram');
+    await p.ev(`planx.board.update('${frame.id}', { lock:undefined })`);
+    const pos = () => p.ev(`planx.board.list().map(i=>[i.id,i.x,i.y])`);
+    const before = new Map((await pos()).map(([id,x,y])=>[id,{x,y}]));
+    const {x,y} = await p.ev(`planx.editor.toScreen({x:${frame.x+350},y:${frame.y+80}})`);
+    await p.drag([x,y], [x+45,y+30]);
+    const moved = await p.ev(`planx.board.get('${frame.id}')`);
+    const dx = moved.x - frame.x, dy = moved.y - frame.y;
+    expect(dx > 10 && dy > 10, 'outer frame moved').toBe(true);
+    for (const [id,x,y] of await pos()) {
+      const start = before.get(id);
+      expect(Math.hypot(x-start.x-dx,y-start.y-dy) < 1, id + ' moved with the frame').toBe(true);
+    }
   }),
 
   'Capybara stickers switch artwork without changing the Components board': inFreshTab(async p => {
@@ -204,7 +287,7 @@ export const checks = {
         await p.mouse('mouseReleased', x - 200, y - 100);
         await until(async () => Math.abs((await p.at(button))[0] - x) < 1, 'spring back');
         expect(!!await p.rect(button + '[data-state="idle"]'), 'release outside cancels').toBe(true);
-        expect(await p.ev(readBoards + '.length'), 'no accidental board').toBe(8);
+        expect(await p.ev(readBoards + '.length'), 'no accidental board').toBe(10);
       }
       const sweep = name === 'Новая' && await p.ev(`!!document.startViewTransition &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches && !!document.querySelector('${button}[data-glass-ready]')`);
@@ -293,7 +376,7 @@ export const checks = {
     await until(() => p.ev("window.planx?.board?.title === 'Привет!'"), 'Russian welcome');
     await p.waitForPanels();
     await clickWelcomeLink(p, 'На главную');
-    await until(async () => (await order()).length === 8, 'root shelf in the same tab');
+    await until(async () => (await order()).length === 10, 'root shelf in the same tab');
     expect(await p.ev('location.search'), 'root, outside Temporary').toBe('');
     expect((await order())[0], 'welcome first').toBe(first);
   }),
@@ -301,7 +384,7 @@ export const checks = {
   'English Hello opens boards and feedback in new tabs and returns home in place': inFreshTab(async p => {
     await startHome(p, 'en');
     const entries = await p.ev(readBoards);
-    expect(entries.length, 'a clean browser').toBe(8);
+    expect(entries.length, 'a clean browser').toBe(10);
     const id = entries.find(b => b.title === 'Hello!').id;
     const tile = '[data-shelf-item="board:' + id + '"]';
     await until(() => p.rect(tile + ' .page-thumbnail img'), 'Welcome preview');
@@ -425,16 +508,16 @@ export const checks = {
     await switchTo(p, 'en');
     await p.click(await p.at(add));
     await until(() => p.rect('.shelf-dialog .btn.primary'), 'confirm adding examples', 3500);
-    expect(await p.ev("document.querySelector('.shelf-dialog .btn.primary').textContent"), 'English confirmation').toBe('Add eight boards');
+    expect(await p.ev("document.querySelector('.shelf-dialog .btn.primary').textContent"), 'English confirmation').toBe('Add ten boards');
     await p.click(await p.at('.shelf-dialog .btn.primary'));
     await until(() => p.rect('.shelf-all-boards .book-name'), 'back on home');
     const all = await p.ev(readBoards);
-    expect(all.length, 'eight more').toBe(16);
-    expect(new Set(all.map(b => b.id)).size, 'independent copies').toBe(16);
+    expect(all.length, 'ten more').toBe(20);
+    expect(new Set(all.map(b => b.id)).size, 'independent copies').toBe(20);
     expect(all[0].id, 'original ID').toBe(first[0].id);
     await switchTo(p, 'ru');
     const after = await p.ev(readBoards);
     expect(after[0].title, 'original language follows the interface').toBe('Привет!');
-    expect(after[8].title, 'manual copy follows the interface').toBe('Привет!');
+    expect(after[first.length].title, 'manual copy follows the interface').toBe('Привет!');
   }),
 };

@@ -3,6 +3,107 @@ import { expect, sleep } from '../lib.mjs';
 const target = p => p.ev('planx.editor.gesture?.target ?? null');
 
 export const checks = {
+  async 'outline pins follow the cursor on both ends without reversing the arrow'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id,x] of [['a',200], ['b',700]]) {
+        e.board.add(e.newItem('polygon', x, 200, { id, shape: 'rhombus', w: 200, h: 200, rad: 0 }));
+      }
+      e.linkStyle = 'straight'; e.setTool('link');
+    })()`);
+    const pins = () => p.ev(`(async () => {
+      const { linkShape } = await import('/src/canvas/geometry.ts');
+      const b = planx.board, l = b.linkList()[0]; if (!l) return 'missing';
+      const pts = linkShape(l, k => b.get(k)).pts, xy = p => Math.round(p.x) + ',' + Math.round(p.y);
+      return [l.from,l.to,l.heads ?? 'end',xy(pts[0]),xy(pts.at(-1))].join(' ');
+    })()`);
+    await p.drag([350,250], [749,249]);
+    expect(await pins(), 'sloping edges').toBe('a b end 350,250 750,250');
+    await p.drag([350,250], [357,257], { steps: 3 });
+    expect(await pins(), 'ten pixel move on the same edge').toBe('a b end 357,257 750,250');
+    await p.ev("planx.board.updateLink(planx.board.linkList()[0].id, { heads: 'start', startTip: 'ring', endTip: 'bar' })");
+    await p.drag([750,250], [750,350]);
+    expect(await pins(), 'opposite end stays pinned').toBe('a b start 357,257 750,350');
+    await p.drag([750,350], [800,300]);
+    expect(await p.ev("typeof planx.board.linkList()[0].toContour"), 'drop inside saves a pin').toBe('object');
+    const end = (await pins()).split(' ').at(-1);
+    await p.ev("planx.editor.setSelection([])");
+    await p.drag([300,300], [300,500]);
+    expect((await pins()).split(' ').at(-1), 'moving the source keeps the target pin').toBe(end);
+    expect(await p.ev("planx.board.get('a').y"), 'the source moved').toBe(400);
+    expect(await p.ev("planx.board.linkList().map(l => l.startTip + ':' + l.endTip).join()"), 'custom tips stay put').toBe('ring:bar');
+  },
+
+  async 'a new line and a saved automatic line keep their shape anchors through a drag and undo'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = {x:0, y:0, z:1}; e.camChanged();
+      e.board.add(e.newItem('ellipse', 200,200, {id:'a', w:200, h:200}));
+      e.board.add(e.newItem('polygon', 700,200, {id:'b', w:200, h:200, shape:'rhombus', rad:0}));
+      e.linkStyle = 'straight'; e.setTool('link');
+    })()`);
+    await p.drag([300,300],[800,300]);
+    const ends = () => p.ev(`(async () => {
+      const {linkShape} = await import('/src/canvas/geometry.ts');
+      const b = planx.board;
+      return b.linkList().map(l => linkShape(l, id=>b.get(id)).pts.flatMap(pt=>[Math.round(pt.x),Math.round(pt.y)]).join()).join('|');
+    })()`);
+    expect(await ends(),'contact at release').toBe('400,300,700,300');
+    await p.ev(`planx.editor.setSelection([]); planx.board.addLink({...planx.board.linkList()[0],id:'old',fromContour:'auto',toContour:'auto'})`);
+    await p.mouse('mousePressed',800,300);
+    await p.mouse('mouseMoved',800,420);
+    expect(await ends(),'while dragging').toBe('400,300,700,420|400,300,700,420');
+    await p.mouse('mouseReleased',800,420);
+    expect(await ends(),'after release').toBe('400,300,700,420|400,300,700,420');
+    await p.key('z','KeyZ',90,4);
+    expect(await ends(),'one undo').toBe('400,300,700,300|400,300,700,300');
+    expect(await p.ev("planx.board.getLink('old').fromContour"),'restore original data on undo').toBe('auto');
+    await p.ev("planx.editor.setSelection(['a'])");
+    await p.key('ArrowDown','ArrowDown',40,8);
+    expect(await ends(),'keyboard move keeps the other end in place').toBe('400,310,700,300|400,310,700,300');
+  },
+
+  async 'Option switches a single endpoint to the bounding box even without pointer movement'(p) {
+    await p.waitForPanels();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
+      for (const [id,x] of [['a',200], ['b',700]]) {
+        e.board.add(e.newItem('polygon', x, 200, { id, shape: 'rhombus', w: 200, h: 200, rad: 0 }));
+      }
+      e.linkStyle = 'straight'; e.setTool('link');
+    })()`);
+    const option = down => p.cdp('Input.dispatchKeyEvent', {
+      type: down ? 'keyDown' : 'keyUp', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: down ? 1 : 0,
+    });
+    await p.mouse('mouseMoved',350,250);
+    await p.mouse('mousePressed',350,250);
+    await p.mouse('mouseMoved',700,240);
+    expect(await target(p), 'empty corner').toBe(null);
+    await option(true);
+    expect(await target(p), 'box available without moving').toBe('b');
+    await option(false);
+    expect(await target(p), 'back to outline').toBe(null);
+    await option(true);
+    await p.mouse('mouseReleased',700,240,1);
+    await option(false);
+    const state = () => p.ev(`(async () => {
+      const { linkShape } = await import('/src/canvas/geometry.ts');
+      const b = planx.board, l = b.linkList()[0];
+      if (!l) return 'missing';
+      const pts = linkShape(l, k => b.get(k)).pts;
+      return [l.from,l.to,l.fromContour?.box ?? '-',l.toContour?.box ?? '-',...pts.flatMap(q => [Math.round(q.x),Math.round(q.y)])].join(' ');
+    })()`);
+    expect(await state(), 'outline to box').toBe('a b - left 350 250 700 240');
+    await p.drag([350,250], [400,230], {modifiers:1});
+    expect(await state(), 'box at each end').toBe('a b right left 400 230 700 240');
+    await p.drag([700,240], [750,250]);
+    expect(await state(), 'right end back on its outline').toBe('a b right - 400 230 750 250');
+  },
+
   async 'Command dragging an object keeps its loose connectors attached'(p) {
     await p.waitForPanels();
     await p.ev(`(async () => {

@@ -25,10 +25,91 @@ async function table(p, horizontal = false) {
 }
 
 export const checks = {
+  async 'chart type in Settings changes in place and preserves the live series'(p) {
+    await table(p);
+    await p.click(await p.at('.table-chart .primary'));
+    await sleep(250);
+    const item = await p.ev(chart);
+    const buttons = '.params-pop .chart-kind [role="menuitemradio"]';
+    const open = async () => {
+      await context(p, item.x + 100, item.y + 150);
+      await p.click(await p.row('Параметры'));
+      await until(() => p.rect(buttons), 'chart type buttons');
+      await sleep(200);
+    };
+    const choose = async kind => {
+      await p.click(await p.at(buttons + '[value="' + kind + '"]'));
+      expect(await p.ev(chart + '.chart.kind'), 'new type').toBe(kind);
+      expect(await p.ev(chart + '.id'), 'same chart').toBe(item.id);
+      expect(await p.ev(`[...document.querySelectorAll('.chart-kind [aria-checked="true"]')].map(b=>b.value).join()`), 'only one type checked').toBe(kind);
+      expect(await p.ev(`[...document.querySelectorAll('.chart-kind .pi')].filter(el=>getComputedStyle(el).visibility==='visible').map(el=>el.closest('button').value).join()`), 'checkmark follows type').toBe(kind);
+    };
+    await open();
+    expect(await p.ev('document.querySelector(".chart-kind .on").textContent'), 'selected type').toBe('Столбчатый');
+    await choose('pie');
+    await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[5]='85'; b.update('sales',{cells})})()`);
+    await choose('line');
+    expect(await p.ev(chart + '.chart.series[1].values[0]'), 'second series stays live').toBe(85);
+    await choose('radar');
+    expect(await p.ev(chart + '.chart.series.length'), 'both series on the radar').toBe(2);
+    await choose('bar');
+    await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[4]='-10'; b.update('sales',{cells})})()`);
+    await until(() => p.ev(`document.querySelector('.chart-kind [value="pie"]').disabled`), 'invalid pie disabled');
+    expect(await p.ev(`document.querySelector('.chart-kind [value="radar"]').disabled`), 'negative radar disabled').toBe(true);
+    await p.escape();
+    await sleep(210);
+    await p.ev('planx.board.remove(["sales"])');
+    await open();
+    await choose('line');
+    expect(await p.ev(chart + '.chart.source ?? null'), 'detached chart stays detached').toBe(null);
+    await p.ev('planx.board.undo()');
+    expect(await p.ev(chart + '.chart.kind'), 'undo only the type').toBe('bar');
+  },
+
+  async 'Objects places an editable chart and a connected table by click or drag in one undo step'(p) {
+    await p.waitForPanels();
+    for (const [kind, label] of [['bar','Столбчатый'], ['line','Линейный'], ['radar','Лепестковый'], ['pie','Pie chart']]) {
+      const en = kind === 'pie';
+      if (en) await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('en'))");
+      await p.click(await p.at('.tools [data-key="objects"]'));
+      await p.mouse('mouseMoved', ...await p.row(en ? 'Charts' : 'Графики'));
+      await until(() => p.rect('.objects-charts'), 'chart submenu');
+      await sleep(240);
+      const row = await p.row(label);
+      if (kind === 'line') await p.drag(row, [643,417]);
+      else await p.click(row);
+      await until(() => p.ev(chart), 'chart on board');
+      const source = await p.ev("planx.board.list().find(i=>i.type==='table')");
+      const graph = await p.ev(chart);
+      const links = await p.ev('planx.board.linkList()');
+      expect(await p.ev('planx.board.list().length'), 'only chart and table').toBe(2);
+      expect(graph.chart.source, 'live source').toBe(source.id);
+      expect(graph.chart.kind, 'kind').toBe(kind);
+      expect(source.cells[1], 'localized numbers column').toBe(kind === 'radar' ? 'Ряд 1' : en ? 'Orders' : 'Заказы');
+      if (kind === 'radar') expect(graph.chart.series.length, 'two example polygons').toBe(2);
+      expect(links.length, 'one line').toBe(1);
+      expect([links[0].from,links[0].to].join(), 'connected ends').toBe([source.id,graph.id].join());
+      expect(links[0].style, 'elbow connector').toBe('elbow');
+      expect(source.y + source.h / 2, 'aligned centres').toBe(graph.y + graph.h / 2);
+      expect(links[0].fromAt ?? .5, 'table side midpoint').toBe(.5);
+      expect(links[0].toAt ?? .5, 'chart side midpoint').toBe(.5);
+      if (kind === 'line') {
+        const centre = await p.ev(`planx.editor.toScreen({x:${(source.x+graph.x+graph.w)/2},y:${graph.y+graph.h/2}})`);
+        expect(centre.x, 'drop x').toBeNear(643, 1);
+        expect(centre.y, 'drop y').toBeNear(417, 1);
+      }
+      await p.ev(`(() => { const t = planx.board.get('${source.id}'), cells = t.cells.slice();
+        cells[t.cols.length+1]='900'; planx.board.update(t.id, {cells}); })()`);
+      expect(await p.ev(chart+'.chart.series[0].values[0]'), 'edit from table').toBe(900);
+      await p.ev('planx.board.undo(); planx.board.undo()');
+      expect(await p.ev('planx.board.list().length + planx.board.linkList().length'), 'single undo for the pair').toBe(0);
+    }
+  },
+
   async 'live table chart: labels from a horizontal row of months'(p) {
     await table(p, true);
     expect(await p.ev('document.querySelector(".table-chart select").value'), 'header labels selected').toBe('-1');
-    await p.click(await p.at('.table-chart .labs-seg button:last-child'));
+    await p.click(await p.at('.table-chart .labs-seg button[value="pie"]'));
     expect(await p.ev('document.querySelectorAll(".chart-columns :checked").length'), 'all months selected').toBe(3);
     await p.click(await p.at('.table-chart .primary'));
     const { labels, series } = await p.ev(chart + '.chart');
@@ -36,6 +117,37 @@ export const checks = {
     expect(series[0].values.join(), 'values').toBe('10,20,30');
     await p.ev('planx.board.update("sales",{cells:["Январь","Февраль","Март","40","20","30"]})');
     expect(await p.ev(chart + '.chart.series[0].values[0]'), 'first value updates').toBe(40);
+  },
+
+  async 'radar previews several series and stays linked after editing the table'(p) {
+    await table(p);
+    await p.click(await p.at('.table-chart .labs-seg button[value="radar"]'));
+    expect(await p.ev('document.querySelectorAll(".chart-columns :checked").length'), 'both series selected').toBe(2);
+    await p.click(await p.at('.table-chart .primary'));
+    await sleep(250);
+    await p.ev(`import('/src/labs/tableMove.ts').then(({withInserted}) => {
+      const b = planx.board, t = b.get('sales'), next = withInserted(t, 'col', 3);
+      ['34','43','34','43','43'].forEach((s,i) => next.cells[4*i+3]=s);
+      b.update(t.id, next);
+    })`);
+    expect(await p.ev(chart + '.chart.series[2]?.name'), 'new numeric column joins automatically').toBe('34');
+    const item = await p.ev(chart);
+    await context(p, item.x + 100, item.y + 150);
+    await p.click(await p.row('Изменить график'));
+    await until(() => p.rect('.table-chart canvas'), 'updated preview');
+    expect(await p.ev('document.querySelectorAll(".chart-columns :checked").length'), 'new column selected').toBe(3);
+    await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[5]=''; b.update('sales',{cells})})()`);
+    await until(() => p.rect('.chart-preview [role="status"]'), 'explain blank value');
+    expect(await p.ev('document.querySelector(".table-chart .primary").disabled'), 'incomplete data').toBe(true);
+    await p.click(await p.at('.chart-columns label:first-child'));
+    await p.click(await p.at('.chart-columns label:last-child'));
+    await until(() => p.rect('.chart-preview canvas'), 'single series preview');
+    await p.click(await p.at('.table-chart .primary'));
+    expect(await p.ev(chart + '.chart.kind'), 'radar edited').toBe('radar');
+    expect(await p.ev(chart + '.chart.series.length'), 'one series').toBe(1);
+    await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[5]='120'; cells[6]='75'; b.update('sales',{cells})})()`);
+    expect(await p.ev(chart + '.chart.series.length'), 'manual subset preserved').toBe(1);
+    expect(await p.ev(chart + '.chart.series[0].values[0]'), 'live value').toBe(75);
   },
 
   async 'live table chart: preview, change series, edit, freeze on delete and relink on undo'(p) {
@@ -74,7 +186,7 @@ export const checks = {
   async 'live table chart: cancellation, invalid pie and an empty table'(p) {
     await table(p);
     await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[4]='-1'; b.update('sales',{cells})})()`);
-    await p.click(await p.at('.table-chart .labs-seg button:last-child'));
+    await p.click(await p.at('.table-chart .labs-seg button[value="pie"]'));
     expect(await p.ev('document.querySelector(".table-chart .primary").disabled'), 'negative pie rejected').toBe(true);
     await p.escape();
     await sleep(180);
