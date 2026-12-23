@@ -45,6 +45,7 @@ const englishLayout: Record<string, Partial<Item>> = {
   welcome34: { ta: 'center', x: 607, w: 120 },
   'swot8~swot15': { w: 150 },
   swot35: { x: 955, w: 145 },
+  ticket87: { w: 127 },
 };
 
 // Only content is translated. Object references, emoji keys and component overrides
@@ -88,7 +89,11 @@ function present(it: Item, from: Item, to: Item) {
       });
     }
     if (englishLayout[it.id]) {
-      if (from.w !== to.w && it.w === from.w && (to.from !== 'welcome15' || freeInstanceText(it))) it.w = to.w;
+      if (from.w !== to.w && it.w === from.w && (to.from !== 'welcome15' || freeInstanceText(it))) {
+        // The board already centred the caption on its connector before this language switch.
+        if (it.joint) it.x += (from.w - to.w) / 2;
+        it.w = to.w;
+      }
       if (from.x !== to.x && it.x === from.x) it.x = to.x;
       if (from.ta !== to.ta && it.ta === from.ta) it.ta = to.ta;
     }

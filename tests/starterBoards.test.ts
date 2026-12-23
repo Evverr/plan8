@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/model/board';
-import { hiddenIn } from '../src/editor/frames';
+import { carried, hiddenIn } from '../src/editor/frames';
+import { frameAppearance } from '../src/model/frame';
 import { normalUrl } from '../src/labs/textLink';
 import { installStarters, localizeStarters, starterView } from '../src/labs/starterBoards';
 import { embeddedLesson, installedGuide, resolveWelcome } from '../src/labs/welcomeRoute';
@@ -20,8 +21,8 @@ const storage = new Map<string, string>();
 const key = (entry: BoardEntry) => 'planx-copy:' + entry.id;
 const copy = (entry: BoardEntry): Template => JSON.parse(storage.get(key(entry))!);
 const names = {
-  ru: ['Привет!', 'Базовые действия', 'Объекты', 'Панели', 'SWOT анализ', 'Логические схемы', 'Компоненты', 'Майнд-карта'],
-  en: ['Hello!', 'The basics', 'Objects', 'Toolbars', 'SWOT analysis', 'Flowcharts', 'Components', 'Mind map'],
+  ru: ['Привет!', 'Базовые действия', 'Объекты', 'Панели', 'SWOT анализ', 'Логические схемы', 'Компоненты', 'Майнд-карта', 'Схема', 'Тикет'],
+  en: ['Hello!', 'The basics', 'Objects', 'Toolbars', 'SWOT analysis', 'Flowcharts', 'Components', 'Mind map', 'Diagram', 'Ticket'],
 };
 beforeEach(() => {
   lang = 'ru';
@@ -258,17 +259,19 @@ describe('bundled web boards', () => {
     expect(copy(first[2]).items.find(i => i.id === 'objects47')).toMatchObject({
       text: lang === 'ru' ? 'Объекты и задачи' : 'Objects and tasks', to: 0.95,
     });
-    expect(first.map(b => b.items)).toEqual([38, 36, 48, 104, 36, 20, 44, 40]);
+    expect(first.map(b => b.items)).toEqual([38, 36, 48, 104, 36, 20, 44, 40, 65, 99]);
     expect(copy(first[3]).items.find(i => i.id === 'panels28')).toMatchObject({ emoji: 'emoji-0', x: 447, y: 820 });
-    expect(new Set(first.map(b => b.id)).size).toBe(8);
+    expect(new Set(first.map(b => b.id)).size).toBe(names[lang].length);
     expect(first[0].opened).toBeGreaterThan(first[1].opened);
     const folders = readFolders();
     expect(folders.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
-    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([5, 2, 0, 1]);
+    expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([5, 4, 0, 1]);
     expect(first[2].folder).toBe(folders[0].id);
     expect(first[0].folder).toBe(folders[3].id);
-    expect(first.filter(b => b.folder === folders[1].id).map(b => b.title)).toEqual(names[lang].slice(4, 6));
-    expect(first.map(copy).flatMap(t => t.links)).toHaveLength(92);
+    expect(first.filter(b => b.folder === folders[1].id).map(b => b.title)).toEqual([
+      ...names[lang].slice(4, 6), ...names[lang].slice(8, 10),
+    ]);
+    expect(first.map(copy).flatMap(t => t.links)).toHaveLength(165);
     const notes = first.map(copy).flatMap(t => t.items.filter(i => i.type === 'sticky'));
     expect(notes).toHaveLength(61);
     expect(notes.every(i => i.va === undefined)).toBe(true);
@@ -292,6 +295,68 @@ describe('bundled web boards', () => {
       if (lang === 'en') expect(content.match(/[а-яё]+/gi)).toBeNull();
     }
     checkWelcome(first);
+  });
+
+  it.each(['ru', 'en'] as const)('keeps the %s Ticket editable inside its locked frame in Templates', language => {
+    lang = language;
+    installStarters(500);
+    const entry = readShelf()!.find(b => b.starter?.key === 'ticket')!;
+    expect(entry.folder).toBe(readFolders().find(f => f.defaultTitle === 'Шаблоны')!.id);
+    const { items, links } = copy(entry);
+    const board = new Board();
+    try {
+      board.replaceAll(items, links, entry.title);
+      const frame = board.get('ticket0')!;
+      expect(frame).toMatchObject({type:'frame', lock:true, hideFrameTitle:true, rad:59, w:2211, h:2055});
+      expect(carried(board, [frame], board.list()).size).toBe(99);
+      expect(items.some(i => i.webObject || i.csvCreatedAt || (i.id !== frame.id && i.lock))).toBe(false);
+      expect(items.filter(i => i.shapeLine).map(i => i.born)).toEqual([1, 2, 3, 4]);
+      expect(new Set(items.filter(i => i.sequence?.role === 'lane').map(i => i.gp?.[0])).size).toBe(6);
+      const dots = items.filter(i => i.sequence?.role === 'number');
+      expect(dots).toHaveLength(23);
+      expect(dots.every(i => i.w === 24 && i.h === 24)).toBe(true);
+      expect(links).toHaveLength(23);
+      expect(links.every(l => l.inserts?.length === 1 && board.get(l.inserts[0].id)?.aboveLine)).toBe(true);
+      const loop = links.find(l => l.from === l.to)!;
+      expect(loop).toMatchObject({style:'elbow', elbowRadius:'max'});
+      expect(loop.via).toHaveLength(2);
+      expect(board.get(loop.inserts![0].id)?.text).toBe(lang === 'ru' ? 'Создать уникальный QR-код' : 'Generate a unique QR code');
+    } finally { board.doc.destroy(); }
+  });
+
+  it.each(['ru', 'en'] as const)('places the editable %s museum diagram in Templates', language => {
+    lang = language;
+    installStarters(500);
+    const entry = readShelf()!.find(b => b.starter?.key === 'diagram')!;
+    expect(entry.folder).toBe(readFolders().find(f => f.defaultTitle === 'Шаблоны')!.id);
+    const {items, links} = copy(entry);
+    const outer = items.find(it => it.type === 'frame' && it.text === entry.title)!;
+    const frames = items.filter(it => it.type === 'frame' && it !== outer);
+    expect(frameAppearance(outer, false).fill).toBe('rgb(255, 255, 255)');
+    expect(outer.fo ?? 1).toBe(1);
+    expect(outer.hideFrameTitle).toBeFalsy();
+    const board = new Board();
+    try {
+      board.replaceAll(items, links, entry.title);
+      expect(carried(board, [outer], board.list()).size).toBe(items.length);
+    } finally { board.doc.destroy(); }
+    const labels = items.filter(it => it.joint);
+    expect(frames).toHaveLength(6);
+    expect(links).toHaveLength(50);
+    expect(labels).toHaveLength(11);
+    expect(outer).toMatchObject({ lock:true, rad:33, so:0, w:4185, h:1516 });
+    expect(items.find(it => it.fw === 700)).toMatchObject({ fs:48, type:'text' });
+    expect(items.some(it => it.webObject || it.type === 'image' || (it !== outer && it.lock))).toBe(false);
+    const sizes = items.flatMap(i => [i.w, i.h, i.fs, i.sw, i.rad]);
+    for (const n of [...sizes, ...links.map(l => l.lw)]) {
+      if (n != null) expect(n).toBe(Number(n.toFixed(1)));
+    }
+    expect(items.find(it => it.text === (lang === 'ru' ? 'Выдать билеты' : 'Issue tickets')))
+      .toMatchObject({ shape:'parallelogram', parallelogramSlope:.25 });
+    for (const label of labels) {
+      expect(links.some(l => l.inserts?.some(a => a.id === label.id))).toBe(true);
+      expect(frames.some(f => f.members?.includes(label.id))).toBe(true);
+    }
   });
 
   it('uses editable toolbar buttons, edge controls and a selection outline instead of screenshots', () => {
@@ -453,7 +518,7 @@ describe('bundled web boards', () => {
     await addTemplates();
     const updated = readShelf()!;
     expect(updated[4]).toEqual({ ...sample, folder: templates.id });
-    expect(updated[8]).toEqual(own);
+    expect(updated.at(-1)).toEqual(own);
     updated[4].folder = null;
     writeShelf(updated);
     await addTemplates();
@@ -725,9 +790,9 @@ describe('bundled web boards', () => {
     const entries = readShelf()!;
     expect(entries[0]).toEqual(saved);
     expect(copy(entries[1]).title).toBe('Привет!');
-    expect(new Set(entries.map(b => b.id)).size).toBe(17);
+    expect(new Set(entries.map(b => b.id)).size).toBe(1 + names.ru.length + names.en.length);
     expect(readFolders()).toHaveLength(4);
-    checkWelcome(entries.slice(9));
+    checkWelcome(entries.slice(1 + names.ru.length));
   });
 
   it.each(['copy', 'version'])('rolls back when storage runs out writing the %s', failure => {

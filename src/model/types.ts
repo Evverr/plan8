@@ -1,3 +1,6 @@
+import { diagramShape, diagramTools } from '../labs/diagramShapes';
+import { bevelSize, slopedTextInset, waveHeight } from '../labs/shapeGeometry';
+
 export type ItemType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'frame' | 'icon' | 'emoji' | 'ink' | 'image' | 'task' | 'table' | 'audio' | 'polygon' | 'mind' | 'page' | 'formula' | 'chart';
 /** How opaque a highlighter's line is unless set otherwise. */
 export const MARKER_OPACITY = 0.45;
@@ -13,12 +16,26 @@ export function specialShapeSize(shape?: string) {
     case 'cylinder': return CYLINDER_SIZE;
     case 'cross': return CROSS_SIZE;
     case 'rhombus': return RHOMBUS_SIZE;
-    default: return undefined;
+    case 'longHexagon': return { w: 210, h: 60 };
+    default: return diagramShape(shape)?.size;
   }
 }
-export type PolyShape = 'cloud' | 'cylinder' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'cross';
+export const POLYGONS = ['triangle', 'rhombus', 'pentagon', 'star', 'hexagon', 'longHexagon', 'parallelogram',
+  'trapezoid', 'arrow', 'cross', 'cloud', 'cylinder', ...diagramTools] as const;
+export type PolyShape = typeof POLYGONS[number];
 
-export interface Item {
+export interface DashPattern {
+  dashLength?: number;
+  dashGap?: number;
+}
+
+/** Common rounding travels with the style. Local overrides follow the bends in path order. */
+export interface LineCorners {
+  elbowRadius?: number | 'max';
+  elbowCorners?: (number | null)[];
+}
+
+export interface Item extends DashPattern, LineCorners {
   id: string;
   type: ItemType;
   x: number;
@@ -86,10 +103,29 @@ export interface Item {
   shape?: PolyShape;
   /** Polygon vertices or outer rays of a star. Omitted for the original silhouette. */
   corners?: number;
+  /** Horizontal shift of a parallelogram's top edge per unit of height. */
+  parallelogramSlope?: number;
+  /** User adjustments. An untouched figure keeps its original or imported outline. */
+  shapeAngle?: number;
+  rayDepth?: number;
+  waveHeight?: number;
   /** A figure drawn corner by corner ("Перо", src/labs), with no `shape`: its corners in its box, x0, y0, x1, y1… from 0 to 1. */
   vx?: number[];
+  /** A compound figure. Like pen vertices, each contour scales in the item's unit box. */
+  vectorParts?: { xy: number[]; paint: 'fill' | 'line' | 'ink' }[];
+  /** Centre of the writing area relative to the figure, e.g. below a window's title bar. */
+  labelCenter?: { x: number; y: number };
+  /** Per-side text spacing in board pixels. Unset axes follow the outline as it resizes. */
+  textPaddingX?: number;
+  textPaddingY?: number;
+  /** Imported shape ports meet the outline rather than the bounding rectangle. */
+  contourLinks?: boolean;
   /** An ink line through its points straight, corner to corner ("Перо"), not smoothed. */
   sharp?: boolean;
+  /** Two-point line (true) or filled, tapered arrow from Shapes. */
+  shapeLine?: boolean | 'arrow';
+  /** Automatic route between its endpoints. Omitted for a straight or manually bent line. */
+  inkStyle?: 'curve' | 'arc' | 'elbow';
   /** Unsmoothed freehand samples. Unlike pen-tool vertices, these have no editing handles. */
   rawInk?: boolean;
   /** Recognized polygon or ellipse: direct grips and a pen-style outline (sc, so, sw). */
@@ -142,9 +178,15 @@ export interface Item {
   joint?: boolean;
   /** Text inserted from the line menu grows around its centre while attached. */
   lineLabel?: boolean;
+  /** Sequence messages sit above the connector instead of breaking it. */
+  aboveLine?: boolean;
+  /** Parts stay independently editable. The paper identifies one complete sequence selection. */
+  sequence?: { paper: string; role: 'paper' | 'area' | 'lane' | 'header' | 'number' | 'activation' | 'tab' | 'rule' | 'note' | 'label' };
   /** Tables: the colour (as sc) and opacity of the lines down between columns; unset, as sc and so. */
   vc?: string;
   vo?: number;
+  /** Left and right borders. Older tables use sc/so for the whole perimeter. */
+  tableSides?: { color?: string; opacity?: number };
   /** Opacity of the text, and of its highlight (unset: 0.45). */
   to?: number;
   mo?: number;
@@ -206,8 +248,7 @@ export interface Item {
   keep?: boolean;
   /** A task's description not shown (its menu's «Описание» unticked): kept, only hidden. */
   nd?: boolean;
-  /** A text drawn as a box («Текст рамкой», src/labs): as wide and as tall as it's set, what doesn't fit
-   *  showing past it; stretched both ways. */
+  /** A fixed-size text box («Текст рамкой»). Overflow stays in the text but is clipped outside editing. */
   tb?: boolean;
   /** Click-created text follows its longest line until manually resized. */
   autoWidth?: boolean;
@@ -270,8 +311,10 @@ export interface Item {
   tfs?: number;
   /** A timeline's months and day numbers grow as the board's zoomed out («Адаптивный текст»; see canvas/timeline.ts). */
   tfa?: boolean;
-  /** A folded frame's unfolded size (see model/frame.ts). */
   frameContrast?: boolean;
+  /** The imported fill already includes its light tint. Reset on a new palette choice. */
+  frameExactFill?: boolean;
+  /** A folded frame's unfolded size (see model/frame.ts). */
   fold?: { w: number; h: number };
   /** Components (see model/components.ts): a frame that's a component; a frame that's an instance of
    *  one (its id); an instance's copy of a component's item: what it's a copy of, the instance it's in,
@@ -390,6 +433,9 @@ export function pageMargins(it: Pick<Item, 'pm' | 'w' | 'h'>) {
   return { top: top * y, right: right * x, bottom: bottom * y, left: left * x };
 }
 
+/** Precision of editable sizes in Plan. Keep anchors and relative coordinates exact. */
+export const roundTenth = (value: number): number => Math.round(value * 10) / 10;
+
 /** Preserve explicit document formatting. Other board items use Medium or Bold
  * without rewriting saved boards that still contain Regular or SemiBold. */
 export const itemWeight = (it: Pick<Item, 'type' | 'fw' | 'inDoc'>): number =>
@@ -415,14 +461,33 @@ const insets = (left: number, top = left, bottom = top, right = left) => ({ left
 function polygonTextInsets(it: Item) {
   const percent = (side: number, top: number, bottom = top, right = side) =>
     insets(it.w * side / 100, it.h * top / 100, it.h * bottom / 100, it.w * right / 100);
+  if (it.shape === 'flowDocument' && it.waveHeight != null) return percent(7, 10, Math.max(10, waveHeight(it)));
+  const diagram = diagramShape(it.shape);
+  if (it.shapeAngle != null && diagram) {
+    const edge = Math.abs(bevelSize(it));
+    switch (it.shape) {
+      case 'flowLeanLeft': case 'flowManual':
+        return insets(slopedTextInset(it, it.w * diagram.padding[0] / 100), it.h * diagram.padding[1] / 100);
+      case 'flowInput': return insets(it.w * .07, edge + it.h * .05, it.h * .09);
+      case 'flowLoop': return insets(it.w * .08, it.h * .1, Math.max(it.h * .1, edge * 5 / 6));
+      case 'flowFlag': return insets(edge + it.w * .05, it.h * .14, it.h * .14, it.w * .06);
+      case 'flowDisplay': return insets(edge + it.w * .02, it.h * .14, it.h * .14, it.w * .12);
+    }
+  }
+  if (diagram) return percent(...diagram.padding);
   switch (it.shape) {
     case 'arrow': return percent(5, 33, 33, 9);
     case 'cloud': return percent(14, 16);
     case 'cylinder': return percent(8, 26, 8);
-    case 'parallelogram': return percent(14, 19);
-    case 'trapezoid': return percent(14, 16);
+    case 'parallelogram': case 'trapezoid': {
+      const pad = percent(14, it.shape === 'parallelogram' ? 19 : 16);
+      if (it.shapeAngle != null || (it.shape === 'parallelogram' && it.parallelogramSlope != null))
+        pad.left = pad.right = slopedTextInset(it, pad.left);
+      return pad;
+    }
     case 'rhombus': return percent(17, 20);
     case 'cross': return percent(5, 35);
+    case 'longHexagon': return insets(bevelSize(it) + it.w * .03, it.h * .16);
     case 'star': return percent(18, 23, 20);
     case 'triangle':
     case 'pentagon':
@@ -440,8 +505,13 @@ function polygonTextInsets(it: Item) {
   }
 }
 
-/** Shared by the canvas, text editor and click detection. */
-export function textInsets(it: Item) {
+function defaultTextInsets(it: Item) {
+  if (it.labelCenter && (it.type === 'polygon' || it.type === 'rect')) {
+    const { x, y } = it.labelCenter;
+    const px = Math.min(it.w * 0.06, 12), py = it.h * 0.07;
+    return insets(px + Math.max(0, 2*x-1) * it.w, py + Math.max(0, 2*y-1) * it.h,
+      py + Math.max(0, 1-2*y) * it.h, px + Math.max(0, 1-2*x) * it.w);
+  }
   switch (it.type) {
     case 'rect':
       if (it.code || it.hd || it.form || it.poll || it.pt) return insets(10);
@@ -471,6 +541,26 @@ export function textInsets(it: Item) {
     default: return insets(0);
   }
 }
+// A resize can temporarily leave less room than the saved padding. Keep a writing area
+// without overwriting the user's value or the optical centre of asymmetric figures.
+export const paddingLimit = (size: number) => Math.max(0, Math.floor((size - 8) / 2));
+function paddedSides(a: number, b: number, value: number, size: number) {
+  const pad = Math.min(paddingLimit(size), Math.max(0, value));
+  const shift = Math.max(-pad, Math.min(pad, (a - b) / 2));
+  return [pad + shift, pad - shift];
+}
+
+/** Shared by the canvas, text editor and click detection. */
+export function textInsets(it: Item) {
+  const p = defaultTextInsets(it);
+  if ((it.textPaddingX == null && it.textPaddingY == null) || !isShape(it) || it.pt) return p;
+  if (it.textPaddingX != null && Number.isFinite(it.textPaddingX))
+    [p.left, p.right] = paddedSides(p.left, p.right, it.textPaddingX, it.w);
+  if (it.textPaddingY != null && Number.isFinite(it.textPaddingY))
+    [p.top, p.bottom] = paddedSides(p.top, p.bottom, it.textPaddingY, it.h);
+  return p;
+}
+
 export const textPad = (it: Item): number => textInsets(it).left;
 export const textPadR = (it: Item): number => textInsets(it).right;
 export const textPadY = (it: Item): number => textInsets(it).top;
@@ -524,7 +614,9 @@ export const TEXT_COLORS: Record<string, string> = {
 /** Highlights behind the text use the same ten light colours. */
 export const MARK_COLORS: Record<string, string> = { ...LIGHT_COLORS };
 
-export interface Link {
+export type ContourAnchor = 'auto' | { x: number; y: number } | { box: Side; at: number };
+
+export interface Link extends DashPattern, LineCorners {
   id: string;
   from: string;
   to: string;
@@ -550,6 +642,8 @@ export interface Link {
   /** Creation order at crossings, independent of edits and layer order. */
   born?: number;
   noGaps?: boolean;
+  /** End and insert spacing in screen pixels for tightly laid out connectors. */
+  endGap?: number;
   heads?: 'start' | 'both' | 'none';
   /** Independent shapes, one shared scale. Unset keeps the original open arrow at 100%. */
   startTip?: Link['endTip'];
@@ -560,7 +654,13 @@ export interface Link {
   /** Pinned to its sides, where along them (0…1: left to right, top to bottom); unset, their middles. */
   fromAt?: number;
   toAt?: number;
-  /** How thick, in screen pixels (0.5…8); unset, the usual (see linkWidth in the renderer). */
+  /** Independent ends: track the facing outline, pin a local outline point, or pick a box side.
+   * Absent on older links, whose original side placement stays unchanged. */
+  fromContour?: ContourAnchor;
+  toContour?: ContourAnchor;
+  /** Scale the stroke, dashes and end markers with the board instead of using screen pixels. */
+  scaleWithZoom?: boolean;
+  /** How thick at 100% (0.5…8); unset, the usual (see linkWidth in the renderer). */
   lw?: number;
 }
 

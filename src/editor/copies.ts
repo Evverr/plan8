@@ -36,6 +36,11 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
     if (whole) it.inst = mapped(it.inst);
     if (it.members) it.members = it.members.map((m) => map.get(m)).filter((m): m is string => !!m);
     if (it.gp) it.gp = groups(it.gp);
+    if (it.sequence) {
+      const paper = map.get(it.sequence.paper);
+      if (paper) it.sequence = { ...it.sequence, paper };
+      else delete it.sequence;
+    }
     if (it.groupPins) {
       const pins = Object.entries(it.groupPins).flatMap(([id, rule]) => {
         const next = groups([id])?.[0];
@@ -78,6 +83,7 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
   for (const it of items) if (it.joint && !links.some(l => l.inserts?.some(a => a.id === it.id) || l.from === it.id || l.to === it.id)) {
     delete it.joint;
     delete it.lineLabel;
+    delete it.aboveLine;
   }
   return { items, links, map };
 }

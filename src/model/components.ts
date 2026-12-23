@@ -24,8 +24,9 @@ export function clampCardGrowth(grow: { w: number; h: number }, parts: Item[]) {
 }
 
 /** Fields a copy can have changed in its instance: its text and how it looks, not where it is. */
-export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tc', 'mk', 'fs', 'lh', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'formula', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'noGaps', 'inkHeads', 'startTip', 'endTip', 'tipScale', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
+export const OVERRIDES = new Set(['text', 'cells', 'cellFmt', 'color', 'fc', 'plainMindFill', 'mindBranchInk', 'mindLineHex', 'mindLineOpacity', 'sc', 'fo', 'so', 'vc', 'vo', 'tableSides', 'tc', 'mk', 'fs', 'lh', 'fw', 'ff', 'fi', 'fu', 'fx', 'ta', 'va', 'ls', 'done', 'icon', 'formula', 'emoji', 'doodle', 'rad', 'sw', 'inkDash', 'dashLength', 'dashGap', 'elbowRadius', 'elbowCorners', 'noGaps', 'inkHeads', 'startTip', 'endTip', 'tipScale', 'rs', 'desc', 'st', 'subs', 'due', 'boss', 'doer', 'frameContrast', 'frameExactFill', 'rot', 'localGeometry', 'code', 'cols', 'rows', 'pm', 'ls', 'sharp',
   'chart', 'shadow', 'shadowBlur', 'shadowX', 'shadowY', 'shadowColor', 'shadowOpacity', 'adaptToDark', 'hideStickyAuthor', 'hideFrameTitle',
+  'textPaddingX', 'textPaddingY', 'shapeAngle', 'rayDepth', 'waveHeight',
   'ntag', 'nck', 't1', 'tsb', 'tpp', 'tdu', 'tbtn', 'nd', 'people', 'dfs', 'nt', 'tb', 'type', 'shape', 'corners', 'url', 'urlFrozen', 'links', 'to', 'mo', 'hid']);
 /** Items sized by their text: a copy with its own text keeps its own size. */
 const SIZED_BY_TEXT = new Set(['text', 'mind', 'task']);

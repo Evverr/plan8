@@ -4,6 +4,7 @@ import {useEscape} from '../ui/useEscape';
 import {boardAccess,rememberCreated,type Access} from './boardScope';
 import {recoverTurn,resolveTurn,type Pending} from './chatRecovery';
 import {catalogueRequest,generalContext,type LastResult} from './boardIntent';
+import {scopeCreation} from './requestedBlock';
 import {personalApp} from '../labs/desktop';
 import {family} from './family';
 import {selectionSnapshot} from './snapshot';
@@ -448,7 +449,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const payload=literal?undefined:withHistory({lang:currentLocale(),board:{...snapshot,conversation:pinned?'object':'board',
         freshTopic:intent?.fresh||undefined,lastResultIds:intent?.lastResultIds},interfaceHints:toolHints(prompt),prompt},intent?.archive??archive.data,remember);
       outcome='failed';
-      const reply=literal??await ask(payload,signal,provider.id,boardId,turn);
+      const reply=literal??scopeCreation(prompt,await ask(payload,signal,provider.id,boardId,turn),english);
       response=reply;
       // Independent creation and text-only replies cannot overwrite edited objects.
       if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;

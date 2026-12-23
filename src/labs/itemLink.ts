@@ -92,7 +92,7 @@ export function openUrl(ed: Editor, url: string, source?: Item | null): void {
 }
 
 /** What an item is called after «Ссылка на» (in the accusative), with its name where it has one. */
-const SHAPES: Record<string, string> = { cloud: 'облако', cylinder: 'цилиндр', triangle: 'треугольник', rhombus: 'ромб', star: 'звезду', pentagon: 'пятиугольник', hexagon: 'шестиугольник', parallelogram: 'параллелограмм', trapezoid: 'трапецию', arrow: 'стрелку', cross: 'крест' };
+const SHAPES: Record<string, string> = { cloud: 'облако', cylinder: 'цилиндр', triangle: 'треугольник', rhombus: 'ромб', star: 'звезду', pentagon: 'пятиугольник', hexagon: 'шестиугольник', longHexagon: 'вытянутый шестиугольник', parallelogram: 'параллелограмм', trapezoid: 'трапецию', arrow: 'стрелку', cross: 'крест' };
 const linkTo = (type: string) => interfaceText(`Ссылка на ${type}`);
 function whatItIs(it: Item, get: (id: string) => Item | undefined): string {
   const named = (what: string) => { const t = (it.hd ? headerTitle(it) : it.text ?? '').trim().replace(/\s+/g, ' '); return t ? `${linkTo(what)} «${t.length > 30 ? `${t.slice(0, 30).trimEnd()}…` : t}»` : linkTo(what); };

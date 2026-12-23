@@ -52,7 +52,7 @@ const reach = (zoom: number) => radius(zoom) * 1.6;
  *  what's in an instance, nor a component being changed, nor turned, nor locked, nor too small on the
  *  screen at `zoom` to aim at them (see bigEnough). (An instance's on the frame round its contents.) */
 export const tabsFor = (it: Item | undefined, editing: string | null, zoom: number): it is Item =>
-  !!it && labOn('sideTabs') && !editing && (it.type !== 'mind' || !it.parent) && !it.host && !it.comp && !it.rot && !it.tie && !isLocked(it) && bigEnough(linkBox(it), zoom);
+  !!it && !it.shapeLine && labOn('sideTabs') && !editing && (it.type !== 'mind' || !it.parent) && !it.host && !it.comp && !it.rot && !it.tie && !isLocked(it) && bigEnough(linkBox(it), zoom);
 
 /** Zoomed out, too small for them (on the screen): one about square (its sides no more than half again one
  *  another) under SQUARE across both ways; a long one under SHORT across its short side. */

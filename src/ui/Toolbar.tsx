@@ -6,7 +6,7 @@ import { readFiles } from '../labs/docx';
 import { DEFAULTS, STICKY_DEFAULT } from '../model/types';
 import { isPoly } from '../editor/tools';
 import { DrawPanel, isDrawTool } from './DrawPanel';
-import { ShapePanel, SHAPES } from './ShapePanel';
+import { extraTool, ShapePanel, SHAPES } from './ShapePanel';
 import { panelScale, usePanelSize } from './panels/size';
 import { useRail } from './panels/rail';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
@@ -81,8 +81,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const labs = useLabs();
   const lastDraw = useRef<DrawChoice>(savedDraw());
   if (lastDraw.current === 'formula' && !labs.formula) lastDraw.current = 'pen';
-  const [lineFromShapes, setLineFromShapes] = useState(false);
-  const shapeLine = lineFromShapes && tool === 'nib';
+  const shapeLine = editor.lineFromShapes && tool === 'nib';
   const drawing = isDrawTool(tool) && !shapeLine;
   if (drawing && lastDraw.current !== tool) {
     lastDraw.current = tool;
@@ -96,7 +95,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     lastShape.current = tool;
     writeText(SHAPE_KEY, tool);
   }
-  if (lastShape.current === 'cylinder' && !labs.cylinder) lastShape.current = 'star';
+  if ((lastShape.current === 'cylinder' && !labs.cylinder) || (extraTool(lastShape.current) && !labs.extraShapes)) lastShape.current = 'star';
   const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'star';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
   const lastObject = useRef<Tool>('timeline');
@@ -131,10 +130,9 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     };
   }, [variants, editor]);
   const toggleVariants = (key: string, next: Tool) => {
-    setLineFromShapes(false);
     const closing = variants === key;
     const target = closing ? 'select' : next;
-    if (tool !== target) editor.setTool(target);
+    if (tool !== target || shapeLine) editor.setTool(target);
     setVariants(closing ? null : key);
   };
   // The emoji popup goes as another of the rail's buttons is pressed: what's open is the last pressed.
@@ -272,25 +270,32 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   // the rail's height (their top or bottom even with its, taller ones from its top); first put there
   // at once, then gliding as they change size.
   const placed = useRef<string | null>(null);
+  const lineAnchorY = useRef(0);
   useLayoutEffect(() => {
     if (!variants) { placed.current = null; return; }
+    const linePanel = variants === 'oval' && shapeLine;
     const btn = document.querySelector(`:is(.tools, .tools-more) [data-key="${variants}"]`)?.getBoundingClientRect();
     const el = document.querySelector<HTMLElement>('.draw-panel');
-    if (!btn || !el) return;
-    const rail = document.querySelector('.tools')?.getBoundingClientRect();
+    if (!el || (!btn && !linePanel)) return;
+    const rail = sort.ref.current?.getBoundingClientRect();
     const lo = rail ? rail.top : 12, hi = rail ? rail.bottom : innerHeight - 12;
     // Anchor drawing tools using the tallest variant. Changing the visible
     // preset count then moves only the bottom edge, even during transitions.
     const drawingPanel = variants === 'draw';
     const h = el.offsetHeight + (drawingPanel ? el.querySelector<HTMLElement>('.draw-missing')?.offsetHeight ?? 0 : 0);
-    const y = h >= hi - lo ? lo + h / 2 : Math.max(lo + h / 2, Math.min(hi - h / 2, btn.top + btn.height / 2));
-    const top = Math.max(8, Math.min(y - h / 2, innerHeight - 8 - h));
-    const first = placed.current !== variants;
+    // Keep the first line tool where the user clicked, even in a scrolled or reordered Shapes rail.
+    const lineButton = linePanel && el.querySelector<HTMLElement>(':scope > .fb');
+    const y = lineButton ? lineAnchorY.current - lineButton.offsetTop - lineButton.offsetHeight / 2 + h / 2
+      : !btn || h >= hi - lo ? lo + h / 2 : Math.max(lo + h / 2, Math.min(hi - h / 2, btn.top + btn.height / 2));
+    const bottom = linePanel ? Math.min(hi, innerHeight - 8) : innerHeight - 8;
+    const top = Math.max(8, Math.min(y - h / 2, bottom - h));
+    const panel = linePanel ? 'shape-line' : variants;
+    const first = placed.current !== panel;
     if (first) el.style.transition = 'none';
     el.style.transform = drawingPanel ? 'none' : '';
     el.style.top = `${drawingPanel ? top : variants === 'oval' ? top + h / 2 : y}px`;
     if (first) { void el.offsetHeight; el.style.transition = ''; }
-    placed.current = variants;
+    placed.current = panel;
   });
   // Held and then pulled away, the button is dragged, and its variants close.
   if (variants && sort.sorting) setVariants(null);
@@ -331,8 +336,12 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     {variants === 'lines' && <LinePanel editor={editor} tool={tool} />}
     {variants === 'objects' && <ObjectsMenu editor={editor} tool={tool} onPick={(t) => { editor.setTool(t); setVariants(null); }} onClose={() => setVariants(null)} />}
     {variants === 'oval' && (shapeLine
-      ? <DrawPanel editor={editor} tool={tool} pens={pens} backToShapes={() => { setLineFromShapes(false); editor.setTool(lastShape.current); }} />
-      : <ShapePanel editor={editor} tool={tool} zoom={zoom} onLine={() => { setLineFromShapes(true); editor.setTool('nib'); }} />)}
+      ? <DrawPanel editor={editor} tool={tool} pens={pens} backToShapes={() => editor.setTool(lastShape.current)} />
+      : <ShapePanel editor={editor} tool={tool} zoom={zoom} onLine={button => {
+          const rect = button.getBoundingClientRect();
+          lineAnchorY.current = rect.top + rect.height / 2;
+          editor.setTool('nib', 'shapes');
+        }} />)}
     {/* «Стопка стикеров» (src/labs): a sticker or a pad of them. */}
     {variants === 'sticky' && (
       <div className="draw-panel shape-panel" role="toolbar" aria-label="Стикеры">

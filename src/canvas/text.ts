@@ -93,8 +93,17 @@ export interface TextLayout {
 export const layoutHeight = (layout: TextLayout) =>
   layout.rows?.reduce((sum, row) => sum + row.height, 0) ?? layout.lines.length * layout.lineHeight;
 
-/** Only whole rows are visible in a closed text box. Leave the cached layout intact for editing. */
-export function textBoxOverflow(layout: TextLayout, width: number, height: number) {
+const arrowSize = (size: number, width: number, height: number) => Math.min(size * .55, height * .6, width * .3);
+export const arrowInset = (arrow: number) => arrow * .23;
+
+/** Distances from the bottom right in local units. Leave the corner itself for manual resizing. */
+export function onTextArrow(dx: number, dy: number, size: number, width: number, height: number) {
+  const a = arrowSize(size, width, height), inset = arrowInset(a);
+  return Math.min(dx, dy) >= inset / 2 && Math.max(dx, dy) <= a * 1.6;
+}
+
+/** Selection adds a corner arrow, but never reveals another row. Keep the full layout for editing. */
+export function textBoxOverflow(layout: TextLayout, width: number, height: number, selected = false) {
   if (layoutHeight(layout) <= height + 0.01) return null;
   let count = 0, used = 0;
   for (; count < layout.lines.length; count++) {
@@ -102,7 +111,7 @@ export function textBoxOverflow(layout: TextLayout, width: number, height: numbe
     if (next > height + 0.01) break;
     used = next;
   }
-  const arrow = Math.min(layout.size * .55, height * .6, width * .3);
+  const arrow = selected ? arrowSize(layout.size, width, height) : 0;
   const gap = arrow * 1.6;
   return { count, arrow, reserve: height - used < gap ? gap : 0 };
 }

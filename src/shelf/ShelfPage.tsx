@@ -813,11 +813,11 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       {dialog?.kind === 'add-starters' && (
         <Modal label="Стартовые доски" onClose={() => setDialog(null)}>
           <h3>Добавить стартовые доски?</h3>
-          <p>На главной появятся восемь новых досок на русском языке. Ваши доски останутся без изменений.</p>
+          <p>На главной появятся десять новых досок на русском языке. Ваши доски останутся без изменений.</p>
           <div className="row">
             <button autoFocus className="btn" disabled={addingStarters} onClick={() => setDialog(null)}>Отмена</button>
             <button className="btn primary" disabled={addingStarters} onClick={addStarters}>
-              {addingStarters ? 'Добавляем доски…' : 'Добавить восемь досок'}
+              {addingStarters ? 'Добавляем доски…' : 'Добавить десять досок'}
             </button>
           </div>
         </Modal>

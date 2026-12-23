@@ -4,7 +4,7 @@ import { readShelf, updateEntry } from '../shelf/boards';
 
 // The stable item IDs also identify starter boards opened before we kept
 // their origin on the shelf, or followed from a link in a different browser.
-const sampleId = /^(?:welcome|basics|objects|panels|swot|flowcharts|components|mindmap)\d+$/;
+const sampleId = /^(?:welcome|basics|objects|panels|swot|flowcharts|components|mindmap|diagram|ticket)\d+$/;
 
 export async function viewForStarter(board: Board) {
   const ids = new Set<string>();

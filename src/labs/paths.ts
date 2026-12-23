@@ -1,9 +1,11 @@
 import type { Gesture } from '../editor/gestures';
-import { snapRectangleEdge, snapVertex } from '../canvas/guides';
+import { snapLineEnd, snapRectangleEdge, snapVertex } from '../canvas/guides';
+import { drawResizeHandle, handleOpacity } from '../canvas/renderer';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { isLocked } from './labs';
-import { VERTEX_RADIUS, GRIP_STROKE, arrowPoints, arcMiddle, bendAt, center, distToSegment, fromLocal, toLocal, inkNodes, flattenPath, pathNodes, samePoint, type PathNode, type Point } from '../canvas/geometry';
+import { taperedArrow } from './taperedArrow';
+import { VERTEX_RADIUS, GRIP_STROKE, arrowPoints, arcMiddle, bendAt, center, distToSegment, fromLocal, toLocal, inkNodes, shapeLinePath, flattenPath, pathNodes, samePoint, type PathNode, type Point } from '../canvas/geometry';
 
 /**
  * Paths drawn with "Перо" (src/labs): a figure (a polygon with corners of its own) or a line (an ink
@@ -14,8 +16,8 @@ import { VERTEX_RADIUS, GRIP_STROKE, arrowPoints, arcMiddle, bendAt, center, dis
  */
 
 /** Whether an item is a path whose nodes can be changed (not turned: its nodes are on the board). */
-export const editablePath = (it?: Item | null): it is Item => !!it && !it.smartArrow && !it.rot && !it.host && !it.inst
-  && ((it.type === 'polygon' && !!it.vx && !it.shape) || (it.type === 'ink' && !!it.sharp));
+export const editablePath = (it?: Item | null): it is Item => !!it && !it.shapeLine && !it.smartArrow && !it.rot && !it.host && !it.inst
+  && ((it.type === 'polygon' && !!it.vx && !it.shape && !it.labelCenter) || (it.type === 'ink' && !!it.sharp));
 
 /** A path's nodes on the board. */
 export function nodesOf(it: Item): PathNode[] {
@@ -27,16 +29,20 @@ const curved = (nodes: PathNode[]) => nodes.some((n) => !samePoint(n.i, n.p) || 
 const r1 = (v: number) => Math.round(v * 10) / 10, r4 = (v: number) => Math.round(v * 10000) / 10000;
 
 /** What makes an item (a figure or a line) go through these nodes, boxed around its outline. */
-export function shapedBy(it: Pick<Item, 'type' | 'sw' | 'w' | 'iw'>, nodes: PathNode[]): Partial<Item> {
-  const figure = it.type === 'polygon', flat = flattenPath(nodes, figure);
+export function shapedBy(it: Pick<Item, 'type' | 'sw' | 'w' | 'iw' | 'inkStyle' | 'shapeLine' | 'elbowRadius' | 'elbowCorners'>, nodes: PathNode[]): Partial<Item> {
+  const figure = it.type === 'polygon';
+  const flat = it.shapeLine === 'arrow' && nodes.length === 2 ? taperedArrow(nodes[0].p, nodes[1].p)
+    : flattenPath(shapeLinePath(nodes, it.inkStyle, it), figure);
   const k = figure ? 1 : it.w / (it.iw || it.w || 1), sw = figure ? 0 : (it.sw ?? 2) * k, pad = sw / 2;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const p of flat) {
     left = Math.min(left, p.x); top = Math.min(top, p.y);
     right = Math.max(right, p.x); bottom = Math.max(bottom, p.y);
   }
-  const x = r1(left - pad), y = r1(top - pad);
-  const w = Math.max(1, r1(right + pad - x)), h = Math.max(1, r1(bottom + pad - y));
+  // Keep the filled arrow's bounds as precise as its two stored endpoints.
+  const round = it.shapeLine === 'arrow' ? r4 : r1;
+  const x = round(left - pad), y = round(top - pad);
+  const w = Math.max(1, round(right + pad - x)), h = Math.max(1, round(bottom + pad - y));
   const has = curved(nodes);
   if (figure) {
     const u = (p: Point) => [r4((p.x - x) / w), r4((p.y - y) / h)];
@@ -103,12 +109,20 @@ export function restyleLine(it: Item, width: number): Partial<Item> {
   return { ...rebox({ ...it, sw: width, iw: it.w }, it.smartArrow ? nodes.slice(0, 2) : nodes), smartArrow: undefined };
 }
 
+export function withLineStyle(it: Item, inkStyle: Item['inkStyle']): Partial<Item> {
+  if (it.inkStyle === inkStyle) return {};
+  const ends = inkNodes(it).map(({ p }) => ({ p, i: p, o: p }));
+  return { inkStyle, ...rebox({ ...it, inkStyle }, ends) };
+}
+
 export function withPenWidth(it: Item, width: number): Partial<Item> {
   if (it.smartShape) return { sw: width };
   return rebox({ ...it, sw: width, iw: it.w }, inkNodes(it));
 }
 
 type Grip = { index: number; part: 'p' | 'bend'; p: Point };
+export const shapeGripKey = (it: Item, grip: Grip) =>
+  `${it.shapeLine === 'arrow' ? 'arrow' : 'line'}:${it.id}:${grip.part}:${grip.index}`;
 function grips(it: Item): Grip[] {
   if (it.smartShape && it.type === 'ellipse') {
     // Off the axes so the connector tabs remain available.
@@ -121,7 +135,7 @@ function grips(it: Item): Grip[] {
   const nodes = nodesOf(it);
   const out: Grip[] = nodes.map(({ p }, index) => ({ index, part: 'p', p }));
   if (it.smartArrow) return out.slice(0, 2);
-  if (it.smartShape) return out;
+  if (it.smartShape || it.inkStyle || it.shapeLine === 'arrow') return out;
   for (let i = 0; i + 1 < nodes.length; i++) {
     const a = nodes[i], b = nodes[i + 1];
     // Keep existing free Bézier handles editable without changing their curve.
@@ -133,12 +147,12 @@ function grips(it: Item): Grip[] {
 
 export function hasGrips(it?: Item): it is Item {
   if (!it || it.host || it.inst || isLocked(it)) return false;
-  if (it.type === 'ink') return !!it.sharp;
+  if (it.type === 'ink') return !!it.sharp || it.shapeLine === 'arrow';
   return !!it.smartShape && (it.type === 'ellipse' || (it.type === 'polygon' && !!it.vx));
 }
 
 export function penGripAt(ed: Editor, it: Item | undefined, w: Point): Grip | undefined {
-  if (ed.tool !== 'smart' || !hasGrips(it) || editing === it.id) return;
+  if (!hasGrips(it) || editing === it.id || !(ed.tool === 'smart' || (ed.tool === 'select' && it.shapeLine))) return;
   const local = toLocal(it, w);
   let closest: Grip | undefined, distance = ed.reach(8);
   for (const grip of grips(it)) {
@@ -173,6 +187,7 @@ export function straightEdgeAt(ed: Editor, it: Item, w: Point, limit = Infinity)
 
 export function pressPenGrip(ed: Editor, it: Item, grip: Grip | EdgeGrip, w: Point): void {
   ed.board.beginGesture();
+  if (it.shapeLine && ed.tool === 'select' && grip.part !== 'edge') ed.hotShapeGrip = shapeGripKey(it, grip);
   ed.gesture = { type: 'pathNode', id: it.id, index: grip.index, part: grip.part,
     start: toLocal(it, w), nodes: it.type === 'ellipse' ? [] : nodesOf(it), original: it };
   ed.requestRender();
@@ -194,12 +209,22 @@ function drawPenGrips(ctx: CanvasRenderingContext2D, ed: Editor, it: Item) {
     ctx.stroke();
   }
   ctx.lineWidth = GRIP_STROKE;
+  const line = it.shapeLine && ed.tool !== 'smart';
   for (const grip of grips(it)) {
     const p = ed.toScreen(fromLocal(it, grip.p)), mid = grip.part === 'bend';
     const held = active?.part === grip.part && active.index === grip.index;
+    if (line) {
+      if (mid && !held && !ed.byFinger && ed.hotShapeLine !== it.id) continue;
+      ctx.globalAlpha = handleOpacity(shapeGripKey(it, grip));
+      if (!mid) {
+        drawResizeHandle(ctx, ed.canvasTheme, p, ed.byFinger);
+        continue;
+      }
+    }
     ctx.fillStyle = held ? '#007CFF' : mid ? '#4DA3FF' : '#fff';
     ctx.strokeStyle = held || mid ? '#fff' : '#4DA3FF';
-    ctx.beginPath(); ctx.arc(p.x, p.y, held ? 7 : mid ? 4 : VERTEX_RADIUS, 0, Math.PI * 2);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, held ? 7 : mid ? 4 : VERTEX_RADIUS, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
   }
   ctx.restore();
@@ -301,7 +326,12 @@ export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, 
   } else if (g.part === 'p') {
     const original = g.original;
     const smart = ed.tool === 'smart';
-    if (original && (smart || (original.smartShape && original.type === 'polygon'))) {
+    if (original?.shapeLine && !smart && nodes.length === 2) {
+      const anchor = fromLocal(original, nodes[1 - g.index].p);
+      const p = toLocal(original, snapLineEnd(anchor, fromLocal(original, add(was.p)), ed.cam.z));
+      d.x = p.x - was.p.x;
+      d.y = p.y - was.p.y;
+    } else if (original && (smart || (original.smartShape && original.type === 'polygon'))) {
       // Arrow wings are generated geometry, not neighbouring editable vertices.
       const vertices = original.smartArrow ? g.nodes.slice(0, 2) : g.nodes;
       const points = vertices.map(node => fromLocal(original, node.p));
@@ -368,5 +398,5 @@ export function drawEditedPath(ctx: CanvasRenderingContext2D, ed: Editor): void 
   const it = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   if (editablePath(it) && editing === it.id) return drawNodes(ctx, ed, nodesOf(it));
   editing = null;
-  if (ed.tool === 'smart' && hasGrips(it)) drawPenGrips(ctx, ed, it);
+  if (hasGrips(it) && (ed.tool === 'smart' || (it.shapeLine && ed.tool === 'select'))) drawPenGrips(ctx, ed, it);
 }

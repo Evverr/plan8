@@ -25,6 +25,32 @@ it('releases the sticky byline space when the author is hidden, even before firs
   expect(model.textPadY({ ...note, stickyAuthor: undefined })).toBe(14);
 });
 
+describe('shape padding overrides', () => {
+  it('allows zero, leaves the other axis automatic and resets to the original spacing', () => {
+    const box = rectangle({ textPaddingX: 0 });
+    expect(model.textInsets(box)).toEqual({ left:0, right:0, top:15, bottom:15 });
+    expect(model.textInsets({ ...box, textPaddingY: 9 })).toEqual({ left:0, right:0, top:9, bottom:9 });
+    expect(model.textInsets({ ...box, textPaddingX: undefined })).toEqual(model.textInsets(rectangle()));
+    const label = rectangle({ labelCenter: { x: .5, y: .45 }, w: 50, h: 30 });
+    const auto = model.textInsets(label);
+    expect(model.textInsets({ ...label, textPaddingX: 5 })).toEqual({ ...auto, left:5, right:5 });
+    expect(model.textInsets({ ...label, textPaddingY: 4 }).top).toBeCloseTo(2.5);
+  });
+
+  it('preserves the optical centre and clamps only while the figure is small', () => {
+    const cylinder = rectangle({ type:'polygon', shape:'cylinder', textPaddingX:18, textPaddingY:15 });
+    expect(model.textInsets(cylinder)).toEqual({ left:18, right:18, top:22, bottom:8 });
+    expect(model.textInsets({ ...cylinder, textPaddingY:0 })).toMatchObject({ top:0, bottom:0 });
+    const oval = rectangle({ type:'ellipse', textPaddingX:24, w:22 });
+    expect(model.textPad(oval)).toBe(7);
+    expect(model.textPad({ ...oval, w:100 })).toBe(24);
+    expect(model.textPad({ ...oval, w:3 })).toBe(0);
+    expect(model.textPad(rectangle({ textPaddingX: -1 }))).toBe(0);
+    expect(model.textPad(rectangle({ textPaddingX: NaN }))).toBe(19);
+    expect(model.textPad(rectangle({ type:'sticky', textPaddingX:0 }))).toBe(14);
+  });
+});
+
 describe('built-in shape text area', () => {
   const polygon = (shape: Item['shape'], corners?: number) =>
     rectangle({ type: 'polygon', shape, corners, w: 200, h: 100 });

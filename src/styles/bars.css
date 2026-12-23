@@ -60,7 +60,10 @@
 .panel.raised { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
 .panel.docked.raised { bottom: var(--s60); border-radius: var(--panel-radius); }
 /* Keep at least 16px of colour without changing the button or the palette layout. */
-.sw { width: var(--e26); height: var(--e26); border-radius: 50%; border: min(var(--s4), (var(--e26) - 16px) / 2) solid transparent; background-clip: padding-box !important; cursor: pointer; padding: 0; margin: 0 3.5px; }
+.sw, .params-colors { --sw-border: min(var(--s4), (var(--e26) - 16px) / 2); }
+.sw { width: var(--e26); height: var(--e26); border-radius: 50%; border: var(--sw-border) solid transparent; background-clip: padding-box !important; cursor: pointer; padding: 0; margin: 0 3.5px; }
+/* Align the painted circles with the labels and sliders. The hit area and selection can overhang. */
+.params-colors { margin-inline: calc(-1 * var(--sw-border)); }
 /* (Its colour a circle 2 short of its old edge all round: a ring cut out of it, what's behind seen
    through it, on a dark panel or glass as on a white one.) */
 /* The picked one: on a light grey square with round corners (as a pressed button), the ring round its circle that grey. */
@@ -112,7 +115,7 @@
 .op-pop { z-index: 9; }
 .op-pop.constraint-pop {
   height: auto; max-width: calc(100vw - 16px); max-height: calc(100dvh - 20px);
-  overflow: auto; padding: var(--s16); gap: var(--s16); color: var(--ink);
+  overflow: auto; padding: var(--s16) var(--params-inset); gap: var(--s16); color: var(--ink);
   font-size: var(--panel-type-menu); font-weight: var(--weight-medium);
 }
 .constraint-grid {

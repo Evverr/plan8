@@ -2,16 +2,20 @@ import { linkFrozen, toggleLinkFreeze } from './freezeTextLink';
 import { changeLinkAddress, instanceLinkAt, normalUrl } from './textLink';
 import { useEscape } from '../ui/useEscape';
 import { MONTH_NAMES, readMonth, switchMonth } from '../model/calendar';
-import { interfaceText } from '../i18n/english';
+import { currentLocale, interfaceText } from '../i18n/english';
 import { offlineApp } from '../offline';
 import { opacityKey } from '../editor/opacity';
 import { canUnframe, frameFormatOptions, membersOf } from '../editor/frames';
+import { DASH_MAX, dashValue } from './dashPattern';
+import type { DashPattern } from '../model/types';
 import { NumberField } from '../ui/NumberField';
 import { LineSpacing } from './LineSpacing';
 import { device } from '../device';
 import { parameters as itemParameters, sharedGroups, sharedValue, type ParamGroup } from './sharedParams';
-import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
-import { chooseTip, hasTip, linkHeads, tipPercent, tipTypes, type TipSide } from './lineTips';
+import { geometryControl } from './shapeGeometry';
+import { similarLinkIds, similarShapeIds } from './selectSimilar';
+import { penWidth, restyleLine, withLineStyle, withPenWidth } from '../labs/paths';
+import { chooseTip, hasTip, inkEndPatch, inkLineEnds, linkHeads, tipPercent, tipTypes, type LineEnds, type TipSide } from './lineTips';
 import { WidthSlider } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
 import { FRAME_RADIUS, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
@@ -23,7 +27,7 @@ import type { Point } from '../canvas/geometry';
 import { boxOf, hugsContents, instanceBounds, linkShape, center, hitItem, cornerCount, changeCornerCount, MAX_CORNERS, starRound } from '../canvas/geometry';
 import type { TextLink } from '../model/textLinks';
 import { linkRectAt } from '../canvas/renderer';
-import { alignOf, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, EDITABLE, FILLS, fillable, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, type Item, type LinkStyle } from '../model/types';
+import { alignOf, roundTenth, isOrdinaryFrame, isShape, itemWeight, DEFAULTS, EDITABLE, FILLS, fillable, ICON_COLORS, INK_COLORS, CARD_SWATCHES, STICKY_SWATCHES, STRONG_COLORS, STRONG_SWATCHES, type Item, type LinkStyle } from '../model/types';
 import { naturalTextSize, fitHeight, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { FontSizeDrop } from '../ui/FormatDrop';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
@@ -31,7 +35,7 @@ import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill
 import { standaloneText, textContrastOn, textPalette } from './textContrast';
 import { useDarkTheme } from './theme';
 import { swatchStyle, textSwatch } from '../ui/ColorChoices';
-import { todoSwatches, LIGHT_SWATCHES } from '../model/types';
+import { todoSwatches, LIGHT_SWATCHES, paddingLimit, textInsets } from '../model/types';
 import { ColorPicker } from '../ui/ColorPicker';
 import { useFloatingPicker } from '../ui/useFloatingPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
@@ -40,10 +44,14 @@ import { copyItemLink, openUrl } from './itemLink';
 import { richPickedPart } from './RichEditor';
 import { selectedTextAnchor } from './docLinks';
 import { insertLineText, moveMindInserts } from './linkJoint';
+import { withCellFormats } from '../model/table';
+import { tablePaint, withGridStyle } from './tableGrid';
 import { TableSize } from './TableSize';
 import { requestWebObject } from './embed';
+import { canConvertFlowchart, convertFlowchart } from './flowchart';
 import { isLocked, labOn } from './labs';
-import { chartColumns, initialColumns } from './tableChart';
+import { chartColumns, chartKinds, initialColumns } from './tableChart';
+import { chartWarning } from './drawTableChart';
 import { TableChartDialog } from './TableChartDialog';
 import { shadowSettings, SHADOW_LIMIT } from './shapeShadow';
 import { zoomToItems } from './zoomKeys';
@@ -56,7 +64,7 @@ import { setPageFormat } from './docObjects';
 
 /** Where the menu opened (on the screen and the board; the panel, from its button), what it's for, and
  *  whether it shows the picked item's parameters in place of its rows. */
-interface Open { part?: TextLink & { itemId: string }; x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
+interface Open { sampleId?: string; part?: TextLink & { itemId: string }; x: number; y: number; w: Point; commentAt?: Point; unlockId?: string; beforePick?: { items: Set<string>; comments: Set<string> }; url: string | null; board: boolean; params: boolean; link?: string; from?: DOMRect; trigger?: HTMLButtonElement; textAnchor?: string }
 
 /** Anchor parameters to the visible selection, regardless of which menu opened them. */
 function besideSelection(editor: Editor, el: HTMLElement, panel?: DOMRect): boolean {
@@ -220,7 +228,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const part = range ? { ...range, itemId: rect.itemId } : undefined;
       const frozen = linkFrozen(part ? part.frozen : own?.urlFrozen);
       const url = labOn('textLink') && !frozen ? part?.url ?? own?.url ?? null : null;
-      setAt({ x: e.clientX, y: e.clientY, w, part, beforePick, unlockId, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
+      setAt({ x: e.clientX, y: e.clientY, w, part, beforePick, unlockId, sampleId: hit?.id, commentAt: !id && picked.length ? center(picked[0]) : undefined, url, board: !id && !picked.length, params: false });
     };
     // From its button on a panel: the same menu, by the panel, closed again by it. What's being typed
     // in is what it's for; the typing, and so the text panel, goes on till a row's pressed.
@@ -354,10 +362,16 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   const linkMenu = !!at.url || !!editLabel;
   const copyFirst = !!ai && !linkMenu && !labOn('comments');
   const parameters = <>
-    <div className="menu-line" />
     {row('Параметры', () => setAt({ ...at, params: true }))}
+    <div className="menu-line" />
   </>;
   const link = at.link ? editor.board.getLink(at.link) : undefined;
+  // A right click can select an entire group. Use the member under the pointer as the sample.
+  const sample = at.sampleId ? editor.board.get(at.sampleId) : one;
+  const similar = at.params || !labOn('selectSimilar') ? []
+    : link ? similarLinkIds(link, editor.shownLinks(), id => editor.board.get(id))
+    : sample ? similarShapeIds(sample, editor.shown()) : [];
+  const selectSimilar = similar.length > 1 && row(interfaceText('Выбрать подобное'), run(() => editor.setSelection(similar, false)));
   if (link) {
     const insert = labOn('linkJoint') && editor.selection.size === 1;
     const remove = row(link.mind ? 'Восстановить ветку' : 'Удалить', run(() => editor.deleteSelection()), link.mindVirtual);
@@ -365,6 +379,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       <div ref={ref} className={`board-menu context-menu ${at.params ? 'params-pop' : 'plain'}`} role={at.params ? 'dialog' : 'menu'} aria-label={at.params ? 'Параметры линии' : 'Линия'} style={comes}
         onContextMenu={(e) => e.preventDefault()}>
         {at.params ? <>{gripBar}<div className="params-body"><LinkParamList editor={editor} ids={editor.selectedLinks().map((l) => l.id)} /></div></> : <>
+          {parameters}
+          {selectSimilar}
           {insert ? <>
             {row('Вставить текст', run(() => insertLineText(editor, link)))}
             {row('Вставить объект', run(() => { editor.pickForLink = link.id; editor.requestRender(); }))}
@@ -379,7 +395,6 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
           {pasteStyle}
           {!insert && lasso}
           {(link.mind || insert || paste || copyStyle) && remove}
-          {parameters}
         </>}
       </div>
     );
@@ -432,6 +447,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         <div className="menu-line" />
         <BoardVisibilityRows />
       </> : <>
+        {params.length > 0 && parameters}
+        {selectSimilar}
         {copyFirst && <>{copy}{ai}<div className="menu-line" /></>}
         {linkMenu && <>
           {at.url && row('Перейти по ссылке', run(() => openUrl(editor, at.url!, one)))}
@@ -454,6 +471,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
             one there already, typed in again. */}
         {one?.type === 'page' && labOn('docPage') && row('Название документа', run(() => editor.editItemTitle(one.id, interfaceText('Документ'))))}
         {one?.type === 'table' && !one.calendar && !one.inDoc && row('Заголовок', run(() => editor.editItemTitle(one.id, interfaceText('Таблица'))))}
+        {one && !editor.looking && canConvertFlowchart(one) &&
+          row(interfaceText('Преобразовать в объекты'), run(() => void convertFlowchart(editor, one)))}
         {one?.type === 'table' && labOn('tableChart') && initialColumns(chartColumns(one)) &&
           row('Конвертация в график', run(() => setChartId(one.id)))}
         {one?.chart?.source && labOn('tableChart') && editor.board.get(one.chart.source) && !isLocked(one) &&
@@ -479,7 +498,6 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
           row('Показать объект', run(() => editor.setHidden(false)))}
         <div className="menu-line" />
         {row('Удалить', run(() => editor.deleteSelection()))}
-        {params.length > 0 && parameters}
       </>}
     </div>
   );
@@ -528,7 +546,6 @@ function LinkParamList({ editor, ids }: { editor: Editor; ids: string[] }) {
 
 export function LinkParams({ editor, ids, index }: { editor: Editor; ids: string[]; index?: number }) {
   const [, redraw] = useState(0);
-  const [side, setSide] = useState<TipSide>('end');
   // While open, the links are drawn in their colours, not the selection's blue.
   useLayoutEffect(() => {
     editor.linkParamsOpen = true;
@@ -545,21 +562,14 @@ export function LinkParams({ editor, ids, index }: { editor: Editor; ids: string
   };
   const set = (patch: Parameters<Editor['board']['updateLink']>[1]) =>
     edit(k => editor.board.updateLink(k.id, patch));
-  const tipsPreview = linkHeads(l);
-  const { start, end } = tipsPreview;
+  const { start, end } = linkHeads(l);
   const heads = (s: boolean, e: boolean) => edit(k => {
     const existing = linkHeads(k);
     const a = s !== start ? s : existing.start, b = e !== end ? e : existing.end;
     editor.board.updateLink(k.id, { heads: a && b ? 'both' : a ? 'start' : b ? undefined : 'none' });
   });
-  const btn = (icon: PanelIconName, label: string, on: boolean, fn: () => void) => (
-    <button className={`params-btn ${on ? 'on' : ''}`} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
-  );
   const styled = (style: LinkStyle | undefined) => edit(k => editor.board.setLinkStyle(k.id, style));
   const tips = labOn('lineTips');
-  const pickTip = (tip: typeof l.endTip, enabled: boolean) => {
-    edit(k => editor.board.updateLink(k.id, chooseTip(k, tip, side, enabled)));
-  };
   return (
     <div className="params-list">
       <div className="params-title">{links.length > 1 ? `Линии: ${links.length}` : 'Линия'}{index && ` ${index}`}</div>
@@ -574,61 +584,96 @@ export function LinkParams({ editor, ids, index }: { editor: Editor; ids: string
           <input type="range" min={0.5} max={8} step={0.5} value={l.lw ?? 1.7} aria-label="Толщина линии, px" style={{ '--p': `${(((l.lw ?? 1.7) - 0.5) / 7.5) * 100}%` } as React.CSSProperties}
             onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
             onChange={(e) => set({ lw: Number(e.target.value) })} />
-          <i>{(l.lw ?? 1.7).toLocaleString('ru')} px</i>
+          <i>{roundTenth(l.lw ?? 1.7).toLocaleString(currentLocale())} px</i>
         </div>
       </div>
-      <div className={tips ? 'params-group line-style-row' : 'params-group'}>
-        <div>
-          <div className="params-label">Вид</div>
-          <div className="params-text">
-            {btn('line-curve', 'Плавная', !l.style, () => styled(undefined))}
-            {btn('line-arc', 'Дуга', l.style === 'arc', () => styled('arc'))}
-            {btn('line-elbow', 'С прямыми углами', l.style === 'elbow', () => styled('elbow'))}
-            {btn('line-straight', 'Прямая', l.style === 'straight', () => styled('straight'))}
-          </div>
-        </div>
-        {tips && <div className="line-tips" data-side={side} role="group" aria-label={tipLabels[side]}>
-          <div className="params-label tip-sides">
-            <button aria-pressed={side === 'start'} onClick={() => setSide('start')}>Начало</button>
-            <button type="button" className="tip-reset" aria-label="Убрать оба наконечника" title="Убрать оба наконечника"
-              onClick={() => set({ heads: 'none', startTip: undefined, endTip: undefined })}>
-              <TipPreview {...tipsPreview} />
-            </button>
-            <button aria-pressed={side === 'end'} onClick={() => setSide('end')}>Конец</button>
-          </div>
-          <div className="params-text">
-            {tipTypes.map(([type, icon, label]) => {
-              const selected = links.every(k => hasTip(k, type, side));
-              return (
-                <button key={icon} className={`params-btn ${selected ? 'on' : ''}`}
-                  aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
-                  <PanelIcon name={icon} />
-                </button>
-              );
-            })}
-            <TipSettings editor={editor} value={tipPercent(l.tipScale)}
-              change={v => set({ tipScale: v === 100 ? undefined : v })} />
-          </div>
-        </div>}
-      </div>
-      <LineOptions dash={!!l.dash} start={start} end={end} heads={heads} customStart={tips && !!l.startTip} customEnd={tips && !!l.endTip}
+      <LineStyleRow editor={editor} lines={links} style={l.style} styled={styled}
+        editTips={change => edit(k => editor.board.updateLink(k.id, change(k)))} />
+      <LineOptions editor={editor} lines={links} setPattern={set} dash={!!l.dash} start={start} end={end} heads={heads} customStart={tips && !!l.startTip} customEnd={tips && !!l.endTip}
         gaps={!l.noGaps} toggleGaps={links.some(k => k.mind) ? undefined : () => set({ noGaps: l.noGaps ? undefined : true })}
         toggleDash={() => set({ dash: l.dash ? undefined : true })} />
+      {labOn('lineScale') && <div className="menu-item">
+        <button className="menu-row" role="switch" aria-checked={!!l.scaleWithZoom}
+          onClick={() => set({ scaleWithZoom: !l.scaleWithZoom })}>
+          <span>Масштабирование</span><Switch on={!!l.scaleWithZoom} decorative />
+        </button>
+      </div>}
     </div>
   );
 }
 
-function LineOptions({ dash, start, end, heads, toggleDash, gaps, toggleGaps, customStart, customEnd }: {
+/** The same style picker and independent end controls for connectors and two-point lines. */
+function LineStyleRow({ editor, lines, style, styled, editTips }: {
+  editor: Editor; lines: LineEnds[]; style?: LinkStyle;
+  styled: (style?: LinkStyle) => void;
+  editTips: (change: (line: LineEnds) => LineEnds) => void;
+}) {
+  const [side, setSide] = useState<TipSide>('end');
+  const tips = labOn('lineTips'), l = lines[0];
+  const btn = (icon: PanelIconName, label: string, on: boolean, fn: () => void) => (
+    <button className={`params-btn ${on ? 'on' : ''}`} aria-label={label} aria-pressed={on} onClick={fn}><PanelIcon name={icon} /></button>
+  );
+  const pickTip = (tip: LineEnds['endTip'], enabled: boolean) =>
+    editTips(k => chooseTip(k, tip, side, enabled));
+  return (
+    <div className={tips ? 'params-group line-style-row' : 'params-group'}>
+      <div>
+        <div className="params-label">Вид</div>
+        <div className="params-text">
+          {btn('line-curve', 'Плавная', !style, () => styled(undefined))}
+          {btn('line-arc', 'Дуга', style === 'arc', () => styled('arc'))}
+          {btn('line-elbow', 'С прямыми углами', style === 'elbow', () => styled('elbow'))}
+          {btn('line-straight', 'Прямая', style === 'straight', () => styled('straight'))}
+        </div>
+      </div>
+      {tips && <div className="line-tips" data-side={side} role="group" aria-label={tipLabels[side]}>
+        <div className="params-label tip-sides">
+          <button aria-pressed={side === 'start'} onClick={() => setSide('start')}>Начало</button>
+          <button type="button" className="tip-reset" aria-label="Убрать оба наконечника" title="Убрать оба наконечника"
+            onClick={() => editTips(() => ({ heads: 'none', startTip: undefined, endTip: undefined }))}>
+            <TipPreview {...linkHeads(l)} />
+          </button>
+          <button aria-pressed={side === 'end'} onClick={() => setSide('end')}>Конец</button>
+        </div>
+        <div className="params-text">
+          {tipTypes.map(([type, icon, label]) => {
+            const selected = lines.every(k => hasTip(k, type, side));
+            return (
+              <button key={icon} className={`params-btn ${selected ? 'on' : ''}`}
+                aria-label={label} aria-pressed={selected} onClick={() => pickTip(type, !selected)}>
+                <PanelIcon name={icon} />
+              </button>
+            );
+          })}
+          <TipSettings editor={editor} value={tipPercent(l.tipScale)}
+            change={v => editTips(() => ({ tipScale: v === 100 ? undefined : v }))} />
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+function LineOptions({ editor, lines, setPattern, dash, start, end, heads, toggleDash, gaps, toggleGaps, customStart, customEnd }: {
+  editor: Editor; lines: DashPattern[]; setPattern: (patch: DashPattern) => void;
   dash: boolean; start: boolean; end: boolean; customStart?: boolean; customEnd?: boolean;
   gaps: boolean; toggleGaps?: () => void;
   heads: (start: boolean, end: boolean) => void; toggleDash: () => void;
 }) {
+  const field = (key: keyof DashPattern, label: string) => {
+    const value = sharedValue(lines, line => dashValue(line, key));
+    return <NumberField editor={editor} label={interfaceText(label)} hideSteps min={1} max={DASH_MAX}
+      value={value ?? dashValue(lines[0], key)} mixed={value === undefined} onChange={n => setPattern({ [key]: n })} />;
+  };
   return (
     <>
-      <div className="menu-item">
-        <button className="menu-row" role="menuitemcheckbox" aria-checked={dash} onClick={() => toggleDash()}>
+      <div className="menu-item dash-row">
+        <button className="menu-row" role="menuitemcheckbox" aria-checked={dash} onClick={toggleDash}>
           <span>Пунктир</span><Switch on={dash} />
         </button>
+        {dash && labOn('dashPattern') && <>
+          {field('dashLength', 'Длина штриха')}
+          {field('dashGap', 'Длина промежутка')}
+        </>}
       </div>
       {toggleGaps && <div className="menu-item">
         <button className="menu-row" role="menuitemcheckbox" aria-checked={gaps} onClick={toggleGaps}>
@@ -652,13 +697,16 @@ function LineOptions({ dash, start, end, heads, toggleDash, gaps, toggleGaps, cu
 /** What each kind of item is called in the parameters' list. */
 const NAMES: Partial<Record<Item['type'], string>> = {
   page: 'Документ', sticky: 'Заметка', text: 'Текст', rect: 'Прямоугольник', ellipse: 'Эллипс', polygon: 'Фигура', task: 'Задача', mind: 'Узел майнд-карты',
-  formula: 'Формула', icon: 'Иконка', emoji: 'Эмодзи', ink: 'Рисунок', image: 'Картинка', frame: 'Фрейм',
+  formula: 'Формула', icon: 'Иконка', emoji: 'Эмодзи', ink: 'Рисунок', image: 'Картинка', frame: 'Фрейм', chart: 'График',
 };
 
 /** The items whose parameters the popup lists: the picked, an instance by what's in it. */
 export function paramItems(editor: Editor): Item[] {
   const all = editor.board.list();
-  return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter((it) => (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar || (it.type === 'table' && labOn('tableSize')));
+  return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter(it => {
+    if (it.type === 'chart') return !!it.chart && labOn('tableChart');
+    return (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar || (it.type === 'table' && labOn('tableSize'));
+  });
 }
 
 type Apply = (change: (item: Item) => void) => void;
@@ -724,7 +772,7 @@ function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; pa
   useLayoutEffect(() => {
     const ids = editor.selectedItems().filter(it =>
       (it.type === 'image' && !it.doodle) || isShape(it) || isOrdinaryFrame(it)
-      || it.type === 'sticky' || it.type === 'text' || editor.cardParts(it)
+      || it.type === 'sticky' || it.type === 'text' || (it.type === 'table' && !it.calendar && labOn('tableSize')) || editor.cardParts(it)
     ).map(it => it.id);
     if (!ids.length) return;
     ids.forEach(id => editor.paramsPreview.add(id));
@@ -791,11 +839,12 @@ function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; pa
             redraw(n => n + 1);
           } else set(restyle(now, patch));
         };
+        const cells = keys.has('tableSize') && editor.selection.size === 1 && editor.selection.has(now.id) ? editor.cells : [];
         const snippet = now.text?.trim() ? ` «${now.text.trim().slice(0, 18)}${now.text.trim().length > 18 ? '…' : ''}»` : '';
         return (
           <div key={together ? `shared-${now.id}-${i}` : now.id} className="params-item">
             {i > 0 && <div className="menu-line" />}
-            {!together && <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.type === 'table' ? 'Таблица' : now.webObject ? (now.webObject.kind === 'embed' ? 'Встраивание' : 'Текстовая диаграмма') : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>}
+            {!together && <div className="params-title">{now.opinion ? 'Мнение' : now.calendar ? 'Календарь' : now.type === 'table' ? (cells.length ? 'Выбранные ячейки' : 'Таблица') : now.webObject ? (now.webObject.kind === 'embed' ? 'Встраивание' : 'Текстовая диаграмма') : now.tl ? 'Таймлайн' : now.doodle ? 'Стикер' : NAMES[now.type]}{now.nm ? ` ${now.nm}` : ''}{now.tl || now.type === 'page' ? '' : snippet}</div>}
             {address && labOn('linkAddress') && (
               <LinkAddress key={address} address={address} part={range} page={now.type === 'page'} set={set} />
             )}
@@ -812,7 +861,11 @@ function ParamsList({ editor, items, part }: { editor: Editor; items: Item[]; pa
                 {interfaceText(now.webObject.kind === 'embed' ? 'Изменить адрес' : 'Изменить код')}
               </button>
             )}
-            {keys.has('tableSize') ? <TableSize editor={editor} targets={targets} apply={apply} /> : now.opinion ? (
+            {keys.has('chartKind') ? <ChartParams editor={editor} targets={targets} apply={apply} /> :
+            keys.has('tableSize') ? <>
+              <TableColors editor={editor} targets={targets} cells={cells} apply={apply} />
+              {!cells.length && <TableSize editor={editor} targets={targets} apply={apply} />}
+            </> : now.opinion ? (
               <div className="menu-item">
                 <button className="menu-row card-emoji-toggle" role="menuitemcheckbox" aria-checked={!!now.opinionAvatars}
                   onClick={() => set({ opinionAvatars: now.opinionAvatars ? undefined : true })}>
@@ -888,16 +941,18 @@ function restyle(it: Item, patch: Partial<Item>): Partial<Item> {
   return { ...patch, ...(h && { h }), ...(h && it.host && !it.ovr?.includes('h') && { ovr: [...(it.ovr ?? []), 'h'] }) };
 }
 
-function ParamsFontSize({ size, onChange }: { size?: number; onChange: (size: number) => void }) {
+function ParamsFontSize({ size: rawSize, onChange }: { size?: number; onChange: (size: number) => void }) {
   const { picking, setPicking, anchor, box, spot } = useFloatingPicker();
+  const size = rawSize == null ? undefined : roundTenth(rawSize);
+  const label = size?.toLocaleString(currentLocale()) ?? '—';
   return (
     <FontSizeDrop open={picking} value={size ?? 0} floating={{ box, spot }} onPick={fs => {
       onChange(fs);
       setPicking(false);
       anchor.current?.focus({ preventScroll: true });
     }}>
-      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${size ?? '—'}`}
-        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{size ?? '—'}</button>
+      <button ref={anchor} className="select-field params-size" aria-label={`${interfaceText('Размер')}: ${label}`}
+        aria-haspopup="menu" aria-expanded={picking} onClick={() => setPicking(!picking)}>{label}</button>
     </FontSizeDrop>
   );
 }
@@ -926,7 +981,7 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
       <div className={penWidth ? "pen-controls" : undefined}>
         <div className="params-opacity">
           {penWidth && <span>Прозрачность</span>}
-          <input type="range" min={0} max={100} value={pct} onKeyDown={e => opacityKey(e, onOpacity)} aria-label={penWidth ? 'Прозрачность, %' : `${label}: непрозрачность, %`} style={{ '--p': `${pct}%` } as React.CSSProperties}
+          <input type="range" min={0} max={100} value={pct} onKeyDown={e => opacityKey(e, onOpacity)} aria-label={penWidth && label !== 'Обводка' ? 'Прозрачность, %' : `${label}: непрозрачность, %`} style={{ '--p': `${pct}%` } as React.CSSProperties}
             onPointerDown={() => { editor.beginChange(); window.addEventListener('pointerup', () => editor.endChange(), { once: true }); }}
             onChange={(e) => onOpacity(Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100)} />
           {penWidth ? <span>{mixedOpacity ? '—' : `${pct}%`}</span> : <i>{mixedOpacity ? '—' : `${pct}%`}</i>}
@@ -937,6 +992,55 @@ export function ColorRow({ editor, label, colors, current, none, twoRows, penWid
   );
 }
 
+
+function ChartParams({ editor, targets, apply }: { editor: Editor; targets: Item[]; apply: Apply }) {
+  const current = sharedValue(targets, it => it.chart?.kind);
+  const locked = (it: Item) => isLocked(it) || !!(it.host && isLocked(editor.board.get(it.host)));
+  const blocked = targets.some(locked);
+  return <div className="check-menu chart-kind" role="menu" aria-label={interfaceText('Тип графика')}>
+    {chartKinds.map(([kind, , label]) => {
+      const warning = kind === 'pie' || kind === 'radar'
+        ? targets.map(it => it.chart && chartWarning({ ...it.chart, kind })).find(Boolean) : undefined;
+      const checked = current === kind;
+      return <div key={kind} className="menu-item" role="none">
+        <button type="button" value={kind} className={`menu-row task-check${checked ? ' on' : ''}`} role="menuitemradio"
+          aria-checked={checked} disabled={blocked || !!warning} title={warning} onClick={() => apply(it => {
+            if (!it.chart || it.chart.kind === kind || locked(it)) return;
+            // Keep the other series so switching back from a pie restores all of them.
+            editor.board.update(it.id, { chart: { ...it.chart, kind } });
+          })}>
+          <span>{interfaceText(label)}</span>
+          <PanelIcon name="check-m" style={checked ? undefined : { visibility: 'hidden' }} />
+        </button>
+      </div>;
+    })}
+  </div>;
+}
+
+const tableColors = [
+  ['vertical', 'Вертикальные линии', STRONG_COLORS],
+  ['horizontal', 'Горизонтальные линии', STRONG_COLORS],
+  ['fill', 'Фон ячеек', Object.fromEntries(LIGHT_SWATCHES)],
+] as const;
+
+function TableColors({ editor, targets, cells, apply }: { editor: Editor; targets: Item[]; cells: number[]; apply: Apply }) {
+  const locked = (it: Item) => isLocked(it) || !!(it.host && isLocked(editor.board.get(it.host)));
+  return <fieldset className="table-colors" disabled={targets.some(locked)}>
+    {tableColors.map(([axis, label, colors]) => {
+      const { color, opacity, faintInk } = tablePaint(targets, cells, axis);
+      const change = (value: { color: string; opacity?: number } | { opacity: number }) => apply(it => {
+        if (it.type !== 'table' || it.calendar || locked(it)) return;
+        const patch = axis === 'fill' ? withCellFormats(it, cells, 'color' in value
+          ? { bg: value.color === 'none' ? undefined : value.color }
+          : { bgo: value.opacity === 1 ? undefined : value.opacity }) : withGridStyle(it, cells, axis, value);
+        editor.board.update(it.id, patch);
+      });
+      return <ColorRow key={axis} editor={editor} label={interfaceText(label)} colors={colors} none
+        current={color === 'ink' ? 'graphite' : color} opacity={opacity ?? 1} mixedOpacity={opacity === undefined}
+        onColor={color => change(faintInk ? { color, opacity: 1 } : { color })} onOpacity={value => change({ opacity: value ?? 1 })} />;
+    })}
+  </fieldset>;
+}
 
 const shadowFields = [
   ['shadowBlur', 'Размытие', 0],
@@ -1154,7 +1258,34 @@ const inkStart = (it: Item) => it.inkHeads === 'start' || it.inkHeads === 'both'
 const inkEnd = (it: Item) => !!it.smartArrow || it.inkHeads === 'end' || it.inkHeads === 'both';
 const strokeKey = (it: Item) => isOrdinaryFrame(it) ? frameStrokeKey(it) : it.sc ?? (it.type === 'image' ? 'none' : 'gray');
 const strokeOpacity = (it: Item) => strokeKey(it) === 'none' ? 0 : isOrdinaryFrame(it) ? frameStrokeOpacity(it) : it.so ?? 1;
+const strokeWidth = (it: Item) => it.sw ?? 2;
 const radius = (it: Item) => it.rad ?? (isOrdinaryFrame(it) ? FRAME_RADIUS : it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0);
+
+function ShapePadding({ editor, targets, set }: { editor: Editor; targets: Item[]; set: SetParam }) {
+  const axes = [
+    ['textPaddingX', 'По горизонтали', 'w', 'left', 'right'],
+    ['textPaddingY', 'По вертикали', 'h', 'top', 'bottom'],
+  ] as const;
+  const custom = targets.some(t => t.textPaddingX != null || t.textPaddingY != null);
+  const pads = targets.map(textInsets);
+  return (
+    <div className="params-group shape-padding" role="group" aria-label="Отступы текста">
+      <div className="padding-heading">
+        <span>Отступы текста</span>
+        {custom && <button type="button" data-no-panel-drag onClick={() => set({ textPaddingX: undefined, textPaddingY: undefined })}>Сбросить</button>}
+      </div>
+      {axes.map(([key, label, size, a, b]) => {
+        const read = (p: typeof pads[number]) => roundTenth((p[a] + p[b]) / 2);
+        const value = sharedValue(pads, read);
+        return <div key={key}>
+          <div className="params-label">{label}</div>
+          <NumberField editor={editor} label={label} unit="px" min={0} max={Math.min(...targets.map(t => paddingLimit(t[size])))}
+            value={value ?? read(pads[0])} mixed={value === undefined} onChange={n => set({ [key]: n })} />
+        </div>;
+      })}
+    </div>
+  );
+}
 
 function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { editor: Editor; set: SetParam; text: (patch: Partial<Item>) => void; apply: Apply }) {
   const [tab, setTab] = useState<'color' | 'ways'>('color');
@@ -1166,6 +1297,7 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
   const adaptive = textContrastOn(dark) && ordinary;
   const canFill = keys.has('fill') || keys.has('iconFill'), texted = keys.has('text');
   const corners = keys.has('corners') || keys.has('rays') ? cornerCount(it) : undefined;
+  const geometry = geometryControl(it);
   const frame = keys.has('frame'), rounding = keys.has('rounding'), shadow = keys.has('shadow');
   const image = targets.every(t => t.type === 'image' && !t.doodle);
   const adaptToDark = image && targets.every(t => t.adaptToDark);
@@ -1237,15 +1369,22 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
         })}
         onOpacity={v => set(t => ({ so: isOrdinaryFrame(t) ? v ?? 1 : v, ...(strokeKey(t) === 'none' && v !== 0 &&
           { sc: t.type === 'image' ? 'graphite' : isOrdinaryFrame(t) ? 'gray' : undefined }) }))}
-        penWidth={keys.has('imageWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={it.sw ?? 2}
-          change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: 'graphite', so: undefined }) }))} />} />}
+        penWidth={keys.has('strokeWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={strokeWidth(it)}
+          mixed={same(strokeWidth) === undefined}
+          change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: t.type === 'image' ? 'graphite' : undefined, so: undefined }) }))} />} />}
       {own && <ColorRow editor={editor} label="Цвет" colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
         opacity={it.fo ?? 1} mixedOpacity={same(t => t.fo ?? 1) === undefined} twoRows={own === INK_COLORS}
-        penWidth={keys.has('ink') && <WidthSlider editor={editor} value={Math.round(penWidth(it) * 10) / 10} label="Толщина линии, px"
+        penWidth={keys.has('ink') && <WidthSlider editor={editor} value={penWidth(it)} label="Толщина линии, px"
           change={width => set(t => withPenWidth(t, width))} />}
         onColor={c => set({ color: c })} onOpacity={fo => set({ fo })} />}
+      {keys.has('ink') && targets.every(t => t.shapeLine) && (
+        <LineStyleRow editor={editor} lines={targets.map(inkLineEnds)}
+          style={it.inkStyle === 'curve' ? undefined : it.inkStyle ?? 'straight'}
+          styled={style => set(t => withLineStyle(t, style === 'straight' ? undefined : style ?? 'curve'))}
+          editTips={change => set(t => inkEndPatch(change(inkLineEnds(t))))} />
+      )}
       {keys.has('ink') && (
-        <LineOptions dash={!!it.inkDash} customStart={labOn('lineTips') && !!it.startTip} customEnd={labOn('lineTips') && !!it.endTip}
+        <LineOptions editor={editor} lines={targets} setPattern={set} dash={!!it.inkDash} customStart={labOn('lineTips') && !!it.startTip} customEnd={labOn('lineTips') && !!it.endTip}
           gaps={!it.noGaps} toggleGaps={() => set({ noGaps: it.noGaps ? undefined : true })}
           start={inkStart(it)} end={inkEnd(it)}
           toggleDash={() => set({ inkDash: it.inkDash ? undefined : true })}
@@ -1312,16 +1451,27 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
                 onChange={value => set(t => changeCornerCount(t, value))} />
             </div>
           )}
+          {geometry && keys.has(geometry.key) && (
+            <div className="params-inline params-count params-shape-value">
+              <div className="params-label">{geometry.label}</div>
+              <NumberField editor={editor} label={geometry.label} unit={geometry.unit}
+                min={Math.max(...targets.map(t => geometryControl(t)!.min))}
+                max={Math.min(...targets.map(t => geometryControl(t)!.max))}
+                value={geometry.value} mixed={same(t => geometryControl(t)?.value) === undefined}
+                onChange={value => set({ [geometry.key]: value })} />
+            </div>
+          )}
           {rounding && (
             <div className="params-inline params-rounding">
               <div className="params-label">Скругление</div>
-              <NumberField editor={editor} label="Скругление углов" min={0} max={targets.some(t => t.todo) ? 24 : 200} unit="px" value={radius(it)} mixed={same(radius) === undefined}
+              <NumberField editor={editor} label="Скругление углов" min={0} max={targets.some(t => t.todo) ? 24 : 200} unit="px" value={roundTenth(radius(it))} mixed={same(radius) === undefined}
                 onChange={rad => set({ rad })} />
             </div>
           )}
           {shadow && <ShadowControl editor={editor} it={it} set={set} />}
         </div>
       )}
+      {keys.has('padding') && !cardShape && <ShapePadding editor={editor} targets={targets} set={set} />}
       {image && labOn('imageTheme') && (
         <div className="menu-item">
           <button className="menu-row image-theme-toggle" role="menuitemcheckbox" aria-checked={adaptToDark}

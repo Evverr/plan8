@@ -8,6 +8,18 @@ const box = (type: Item['type'], extra: Partial<Item> = {}): Item =>
   ({ id: type, type, x: 0, y: 0, w: 100, h: 50, z: 0, ...extra });
 
 describe('geometry', () => {
+  it('keeps the ends of an elongated hexagon proportional to its height', () => {
+    for (const w of [210, 500]) {
+      const shape = box('polygon', { shape:'longHexagon', w, h:70 });
+      const pts = polyPoints(shape);
+      expect(pts).toHaveLength(6);
+      expect(pts[0]).toEqual({ x:20, y:0 });
+      expect(pts[1]).toEqual({ x:w-20, y:0 });
+      expect(hitItem([shape], { x:2, y:1 }, 1)).toBeNull();
+      expect(hitItem([shape], { x:2, y:35 }, 1)).toBe(shape);
+    }
+  });
+
   it('connects both ends at the task midpoint unless header attachment is enabled', () => {
     const a = box('task', { id: 'a', y: 20, h: 200, tv: 'desc' });
     const b = box('task', { id: 'b', x: 420, y: 80, h: 320, tv: 'full' });
@@ -251,6 +263,12 @@ describe('link shapes', () => {
 });
 
 describe('right-angled links kept apart', () => {
+  it('uses the spacing of both connectors when only one scales', () => {
+    const a = { pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], spacing: 4 };
+    const b = { pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }] };
+    spreadElbows([a, b], 8);
+    expect(b.pts[0].y).toBe(6);
+  });
   it('a stretch lying on another moves across by the step, the ones either side following', () => {
     const a = { pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 200, y: 100 }] };
     const b = { pts: [{ x: 0, y: 50 }, { x: 100, y: 50 }, { x: 100, y: 150 }, { x: 200, y: 150 }] };

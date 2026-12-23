@@ -1,3 +1,5 @@
+import { diagramShape } from '../labs/diagramShapes';
+import { contourFromSide } from '../labs/contourLinks';
 import { selectionPreview } from '../device';
 import { welcomeItems } from '../labs/actionDemo/welcome';
 import { LOCAL, type Board } from '../model/board';
@@ -6,7 +8,7 @@ import { cardLayout } from '../model/card';
 import { alignOf, CARD_EMOJIS, CYLINDER_STYLE, specialShapeSize, DEFAULTS, EDITABLE, fillable, HAS_FONT, isOrdinaryFrame, kanbanOf, strokable, uid } from '../model/types';
 import type { PathNode, Point, Rect } from '../canvas/geometry';
 import { boundsOf, boxOf, center, hitLink, instanceBounds, linkBox, normRect, pointInRect, resizedAt, resizedFrom, setInstanceBox } from '../canvas/geometry';
-import { clearTextCache, dotsMoving, drawScene, readTheme, strokeInk, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
+import { clearTextCache, dotsMoving, drawScene, inkStrokeColor, readTheme, strokeInk, type Camera, type Peer, type Scene, type Theme } from '../canvas/renderer';
 import { FREE_TEXT, naturalTextSize, textContentSize, widthForTextStyle, lineLabelBox, fitHeight, foldedSize, font, fontOf, itemTextHeight, mindHeight, mindSize } from '../canvas/text';
 import { frameColorPatch } from '../model/frame';
 import { onEmojiLoad } from '../emoji/emoji';
@@ -41,6 +43,7 @@ import { dragByFinger, press, selectByFinger } from './press';
 import { opacityPatch, type Paint } from './opacity';
 import { canAlignVertically, multiTextItems } from '../labs/multi';
 import { formatTableCells, formatCells, pickCell, restOn, sameLine, setTableLines } from './tables';
+import { inRailGap } from '../ui/railGap';
 import { penColor, DEFAULT_PENS, isPoly, MIND_TOPIC, readPens, type InkStyle, type Pens, type PenTool, type Tool } from './tools';
 import { bindDrawingEditor, savePens } from './drawingSettings';
 import { pushedBelow } from '../labs/textPush';
@@ -170,6 +173,9 @@ export class Editor {
   cam: Camera = { x: 0, y: 0, z: 1 };
   zoomLocked = false;
   tool: Tool = 'select';
+  lineFromShapes: boolean | 'arrow' = false;
+  hotShapeLine?: string;
+  hotShapeGrip?: string;
   private beforeEraser: Tool = 'pen';
   selection = new Set<string>();
   selectedComments = new Set<string>();
@@ -188,6 +194,11 @@ export class Editor {
   /** What's picked moved by the arrow keys: no panel, its frame faint as dragged, till a press or another pick. */
   nudged = false;
   pens: Pens = readPens();
+  // The filled arrow has its own colours. Picking one must not recolour the pen or thin line.
+  private arrowPen: Pens['pen'] = {
+    active: DEFAULT_PENS.pen.presets.findIndex(p => p.color === 'red'),
+    presets: DEFAULT_PENS.pen.presets.map(p => p.color === 'red' ? { ...p, op: .9 } : p),
+  };
   /** Whether the text overlay opens with all the text picked (to type over it) or the caret at its end. */
   /** Where the caret's put as typing starts: all of it picked, at its end, or («Документ») on a plain line
    *  of its own over its text or under it (a double click there). */
@@ -216,6 +227,7 @@ export class Editor {
   tabAims: TabAims | null = null;
   /** With the line tool, the item showing its link dots (see lineToolHover). */
   linkDots: string | null = null;
+  linkCursor?: Point & { box: boolean };
   /** Shared: the link under the pointer, faintly lit. */
   hotLink: string | null = null;
   /** A pad of stickers whose holder (not its top sticker) is under the pointer. */
@@ -314,6 +326,7 @@ export class Editor {
 
   private ctx: CanvasRenderingContext2D | null = null;
   private theme: Theme | null = null;
+  get canvasTheme(): Theme { return this.theme ?? readTheme(); }
   // Local colour preview for this canvas only.
   previewScene: typeof drawScene | null = null;
   welcomeOpacity = 1;
@@ -335,6 +348,8 @@ export class Editor {
   /** A transient drawing only. It never takes an id, a layer, an undo step or a presence update. */
   placementPreview(): Item | undefined {
     if (!this.pointerAt || this.gesture || this.editingId || this.looking || this.spaceDown || this.byFinger || !this.placementTool()) return;
+    const rect = this.canvas?.getBoundingClientRect();
+    if (rect && inRailGap(rect.left + this.pointerAt.x, rect.top + this.pointerAt.y)) return;
     return this.placementItem(this.tool, this.toWorld(this.pointerAt.x, this.pointerAt.y));
   }
 
@@ -645,7 +660,14 @@ export class Editor {
       } else if (filterTouch(e) && !this.pointers.has(e.pointerId)) return;
       this.onPointerMove(e);
     });
-    on(canvas, 'pointerleave', (e) => { if (filterTouch(e)) return; this.pointerAt = null; if (this.placementTool()) this.requestRender(); if (this.tabAims) { this.tabAims = null; this.requestRender(); } });
+    on(canvas, 'pointerleave', (e) => {
+      if (filterTouch(e)) return;
+      this.pointerAt = null;
+      if (this.placementTool() || this.hotShapeLine || this.hotShapeGrip || this.tabAims) this.requestRender();
+      this.hotShapeLine = undefined;
+      this.hotShapeGrip = undefined;
+      this.tabAims = null;
+    });
     const release = (e: PointerEvent) => {
       if (e.type === 'pointerup') navigation.commitSingle(e);
       if (navigation.tracks(e.pointerId)) {
@@ -697,6 +719,12 @@ export class Editor {
     const updateModifiers = (e: KeyboardEvent) => {
       this.setCmd(e.metaKey || e.ctrlKey);
       const g = this.gesture;
+      if ((g?.type === 'link' || (g?.type === 'relink' && g.going)) && !!g.box !== e.altKey) {
+        updateLineTarget(this, g, this.cmdHeld, undefined, e.altKey);
+        this.requestRender();
+      } else if (!g && this.tool === 'link' && this.pointerAt && e.key === 'Alt') {
+        updateCursor(this, this.toWorld(this.pointerAt.x, this.pointerAt.y), e.altKey);
+      }
       if (g?.type === 'draw' && !g.smart && this.pointerAt && !!g.line !== e.shiftKey) {
         g.line = e.shiftKey ? inkLine(g.pts[0], this.toWorld(this.pointerAt.x, this.pointerAt.y)) : undefined;
         this.requestInkRender();
@@ -1273,7 +1301,7 @@ export class Editor {
     let linkPreview = null;
     if (g?.type === 'link') {
       const from = this.board.get(g.from), target = g.target ? this.board.get(g.target) : undefined;
-      if (from) linkPreview = { from: linkBox(from), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(this.mindControls(from), g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
+      if (from) linkPreview = { from: linkBox(from), box: g.box, fromContour: g.fromContour ?? contourFromSide(from, g.fromSide), fromSide: g.fromSide, fromAt: g.fromSide ? tabAnchor(this.mindControls(from), g.fromSide) : undefined, to: g.to, target: target ? linkBox(target) : null, style: this.linkStyle };
     }
     // An arrow being led to another item is drawn from its start to the pointer (or the item under it).
     const relinked = g?.type === 'relink' ? draggedLink(this.board, g.id) : undefined;
@@ -1285,13 +1313,15 @@ export class Editor {
       // (An instance or a component by what it holds, as its lines run: see linkBox.)
       const target = g.target ? this.board.get(g.target) : undefined;
       // A loose end keeps its identity. The preview is drawn from the fixed end.
-      const heads = linkHeads(target && (fromEnd || target.id !== relinked.to)
+      const changingItem = target && target.id !== (fromEnd ? relinked.from : relinked.to);
+      const heads = linkHeads(changingItem
         ? { ...relinked, ...relinkTips(relinked, fromEnd) } : relinked);
-      if (!target && fromEnd) {
+      if (!changingItem && fromEnd) {
         [heads.start, heads.end] = [heads.end, heads.start];
         [heads.startTip, heads.endTip] = [heads.endTip, heads.startTip];
       }
-      if (from) linkPreview = { from: linkBox(from), fromSide: side ?? null, fromAt: at, fixed: g.fixed, heads, to: g.to, target: target ? linkBox(target) : null, style: relinked.style };
+      if (from) linkPreview = { from: linkBox(from), box: g.box, fromContour: fromEnd ? relinked.toContour : relinked.fromContour, via: fromEnd ? relinked.via?.slice().reverse() : relinked.via, fromSide: side ?? null, fromAt: at, fixed: g.fixed, heads, to: g.to, target: target ? linkBox(target) : null, style: relinked.style, scaleWithZoom: relinked.scaleWithZoom,
+        corners: { elbowRadius: relinked.elbowRadius, elbowCorners: fromEnd ? relinked.elbowCorners?.slice().reverse() : relinked.elbowCorners } };
     }
     // Restart the buttons' fade when editing ends, even if the same node stays selected.
     const plusOn = this.plusOn();
@@ -1384,7 +1414,9 @@ export class Editor {
       placement: this.placementPreview(),
       ghostTab: this.tool === 'smart' || this.byFinger || g?.type === 'link' ? null : outSide(this.tabAims),
       hotHandle: this.hotHandle,
+      hotShapeGrip: this.tool === 'select' ? this.hotShapeGrip : undefined,
       paramsPreview: this.paramsPreview,
+      linkCursor: this.tool === 'link' && !this.gesture ? this.linkCursor : undefined,
       linkDots: this.tool === 'link' && !this.gesture ? this.linkDots : null,
       linkTool: labOn('linkTool') && !dotsMode,
       // (Nothing under the pointer: those of the picked lines, kept till something else is picked.)
@@ -1566,14 +1598,16 @@ export class Editor {
     this.setTool(this.tool === 'eraser' ? this.beforeEraser : 'eraser');
   }
 
-  setTool(tool: Tool): void {
+  setTool(tool: Tool, source?: 'shapes' | 'shapeArrow'): void {
     if (this.gesture?.type === 'opinionDrag' || this.gesture?.type === 'todoDrag' || (tool !== 'lasso' && this.gesture?.type === 'lasso')) cancelGesture(this);
     this.hotSmartRotate = undefined;
     finishSmartLine(this);
     this.pickForLink = null;
     this.touch.clear();
     // A figure being drawn with "Перо" is done as a line, another tool taken.
-    if (tool !== 'nib' && nibPoints()) finishNib(this, false, false);
+    const shapeLine = tool === 'nib' && (source === 'shapeArrow' ? 'arrow' : source === 'shapes');
+    if ((tool !== 'nib' || shapeLine !== this.lineFromShapes) && nibPoints()) finishNib(this, false, false);
+    this.lineFromShapes = shapeLine;
     // «Фрейм вокруг выделенного» (src/labs): the frame tool (its button, F) with something picked, a frame
     // round that at once, it in it.
     if (tool === 'frame' && labOn('frameAround') && !this.editingId && this.selectedItems().length) {
@@ -1597,11 +1631,12 @@ export class Editor {
   }
 
   /** "Перо": a line through these nodes (straight or curved between them), as the pen ("Ручка") draws. */
-  addLine(nodes: PathNode[], select = true): void {
-    const style = this.penStyle('pen');
+  addLine(nodes: PathNode[], { select = true, shapeLine }: { select?: boolean; shapeLine?: Item['shapeLine'] } = {}): void {
+    const arrow = shapeLine === 'arrow';
+    const style = this.penStyle('pen', arrow);
     if (style.op === 0) return;
-    const line = this.newItem('ink', 0, 0, { color: style.color, fo: style.op, sharp: true, smartInk: false,
-      ...shapedBy({ type: 'ink', w: 1, iw: 1, sw: style.size / this.cam.z }, nodes) });
+    const line = this.newItem('ink', 0, 0, { color: style.color, fo: style.op, sharp: arrow ? undefined : true, smartInk: false, shapeLine: shapeLine || undefined,
+      ...shapedBy({ type: 'ink', w: 1, iw: 1, sw: arrow ? 0 : style.size / this.cam.z, shapeLine }, nodes) });
     this.addItem(line);
     if (select) {
       this.setTool('select');
@@ -1616,8 +1651,16 @@ export class Editor {
     return { color, width, hl: tool === 'marker', op, rawInk: !smart && smoothing === 0 };
   }
 
-  penStyle(tool: PenTool): InkStyle {
-    const set = this.pens[tool];
+  previewInkColor(color: string): string {
+    return inkStrokeColor(color, this.canvasTheme);
+  }
+
+  penSet(tool: PenTool, arrow = this.lineFromShapes === 'arrow'): Pens['pen'] {
+    return tool === 'pen' && arrow ? this.arrowPen : this.pens[tool];
+  }
+
+  penStyle(tool: PenTool, arrow = this.lineFromShapes === 'arrow'): InkStyle {
+    const set = this.penSet(tool, arrow);
     const style = set.presets[set.active] ?? DEFAULT_PENS[tool].presets[0];
     if (tool !== 'pen') return style;
     const size = penSize(style.size, labOn('penScale'));
@@ -1641,10 +1684,20 @@ export class Editor {
   /** The selected table's lines: their colour ('gray' the usual, 'none' none) and opacity. */
   setTableLines(patch: { sc?: string; so?: number; vc?: string; vo?: number }): void { setTableLines(this, patch); }
 
+  private updatePen(tool: PenTool, patch: Partial<Pens['pen']>): void {
+    const set = { ...this.penSet(tool), ...patch };
+    if (tool === 'pen' && this.lineFromShapes === 'arrow') {
+      this.arrowPen = set;
+      this.requestRender();
+      return;
+    }
+    this.pens = { ...this.pens, [tool]: set };
+    savePens(this.pens);
+  }
+
   /** Draws with one of the pen's presets from now on. */
   pickPen(tool: PenTool, active: number): void {
-    this.pens = { ...this.pens, [tool]: { ...this.pens[tool], active } };
-    savePens(this.pens);
+    this.updatePen(tool, { active });
     // The nib shares the pen presets. Changing the stroke must keep the open contour.
     if ((this.tool === 'nib' || this.tool === 'smart') && tool === 'pen') this.emit();
     else this.setTool(tool);
@@ -1666,9 +1719,8 @@ export class Editor {
 
   setPenStyle(tool: PenTool, i: number, patch: Partial<InkStyle>): void {
     if (patch.color && tool === 'pen' && i === 0) patch = { ...patch, explicitColor: true };
-    const presets = this.pens[tool].presets.map((p, j) => (j === i ? { ...p, ...patch } : p));
-    this.pens = { ...this.pens, [tool]: { ...this.pens[tool], presets } };
-    savePens(this.pens);
+    const presets = this.penSet(tool).presets.map((p, j) => (j === i ? { ...p, ...patch } : p));
+    this.updatePen(tool, { presets });
     this.emit();
   }
 
@@ -1678,6 +1730,8 @@ export class Editor {
     this.selectedComments = new Set(pins);
     const was = [...this.selection];
     this.selection = new Set(ids);
+    this.hotShapeLine = undefined;
+    this.hotShapeGrip = undefined;
     // Picking something between two taps on blank space cancels double-tap to fit.
     if (this.selection.size || this.selectedComments.size) this.lastEmpty.t = 0;
     if (this.selection.size === 1) {
@@ -1760,6 +1814,8 @@ export class Editor {
       shape.sc = CYLINDER_STYLE.sc;
       shape.color ??= CYLINDER_STYLE.color;
     }
+    // As with the cylinder, internal marks are part of the outline.
+    if (type === 'polygon' && diagramShape(extra.shape)?.lines.length) shape.sc = DEFAULTS.polygon.color;
     // In the layer picked ("Слои", src/labs).
     const ly = preview ? undefined : newItemLayer(this.board);
     // A plain frame (not a kanban, timeline, component or instance): opaque light grey with its paired outline.
@@ -3485,7 +3541,7 @@ export class Editor {
       if (g.type === 'draw') this.requestRender();
       // Clear the date badge even when releasing the pointer makes no further board change.
       if ((g.type === 'drag' || g.type === 'resize') && this.board.get(g.id)?.type === 'task') this.requestRender();
-      if (g.type === 'rotate' && g.smart) {
+      if ((g.type === 'rotate' && g.smart) || (g.type === 'pathNode' && g.original?.shapeLine && this.tool === 'select' && !this.byFinger)) {
         const p = this.local(e);
         updateCursor(this, this.toWorld(p.x, p.y), e.altKey);
       }

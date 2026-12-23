@@ -36,6 +36,36 @@ async function twoBackgroundChats(p){
  return click;
 }
 
+async function stubAssistant(p){
+  await p.waitForPanels();
+  await p.ev(`(()=>{
+    const original=window.fetch;
+    window.fetch=(url,options)=>{
+      if(url==='/__plan_ai/config') return Promise.resolve(Response.json({id:'demo',label:'Offline stub'}));
+      if(url==='/__plan_ai/session') return Promise.resolve(Response.json({id:'demo',secret:'demo'}));
+      if(url==='/__plan_ai/ask'){
+        window.request=JSON.parse(options.body);
+        return Promise.resolve(Response.json({message:'OK',actions:window.reply}));
+      }
+      return original(url,options);
+    };
+    window.dispatchEvent(new Event('focus'));
+  })()`);
+  await until(()=>p.ev("document.querySelector('.topbar [aria-label=AI]')?.getAttribute('aria-disabled')==='false'"),'AI available',5000);
+  await p.click(await p.at('.topbar [aria-label=AI]'));
+  await sleep(600);
+  return async(text,actions)=>{
+    await p.ev('window.reply='+JSON.stringify(actions));
+    await p.click(await p.at('.plan-assistant textarea'));
+    await p.cdp('Input.insertText',{text});
+    await until(()=>p.ev("!!document.querySelector('.ai-buttons .btn-ai:not(:disabled)')"),'active submit');
+    await p.click(await p.at('.ai-buttons .btn-ai'));
+    await until(()=>p.ev("window.request?.prompt==="+JSON.stringify(text)+"&&!document.querySelector('.ai-buttons.is-working')"),'local response');
+    const error=await p.ev("document.querySelector('.plan-assistant .ai-error')?.innerText");
+    if(error) throw Error(error);
+  };
+}
+
 export const checks={
   async 'right click on the ready AI star acknowledges every reply and keeps both histories'(p){
     const click=await twoBackgroundChats(p);
@@ -91,34 +121,24 @@ export const checks={
  await p.ev("planx.board.undo()");
  expect(await p.ev("!!planx.board.get('a')"),'one undo').toBe(true);
   },
+  async 'star applies only the requested creation and keeps explicit combinations'(p){
+    const send=await stubAssistant(p);
+    const doc={kind:'document',title:'План',text:'Задача\nЗапуск\n\nСрок\nМарт'};
+    const map={kind:'mind',title:'Запуск',nodes:[{text:'Сроки'},{text:'Март',parent:1}]};
+    const blocks=(...blocks)=>({op:'add_blocks',blocks});
+    const notes={op:'add_items',items:[1,2,3].map(i=>({type:'sticky',text:String(i)}))};
+    const types=()=>p.ev("planx.board.list().map(i=>i.hd?'title':i.type).sort().join(',')");
+    await send('Создай документ с разделами',[blocks(doc),notes]);
+    expect(await types(),'document with its own title only').toBe('page,title');
+    await send('Сделай майнд-карту',[blocks(doc,map)]);
+    expect(await types(),'three nodes and the original document').toBe('mind,mind,mind,page,title');
+    await p.ev('planx.board.undo()');
+    expect(await types(),'one undo removes just the map').toBe('page,title');
+    await send('Создай документ и майнд-карту',[blocks(doc,map)]);
+    expect(await types(),'both requested outputs').toBe('mind,mind,mind,page,page,title,title');
+  },
   async 'star applies a native formula and edits it in place without sending a bitmap'(p){
-    await p.waitForPanels();
-    await p.ev(`(()=>{
-      const original=window.fetch;
-      window.fetch=(url,options)=>{
-        if(url==='/__plan_ai/config') return Promise.resolve(Response.json({id:'demo',label:'Offline stub'}));
-        if(url==='/__plan_ai/session') return Promise.resolve(Response.json({id:'demo',secret:'demo'}));
-        if(url==='/__plan_ai/ask'){
-          window.request=JSON.parse(options.body);
-          return Promise.resolve(Response.json({message:'OK',actions:window.reply}));
-        }
-        return original(url,options);
-      };
-      window.dispatchEvent(new Event('focus'));
-    })()`);
-    await until(()=>p.ev("document.querySelector('.topbar [aria-label=AI]')?.getAttribute('aria-disabled')==='false'"),'AI available',5000);
-    await p.click(await p.at('.topbar [aria-label=AI]'));
-    await sleep(600);
-    const send=async(text,actions)=>{
-      await p.ev('window.reply='+JSON.stringify(actions));
-      await p.click(await p.at('.plan-assistant textarea'));
-      await p.cdp('Input.insertText',{text});
-      await until(()=>p.ev("!!document.querySelector('.ai-buttons .btn-ai:not(:disabled)')"),'active submit');
-      await p.click(await p.at('.ai-buttons .btn-ai'));
-      await until(()=>p.ev("window.request?.prompt==="+JSON.stringify(text)+"&&!document.querySelector('.ai-buttons.is-working')"),'local response');
-      const error=await p.ev("document.querySelector('.plan-assistant .ai-error')?.innerText");
-      if(error) throw Error(error);
-    };
+    const send=await stubAssistant(p);
     await send('Поставь формулу дроби',[{op:'add_items',items:[{type:'formula',latex:'\\frac{1}{2}'}]}]);
     const item=await p.ev("planx.board.list().find(it=>it.type==='formula')");
     expect(item?.formula?.latex,'formula notation').toBe('\\frac{1}{2}');

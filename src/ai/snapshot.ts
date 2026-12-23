@@ -180,8 +180,8 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   });
   const ids=new Set(items.map(i=>i.id));
   const relevant=ed.board.linkList().filter(l=>!selection.has(l.id)&&ids.has(l.from)&&ids.has(l.to));
-  const links=(selected||expanded?[...pickedLinks,...(expanded?relevant.slice(0,200):relevant)]:relevant.slice(0,60)).map(({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps})=>
-    ({id,from,to,style,color,lo,lw,dash,heads,startTip,endTip,tipScale,noGaps,selected:selection.has(id)}));
+  const links=(selected||expanded?[...pickedLinks,...(expanded?relevant.slice(0,200):relevant)]:relevant.slice(0,60)).map(({id,from,to,style,color,lo,lw,dash,dashLength,dashGap,heads,startTip,endTip,tipScale,noGaps})=>
+    ({id,from,to,style,color,lo,lw,dash,dashLength,dashGap,heads,startTip,endTip,tipScale,noGaps,selected:selection.has(id)}));
   const needs=(kind:string)=>items.some(i=>i.replace===kind);
   const words=prompt.toLowerCase().match(/[а-яёa-z0-9-]{3,}/g)??[];
   // Include the catalogue on empty boards too, but avoid matching «кот» in «который».
@@ -216,7 +216,7 @@ function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit
   const day=step&&owner?Math.floor((i.x-owner.x-TL_PAD+.5)/step):undefined;
   const days=step&&owner&&day!==undefined?Math.max(1,Math.ceil((i.x+i.w-owner.x-TL_PAD-.5)/step)-day):undefined;
   const {id,type,x,y,w,h,z,text,color,parent,kb,tl,tie,cells,cols,st,code,sc,tc,fs,shape,fc,host,inst,comp,
-    emoji,icon,doodle,gp,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,desc,due,subs}=i;
+    emoji,icon,doodle,gp,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,dashLength,dashGap,inkHeads,frameContrast,desc,due,subs}=i;
   return {id,type,selected,kind:itemKind(i),container:owner?.id,
     column:owner?.kb?columnOf(owner,i.x+i.w/2):undefined,day,days,
     taskStart:owner&&day!==undefined?dayKey(tlStart(owner),day):undefined,
@@ -226,7 +226,7 @@ function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit
     code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),
     ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,
     members:i.members?.slice(0,memberLimit),corners:i.corners,shadow:i.shadow,shadowColor:i.shadowColor,shadowOpacity:i.shadowOpacity,
-    shadowX:i.shadowX,shadowY:i.shadowY,shadowBlur:i.shadowBlur,sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,inkHeads,frameContrast,
+    shadowX:i.shadowX,shadowY:i.shadowY,shadowBlur:i.shadowBlur,sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,dashLength,dashGap,inkHeads,frameContrast,
     truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12,
     x,y,w,h,z,text:text?.slice(0,500),desc:desc?.slice(0,250),due,subs:subs?.slice(0,12).map(s=>({t:s.t.slice(0,100),done:s.done})),
     color:type==='mind'?fc??color:color,parent,st,tie,stages:kb?.map(s=>s.n),start:tl,columns:cols?.length,

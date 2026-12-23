@@ -20,6 +20,19 @@ async function fixture() {
   return { board, add, actions };
 }
 
+it('preserves original diagram fills when copied and clears them with an ordinary style', async () => {
+  const { board, add, actions } = await fixture();
+  add('diagram', { color:'#cdeeff', frameExactFill:true });
+  add('copy');
+  add('plain');
+  actions('diagram')!.copy!();
+  actions('copy')!.paste!();
+  expect(board.get('copy')).toMatchObject({color:'#cdeeff', frameExactFill:true});
+  actions('plain')!.copy!();
+  actions('copy')!.paste!();
+  expect(board.get('copy')!.frameExactFill).toBeUndefined();
+});
+
 const look = { color: 'red', frameContrast: true, fo: 0.7, sc: '#335577', so: 0.4, rad: 23 };
 
 it('copies frame appearance without moving, renaming, unfolding or changing members', async () => {

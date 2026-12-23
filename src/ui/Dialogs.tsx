@@ -408,14 +408,14 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       </div>
       <Heading className="settings-title">Инструменты</Heading>
       <div className="settings-list labs-list">
-        {rows('lineEnd', 'multiLink', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate', 'csvExport')}
+        {rows('lineEnd', 'multiLink', 'contourLinks', 'lineScale', 'lineCorners', 'dashPattern', 'extraShapes', 'taperedArrow', 'taskHeaderLink', 'nearGuides', 'stylusOnly', 'quickCreate', 'csvExport')}
       </div>
       <Heading className="settings-title">Работа с объектами</Heading>
       <div className="settings-list labs-list">
         {rows('extendedStylePaste', 'pasteTypography', 'inlineText', 'lineSpacing', 'textContrast', 'textPush', 'pageKeys',
           'linkAddress', 'freezeTextLink', 'imageTheme', 'tlLinks', 'multi',
           'finishWithSubtasks', 'tableLook', 'fitNewItem', 'mindOut', 'mindSpread',
-          'mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'suggestCopy', 'edgeControls', 'embed', 'mermaid', 'tableSize', 'tableChart', 'opinion', 'sharedParams')}
+          'mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'suggestCopy', 'edgeControls', 'embed', 'mermaid', 'flowchartObjects', 'tableSize', 'tableChart', 'opinion', 'shapePadding', 'shapeGeometry', 'shapeStrokeWidth', 'selectSimilar', 'sharedParams')}
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">

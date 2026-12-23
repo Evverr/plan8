@@ -554,6 +554,8 @@ export const checks = {
     })`);
     await p.cdp('Page.reload');
     await until(() => p.ev(`!window.beforeReload && document.querySelector('${tile}')?.naturalWidth === 360`), 'old preview remains visible during loading');
+    // The ten starter boards can put this tile below the fold. Only visible tiles refresh.
+    await p.ev(`document.querySelector('${tile}').scrollIntoView({block:'center'})`);
     await until(() => p.ev(`(() => {
       const img = document.querySelector('${tile}');
       return img?.naturalWidth > 0 && img.naturalWidth * 103 === img.naturalHeight * 134 &&
@@ -573,8 +575,9 @@ export const checks = {
     const tile = `[data-shelf-item="board:${id}"] .page-thumbnail img`;
     const pictures = () => p.ev(`[document.querySelector('${tile}'), ...document.querySelectorAll('.fd-sheet img')]
       .map(img => img?.complete && img.naturalWidth ? img.src : '')`);
-    await until(async () => (await pictures()).filter(Boolean).length === 7, 'board and six previews across three starter folders');
+    await until(async () => (await pictures()).filter(Boolean).length === 8, 'board and seven previews across three starter folders');
     const light = await pictures();
+    await p.ev(`document.querySelector('${tile}').scrollIntoView({block:'center'})`);
     await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(true))");
     expect((await pictures()).join() === light.join(), 'dark panels leave the canvas light').toBe(true);
     await p.ev("import('/src/labs/darkPanels.ts').then(m => m.setDarkPanels(false))");
@@ -1295,7 +1298,9 @@ export const checks = {
     await p.click([bar.l + 2, y]);
     await sleep(800);
     expect([await p.ev('location.search'), !!(await p.rect('.shelf-page')), await p.ev('window.stillHere')].join(), 'the shelf, the page the same').toBe(',true,1');
-    await p.click(await p.at(`.card-cover[href*="${first}"]`));
+    const cover = `.card-cover[href*="${first}"]`;
+    await p.ev(`document.querySelector('${cover}').scrollIntoView({block:'center'})`);
+    await p.click(await p.at(cover));
     await sleep(800);
     expect([await p.ev('location.search'), await p.ev(`!!planx.board.get('s')`), await p.ev('window.stillHere')].join(), 'the board again').toBe(`?board=${first},true,1`);
     await p.ev('history.back()');

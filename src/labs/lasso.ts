@@ -2,7 +2,7 @@ import { toggleHits } from '../model/selection';
 import { isLocked } from './labs';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import { boxOf, center, distToSegment, fromLocal, hugsContents, inkPoints, instanceBounds, linkShape, pointInPolygon, polyPoints, toLocal } from '../canvas/geometry';
+import { boxOf, center, distToSegment, fromLocal, hugsContents, inkPoints, instanceBounds, linkShape, linkTrack, pointInPolygon, polyPoints, toLocal } from '../canvas/geometry';
 import type { Point, Rect } from '../canvas/geometry';
 
 const cross = (a: Point, b: Point, c: Point): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -109,7 +109,7 @@ function lassoHits(ed: Editor, contour: Point[]): Set<string> {
   }
   for (const link of ed.shownLinks()) {
     const shape = linkShape(link, id => ed.board.get(id));
-    if (shape && reaches(bounds, extents(shape.pts)) && touches(contour, shape.pts, false)) picked.add(link.id);
+    if (shape && reaches(bounds, extents(shape.pts)) && touches(contour, linkTrack(link, shape.pts, ed.cam.z), false)) picked.add(link.id);
   }
   return picked;
 }

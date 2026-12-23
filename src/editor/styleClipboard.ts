@@ -15,7 +15,7 @@ const imageKeys = ['sc', 'so', 'sw', 'shadow', 'shadowBlur', 'shadowX', 'shadowY
 interface Style {
   fromMind?: boolean;
   fromCard?: boolean;
-  frame?: Pick<Item, 'frameContrast' | 'rad'>;
+  frame?: Pick<Item, 'frameContrast' | 'frameExactFill' | 'rad'>;
   image?: Pick<Item, typeof imageKeys[number]>;
   font?: Pick<Item, typeof fontKeys[number]>;
   fromShape?: boolean;
@@ -27,10 +27,14 @@ interface Style {
   radius?: number;
   width?: number;
   shapeDash?: boolean;
+  // Only the shared radius is a style. Individual bends belong to the route.
+  elbowRadius?: Link['elbowRadius'] | null;
+  dashLength?: number;
+  dashGap?: number;
   shadow?: ReturnType<typeof shadowSettings> | false;
   line?: Pick<Link, 'dash' | 'heads' | 'noGaps' | 'startTip' | 'endTip' | 'tipScale'>;
   // Only connectors have a route and an automatic, zoom-dependent stroke width.
-  connector?: Pick<Link, 'style' | 'lw'>;
+  connector?: Pick<Link, 'style' | 'lw' | 'scaleWithZoom'>;
 }
 
 // A missing group leaves the destination alone. An unset field inside a group restores its default.
@@ -55,7 +59,7 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
     const color = i.type === 'mind' ? displayedMindStroke(i, get) : i.type === 'frame' ? frameStrokeKey(i) : i.sc;
     s.stroke = { color, opacity: i.type === 'frame' ? frameStrokeOpacity(i) : i.so };
   }
-  if (isOrdinaryFrame(i)) s.frame = { frameContrast: i.frameContrast, rad: i.rad };
+  if (isOrdinaryFrame(i)) s.frame = { frameContrast: i.frameContrast, frameExactFill: i.frameExactFill, rad: i.rad };
   if (i.type === 'table') s.vertical = { color: i.vc, opacity: i.vo };
   if (textColors(text)) s.text = { tc: text.tc, to: text.to, mk: text.mk, mo: text.mo };
   if (isShape(i)) {
@@ -68,9 +72,11 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
   if (isPicture(i)) s.image = Object.fromEntries(imageKeys.map(k => [k, i[k]]));
   if (i.type === 'image' || i.type === 'emoji') s.opacity = i.fo ?? 1;
   if (rounded(i)) s.radius = i.rad ?? (i.type === 'rect' ? 8 : i.shape === 'star' ? starRound(i) : 0);
-  if (i.type === 'ink' || i.smartShape) s.width = penWidth(i);
+  if ((i.type === 'ink' && i.shapeLine !== 'arrow') || i.smartShape) s.width = penWidth(i);
   if (isShape(i)) { s.width = i.sw ?? 2; s.shapeDash = !!i.inkDash; }
+  if (isShape(i) || isLine(i)) { s.dashLength = i.dashLength; s.dashGap = i.dashGap; }
   if (isLine(i)) {
+    if (i.inkStyle === 'elbow') s.elbowRadius = i.elbowRadius ?? null;
     const heads = i.smartArrow ? 'end' : i.inkHeads;
     s.line = { dash: i.inkDash, heads: heads === 'end' ? undefined : heads ?? 'none', noGaps: i.noGaps, startTip: i.startTip, endTip: i.endTip, tipScale: i.tipScale };
   }
@@ -80,8 +86,10 @@ function fromItem(editor: Editor, i: Item, text = i): Style {
 function fromLink(l: Link): Style {
   return {
     stroke: { color: l.color, opacity: l.lo }, width: l.lw ?? 1.7,
+    dashLength: l.dashLength, dashGap: l.dashGap,
+    elbowRadius: l.style === 'elbow' ? l.elbowRadius ?? null : undefined,
     line: { dash: l.dash, heads: l.heads, noGaps: l.noGaps, startTip: l.startTip, endTip: l.endTip, tipScale: l.tipScale },
-    connector: { style: l.style, lw: l.lw },
+    connector: { style: l.style, lw: l.lw, scaleWithZoom: !!l.scaleWithZoom },
   };
 }
 
@@ -96,6 +104,7 @@ function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   if (isOrdinaryFrame(i) && s.frame) {
     // An empty group resets the palette row and rounding to the frame defaults.
     p.frameContrast = s.frame.frameContrast;
+    p.frameExactFill = s.frame.frameExactFill;
     p.rad = s.frame.rad;
   }
   if (isPicture(i) && s.image) {
@@ -115,7 +124,11 @@ function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
   }
   if (isShape(i) && s.width !== undefined) {
     p.sw = s.width;
-    if (s.line || s.shapeDash !== undefined) p.inkDash = (s.line?.dash ?? s.shapeDash) || undefined;
+    if (s.line || s.shapeDash !== undefined) {
+      p.inkDash = (s.line?.dash ?? s.shapeDash) || undefined;
+      p.dashLength = s.dashLength;
+      p.dashGap = s.dashGap;
+    }
   }
   if (outline(i) && s.stroke) {
     p.sc = s.stroke.color ?? (i.type === 'frame' ? 'gray' : undefined);
@@ -175,6 +188,14 @@ export function styleActions(editor: Editor) {
       patch.color = s.stroke.color ?? 'gray';
       patch.fo = s.stroke.opacity ?? 1;
     }
+    if (s.line || s.shapeDash !== undefined) {
+      patch.dashLength = s.dashLength;
+      patch.dashGap = s.dashGap;
+    }
+    if (i.inkStyle === 'elbow' && s.elbowRadius !== undefined) {
+      patch.elbowRadius = s.elbowRadius ?? undefined;
+      patch.elbowCorners = undefined;
+    }
     if (s.shapeDash !== undefined) patch.inkDash = s.shapeDash || undefined;
     if (s.line) {
       patch.inkDash = s.line.dash;
@@ -195,7 +216,7 @@ export function styleActions(editor: Editor) {
     for (const { i, patch } of targets) {
       if (isLine(i) && s.line) Object.assign(patch, restyleLine(i, s.width ?? 1.7));
       else if (isLine(i) && s.width !== undefined) Object.assign(patch, withPenWidth(i, s.width));
-      else if (!isLine(i) && i.type === 'ink' && s.width !== undefined && penWidth(i) !== s.width) {
+      else if (!isLine(i) && i.type === 'ink' && i.shapeLine !== 'arrow' && s.width !== undefined && penWidth(i) !== s.width) {
         // Keep the path in place when its bounding box grows with the stroke.
         if (i.sharp && i.pts?.length) Object.assign(patch, withPenWidth(i, s.width));
         else patch.sw = s.width * (i.iw || i.w || 1) / (i.w || 1);
@@ -208,6 +229,10 @@ export function styleActions(editor: Editor) {
         color: paint.color,
         lo: paint.opacity,
         ...(s.connector ? { lw: s.connector.lw } : s.width !== undefined && { lw: s.width }),
+        ...((s.connector ? s.connector.style : l.style) === 'elbow' && s.elbowRadius !== undefined &&
+          { elbowRadius: s.elbowRadius ?? undefined, elbowCorners: undefined }),
+        ...(s.connector?.scaleWithZoom !== undefined && { scaleWithZoom: s.connector.scaleWithZoom }),
+        ...((s.line || s.shapeDash !== undefined) && { dashLength: s.dashLength, dashGap: s.dashGap }),
         ...(s.shapeDash !== undefined && { dash: s.shapeDash || undefined }),
         ...(s.line && { dash: s.line.dash, heads: s.line.heads, noGaps: s.line.noGaps, startTip: s.line.startTip, endTip: s.line.endTip, tipScale: s.line.tipScale }),
       });

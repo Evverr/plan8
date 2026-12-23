@@ -199,7 +199,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const style: React.CSSProperties = {
     left: p.x, top: p.y, width,
     height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
-    // Like the selected box on the canvas, show large words beyond the fixed height while editing.
+    // Only the active text editor reveals the content beyond a fixed-height box.
     ...(inline && item.tb && { overflow: 'visible' }),
     transform: `scale(${z})`,
     fontSize: fs,

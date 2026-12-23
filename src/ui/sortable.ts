@@ -1,3 +1,4 @@
+import { inRailGap } from './railGap';
 import { useEscape } from './useEscape';
 import { cloneElement, createElement, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -57,6 +58,8 @@ function shapeOrder(order: string[]): string[] {
   const line = next.indexOf('nib');
   if (line >= 0 && next[line + 1] === 'cloud') next.splice(line, 1);
   if (!next.includes('nib')) next.push('nib');
+  if (next.join() === 'rect,ellipse,cloud,cylinder,triangle,rhombus,pentagon,star,hexagon,parallelogram,trapezoid,arrow,cross,nib')
+    next.splice(-3, 2, 'cross', 'arrow');
   return next;
 }
 
@@ -562,7 +565,7 @@ export function useSortable(storageKey: string, defaults: string[], axis: 'x' | 
       ref: (el: HTMLElement | null) => { if (el) moreEls.current.set(key, el); else moreEls.current.delete(key); },
     }),
     /** The preview under the pointer while a button is dragged out of the panel. */
-    ghost: drag?.out && dropOut
+    ghost: drag?.out && dropOut && !inRailGap(drag.x, drag.y)
       ? createPortal(createElement('div', { className: 'pick-ghost preview', style: { left: drag.x, top: drag.y } }, dropOut.preview(drag.key)), layerRoot())
       : null,
     /** One element of the panel with its key, ref and 'lifted' class. A component can't take the ref,

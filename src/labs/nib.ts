@@ -2,7 +2,9 @@ import { darkThemeOn } from './theme';
 import { INK_COLORS, resolveInk } from '../model/types';
 import type { Editor } from '../editor/editor';
 import { flattenPath, samePoint, type PathNode, type Point } from '../canvas/geometry';
+import { snapLineEnd } from '../canvas/guides';
 import { drawNodes } from './paths';
+import { fillArrow, taperedArrow } from './taperedArrow';
 
 /**
  * "Перо" (src/labs): a figure drawn corner by corner. A click puts a sharp corner; pressed and dragged,
@@ -25,10 +27,10 @@ export const nibPoints = () => nodes;
 /** How near the first corner (on screen) a click closes the figure. */
 const CLOSE = 9;
 
-/** Where a corner goes for the pointer at `w`: with Shift, along the nearest multiple of 45° from the last one. */
-function snapped(w: Point, shift: boolean): Point {
-  const last = nodes?.[nodes.length - 1]?.p;
-  if (!shift || !last) return w;
+/** Lines snap gently on their own. Shift locks both tools to the nearest multiple of 45°. */
+function snapped(ed: Editor, w: Point, shift: boolean, last = nodes?.[nodes.length - 1]?.p): Point {
+  if (!last) return w;
+  if (!shift) return ed.lineFromShapes ? snapLineEnd(last, w, ed.cam.z) : w;
   const dx = w.x - last.x, dy = w.y - last.y, len = Math.hypot(dx, dy), a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
   return { x: last.x + Math.cos(a) * len, y: last.y + Math.sin(a) * len };
 }
@@ -54,7 +56,7 @@ export function nibPress(ed: Editor, w: Point, sp: Point, shift: boolean): void 
   }
   if (closing(ed, sp)) pressing = { index: 0, closing: true, from: sp, dragged: false };
   else {
-    const p = snapped(w, shift);
+    const p = snapped(ed, w, shift);
     nodes = [...(nodes ?? []), { p, i: p, o: p }];
     pressing = { index: nodes.length - 1, closing: false, from: sp, dragged: false };
   }
@@ -67,6 +69,12 @@ export function nibDrag(ed: Editor, w: Point, sp: Point): void {
   if (!pressing || !nodes) return;
   if (!pressing.dragged && Math.hypot(sp.x - pressing.from.x, sp.y - pressing.from.y) < 4) return;
   pressing.dragged = true;
+  if (ed.lineFromShapes) {
+    const p = snapped(ed, w, shiftDown, nodes[0].p);
+    nodes[1] = { p, i: p, o: p };
+    ed.requestRender();
+    return;
+  }
   const n = nodes[pressing.index];
   nodes[pressing.index] = { p: n.p, o: w, i: { x: 2 * n.p.x - w.x, y: 2 * n.p.y - w.y } };
   ed.requestRender();
@@ -76,7 +84,8 @@ export function nibDrag(ed: Editor, w: Point, sp: Point): void {
 export function nibRelease(ed: Editor): void {
   const was = pressing;
   pressing = null;
-  if (was?.closing) finishNib(ed, true);
+  if (ed.lineFromShapes && nodes?.length === 2) finishNib(ed);
+  else if (was?.closing) finishNib(ed, true);
 }
 
 /** Done: a figure through the corners (closed), or a line through them (two corners or more); nothing else. */
@@ -90,7 +99,7 @@ export function finishNib(ed: Editor, close = false, select = true): void {
   // (A double click put its first click's corner twice.)
   const at = got.filter((n, i) => i === 0 || Math.hypot(n.p.x - got[i - 1].p.x, n.p.y - got[i - 1].p.y) * ed.cam.z > 2 || !samePoint(n.o, n.p));
   if (close && at.length >= 3) ed.addFigure(at);
-  else if (at.length >= 2) ed.addLine(at, select);
+  else if (at.length >= 2) ed.addLine(at, { select, shapeLine: ed.lineFromShapes });
 }
 
 /** Backspace: the last corner off (the first one too: nothing then). */
@@ -110,10 +119,17 @@ export function cancelNib(ed: Editor): void {
 export function drawNib(ctx: CanvasRenderingContext2D, ed: Editor): void {
   if (!nodes) return;
   const sp = ed.pointerAt, shut = closing(ed, sp);
-  const ahead = pressing ? null : shut ? nodes[0] : sp ? (() => { const p = snapped(ed.toWorld(sp.x, sp.y), shiftDown); return { p, i: p, o: p }; })() : null;
+  const ahead = pressing ? null : shut ? nodes[0] : sp ? (() => { const p = snapped(ed, ed.toWorld(sp.x, sp.y), shiftDown); return { p, i: p, o: p }; })() : null;
   const s = flattenPath(ahead ? [...nodes, ahead] : nodes, false).map((p) => ed.toScreen(p));
   ctx.save();
   const style = ed.penStyle('pen');
+  if (ed.lineFromShapes === 'arrow' && s.length === 2) {
+    ctx.globalAlpha = style.op ?? 1;
+    fillArrow(ctx, taperedArrow(s[0], s[1]), ed.previewInkColor(style.color));
+    ctx.restore();
+    drawNodes(ctx, ed, nodes);
+    return;
+  }
   const color = resolveInk(style.color, darkThemeOn());
   ctx.strokeStyle = INK_COLORS[color] ?? color;
   ctx.lineWidth = style.size;

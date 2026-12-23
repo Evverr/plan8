@@ -21,7 +21,8 @@ function visibleShadow(it: Item) {
 }
 
 /** Canvas shadow offsets and blur use device pixels, independent of the path transform. */
-export function paintShadow(ctx: CanvasRenderingContext2D, it: Item, scale: number, paint: 'fill' | 'stroke' | (() => void)) {
+export function paintShadow(ctx: CanvasRenderingContext2D, it: Item, scale: number, paint: 'fill' | 'stroke' | (() => void),
+  clipOutside?: (ctx: CanvasRenderingContext2D, it: Item) => void) {
   const draw = typeof paint === 'function' ? paint : () => ctx[paint]();
   if (!visibleShadow(it)) { draw(); return; }
   const { shadowColor, shadowBlur, shadowX, shadowY, shadowOpacity } = shadowSettings(it);
@@ -29,8 +30,11 @@ export function paintShadow(ctx: CanvasRenderingContext2D, it: Item, scale: numb
   // Safari drops the source opacity if it was already set when saving the shadow layer.
   // Save at full alpha, then apply the item's opacity inside the layer.
   const opacity = ctx.globalAlpha;
+  const outerOnly = opacity < 1 && clipOutside;
   ctx.globalAlpha = 1;
   ctx.save();
+  // In the clipped pass only the shadow outside the silhouette can reach the board.
+  if (outerOnly) outerOnly(ctx, it);
   ctx.shadowColor = color + Math.round(shadowOpacity * 255).toString(16).padStart(2, '0');
   ctx.shadowBlur = shadowBlur * scale;
   ctx.shadowOffsetX = shadowX * scale;
@@ -39,6 +43,7 @@ export function paintShadow(ctx: CanvasRenderingContext2D, it: Item, scale: numb
   draw();
   ctx.restore();
   ctx.globalAlpha = opacity;
+  if (outerOnly) draw();
 }
 
 /** Include the soft edge in painting and export, keeping selection and hit testing on the shape. */

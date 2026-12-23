@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { snapToGuides, snapVertex, snapRectangleEdge } from '../src/canvas/guides';
+import { snapLineEnd, snapToGuides, snapVertex, snapRectangleEdge } from '../src/canvas/guides';
+
+describe('two-point line snapping', () => {
+  const a = { x: 10, y: 20 };
+  it('projects onto both axes and both diagonals in either direction', () => {
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      const x1 = a.x + x * 100, y1 = a.y + y * 100;
+      expect(snapLineEnd(a, { x: x1, y: a.y + y * 4 }, 1)).toEqual({ x: x1, y: a.y });
+      expect(snapLineEnd(a, { x: a.x + x * 4, y: y1 }, 1)).toEqual({ x: a.x, y: y1 });
+      expect(snapLineEnd(a, { x: x1 + x * 3, y: y1 - y * 3 }, 1)).toEqual({ x: x1, y: y1 });
+    }
+  });
+
+  it('releases after five screen pixels and leaves short, off-angle lines alone', () => {
+    for (const z of [.25, 1, 2]) {
+      const end = { x: a.x + 150 / z, y: a.y + 6 / z };
+      expect(snapLineEnd(a, end, z)).toEqual(end);
+      expect(snapLineEnd(a, { ...end, y: a.y + 5 / z }, z).y).toBe(a.y);
+    }
+    expect(snapLineEnd(a, { x: 20, y: 23 }, 1)).toEqual({ x: 20, y: 23 });
+  });
+});
 
 describe('alignment guides', () => {
   const other = { x: 0, y: 0, w: 100, h: 100 };

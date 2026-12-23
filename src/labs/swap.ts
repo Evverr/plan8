@@ -1,3 +1,4 @@
+import { diagramShape } from './diagramShapes';
 import type { Item } from '../model/types';
 import { isPoly, type Tool } from '../editor/tools';
 import { shapeStyle } from '../editor/shapeStyle';
@@ -34,8 +35,13 @@ export function swapPatch(it: Item, kind: SwapKind, id: string): Partial<Item> {
   if (kind === 'doodle') return { doodle: id };
   const t = id as Tool;
   const p: Partial<Item> = isPoly(t) ? { type: 'polygon', shape: t } : { type: t as Item['type'], shape: undefined };
-  if (t !== it.shape) p.corners = undefined;
-  if (t === 'cylinder' && it.shape !== t && it.sc === 'none') p.sc = undefined;
+  if (t !== it.shape) {
+    p.corners = undefined;
+    if (it.shapeAngle != null) p.shapeAngle = undefined;
+    if (it.rayDepth != null) p.rayDepth = undefined;
+    if (it.waveHeight != null) p.waveHeight = undefined;
+  }
+  if ((t === 'cylinder' || diagramShape(t)?.lines.length) && it.shape !== t && it.sc === 'none') p.sc = undefined;
   // Out of an ellipse, corners come rounded as new shapes do.
   if (t !== 'ellipse' && it.rad === undefined) p.rad = shapeStyle().rad;
   return p;

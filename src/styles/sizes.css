@@ -81,6 +81,8 @@
   --e340: round(calc(340px * var(--k)), 2px);
   --e380: round(calc(380px * var(--k)), 2px);
   --e392: round(calc(392px * var(--k)), 2px);
+  /* Settings popups share the title inset, including those without a title. */
+  --params-inset: var(--s18);
 }
 :root {
   --bar: calc(var(--s6) * 2 + var(--e40));

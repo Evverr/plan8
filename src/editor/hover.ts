@@ -1,8 +1,12 @@
+import { lineCornerAt } from '../labs/lineCornerHandles';
+import { nearContour, usesContour } from '../labs/contourLinks';
 import { cardEndpoint } from './cardLinks';
-import { hasGrips, penGripAt, straightEdgeAt } from '../labs/paths';
+import { sequenceColumns } from '../labs/sequence';
+import { withGroups } from '../labs/groups';
+import { hasGrips, penGripAt, shapeGripKey, straightEdgeAt } from '../labs/paths';
 import type { Item, Link, Side } from '../model/types';
 import { DEFAULTS, EDITABLE, ROTATABLE, textInsets } from '../model/types';
-import { fontOf, textBlockHeight, withList } from '../canvas/text';
+import { fontOf, onTextArrow, textBlockHeight, withList } from '../canvas/text';
 import { taskPartAt } from '../canvas/task';
 import type { Point } from '../canvas/geometry';
 import { nearTab, onOpenEdge, sameAims, tabAims, tabAnchor, tabAt, tabsFor } from '../labs/sideTabs';
@@ -35,11 +39,23 @@ import { zoomShows } from '../labs/zoomFade';
 /** How far outside a corner (in screen pixels) the pointer turns the item. */
 const ROTATE_ZONE = 18;
 
+/** Measure only near the painted arrow, including on rotated boxes. */
+export function textExpansionAt(ed: Editor, it: Item, w: Point): number | null {
+  if (it.type !== 'text' || !it.tb || !it.text || it.host || it.to === 0 || ed.editingId || isLocked(it)
+    || !ed.selection.has(it.id) || ed.hidden().has(it.id)) return null;
+  const size = it.fs ?? 16, p = toLocal(it, w);
+  if (size * ed.cam.z < 2.5 || !onTextArrow(it.x + it.w - p.x, it.y + it.h - p.y, size, it.w, it.h)
+    || coveredAt(ed.shown(), it, w)) return null;
+  const h = textBlockHeight(withList(it.text, it.ls), it.w, size, fontOf(it));
+  return h > it.h + .01 ? Math.ceil(h) : null;
+}
+
 /** The visible handle stays at bottom right. Top right is a cursor-only resize target. */
 export const onHandle = (ed: Editor, it: Item, w: Point, more = 0) => rightCorner(ed, it, w, true, more);
 export const onTopRight = (ed: Editor, it: Item, w: Point) => rightCorner(ed, it, w, false, 0);
 
 function rightCorner(ed: Editor, it: Item, w: Point, bottom: boolean, more: number): boolean {
+  if (it.shapeLine) return false;
   it = smartFrame(it);
   // What's in an instance is as big as the instance makes it; the instance's handle is at its contents' corner.
   // A folded frame keeps the corner handle, but it stretches across only (see press.ts).
@@ -57,6 +73,7 @@ function rightCorner(ed: Editor, it: Item, w: Point, bottom: boolean, more: numb
 /** Whether the point is on the picked item's top left corner (or with `bottom`, its bottom left one):
  *  stretched from there as by its handle (nothing drawn there, the pointer says so). */
 export function onTopLeft(ed: Editor, it: Item, w: Point, bottom = false): boolean {
+  if (it.shapeLine) return false;
   it = smartFrame(it);
   if ((!bottom && ROTATABLE.includes(it.type)) || it.type === 'mind' || it.fold || it.host || it.inst || it.comp || ed.editingId) return false;
   const hs = ed.reach((HANDLE + 6) / 2) * 2, off = 3 / ed.cam.z, y = bottom ? it.y + it.h + off : it.y - off;
@@ -239,6 +256,7 @@ export function foldBadgeAt(ed: Editor, w: Point, pad = ed.reach(4)): { id: stri
 
 /** Whether the point is at the item's top left corner, where it is turned. */
 export function onRotate(ed: Editor, it: Item, w: Point): boolean {
+  if (it.shapeLine) return false;
   it = smartFrame(it);
   if (!ROTATABLE.includes(it.type) || it.fold || it.inst || it.host) return false;
   const p = toLocal(it, w);
@@ -248,7 +266,7 @@ export function onRotate(ed: Editor, it: Item, w: Point): boolean {
 /** The link dot under the point, if any. */
 export function dotAt(ed: Editor, it: Item, w: Point): Side | null {
   // ("Связи инструментом", src/labs: only with «Связи» on.)
-  if (it.type === 'mind' || it.host || (labOn('linkTool') && !dotsOn())) return null;
+  if (it.shapeLine || it.type === 'mind' || it.host || (labOn('linkTool') && !dotsOn())) return null;
   // (An instance's round its contents.)
   return anyDotAt(ed, it, w);
 }
@@ -268,11 +286,13 @@ export function anyDotAt(ed: Editor, it: Item, w: Point): Side | null {
 
 /** With the line tool ("Линии", src/labs): the item under the pointer shows its link dots (any item,
  *  mind map nodes too), and keeps them while the pointer's on one, to be pressed and dragged from. */
-function lineToolHover(ed: Editor, w: Point): void {
+function lineToolHover(ed: Editor, w: Point, alt: boolean): void {
   const shown = ed.linkDots ? ed.board.get(ed.linkDots) : undefined, dot = shown ? anyDotAt(ed, shown, w) : null;
-  const hit = dot ? shown : cardEndpoint(ed.board, hitItem(ed.shown(), w, ed.cam.z));
+  const items = ed.shown();
+  const hit = dot ? shown : cardEndpoint(ed.board, nearContour(items, hitItem(items, w, ed.cam.z), w, ed.cam.z, alt));
   const id = hit && !hit.calendar && (!hit.inst || ed.cardParts(hit)) ? hit.id : null;
-  if (id !== ed.linkDots || dot !== ed.hotDot) { ed.linkDots = id; ed.hotDot = dot; ed.requestRender(); }
+  ed.linkCursor = hit && id && usesContour(hit) ? { ...w, box: alt } : undefined;
+  if (ed.linkCursor || id !== ed.linkDots || dot !== ed.hotDot) { ed.linkDots = id; ed.hotDot = dot; ed.requestRender(); }
   ed.canvas!.style.cursor = id ? 'crosshair' : '';
 }
 
@@ -328,15 +348,24 @@ export function clickTypes(it: Item | null | undefined, w: Point): boolean {
 /** What hides what's under it: a task, a sticker, a picture, a table, a shape filled in. */
 const solid = (it: Item) => ['task', 'sticky', 'image', 'table'].includes(it.type) || ((it.type === 'rect' || it.type === 'ellipse' || it.type === 'polygon') && it.color !== 'none');
 
+// Only straight lines from Shapes and the filled arrow lose the rectangular drag area.
+export const isStraightShapeLine = (it: Item) => it.shapeLine === 'arrow'
+  || (it.shapeLine === true && !it.inkStyle && !it.bends?.some(Boolean) && !it.ph?.length);
+
 export function pickedUnder(ed: Editor, w: Point): Item | null {
   if (ed.tool !== 'select' || ed.editingId) return null;
   const picked = ed.selectedItems().filter((it) => it.type !== 'frame' && !isLocked(it));
   for (let i = picked.length - 1; i >= 0; i--) {
     const it = picked[i];
-    const frame = smartFrame(it);
-    // The visible outline sits 3 px outside the ink. Allow a little finger/mouse tolerance too.
-    const pad = it.type === 'ink' ? 3 / ed.cam.z + ed.reach(4) : 0;
-    if (!pointInRect(toLocal(frame, w), { x: frame.x - pad, y: frame.y - pad, w: frame.w + 2 * pad, h: frame.h + 2 * pad })) continue;
+    if (isStraightShapeLine(it)) {
+      // Match the unselected stroke or filled silhouette, including the screen-space tolerance.
+      if (!hitItem([it], w, ed.cam.z)) continue;
+    } else {
+      const frame = smartFrame(it);
+      // The visible outline sits 3 px outside the ink. Allow a little finger/mouse tolerance too.
+      const pad = it.type === 'ink' ? 3 / ed.cam.z + ed.reach(4) : 0;
+      if (!pointInRect(toLocal(frame, w), { x: frame.x - pad, y: frame.y - pad, w: frame.w + 2 * pad, h: frame.h + 2 * pad })) continue;
+    }
     // (Not from under something solid over it there, a task or a sticker say: that's what's seen, and taken.)
     const top = hitItem(ed.shown(), w, ed.cam.z);
     return top && top.id !== it.id && top.z > it.z && solid(top) ? null : it;
@@ -420,7 +449,7 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     ed.canvas.style.cursor = target?.cursor ?? 'crosshair';
     return;
   }
-  if (ed.canvas && !ed.gesture && ed.tool === 'link') { lineToolHover(ed, w); return; }
+  if (ed.canvas && !ed.gesture && ed.tool === 'link') { lineToolHover(ed, w, alt); return; }
   if (!ed.canvas || ed.gesture || ed.tool !== 'select') return;
   if (labOn('linkTool') && dotsOn()) relatedHover(ed, w);
   else if (ed.related) { ed.related = null; ed.requestRender(); }
@@ -444,7 +473,9 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const over = hitItem(ed.shown(), w, ed.cam.z), onLine = (ed.editingId && !typingCell) || dot ? null : tableLineAt(ed, w, over);
   const near = onLine && ed.selection.has(onLine.id) ? onLine : null;
   // On the handle itself, or a little round it (not on the link dots): the handle stronger.
-  const onIt = !dot && !!single && onHandle(ed, single, w, 8);
+  const under = pickedUnder(ed, w) ?? over;
+  const expand = !!under && textExpansionAt(ed, under, w) !== null;
+  const onIt = !expand && !dot && !!single && onHandle(ed, single, w, 8);
   if (onIt !== ed.hotHandle) { ed.hotHandle = onIt; ed.requestRender(); }
   // (Whether it's still ready is asked before it's kept ready by the pointer being on it.)
   restOn(ed, near);
@@ -452,7 +483,11 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   const line = ed.lineRest?.line ?? null;
   ed.setHotLine(ed.lineRest?.lit ? line : null);
   // A link the pointer is on (where no item is over it, as a press would find it) is faintly lit.
-  const under = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
+  const hotShapeLine = single?.shapeLine && under?.id === single.id ? single.id : undefined;
+  if (ed.hotShapeLine !== hotShapeLine) { ed.hotShapeLine = hotShapeLine; ed.requestRender(); }
+  const grip = single?.shapeLine && labOn('nib') ? penGripAt(ed, single, w) : undefined;
+  const hotGrip = single && grip ? shapeGripKey(single, grip) : undefined;
+  if (ed.hotShapeGrip !== hotGrip) { ed.hotShapeGrip = hotGrip; ed.requestRender(); }
   const link = (tab || dot) && labOn('multiLink') ? null : ed.linkAt(w, under);
   if ((link?.id ?? null) !== ed.hotLink) { ed.hotLink = link?.id ?? null; ed.requestRender(); }
   // A pad of stickers' holder, under the pointer off its top sticker: its line darker, for what a press
@@ -495,7 +530,9 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
     if (todo) ed.emit();
     ed.requestRender();
   }
-  if (labOn('nib') && penGripAt(ed, single, w)) cursor = 'grab';
+  if (lineCornerAt(ed, w)) cursor = 'grab';
+  else if (expand) cursor = 'pointer';
+  else if (grip) cursor = 'default';
   else if (hot?.startsWith('opinion:')) cursor = 'grab';
   else if (hot && /^todo:(text|heading)(Gap)?:/.test(hot)) cursor = 'default';
   else if ((hot && !/^kb:.*:head:\d+$/.test(hot)) || ed.hotLock || frameButtonUnder(ed, w) || foldBadgeAt(ed, w)) cursor = 'pointer';
@@ -517,7 +554,11 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
       || targetLink || (hit && ed.editingId !== hit.id && linkPartAt(hit, w))) cursor = 'pointer';
     // (Over items, text and all, the usual arrow: a click picks it, a drag takes it along; typed in on
     // a double click, or a second single one on its text.)
-    else if (hit && !isLocked(hit) && alt) cursor = 'copy';
+    else if (hit && !isLocked(hit) && alt) {
+      const items = ed.board.list();
+      const column = hit.sequence && sequenceColumns(items, ed.selection.has(hit.id) ? ed.selection : withGroups(items, new Set([hit.id])));
+      cursor = column ? 'move' : 'copy';
+    }
   }
   // A document's margin, out to be dragged («Поля документа», src/labs): its line or triangle, over all.
   const margin = labOn('docMargins') ? marginAt(ed, ed.toScreen(w)) : null;

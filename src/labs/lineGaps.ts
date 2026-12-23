@@ -1,4 +1,5 @@
-import { bezierPoint, boxOf, fromLocal, inkPoints, linkCornerRadius, linkEndScale, rectsIntersect, type Bezier, type LinkShape, type Point, type Rect } from '../canvas/geometry';
+import { cornerSizes, roundedRoute } from './lineCorners';
+import { bezierPoint, boxOf, fromLocal, inkPoints, linkEndScale, rectsIntersect, type Bezier, type LinkShape, type Point, type Rect } from '../canvas/geometry';
 import type { Item, Link } from '../model/types';
 import { penWidth } from './paths';
 
@@ -8,6 +9,7 @@ interface Gap extends Point { ux: number; uy: number; halfLength: number; halfWi
 export type LineGaps = Map<string, Gap[]>;
 
 export const spacedLink = (l: Link) => !l.mind && !l.noGaps;
+const endMargin = (l: Link, z: number) => (l.endGap ?? (l.noGaps ? 2 : 8)) * linkEndScale(z) / z;
 
 // Trim the visible route only. The actual anchors remain on the objects for
 // dragging and reconnecting. A free end stays exactly where it was dropped.
@@ -16,7 +18,7 @@ export function insetLink(shape: LinkShape, l: Link, get: (id: string) => Item |
   const width = (l.lw ?? defaultWidth) / z;
   // Arrowheads already compensate for the round tip in the renderer.
   const start = l.heads === 'start' || l.heads === 'both', end = l.heads !== 'none' && l.heads !== 'start';
-  const margin = (l.noGaps ? 2 : 8) * linkEndScale(z) / z;
+  const margin = endMargin(l, z);
   const left = get(l.from)?.pt ? 0 : margin + (start ? 0 : width / 2);
   const right = get(l.to)?.pt ? 0 : margin + (end ? 0 : width / 2);
   if (last < 1 || !(left + right)) return shape;
@@ -67,7 +69,7 @@ export function insetLink(shape: LinkShape, l: Link, get: (id: string) => Item |
 
 // Follow the stroke the canvas draws, including arcTo at a bend. The unrounded
 // corner used by the editing handles can be several pixels away from the line.
-function route({ pts, curve }: LinkShape, z: number): Point[] {
+function route({ pts, curve, radii }: Stroke, z: number): Point[] {
   if (curve) {
     const [a, b, c, d] = curve;
     const bend = (p: Point, q: Point, r: Point) => Math.hypot(p.x - 2 * q.x + r.x, p.y - 2 * q.y + r.y);
@@ -75,24 +77,7 @@ function route({ pts, curve }: LinkShape, z: number): Point[] {
     const steps = Math.max(1, Math.min(512, Math.ceil(Math.sqrt(20 * z * Math.max(bend(a, b, c), bend(b, c, d))))));
     return Array.from({ length: steps + 1 }, (_, i) => bezierPoint(curve, i / steps));
   }
-  if (pts.length < 3) return pts;
-  const out = [pts[0]];
-  for (let i = 1; i < pts.length - 1; i++) {
-    const a = out[out.length - 1], p = pts[i], b = pts[i + 1], r = linkCornerRadius(pts[i - 1], p, b);
-    const start = Math.atan2(p.y - a.y, p.x - a.x), end = Math.atan2(b.y - p.y, b.x - p.x);
-    const turn = Math.atan2(Math.sin(end - start), Math.cos(end - start));
-    if (!r || Math.abs(Math.sin(turn)) < 1e-6) { out.push(p); continue; }
-    const distance = r * Math.tan(Math.abs(turn) / 2), side = r * Math.sign(turn);
-    const x = p.x - distance * Math.cos(start) - side * Math.sin(start);
-    const y = p.y - distance * Math.sin(start) + side * Math.cos(start);
-    const steps = Math.ceil(Math.abs(turn) * Math.sqrt(r * z));
-    for (let j = 0; j <= steps; j++) {
-      const angle = start + turn * j / steps;
-      out.push({ x: x + side * Math.sin(angle), y: y - side * Math.cos(angle) });
-    }
-  }
-  out.push(pts[pts.length - 1]);
-  return out;
+  return pts.length < 3 ? pts : roundedRoute(pts, radii ?? cornerSizes(pts, {}).radii, z);
 }
 
 // Each interior vertex belongs to just its outgoing segment. Count it only
@@ -186,7 +171,8 @@ export function crossings(lines: Line[], view: Rect, z: number): LineGaps {
   return gaps;
 }
 
-export function lineGaps(items: Item[], get: (id: string) => Item | undefined, links: Link[], shapes: (LinkShape | null)[],
+type Stroke = LinkShape & { radii?: number[]; width?: number; lineZ?: number };
+export function lineGaps(items: Item[], get: (id: string) => Item | undefined, links: Link[], shapes: (Stroke | null)[],
   view: Rect, z: number, defaultWidth: number, lifted: Set<string> | null): LineGaps {
   const lines: Line[] = [];
   for (const it of items) {
@@ -204,16 +190,16 @@ export function lineGaps(items: Item[], get: (id: string) => Item | undefined, l
     const ps = sh.curve ?? sh.pts;
     if (ps.every(p => p.x < view.x) || ps.every(p => p.x > view.x + view.w)
       || ps.every(p => p.y < view.y) || ps.every(p => p.y > view.y + view.h)) continue;
-    lines.push({ id: l.id, born: l.born, pts: route(sh, z), width: (l.lw ?? defaultWidth) / z });
+    lines.push({ id: l.id, born: l.born, pts: route(sh, z), width: sh.width ?? (l.lw ?? defaultWidth) / z });
   }
   const gaps = crossings(lines, view, z);
   // Insertion gaps are independent of crossing gaps, including for transparent labels.
   if (links.some(l => l.inserts?.length)) {
     const shown = new Set(items.map(it => it.id));
-    for (const l of links) for (const { id } of l.inserts ?? []) {
+    for (const [i, l] of links.entries()) for (const { id } of l.inserts ?? []) {
       const it = get(id);
-      if (!it || !shown.has(id) || it.hid || (it.host && get(it.host)?.hid)) continue;
-      const r = boxOf(it), pad = l.mind ? 3 : (l.noGaps ? 2 : 8) * linkEndScale(z) / z;
+      if (!it || it.aboveLine || !shown.has(id) || it.hid || (it.host && get(it.host)?.hid)) continue;
+      const r = boxOf(it), pad = l.mind ? 3 : endMargin(l, shapes[i]?.lineZ ?? z);
       const holes = gaps.get(l.id) ?? [];
       holes.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, ux: 1, uy: 0, halfLength: r.w / 2 + pad, halfWidth: r.h / 2 + pad });
       gaps.set(l.id, holes);

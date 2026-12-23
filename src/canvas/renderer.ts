@@ -1,3 +1,8 @@
+import { cornerSizes } from '../labs/lineCorners';
+import type { LineCorners } from '../model/types';
+import { dashPattern } from '../labs/dashPattern';
+import { actorHead, diagramShape } from '../labs/diagramShapes';
+import { contourAt, contourFromSide, contourPort, contourPorts, drawContour, usesContour } from '../labs/contourLinks';
 import { linkFrozen } from '../labs/freezeTextLink';
 import './compat';
 import { traceCylinder, traceCylinderRim } from '../labs/cylinder';
@@ -9,6 +14,7 @@ import { drawEmoji } from '../emoji/emoji';
 import { drawPicture } from './pictures';
 import { calendarCell, calendarLabels, calendarStickers } from '../model/calendar';
 import { currentLocale, interfaceText } from '../i18n/english';
+import { gridPath, gridRuns } from '../labs/tableGrid';
 import { cellItem, cellRect, cellText, colsOf, rowsOf, type TableLine } from '../model/table';
 import { audioProgress, clock } from './audio';
 import { branchBase, branchColor, branchLineColor, mindEdgeColor, branchFrom, BRANCH_W, branchCurve, branchEdges, buttonKey, foldBadge, fillOpacity, ringRadius, mindButtons, mindLeftEdge, mindRoot, mindWay, displayedMindFill, mindColorsVisible, mindOutlineVisible, type Way } from '../model/mind';
@@ -20,6 +26,7 @@ import { contrastInk, standaloneText, textContrastOn } from '../labs/textContras
 import { labOn } from '../labs/labs';
 import { clipGaps, insetLink, lineGaps, type LineGaps } from '../labs/lineGaps';
 import { barAngle, linkHeads, paintTip, tipPercent, type TipStyle } from '../labs/lineTips';
+import { fillArrow } from '../labs/taperedArrow';
 import { paintedBox, paintShadow } from '../labs/shapeShadow';
 import { mdCell } from '../labs/mdInline';
 import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from '../labs/sideTabs';
@@ -48,9 +55,9 @@ import { drawTimeline, taskDateRange } from './timeline';
 import { autoInk, isDark, objectFill, shade } from '../model/color';
 import { boardTones, darkCanvas, darkSwatch, linkInk, type BoardTones, type PaletteRole, type PreviewColor } from '../model/boardColors';
 import cursorSvg from './cursor.svg?raw';
-import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, type PathNode, inkPoints, hugsContents, instanceBounds, pathNodes, flattenPath, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkCornerRadius, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
+import { arrowPoints, smartFrame, smartSelectionFrame, hitItem, fromLocal, toLocal, anchorAt, coveredAt, solid, angleOf, traceStar, traceCloud, starRound, audioButton, boxOf, center, curveBetween, edgePoint, elbowRoute, arcBetween, inkNodes, shapeLinePath, type PathNode, inkPoints, hugsContents, instanceBounds, outlineCurved, RECT_CORNER, linkHandles, freeMiddle, linkMiddleHandleBox, linkDepth, spreadElbows, polyPoints, linkShape, linkEndScale, nearestSide, pointInRect, rectsIntersect, linkSidePoint, type Bezier, type LinkShape } from './geometry';
 import { mindRadius } from './mindMetrics';
-import { fitTextEnd, font, fontOf, layoutHeight, layoutText, lineWidth, textBoxOverflow, withList, type FontStyle, type TextLayout } from './text';
+import { arrowInset, fitTextEnd, font, fontOf, layoutHeight, layoutText, lineWidth, textBoxOverflow, withList, type FontStyle, type TextLayout } from './text';
 
 export interface Camera { x: number; y: number; z: number }
 
@@ -127,9 +134,9 @@ export interface Scene {
   nodesOf?: string | null;
   marquee: Rect | null;
   lasso?: { points: Point[]; picked: ReadonlySet<string> };
-  linkPreview: { from: Item; fixed?: Point; fromSide: Side | null; fromAt?: number; to: Point; target: Item | null; style?: LinkStyle;
+  linkPreview: { from: Item; box?: boolean; fromContour?: Link['fromContour']; via?: Point[]; fixed?: Point; fromSide: Side | null; fromAt?: number; to: Point; target: Item | null; style?: LinkStyle;
     /** Its arrowheads as they'll be (from the start drawn here to where it's led); unset, at its end. */
-    heads?: Heads } | null;
+    heads?: Heads; scaleWithZoom?: boolean; corners?: LineCorners } | null;
   peers: Peer[];
   smartDrawing?: boolean;
   smartTurnStart?: number;
@@ -148,8 +155,10 @@ export interface Scene {
   ghostTab?: Side | null;
   /** The pointer on the picked item's handle (or a little round it): the handle stronger. */
   hotHandle?: boolean;
+  hotShapeGrip?: string;
   /** With the line tool, the item whose link dots show. */
   linkDots?: string | null;
+  linkCursor?: Point & { box: boolean };
   /** "Связи инструментом" (src/labs): what's picked shows no link dots; with the line tool (`allDots`),
    *  every item in sight shows them (a mind map node only under the pointer, as `linkDots`). */
   linkTool?: boolean;
@@ -234,8 +243,7 @@ export interface Scene {
 export interface InkStroke { pts: Point[]; color: string; width: number; hl: boolean; op?: number; sharp?: boolean; rawInk?: boolean }
 
 /** Corner radius of everything with corners except stickers, in board units. */
-const CORNER = 8;
-const corner = (it: Item) => (it.type === 'rect' || it.type === 'frame' ? it.rad ?? CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'task' ? TASK_RAD
+const corner = (it: Item) => (it.type === 'rect' || it.type === 'frame' ? it.rad ?? RECT_CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'task' ? TASK_RAD
   // A mind map node's: the central topic's rounder; in a map with round ends, as round as it is on one line.
   : it.type === 'mind' ? mindRadius(it, roundMinds.has(it.id)) : 0);
 
@@ -280,12 +288,34 @@ const dotLit = (t: { hot: boolean; from: number; at: number }, now: number, ms =
   return t.from + ((t.hot ? 1 : 0) - t.from) * e;
 };
 /** The resize handle going stronger or back (under the pointer or near it), in this long, in ms. */
-const HANDLE_TURN = 150;
-let handleTurn = { hot: false, from: 0, at: 0 };
+const HANDLE_TURN = 150, ARROW_HANDLE_TURN = HANDLE_TURN / 3;
+const handleTurns: typeof dropTurns = new Map();
+const arrowHandleTurns: typeof dropTurns = new Map();
+
+export function handleOpacity(key: string, now = performance.now()): number {
+  const idle = key === 'corner' ? PICK_FADE : 0.55;
+  const arrow = arrowHandleTurns.get(key), turn = arrow ?? handleTurns.get(key);
+  return turn ? idle + (PICK_HOT_FADE - idle) * dotLit(turn, now, arrow ? ARROW_HANDLE_TURN : HANDLE_TURN) : idle;
+}
+
+/** The same square at a selection corner (board units) and a line end (screen units). */
+export function drawResizeHandle(ctx: CanvasRenderingContext2D, theme: Theme, p: Point, byFinger: boolean, z = 1, stroke = theme.pick) {
+  const size = (byFinger ? HANDLE * 1.5 : HANDLE) / z;
+  ctx.fillStyle = theme.surface;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = PICK_LINE / z;
+  ctx.beginPath();
+  ctx.roundRect(p.x - size / 2, p.y - size / 2, size, size, 3 / z);
+  ctx.fill();
+  ctx.stroke();
+}
+
 /** Whether a link dot is still growing or shrinking (and wants another frame). */
 export const dotsMoving = (): boolean => {
   const now = performance.now();
-  return now - handleTurn.at < HANDLE_TURN || [...pillTurns.values()].some((t) => now - t.at < PILLS_SLIDE)
+  return [...handleTurns.values()].some((t) => now - t.at < HANDLE_TURN)
+    || [...arrowHandleTurns.values()].some((t) => now - t.at < ARROW_HANDLE_TURN)
+    || [...pillTurns.values()].some((t) => now - t.at < PILLS_SLIDE)
     || [...unpicked.values()].some((u) => now - u.at < PICK_OUT) || now - dragTurn.at < (dragTurn.hot ? DRAG_IN : DRAG_OUT)
     || [...dropTurns.values()].some((t) => now - t.at < DROP_FADE)
     || [...kanbanPlusTurns.values()].some((t) => now - t.at < KANBAN_PLUS_FADE)
@@ -374,6 +404,21 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, max: number): stri
 const SELECT_COLOR = '#4DA3FF';
 /** A timeline's frame while its step's changed by hand («Масштаб таймлайна», src/labs). */
 const SCALE_COLOR = '#FF8A00';
+
+export function strokeLineHandle(ctx: CanvasRenderingContext2D) {
+  ctx.globalAlpha = 0.6;
+  ctx.strokeStyle = SELECT_COLOR;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+/** The segment grips and corner circles share the board's colours in every theme. */
+export function paintLineHandle(ctx: CanvasRenderingContext2D, theme: Theme, active = false) {
+  ctx.fillStyle = active ? SELECT_COLOR : theme.surface;
+  ctx.globalAlpha = 0.85;
+  ctx.fill();
+  strokeLineHandle(ctx);
+}
 
 /** Runs `draw` with the board turned about the item's centre by the item's own turn, so the item
  *  can be drawn square. Paths added meanwhile keep the turn after it's undone. */
@@ -494,8 +539,13 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   // Seen through as much as it's made to be.
   const textAlpha = it.to ?? 1;
   ctx.globalAlpha = textAlpha;
-  const overflow = it.tb && !s.selection.has(it.id) ? textBoxOverflow(l, w, it.h) : null;
+  const overflow = it.tb ? textBoxOverflow(l, w, it.h, s.selection.has(it.id)) : null;
   const count = overflow?.count ?? l.lines.length;
+  if (overflow && !count && !overflow.arrow) {
+    // Even a box shorter than one complete row needs an overflow marker.
+    ctx.fillStyle = ink;
+    ctx.fillText('…', anchor, it.y + it.h - 1, w);
+  }
   for (let i = 0; i < count; i++) {
     const row = l.rows?.[i];
     const lineHeight = row?.height ?? l.lineHeight, mid = y + lineHeight / 2;
@@ -522,7 +572,8 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
       const left = align === 'center' ? x - tw / 2 : align === 'right' ? x - tw : x;
       if (mark) {
         ctx.globalAlpha = it.mo ?? 0.45;
-        ctx.fillStyle = s.theme.previewColor?.('mark', mark) ?? mark;
+        const fill = it.aboveLine || (it.contourLinks && it.type === 'text') ? shade(mark, s.theme.tones.objects) : mark;
+        ctx.fillStyle = s.theme.previewColor?.('mark', mark) ?? fill;
         ctx.fillRect(left - 2, y + lineHeight * 0.06, tw + 4, lineHeight * 0.88);
         ctx.globalAlpha = textAlpha;
       }
@@ -593,8 +644,8 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
     }
     y += lineHeight;
   }
-  if (overflow) {
-    const a = overflow.arrow, x = it.x + it.w - a * .23, y = it.y + it.h - a * .23;
+  if (overflow?.arrow) {
+    const a = overflow.arrow, x = it.x + it.w - arrowInset(a), y = it.y + it.h - arrowInset(a);
     ctx.strokeStyle = ink;
     ctx.globalAlpha = textAlpha * .6;
     ctx.lineWidth = a * .16;
@@ -822,24 +873,37 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       // A poll («Голосование», src/labs), the part under the pointer lit.
       if (it.poll) { drawPoll(ctx, it, theme, cam.z * s.dpr, s.hotPlus?.startsWith(`poll:${it.id}:`) ? s.hotPlus.slice(`poll:${it.id}:`.length) : null); break; }
       const none = it.color === 'none';
+      if (it.type === 'polygon' && it.vectorParts?.length) {
+        drawVectorParts(ctx, it, it.vectorParts, s);
+        if (!editing && it.text) {
+          const pad = textInsets(it);
+          drawText(ctx, it, pad.left, none ? theme.ink : theme.stickyInk, true, s, pad.top, pad.right, pad.bottom);
+        }
+        break;
+      }
       ctx.beginPath();
-      if (it.type === 'rect') ctx.roundRect(it.x, it.y, it.w, it.h, Math.min(it.rad ?? CORNER, it.w / 2, it.h / 2));
-      else if (it.type === 'ellipse') ctx.ellipse(it.x + it.w / 2, it.y + it.h / 2, it.w / 2, it.h / 2, 0, 0, Math.PI * 2);
-      else outlinePolygon(ctx, it);
+      traceShape(ctx, it);
       const filled = !none && it.fo !== 0;
       if (filled) {
         ctx.globalAlpha = it.fo ?? 1;
         ctx.fillStyle = theme.previewFill?.(it, s.get) ?? objectFill(it, theme);
-        paintShadow(ctx, it, cam.z * s.dpr, 'fill');
+        paintShadow(ctx, it, cam.z * s.dpr, 'fill', clipOutsideShape);
       }
       const line = strokeOf(it, theme);
       if (line) {
-        if (it.type === 'polygon' && it.shape === 'cylinder') traceCylinderRim(ctx, it);
+        if (it.type === 'polygon') {
+          if (it.shape === 'cylinder') traceCylinderRim(ctx, it);
+          const diagram = diagramShape(it.shape);
+          if (diagram) for (const [first, ...rest] of diagram.lines) {
+            ctx.moveTo(it.x + it.w * first.x / 100, it.y + it.h * first.y / 100);
+            for (const p of rest) ctx.lineTo(it.x + it.w * p.x / 100, it.y + it.h * p.y / 100);
+          }
+        }
         ctx.globalAlpha = it.so ?? 1;
         ctx.lineWidth = it.sw ?? 2;
         ctx.lineJoin = 'round';
         ctx.strokeStyle = line;
-        if (it.inkDash) ctx.setLineDash([8, 6 + ctx.lineWidth]);
+        if (it.inkDash) ctx.setLineDash(dashPattern(it, ctx.lineWidth));
         // Only the outline casts a shadow on a hollow shape. A filled shape casts it once.
         if (filled) ctx.stroke();
         else paintShadow(ctx, it, cam.z * s.dpr, 'stroke');
@@ -854,8 +918,8 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
     }
     case 'text':
       if (editing) break;
-      // A text drawn as a box («Текст рамкой», src/labs): what doesn't fit cut off at it but while it's picked.
-      if (it.tb && !s.selection.has(it.id)) {
+      // Selection keeps the fixed bounds. Only the editing overlay reveals the full text.
+      if (it.tb) {
         ctx.save();
         ctx.beginPath();
         ctx.rect(it.x, it.y, it.w, it.h);
@@ -1022,19 +1086,95 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       break;
     }
     case 'ink': {
-      const nodes = it.bends ? inkNodes(it) : undefined;
+      const nodes = it.bends || it.inkStyle ? shapeLinePath(inkNodes(it), it.inkStyle, it) : undefined;
       strokeInk(ctx, { pts: nodes ? nodes.map(n => n.p) : inkPoints(it), color: it.color ?? 'ink', width: (it.sw ?? 2) * it.w / (it.iw || it.w), hl: !!it.hl, op: it.fo, sharp: it.sharp, rawInk: it.rawInk }, theme, nodes, it);
       break;
     }
   }
 }
 
+function traceShape(path: CanvasPath, it: Item) {
+  if (it.type === 'rect') path.roundRect(it.x, it.y, it.w, it.h, Math.min(it.rad ?? RECT_CORNER, it.w / 2, it.h / 2));
+  else if (it.type === 'ellipse') path.ellipse(it.x + it.w / 2, it.y + it.h / 2, it.w / 2, it.h / 2, 0, 0, Math.PI * 2);
+  else outlinePolygon(path, it);
+}
+
+function tracePart(path: CanvasPath, it: Item, xy: number[], closed: boolean) {
+  path.moveTo(it.x + xy[0] * it.w, it.y + xy[1] * it.h);
+  for (let i = 2; i < xy.length; i += 2) path.lineTo(it.x + xy[i] * it.w, it.y + xy[i + 1] * it.h);
+  if (closed) path.closePath();
+}
+
+/** Clip the shadow, never the underlying board or the fill. Use each contour separately
+ * so that overlapping parts of a compound symbol don't open a hole in the mask. */
+function clipOutsideShape(ctx: CanvasRenderingContext2D, it: Item) {
+  const canvas = new Path2D();
+  canvas.rect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const inverse = ctx.getTransform().inverse();
+  const exclude = (path: Path2D) => {
+    path.addPath(canvas, inverse);
+    ctx.clip(path, 'evenodd');
+  };
+  if (it.vectorParts?.length) {
+    for (const { xy, paint } of it.vectorParts) {
+      if (paint !== 'fill' || xy.length < 4) continue;
+      const path = new Path2D();
+      tracePart(path, it, xy, true);
+      exclude(path);
+    }
+  } else {
+    const path = new Path2D();
+    traceShape(path, it);
+    exclude(path);
+  }
+}
+
+// A compound symbol is one item, even when one filled contour covers part of another.
+function drawVectorParts(ctx: CanvasRenderingContext2D, it: Item, parts: NonNullable<Item['vectorParts']>, s: Scene) {
+  const stroke = strokeOf(it, s.theme);
+  const fill = s.theme.previewFill?.(it, s.get) ?? objectFill(it, s.theme);
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = it.sw ?? 2;
+  if (it.inkDash) ctx.setLineDash(dashPattern(it, ctx.lineWidth));
+  let shadow = true;
+  for (const { xy, paint } of parts) {
+    if (xy.length < 4) continue;
+    ctx.beginPath();
+    tracePart(ctx, it, xy, paint !== 'line');
+    if (paint === 'ink') {
+      if (stroke) { ctx.fillStyle = stroke; ctx.globalAlpha = it.so ?? 1; ctx.fill(); }
+      continue;
+    }
+    if (paint === 'fill' && it.color !== 'none' && it.fo !== 0) {
+      ctx.fillStyle = fill;
+      ctx.globalAlpha = it.fo ?? 1;
+      if (shadow) paintShadow(ctx, it, s.cam.z * s.dpr, 'fill', clipOutsideShape);
+      else ctx.fill();
+      shadow = false;
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.globalAlpha = it.so ?? 1;
+      if (shadow) paintShadow(ctx, it, s.cam.z * s.dpr, 'stroke');
+      else ctx.stroke();
+      shadow = false;
+    }
+  }
+  ctx.restore();
+}
+
 /** Adds a polygon item's outline to the current path. */
 function outlinePolygon(ctx: CanvasPath, it: Item) {
+  if (it.shape === 'flowActor') {
+    const { x, y, rx, ry } = actorHead;
+    ctx.ellipse(it.x + it.w*x/100, it.y + it.h*y/100, it.w*rx/100, it.h*ry/100, 0, 0, Math.PI*2);
+    return;
+  }
   // The star as its icon draws it, round at its points (with a corner radius of its own, as any other).
   if (it.shape === 'cloud') { traceCloud(ctx, it); return; }
   if (it.shape === 'cylinder') { traceCylinder(ctx, it); return; }
-  if (it.shape === 'star' && it.corners === undefined && it.rad === undefined) { traceStar(ctx, it); return; }
+  if (it.shape === 'star' && it.corners === undefined && it.rad === undefined && it.rayDepth == null) { traceStar(ctx, it); return; }
   if (it.vx && it.vh && !it.shape && it.rad) { outlineCurved(ctx, it, it.rad); return; }
   const pts = polyPoints(it), n = pts.length, rad = it.rad ?? (it.shape === 'star' ? starRound(it) : 0);
   if (!rad) {
@@ -1052,48 +1192,6 @@ function outlinePolygon(ctx: CanvasPath, it: Item) {
     const la = Math.hypot(a.x - p.x, a.y - p.y), lb = Math.hypot(b.x - p.x, b.y - p.y);
     const cos = ((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) / (la * lb), half = Math.acos(Math.max(-1, Math.min(1, cos))) / 2;
     ctx.arcTo(p.x, p.y, b.x, b.y, Math.max(0, Math.min(rad, (Math.min(la, lb) / 2) * Math.tan(half))));
-  }
-  ctx.closePath();
-}
-
-/** A figure drawn with "Перо" with curves, its corners rounded as in Figma: wherever the outline turns
- *  at a corner (curves either side of it or not), it's cut back on both sides, as far as the radius
- *  takes it at that angle (no more than halfway along either side), and the cut joined by an arc
- *  following on from both; the handles stay as they are. */
-function outlineCurved(ctx: CanvasPath, it: Item, rad: number) {
-  const nodes = pathNodes(it.vx!, it.vh, (x, y) => ({ x: it.x + x * it.w, y: it.y + y * it.h })), n = nodes.length;
-  // Each side from its corner to the next, as points, and how far along it each of them is.
-  const sides = nodes.map((_, s) => flattenPath([nodes[s], nodes[(s + 1) % n]], false, 32));
-  const along = sides.map((pts) => pts.reduce<number[]>((d, p, i) => [...d, i ? d[i - 1] + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0], []));
-  const len = (s: number) => along[s][along[s].length - 1];
-  // The point `d` along side `s`, and which way the side runs there.
-  const at = (s: number, d: number): [Point, Point] => {
-    const pts = sides[s], ds = along[s];
-    let k = 1;
-    while (k < pts.length - 1 && ds[k] < d) k++;
-    const a = pts[k - 1], b = pts[k], l = ds[k] - ds[k - 1] || 1, t = Math.max(0, Math.min(1, (d - ds[k - 1]) / l));
-    return [{ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, { x: (b.x - a.x) / l, y: (b.y - a.y) / l }];
-  };
-  const unit = (v: Point) => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
-  const turn = (a: Point, b: Point) => Math.acos(Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y)));
-  // How far back each corner is cut: none where the outline runs on smoothly through it.
-  const cut = nodes.map((_, i) => {
-    const s0 = (i + n - 1) % n, a = turn(unit(at(s0, len(s0) - 1e-3)[1]), unit(at(i, 1e-3)[1]));
-    return a < 0.02 ? 0 : Math.min(rad * Math.tan(Math.min(a, 3.1) / 2), len(s0) / 2, len(i) / 2);
-  });
-  const [start] = at(0, cut[0]);
-  ctx.moveTo(start.x, start.y);
-  for (let s = 0; s < n; s++) {
-    const next = (s + 1) % n, end = len(s) - cut[next];
-    for (let k = 1; k < sides[s].length - 1; k++) if (along[s][k] > cut[s] && along[s][k] < end) ctx.lineTo(sides[s][k].x, sides[s][k].y);
-    const [a, da] = at(s, end);
-    ctx.lineTo(a.x, a.y);
-    if (!cut[next]) continue;
-    // The arc: a curve leaving along the side it comes from and arriving along the next one, with
-    // handles as long as a circle's for that turn.
-    const [b, db] = at(next, cut[next]), u = unit(da), v = unit(db), t = turn(u, v);
-    const h = t < 1e-3 ? 0 : (4 / 3) * Math.tan(t / 4) * (Math.hypot(b.x - a.x, b.y - a.y) / 2 / Math.sin(t / 2));
-    ctx.bezierCurveTo(a.x + u.x * h, a.y + u.y * h, b.x - v.x * h, b.y - v.y * h, b.x, b.y);
   }
   ctx.closePath();
 }
@@ -1435,26 +1533,32 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
   ctx.globalAlpha = 1;
   // The grid in the table's line colour (like a shape's outline; the usual is the panels' line grey).
   const lineOf = (c?: string) => c === 'none' ? null : c ? (c === 'ink' ? theme.ink : tone(theme, 'grid', c.startsWith('#') ? c : STROKE_COLORS[c] || theme.line)) : theme.line;
-  // The lines down between columns may have a colour and opacity of their own.
-  const line = lineOf(it.sc), down = it.vc !== undefined ? lineOf(it.vc) : line;
-  ctx.lineWidth = 1 / cam.z;
-  if (down) {
-    ctx.globalAlpha = it.vo ?? it.so ?? 1;
-    ctx.strokeStyle = down;
-    ctx.beginPath();
-    let x = it.x;
-    for (const w of colsOf(it).slice(0, -1)) { x += w; ctx.moveTo(x, it.y); ctx.lineTo(x, it.y + it.h); }
-    ctx.stroke();
-  }
-  if (line) {
-    ctx.globalAlpha = it.so ?? 1;
-    ctx.strokeStyle = line;
-    ctx.beginPath();
-    let y = it.y;
-    for (const h of rowsOf(it).slice(0, -1)) { y += h; ctx.moveTo(it.x, y); ctx.lineTo(it.x + it.w, y); }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
+  const runs = gridRuns(it);
+  const paintLines = (outside: boolean) => {
+    ctx.lineWidth = 1 / cam.z;
+    ctx.lineCap = 'butt';
+    let last: string | undefined, opacity = -1;
+    for (const run of runs) {
+      if (run.outside !== outside || !run.opacity || run.color === 'none') continue;
+      if (last !== run.color || opacity !== run.opacity) {
+        if (last !== undefined) ctx.stroke();
+        ctx.beginPath();
+        last = run.color;
+        opacity = ctx.globalAlpha = run.opacity;
+        ctx.strokeStyle = lineOf(last) ?? theme.line;
+      }
+      const path = gridPath(run, it.x, it.y, it.w, it.h, r);
+      ctx.moveTo(path[0][0], path[0][1]);
+      for (let j = 1; j < path.length; j++) {
+        const [a, b, c, d, e, f] = path[j];
+        if (c === undefined) ctx.lineTo(a, b);
+        else ctx.bezierCurveTo(a, b, c, d, e, f);
+      }
+    }
+    if (last !== undefined) ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+  paintLines(false);
   // Lines under the pointer or picked to drag, in blue.
   const marked = s.tableLines.filter((l) => l.id === it.id), fading = (s.fadingLines ?? []).filter((f) => f.line.id === it.id);
   if (marked.length || fading.length) {
@@ -1473,7 +1577,7 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
     ctx.globalAlpha = 1;
   }
   // Picked cells: a blue edge just inside each, nothing more.
-  if (s.pickedCells?.id === it.id) {
+  if (s.pickedCells?.id === it.id && !s.paramsPreview?.has(it.id)) {
     ctx.strokeStyle = SELECT_COLOR;
     ctx.lineWidth = 2 / cam.z;
     for (const i of s.pickedCells.cells) {
@@ -1500,20 +1604,14 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
     if (text && i !== editingCell) (skeleton ? drawCellSkeleton : drawText)(ctx, mdCell(cellItem(it, i)), textPad(it), theme.ink, true, s, textPadY(it));
   }
   ctx.restore();
-  // The outer edge, whole, over the clip.
-  if (line) {
-    ctx.globalAlpha = it.so ?? 1;
-    ctx.strokeStyle = line;
-    ctx.lineWidth = 1 / cam.z;
-    outline();
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
+  ctx.save();
+  paintLines(true);
+  ctx.restore();
 }
 
 /** A pen or highlighter line, smoothed by curving through the midpoints between its points (or straight
  *  from one to the next); as opaque as it's set, a highlighter's by default see-through. */
-function inkStrokeColor(color: string, theme: Theme): string {
+export function inkStrokeColor(color: string, theme: Theme): string {
   const key = resolveInk(color, theme.dark);
   const c = key.startsWith('#') ? key : INK_COLORS[key] || STROKE_COLORS[key];
   return key !== color ? c : c ? tone(theme, 'pen', c) : theme.ink;
@@ -1523,6 +1621,11 @@ export function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl
   if (!pts.length) return;
   ctx.save();
   ctx.globalAlpha = op ?? (hl ? MARKER_OPACITY : 1);
+  if (item?.shapeLine === 'arrow') {
+    fillArrow(ctx, pts, inkStrokeColor(color, theme));
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = inkStrokeColor(color, theme);
   ctx.lineWidth = width;
   ctx.lineCap = 'round';
@@ -1543,7 +1646,7 @@ export function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl
     const last = pts[pts.length - 1];
     ctx.lineTo(last.x, last.y);
   }
-  if (item?.inkDash) ctx.setLineDash([8, 6 + width]);
+  if (item?.inkDash) ctx.setLineDash(dashPattern(item, width));
   if (item?.inkHeads) {
     const path = nodes ? inkPoints(item) : pts;
     const last = path.length - 1;
@@ -1573,7 +1676,10 @@ export function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl
 /** Link line width on screen, whatever the zoom; thinner once zoomed far out. */
 export const linkWidth = (z: number) => (z < 0.3 ? 1 : 1.7);
 
-/** Line width and dashes are in screen pixels, so links look the same at any zoom. */
+/** A scaling connector is drawn at its original board size. The camera handles
+ * the zoom once, for the whole stroke, its markers, dashes and insets. */
+export const linkZoom = (z: number, scale?: boolean) => scale && labOn('lineScale') ? 1 : z;
+
 /** Which ends of a line have an arrowhead. */
 export interface Heads extends TipStyle {
   start: boolean; end: boolean;
@@ -1607,7 +1713,7 @@ const dashesFor = (dash: number[], px: number) => dash.map((d, i) => (i % 2 ? d 
 
 /** Position the round tips once. Moving the last control point with the tip
  * changes the whole curve, so crossings and painting must use this same path. */
-function linkStroke(shape: LinkShape | Bezier, width: number, heads: Heads = END) {
+function linkStroke(shape: LinkShape | Bezier, width: number, heads: Heads = END, lineZ = 1, corners: LineCorners = {}) {
   const curve = Array.isArray(shape) ? shape : shape.curve;
   const pts = Array.isArray(shape) ? shape : shape.pts;
   const path = curve ?? pts, last = path.length - 1;
@@ -1620,7 +1726,8 @@ function linkStroke(shape: LinkShape | Bezier, width: number, heads: Heads = END
   const tip0 = heads.start ? { x: a.x - Math.cos(ang0) * width / 2, y: a.y - Math.sin(ang0) * width / 2 } : a;
   const cubic: Bezier | undefined = curve ? [tip0, c1, { x: c2.x - sx, y: c2.y - sy }, tip] : undefined;
   const vertices = curve ? [tip0, tip] : [tip0, ...pts.slice(1, -1), tip];
-  return { pts: vertices, curve: cubic, ang, ang0, heads, width };
+  const radii = vertices.length > 2 ? cornerSizes(vertices, corners).radii : undefined;
+  return { pts: vertices, curve: cubic, ang, ang0, heads, width, lineZ, radii };
 }
 type LinkStroke = ReturnType<typeof linkStroke>;
 
@@ -1647,7 +1754,7 @@ function linkArrow(ctx: CanvasRenderingContext2D, stroke: LinkStroke, color: str
   } else {
     for (let i = 1; i < pts.length - 1; i++) {
       const p = pts[i], n = pts[i + 1];
-      ctx.arcTo(p.x, p.y, n.x, n.y, linkCornerRadius(pts[i - 1], p, n));
+      ctx.arcTo(p.x, p.y, n.x, n.y, stroke.radii![i - 1]);
     }
     ctx.lineTo(tip.x, tip.y);
   }
@@ -1668,7 +1775,7 @@ function linkLook(l: Link, theme: Theme): { color: string; dash: number[] } {
     color: theme.previewColor?.(l.mind ? 'mindLine' : 'link', c || STROKE_COLORS.gray)
       ?? (theme.dark && !l.mind && c ? darkSwatch('link', c) : undefined)
       ?? (c ? shade(c, theme.tones.accents) : theme.link),
-    dash: l.dash ? [8, 6] : [],
+    dash: l.dash ? dashPattern(l) : [],
   };
 }
 
@@ -1842,18 +1949,18 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, shapes: 
     let m = 0;
     while (m < masks.length && drawnAt.get(masks[m].id)! < depths[ks[0]]) m++;
     for (const [index, k] of ks.entries()) {
-      const l = s.links[k], shape = shapes[k]!;
+      const l = s.links[k], shape = shapes[k]!, lineZ = shape.lineZ;
       const holes = gaps?.get(l.id);
       if (holes) { gc.save(); clipGaps(gc, view, holes); }
       const look = linkLook(l, theme);
       gc.globalAlpha = l.lo ?? 1;
       const selected = (s.lasso?.picked ?? s.selection).has(l.id);
       const highlight = selected ? !s.linksAsThey && !(mixed && l.mind) : s.related?.links.has(l.id);
-      linkArrow(gc, shape, highlight ? SELECT_COLOR : look.color, cam.z, look.dash, l.lw);
+      linkArrow(gc, shape, highlight ? SELECT_COLOR : look.color, lineZ, look.dash, l.lw);
       // The one under the pointer a little bluer.
       if (l.id === s.hotLink && !s.selection.has(l.id)) {
         gc.globalAlpha = 0.4 * (l.lo ?? 1);
-        linkArrow(gc, shape, SELECT_COLOR, cam.z, look.dash, l.lw);
+        linkArrow(gc, shape, SELECT_COLOR, lineZ, look.dash, l.lw);
       }
       if (holes) gc.restore();
       gc.globalAlpha = 1;
@@ -1937,6 +2044,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   const { cam, theme, dpr } = s;
   if (s.live) {
     const now = performance.now(), drop = s.kanbanDrop;
+    const handle = s.hotShapeGrip ?? (s.hotHandle ? 'corner' : null);
+    const arrow = handle?.startsWith('arrow:');
+    turnHover(handleTurns, arrow ? null : handle, now, HANDLE_TURN);
+    turnHover(arrowHandleTurns, arrow ? handle : null, now, ARROW_HANDLE_TURN);
     turnHover(dropTurns, drop ? `${drop.id}:${drop.col}` : null, now, DROP_FADE);
     turnHover(kanbanPlusTurns, kanbanPlusTargets(s.hotPlus), now, KANBAN_PLUS_FADE);
     turnHover(paramsTurns, s.paramsPreview ?? null, now, PARAMS_FADE);
@@ -1974,20 +2085,25 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   // spreading elbows (mind branches intentionally keep their common stem).
   const drawnLinks = s.links.filter((l) => !l.mindVirtual && !(l.mind && s.mindDrop?.id === l.mind))
     .map((l) => l.mind && edges ? { ...l, mindEdge: edges.get(l.mind) } : l);
-  const width = linkWidth(cam.z);
   // At inserted objects the new margin replaces the usual joint spacing.
-  const shapes = drawnLinks.map(l => linkShape(l, s.get, l.mind ? undefined : 0));
-  spreadElbows(shapes.filter((sh, k): sh is LinkShape => !!sh && !drawnLinks[k].mind && !drawnLinks[k].via?.length), (width * 2) / cam.z);
+  const shapes = drawnLinks.map(l => {
+    const shape = linkShape(l, s.get, l.mind ? undefined : 0);
+    if (!shape) return null;
+    const lineZ = linkZoom(cam.z, l.scaleWithZoom), width = linkWidth(lineZ);
+    return { ...shape, lineZ, width, spacing: width * 2 / lineZ };
+  });
+  spreadElbows(shapes.filter((sh, k): sh is NonNullable<typeof sh> => !!sh && !drawnLinks[k].mind && !drawnLinks[k].via?.length),
+    linkWidth(cam.z) * 2 / cam.z);
   const strokes = shapes.map((shape, i) => {
     if (!shape) return null;
-    const l = drawnLinks[i];
-    const visible = l.mind ? shape : insetLink(shape, l, s.get, cam.z, width);
+    const l = drawnLinks[i], { lineZ, width } = shape;
+    const visible = l.mind ? shape : insetLink(shape, l, s.get, lineZ, width);
     const heads: Heads = linkHeads(l);
     if (heads.start && heads.startTip === 'bar') heads.startBarAngle = barAngle(s.get(l.from), shape.pts[0], l.fromSide);
     if (heads.end && heads.endTip === 'bar') heads.endBarAngle = barAngle(s.get(l.to), shape.pts[shape.pts.length - 1], l.toSide);
-    return linkStroke(visible, (l.lw ?? width) / cam.z, heads);
+    return linkStroke(visible, (l.lw ?? width) / lineZ, heads, lineZ, l.style === 'elbow' ? l : undefined);
   });
-  const gaps = lineGaps(s.items, s.get, drawnLinks, strokes, view, cam.z, width, lifted);
+  const gaps = lineGaps(s.items, s.get, drawnLinks, strokes, view, cam.z, linkWidth(cam.z), lifted);
   for (let i = 0; i <= s.items.length; i++) {
     for (const frame of titles?.get(i) ?? []) {
       if (lifted?.has(frame.id) || s.docDrop?.id === frame.id) continue;
@@ -2117,13 +2233,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.beginPath();
       if (b.pill) ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(b.w, b.h) / 2);
       else ctx.arc(m.p.x, m.p.y, 4 / cam.z, 0, Math.PI * 2);
-      ctx.fillStyle = theme.surface;
-      ctx.globalAlpha = 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 0.6;
-      ctx.strokeStyle = SELECT_COLOR;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      paintLineHandle(ctx, theme);
     }
     for (const n of nodes) {
       ctx.beginPath();
@@ -2184,7 +2294,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z) : smartFrame(framed));
     if (k >= 1 || !it) { unpicked.delete(id); continue; }
     // (Not what's put away meanwhile: an instance its component's brought out in place of, say.)
-    if (it.type === 'mind' || it.host || it.comp || got.stowed) continue;
+    if (it.type === 'mind' || it.host || it.comp || got.stowed || (it.shapeLine && u.dots)) continue;
     ctx.globalAlpha = PICK_FRAME * (1 - k);
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
     if (u.dots) {
@@ -2200,7 +2310,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   if (s.live && !s.dragging && dragLit > 0) for (const id of dragged) {
     const got = s.selection.has(id) ? undefined : s.get(id), framed = got && framedBox(got, s);
     const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z) : smartFrame(framed));
-    if (!it || it.type === 'mind' || it.host || it.comp || got.stowed) continue;
+    if (!it || it.type === 'mind' || it.host || it.comp || got.stowed || it.shapeLine) continue;
     ctx.globalAlpha = DRAG_FRAME * dragLit;
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
     ctx.globalAlpha = 1;
@@ -2221,6 +2331,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const it = framed && (s.smartDrawing ? smartSelectionFrame(framed, cam.z, s.smartTurnStart) : smartFrame(framed));
     // («Канбан»: a card taken up, tilted, shows no frame: the column lit and the blue line show where it goes.)
     if (!it || s.nodesOf === id || (s.live && s.lifted?.includes(id))) continue;
+    // The two end grips and hover-only bend handle are drawn in drawEditedPath.
+    if (it.shapeLine && !it.host && s.showHandle && !s.lasso && !s.smartDrawing) continue;
     const preview = s.live && paramsTurns.get(id);
     const visibility = preview ? 1 - dotLit(preview, now, PARAMS_FADE) : 1;
     if (!visibility) continue;
@@ -2239,9 +2351,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     // Dragged: the frame alone, faint (see Scene.dragging).
     if (s.dragging || s.lasso) continue;
     // (A picture of the board has it as it is, and leaves the one on the board alone.)
-    const handleHot = !!s.hotHandle;
-    if (s.live && handleTurn.hot !== handleHot) handleTurn = { hot: handleHot, from: dotLit(handleTurn, now, HANDLE_TURN), at: now };
-    const handleFade = PICK_FADE + (PICK_HOT_FADE - PICK_FADE) * (s.live ? dotLit(handleTurn, now, HANDLE_TURN) : handleHot ? 1 : 0);
+    const handleFade = s.live ? handleOpacity('corner', now) : s.hotHandle ? PICK_HOT_FADE : PICK_FADE;
     // Mind topics size themselves. The root also accepts ordinary connectors.
     if (s.showHandle && it.type === 'mind') {
       if (!s.smartDrawing && !framed?.rot && tabsFor(it, s.editingId ?? null, cam.z)) {
@@ -2255,15 +2365,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       // What's in an instance stays where the instance puts it.
     } else if (s.showHandle && s.editingId !== id && it.inst) {
       // The selection frame already includes the instance's relative constraint offset.
-      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = 3 / cam.z;
-      ctx.fillStyle = theme.surface;
-      ctx.strokeStyle = theme.pick;
-      ctx.lineWidth = PICK_LINE / cam.z;
-      ctx.beginPath();
-      ctx.roundRect(it.x + it.w + off - hs / 2, it.y + it.h + off - hs / 2, hs, hs, 3 / cam.z);
+      const off = 3 / cam.z;
       ctx.globalAlpha = handleFade * visibility;
-      ctx.fill();
-      ctx.stroke();
+      drawResizeHandle(ctx, theme, { x: it.x + it.w + off, y: it.y + it.h + off }, !!s.byFinger, cam.z);
       ctx.globalAlpha = 1;
       // Tab drawing and hit testing both resolve the frame from the original instance.
       ctx.save();
@@ -2273,15 +2377,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     } else if (s.showHandle && s.editingId !== id && s.linesOnly !== id) {
       // (Not over what lies over its corner: see coveredAt. A component's at its edge, what it holds or its own.)
       // A folded frame keeps this corner too; its gesture changes width only (see press.ts).
-      const hs = (s.byFinger ? HANDLE * 1.5 : HANDLE) / cam.z, off = (s.smartDrawing ? smartHandleOffset(!!s.byFinger) : 3) / cam.z, hidden = !it.rot && !it.comp && coveredAt(s.items, it, { x: it.x + it.w, y: it.y + it.h });
-      ctx.fillStyle = theme.surface;
-      ctx.strokeStyle = pick;
-      ctx.lineWidth = PICK_LINE / cam.z;
-      ctx.beginPath();
-      turned(ctx, it, () => ctx.roundRect(it.x + it.w + off - hs / 2, it.y + it.h + off - hs / 2, hs, hs, 3 / cam.z));
+      const off = (s.smartDrawing ? smartHandleOffset(!!s.byFinger) : 3) / cam.z, hidden = !it.rot && !it.comp && coveredAt(s.items, it, { x: it.x + it.w, y: it.y + it.h });
       ctx.globalAlpha = hidden ? 0 : handleFade * visibility;
-      ctx.fill();
-      ctx.stroke();
+      turned(ctx, it, () => drawResizeHandle(ctx, theme, { x: it.x + it.w + off, y: it.y + it.h + off }, !!s.byFinger, cam.z, pick));
       ctx.globalAlpha = 1;
       if (s.smartDrawing && (it.smartShape || (it.type === 'ink' && it.sharp)))
         drawSmartRotate(ctx, it, cam.z, smartRotateOffset(!!s.byFinger) / cam.z, theme.pick, s.smartTurnStart !== undefined || s.hotSmartRotate === id, visibility);
@@ -2297,6 +2395,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   // With the line tool, the half circles of the item under the pointer, whatever it is (the old dots no more).
   const dotted = s.linkDots ? s.get(s.linkDots) : undefined;
   if (dotted && (s.allDots ? dotsUnder(dotted, s.selection) : s.linkTool || !(s.selection.size === 1 && s.selection.has(dotted.id)))) drawTabs(ctx, s.mindControls?.(dotted) ?? dotted, cam.z, theme.pick, PICK_FRAME, aimsOut(s.hotDot));
+  if (dotted && s.linkCursor && usesContour(dotted)) {
+    const pin = s.hotDot ? contourFromSide(dotted, s.hotDot, s.linkCursor.box) : contourAt(dotted, s.linkCursor, cam.z, s.linkCursor.box);
+    drawContour(ctx, dotted, cam.z, SELECT_COLOR, pin !== 'auto' ? contourPort(dotted, pin, s.linkCursor) : undefined);
+  }
   // And with "Связи инструментом", every other one's in sight.
   if (s.allDots) {
     const m = 20 / cam.z, view = { x: -cam.x / cam.z - m, y: -cam.y / cam.z - m, w: s.width / cam.z + m * 2, h: s.height / cam.z + m * 2 };
@@ -2305,13 +2407,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
 
   if (s.mindMove) {
     const { from, to } = s.mindMove;
-    linkArrow(ctx, linkStroke([from, from, to, to], width / cam.z), SELECT_COLOR, cam.z, [6, 6]);
+    linkArrow(ctx, linkStroke([from, from, to, to], linkWidth(cam.z) / cam.z), SELECT_COLOR, cam.z, [6, 6]);
   }
 
   if (s.linkPreview) {
-    const { from, fixed, fromSide, fromAt, to, target: hovered, style } = s.linkPreview;
+    const lineZ = linkZoom(cam.z, s.linkPreview.scaleWithZoom), width = linkWidth(lineZ);
+    const { from, fixed, fromSide, fromAt, fromContour, via, to, target: hovered, style } = s.linkPreview;
     const heads: Heads = { ...s.linkPreview.heads ?? END };
-    if (hovered) outline(ctx, hovered, cam.z, SELECT_COLOR, [4, 4]);
+    if (hovered && !usesContour(hovered)) outline(ctx, hovered, cam.z, SELECT_COLOR, [4, 4]);
     // Returning to the fixed end: follow the pointer instead of snapping back onto the same box.
     const target = hovered?.id === from.id ? null : hovered;
     let curve: Bezier;
@@ -2321,26 +2424,32 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     const along = fromAt ?? 0.5;
     const dot = !fixed && fromSide ? dotGap(from, fromSide) / cam.z : 0;
     // Over an item: the side it's going into, and where along it (its middle when near that).
-    const anchor = target ? anchorAt(target, to, 10 / cam.z) : null;
-    const ps = fromSide ?? (fixed ? anchorAt(from, fixed, 0).side : nearestSide(from, target ? center(target) : to));
-    const p = fixed ?? linkSidePoint(from, ps, dot, fromSide ? along : 0.5);
-    const q = target && anchor ? linkSidePoint(target, anchor.side, 0, anchor.at) : to;
+    const toContour = target ? contourAt(target, to, cam.z, s.linkPreview.box) : undefined;
+    const { left, right } = target
+      ? contourPorts(from, target, fromContour, toContour, via)
+      : { left: fixed ? undefined : contourPort(from, fromContour, to), right: undefined };
+    const anchor = right ?? (target ? anchorAt(target, to, 10 / cam.z) : null);
+    const ps = left?.side ?? fromSide ?? (fixed ? anchorAt(from, fixed, 0).side : nearestSide(from, target ? center(target) : to));
+    const p = left?.point ?? fixed ?? linkSidePoint(from, ps, dot, fromSide ? along : 0.5);
+    const q = right?.point ?? (target && anchor ? linkSidePoint(target, anchor.side, 0, anchor.at) : to);
     if (heads.start && heads.startTip === 'bar') heads.startBarAngle = barAngle(from, p, ps);
     if (heads.end && heads.endTip === 'bar' && target) heads.endBarAngle = barAngle(target, q, anchor?.side);
     if (style && style !== 'arc') {
       const qs = anchor ? anchor.side : facing(p, to);
       const pts = style === 'straight' ? [p, q] : elbowRoute(p, ps, q, qs);
-      linkArrow(ctx, linkStroke({ pts }, width / cam.z, heads), SELECT_COLOR, cam.z, [6, 6]);
+      linkArrow(ctx, linkStroke({ pts }, width / lineZ, heads, lineZ, style === 'elbow' ? s.linkPreview.corners : undefined), SELECT_COLOR, lineZ, [6, 6]);
     } else if (style === 'arc') {
       // An arc: out of its side, into where it's led any way.
       curve = curveBetween(p, ps, q, null, angleOf(from));
-    } else if (fromSide || (anchor && anchor.at !== 0.5)) {
+    } else if (left || right || fromSide || (anchor && anchor.at !== 0.5)) {
       curve = curveBetween(p, ps, q, anchor?.side ?? null, angleOf(from), target ? angleOf(target) : 0);
     } else {
       const end = target ? edgePoint(target, center(from)) : to, start = fixed ?? edgePoint(from, end);
       curve = [start, start, end, end];
     }
-    if (!style || style === 'arc') linkArrow(ctx, linkStroke(curve!, width / cam.z, heads), SELECT_COLOR, cam.z, [6, 6]);
+    if (!style || style === 'arc') linkArrow(ctx, linkStroke(curve!, width / lineZ, heads), SELECT_COLOR, lineZ, [6, 6]);
+    if (target && right && usesContour(target)) drawContour(ctx, target, cam.z, SELECT_COLOR, right);
+    if (!fixed && left && usesContour(from)) drawContour(ctx, from, cam.z, SELECT_COLOR, left);
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

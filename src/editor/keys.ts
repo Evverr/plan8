@@ -7,10 +7,12 @@ import { heldInPlace, isLocked, labOn } from '../labs/labs';
 import { holdZoomBox } from '../labs/zoomBox';
 import { zoomKey } from '../labs/zoomKeys';
 import { pageArrow } from '../labs/pageSwipe';
+import { pinBeforeMove } from '../labs/contourLinks';
 import { cancelNib, finishNib, nibPoints, undoNibCorner } from '../labs/nib';
 import { nodeEditing, stopNodeEdit } from '../labs/paths';
 import { cutLines } from '../labs/tableCut';
 import { withTies } from '../labs/header';
+import { explainColumnMove, sequenceColumns } from '../labs/sequence';
 import { objectText, readText, textLook } from '../labs/pasteTypography';
 
 /** Keys a tool is picked with. */
@@ -166,16 +168,31 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
   if (e.key === '-' || e.key === '_') { ed.zoomCenter(1 / 1.2); return; }
   if (e.key.startsWith('Arrow') && ed.selection.size) {
     e.preventDefault();
-    const s = e.altKey && labOn('arrowCopy') ? 1 : e.shiftKey ? 10 : 1;
+    const all = ed.board.list(), moved = withTies(all, ed.selection);
+    const columns = sequenceColumns(all, moved);
+    const copy = !columns && e.altKey && labOn('arrowCopy');
+    const s = copy ? 1 : e.shiftKey ? 10 : 1;
     const dx = e.key === 'ArrowLeft' ? -s : e.key === 'ArrowRight' ? s : 0;
     const dy = e.key === 'ArrowUp' ? -s : e.key === 'ArrowDown' ? s : 0;
     // «Копия стрелками» (src/labs): with Alt, a copy that way instead.
-    if (e.altKey && labOn('arrowCopy')) { if (ed.tool !== 'smart') ed.duplicateArrow(dx, dy); return; }
+    if (copy) { if (ed.tool !== 'smart') ed.duplicateArrow(dx, dy); return; }
+    if (columns && dy && !e.altKey) { explainColumnMove(); return; }
     // (No panel then, its frame faint, as dragged: see Editor.nudged.)
     ed.setNudged(true);
     // (A header tied to one, src/labs/header.ts, with it.)
-    const all = ed.board.list(), moved = withTies(all, ed.selection);
-    ed.board.transact(() => all.filter((it) => moved.has(it.id) && !heldInPlace(it, all)).forEach((it) => ed.board.update(it.id, { x: it.x + dx, y: it.y + dy })));
+    ed.board.transact(() => {
+      const targets = all.filter(it => moved.has(it.id) && !heldInPlace(it, all));
+      if (!targets.length) return;
+      pinBeforeMove(ed.board, new Set(targets.map(it => it.id)));
+      const lanes = new Set<string>();
+      for (const it of targets) {
+        ed.board.update(it.id, { x: it.x + dx, y: it.y + dy });
+        if (it.sequence?.role === 'lane') lanes.add(it.id);
+      }
+      if (lanes.size) for (const l of ed.board.linkList()) {
+        if (l.via?.length && lanes.has(l.from) && lanes.has(l.to)) ed.board.updateLink(l.id, { via: l.via.map(p => ({ x: p.x + dx, y: p.y + dy })) });
+      }
+    });
     return;
   }
   if (e.code === 'KeyI') { window.dispatchEvent(new CustomEvent('planx:toggle-icons')); return; }

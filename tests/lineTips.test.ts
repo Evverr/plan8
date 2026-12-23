@@ -6,6 +6,36 @@ import { labOn, SETTINGS_LABS } from '../src/labs/labs';
 
 const link = { id: 'ab', from: 'a', to: 'b' };
 describe('line endings', () => {
+  it('syncs and undoes scaling on just the selected connector', () => {
+    const a = new Board(), b = new Board();
+    for (const id of ['a','b']) a.add({ id, type:'rect', x:10, y:10, w:50, h:50, z:1 });
+    a.addLink({ ...link, lw:4, endTip:'triangle', tipScale:140 });
+    a.addLink({ ...link, id: 'other' });
+    const original = a.getLink(link.id), other = a.getLink('other');
+    a.updateLink(link.id, { scaleWithZoom: true });
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
+    expect(b.getLink(link.id)).toEqual({ ...original, scaleWithZoom: true });
+    expect(b.getLink('other')).toEqual(other);
+    a.undo();
+    expect(a.getLink(link.id)).toEqual(original);
+    a.redo();
+    expect(a.getLink(link.id)?.scaleWithZoom).toBe(true);
+  });
+
+  it('preserves the legacy board setting only for existing lines with no override', () => {
+    const board = new Board();
+    for (const id of ['a','b']) board.add({ id, type:'rect', x:10, y:10, w:50, h:50, z:1 });
+    board.addLink(link);
+    board.addLink({ ...link, id:'other' });
+    board.meta.set('scaleLines', true);
+    expect(board.getLink(link.id)?.scaleWithZoom).toBe(true);
+    board.updateLink(link.id, { scaleWithZoom: false });
+    board.addLink({ ...link, id:'new' });
+    expect(board.getLink(link.id)?.scaleWithZoom).toBe(false);
+    expect(board.getLink('other')?.scaleWithZoom).toBe(true);
+    expect(board.getLink('new')?.scaleWithZoom).toBe(false);
+  });
+
   it('uses the attached edge before the gap, including implicit sides, but leaves free ends alone', () => {
     const box = { id: 'a', type: 'rect', x: 0, y: 0, w: 160, h: 80, z: 1 } as const;
     expect(barAngle(box, { x: 0, y: 70 })).toBe(0);
