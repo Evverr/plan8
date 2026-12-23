@@ -7,6 +7,7 @@ const stickers = (p) => p.ev(`(() => { const e = planx.editor, b = planx.board, 
   const a = e.newItem('sticky', X, Y, { text: 'Купить молоко' }), c = e.newItem('sticky', X + 260, Y, { text: 'Позвонить Ёжику' });
   b.add(a); b.add(c); return { a: a.id, c: c.id }; })()`);
 const select = (p, id) => p.ev(`planx.editor.setSelection(['${id}'])`);
+const builtInObjects = 'Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Графики | Мнение | Карточка';
 
 // («Таблица в документе»: a sheet with a table dragged into it, after its first paragraph; and that table dragged out.)
 const docTableSetup = async (p, editing) => {
@@ -4768,7 +4769,7 @@ export const checks = {
     const c = await p.ev(`planx.board.get('${comp.id}')`);
     expect(`${c.text} ${c.obj} ${!!c.stowed} ${await p.ev(`planx.board.list().filter((i) => i.inst === '@object' && i.objectLayout?.frame.id === '${comp.id}').length`)}`, 'named, an object, an independent copy in its place').toBe('Карточка true true 1');
     await p.click(await p.at('.tools [data-key="objects"]'));
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'the menu').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Мои объекты');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'the menu').toBe(builtInObjects + ' | Мои объекты');
     const mineRow = await p.ev(`(() => { const r = [...document.querySelectorAll('.objects-menu .menu-row')].find((b) => b.textContent === 'Мои объекты').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     await p.mouse('mouseMoved', ...mineRow);
     await sleep(150);
@@ -4793,7 +4794,7 @@ export const checks = {
     await sleep(150);
     expect(await p.ev(`(localStorage.getItem('planx-my-objects') ?? '[]') + ' ' + !!planx.board.get('${comp.id}').obj + ' ' + planx.board.list().filter((i) => i.inst === '@object' && i.objectLayout?.frame.id === '${comp.id}').length`), 'off the list, its instances there').toBe('[] true 3');
     await p.click(await p.at('.tools [data-key="objects"]'));
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'among the board\'s own now').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Объекты документа');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'among the board\'s own now').toBe(builtInObjects + ' | Объекты документа');
   },
 
   async '"Мои объекты" are kept in the browser: put on another board, a copy of the component comes along; another\'s object is kept with «+»'(p) {
@@ -4830,7 +4831,7 @@ export const checks = {
     await p.click(await p.at('.objects-mine .menu-take'));
     await sleep(150);
     expect(await p.ev(`JSON.parse(localStorage.getItem('planx-my-objects')).map((o) => o.name).join()`), 'kept').toBe('Карточка,Чужой');
-    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'no longer the board\'s own only').toBe('Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Мнение | Карточка | Мои объекты');
+    expect(await p.ev(`[...document.querySelectorAll('.objects-menu > .menu-item > .menu-row span')].map((e) => e.textContent).join(' | ')`), 'no longer the board\'s own only').toBe(builtInObjects + ' | Мои объекты');
     await p.ev(`localStorage.removeItem('planx-my-objects')`);
   },
 
@@ -5328,9 +5329,11 @@ export const checks = {
     await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.context-menu .menu-row')].find((b) => b.textContent === 'Параметры').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
     const titles = await p.ev(`[...document.querySelectorAll('.params-pop .params-title')].map((t) => t.textContent).join(' | ')`);
     expect(titles, 'each, the instance by what is in it').toBe('Заметка | Текст «Подпись» | Прямоугольник | Текст 1 «Что надо сделать»');
-    expect(await p.ev(`[...document.querySelectorAll('.params-pop .params-item')].map((i) => i.querySelectorAll('input[type=range]').length).join()`), 'an opacity for each colour (no text yet, no text colour)')
-      .toBe('1,1,2,1');
-    await p.ev(`(() => { const r = document.querySelectorAll('.params-pop input[type=range]')[0]; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '50'); r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const sliders = selector => p.ev(`[...document.querySelectorAll('.params-pop .params-item')]
+      .map(i => i.querySelectorAll('input[type=range]${selector}').length).join()`);
+    expect(await sliders('[aria-label$="непрозрачность, %"]'), 'one opacity per colour').toBe('1,1,2,1');
+    expect(await sliders('[aria-label="Толщина обводки, px"]'), 'only the rectangle has stroke width').toBe('0,0,1,0');
+    await p.ev(`(() => { const r = document.querySelector('.params-pop input[aria-label="Заливка: непрозрачность, %"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(r, '50'); r.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     expect(await p.ev(`planx.board.get('s').fo`), 'the sticker half see-through').toBe(0.5);
   },
 
