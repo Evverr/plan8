@@ -1,14 +1,18 @@
 import { personalApp } from '../labs/desktop';
 import { useEscape } from '../ui/useEscape';
 import { offlineApp } from '../offline';
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { PanelIcon } from '../ui/PanelIcon';
 import { Glyph } from '../ui/glyphs';
 import { navigate } from '../route';
+import { readText, writeText } from '../storage';
 import { currentLocale, setLocale } from '../i18n/english';
 import menuIcon from './assets/menu.svg';
 import planLogo from './assets/plan-logo.svg';
 import planLogoDark from './assets/plan-logo-dark.svg';
+import planLogoOutline from './assets/plan-logo-outline.svg';
+
+const OUTLINE_KEY = 'planx-shelf-logo-outline';
 
 function HeaderMenu({ language = false, children }: { language?: boolean; children: ReactNode }) {
   const label = language ? 'Язык' : 'Меню';
@@ -58,10 +62,17 @@ function HeaderMenu({ language = false, children }: { language?: boolean; childr
   </div>;
 }
 
-export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled, onPreview }: {
+export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashEnabled, columns, onPreview }: {
   query: string; onQuery: (value: string) => void; searchRef: RefObject<HTMLInputElement>;
-  onHome: () => void; feedback: boolean; trashEnabled: boolean; onPreview?: () => void;
+  onHome: () => void; feedback: boolean; trashEnabled: boolean; columns: boolean; onPreview?: () => void;
 }) {
+  const [outline, setOutline] = useState(() => readText(OUTLINE_KEY) === '1');
+  const tagline = 'ПРОСТРАНСТВО ДЛЯ ИДЕЙ';
+  const taglineMenu = onPreview && ((e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onPreview();
+  });
   // The home background is plain now; clear a previously selected pattern during hot reload too.
   useEffect(() => { delete document.documentElement.dataset.shelfBackground; }, []);
   useEffect(() => {
@@ -94,14 +105,17 @@ export function HomeHeader({ query, onQuery, onHome, searchRef, feedback, trashE
         <a className="home-brand" href={location.pathname} aria-label="На главную" onClick={(e) => {
             if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onHome(); }
           }}>
-          <img className="home-logo home-logo-light" src={planLogo} alt="Plan" draggable={false} />
-          <img className="home-logo home-logo-dark" src={planLogoDark} alt="" aria-hidden="true" draggable={false} />
-          <span className="home-tagline" aria-hidden="true" onContextMenu={onPreview && (e => {
-            e.preventDefault();
-            e.stopPropagation();
-            onPreview();
-          })}>ПРОСТРАНСТВО ДЛЯ ИДЕЙ</span>
+          {columns && outline ? <img className="home-logo home-logo-outline" src={planLogoOutline} alt="Plan" draggable={false} /> : <>
+            <img className="home-logo home-logo-light" src={planLogo} alt="Plan" draggable={false} />
+            <img className="home-logo home-logo-dark" src={planLogoDark} alt="" aria-hidden="true" draggable={false} />
+          </>}
+          {!columns && <span className="home-tagline" aria-hidden="true" onContextMenu={taglineMenu}>{tagline}</span>}
         </a>
+        {columns && <button type="button" className="home-tagline" aria-pressed={outline}
+          onClick={() => {
+            writeText(OUTLINE_KEY, outline ? null : '1');
+            setOutline(!outline);
+          }} onContextMenu={taglineMenu}>{tagline}</button>}
       </div>
       <div className="shelf-tools">
         <div className="shelf-search">

@@ -49,6 +49,29 @@ function setEdge(fmt: NonNullable<Item['cellFmt']>, i: number, side: Side, line?
   fmt[i] = Object.keys(cell).length ? cell : null;
 }
 
+/** Include shared borders even when the neighbouring cell owns the stroke. */
+export function cellEdges(it: Item, i: number): Edges {
+  const n = colsOf(it).length, size = n * rowsOf(it).length, result: Edges = {};
+  for (const axis of ['horizontal', 'vertical'] as const) for (const side of sides[axis]) {
+    const other = neighbour(i, side, n, size);
+    result[side] = { ...base(it, axis, other < 0), ...edgeAt(it.cellFmt, i, side, other) };
+  }
+  return result;
+}
+
+/** Work on a fresh formatting array, storing shared edges only once. */
+export function pasteCellEdges(it: Item, fmt: NonNullable<Item['cellFmt']>, i: number, border: Edges) {
+  const n = colsOf(it).length;
+  for (const axis of ['horizontal', 'vertical'] as const) for (const side of sides[axis]) {
+    const other = neighbour(i, side, n, fmt.length), line = border[side];
+    if (edges(fmt[other])?.[opposite[side]]) setEdge(fmt, other, opposite[side]);
+    const fallback = base(it, axis, other < 0);
+    if (line && (line.color !== fallback.color || line.opacity !== fallback.opacity)) {
+      setEdge(fmt, i, side, { color: line.color, opacity: line.opacity });
+    }
+  }
+}
+
 /** A shared edge is stored once, on the side that was painted. Painting from the other
  * side replaces it, so there is no second stroke underneath a translucent or hidden line. */
 export function withGridStyle(it: Item, cells: number[], axis: GridAxis, style: Line): Partial<Item> {

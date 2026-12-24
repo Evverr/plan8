@@ -5,6 +5,7 @@ import { SHAPE_TOOLS, type Editor, type Pens, type Tool } from '../editor/editor
 import { readFiles } from '../labs/docx';
 import { DEFAULTS, STICKY_DEFAULT } from '../model/types';
 import { isPoly } from '../editor/tools';
+import { finishDocInk } from '../labs/docInk';
 import { DrawPanel, isDrawTool } from './DrawPanel';
 import { extraTool, ShapePanel, SHAPES } from './ShapePanel';
 import { panelScale, usePanelSize } from './panels/size';
@@ -12,6 +13,7 @@ import { useRail } from './panels/rail';
 import { PanelIcon, type PanelIconName } from './PanelIcon';
 import { isSeparator, useSortable } from './sortable';
 import { ToolPreview } from './ToolPreview';
+import { useToolDrag } from './useToolDrag';
 import { readText, writeText } from '../storage';
 import { labOn, useLabs } from '../labs/labs';
 import { joinDropped, railOver } from '../labs/linkJoint';
@@ -106,7 +108,10 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   useEscape(!!variants, () => setVariants(null));
   useEffect(() => {
     if (!variants) return;
-    const off = editor.board.onLocalInsert(() => setVariants(null));
+    const off = editor.board.onLocalInsert(() => {
+      // A drawing in a document is still in progress after the first stroke.
+      if (variants !== 'draw' || !editor.docDrawingId) setVariants(null);
+    });
     const onFormulaOpen = (event: Event) => {
       if (variants === 'draw' && !(event as CustomEvent).detail?.id) {
         lastDraw.current = 'formula';
@@ -153,7 +158,8 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   // A button dragged off the rail turns into what it makes and lands on the board there; buttons
   // that make nothing to preview stay an icon (and the picture button opens its dialog for that spot).
   const toolOf = (key: string): Tool | null =>
-    key === 'frames' ? 'frame' : key === 'oval' ? lastShape.current : key === 'objects' ? lastObject.current : ['sticky', 'text', 'task', 'table', 'mind', 'page'].includes(key) ? key as Tool : null;
+    key === 'sticky' ? (tool === 'pad' && labs.stickyPad ? 'pad' : 'sticky') :
+    key === 'frames' ? 'frame' : key === 'oval' ? lastShape.current : key === 'objects' ? lastObject.current : ['text', 'task', 'table', 'mind', 'page'].includes(key) ? key as Tool : null;
   const dropOut = {
     // (Only what makes something on the board, or opens for it there: the pen, the eraser… never go out.)
     can: (key: string) => !!toolOf(key) || key === 'image' || key === 'audio',
@@ -208,8 +214,14 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     if (t) return makeItem(key, tool === t[0], t[2], t[1], () => editor.setTool(t[0]), key === 'page' && !labs.docPage);
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
     if (key === 'oval') return makeItem(key, shaping || shapeLine, 'Фигуры', shapeLine ? 'shape-line' : shapeIcon, () => toggleVariants(key, lastShape.current), false, variants === 'oval');
-    if (key === 'draw') return makeItem(key, drawing, lastDraw.current === 'formula' ? 'Формулы' : 'Рисование (P)', drawIcon,
-      () => toggleVariants(key, lastDraw.current === 'formula' ? 'select' : lastDraw.current), false, variants === 'draw');
+    if (key === 'draw') {
+      const writing = editor.docDrawingId && (tool === 'pen' || tool === 'marker');
+      return makeItem(key, drawing, writing ? 'Продолжить печатать под рисунком' : lastDraw.current === 'formula' ? 'Формулы' : 'Рисование (P)', drawIcon,
+        () => {
+          if (finishDocInk(editor)) setVariants(null);
+          else toggleVariants(key, lastDraw.current === 'formula' ? 'select' : lastDraw.current);
+        }, false, variants === 'draw');
+    }
     if (key === 'lines') return makeItem(key, tool === 'link', 'Линия', 'path', () => toggleVariants(key, 'link'), labs.linkTool, variants === 'lines');
     if (key === 'objects') return makeItem(key, objecting || variants === 'objects', 'Объекты', 'package', () => setVariants(variants === 'objects' ? null : 'objects'), !labs.objects, variants === 'objects');
     if (key === 'image') return makeItem(key, false, 'Картинка', 'image', () => { pictureAt.current = undefined; filePicker.current?.click(); });
@@ -332,7 +344,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
         {hidden.map((k) => item(k, true))}
       </div>
     )}
-    {variants === 'draw' && <DrawPanel editor={editor} tool={tool} pens={pens} />}
+    {variants === 'draw' && <DrawPanel editor={editor} tool={tool} pens={pens} onFinish={() => setVariants(null)} />}
     {variants === 'lines' && <LinePanel editor={editor} tool={tool} />}
     {variants === 'objects' && <ObjectsMenu editor={editor} tool={tool} onPick={(t) => { editor.setTool(t); setVariants(null); }} onClose={() => setVariants(null)} />}
     {variants === 'oval' && (shapeLine
@@ -343,17 +355,23 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
           editor.setTool('nib', 'shapes');
         }} />)}
     {/* «Стопка стикеров» (src/labs): a sticker or a pad of them. */}
-    {variants === 'sticky' && (
-      <div className="draw-panel shape-panel" role="toolbar" aria-label="Стикеры">
-        {([['sticky', 'sticker', 'Стикер'], ['pad', 'collection', 'Стопка стикеров']] as const).map(([t, icon, label]) => (
-          <button key={t} className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
-            onClick={() => editor.setTool(t)}><PanelIcon name={icon} /></button>
-        ))}
-      </div>
-    )}
+    {variants === 'sticky' && <StickerPanel editor={editor} tool={tool} />}
     <input ref={filePicker} type="file" accept={labs.docx ? 'image/*,.docx' : 'image/*'} multiple hidden
       onChange={(e) => { const at = pictureAt.current; void readFiles(e.target.files ?? []).then((pics) => editor.addPictures(pics, at)); e.target.value = ''; }} />
     {sort.ghost}
     </>
+  );
+}
+
+function StickerPanel({ editor, tool }: { editor: Editor; tool: Tool }) {
+  const drag = useToolDrag(editor);
+  return (
+    <div className="draw-panel shape-panel" role="toolbar" aria-label="Стикеры" style={{ touchAction: 'none' }} {...drag.panel}>
+      {([['sticky', 'sticker', 'Стикер'], ['pad', 'collection', 'Стопка стикеров']] as const).map(([t, icon, label]) => (
+        <button key={t} className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
+          {...drag.button(t)}><PanelIcon name={icon} /></button>
+      ))}
+      {drag.preview}
+    </div>
   );
 }

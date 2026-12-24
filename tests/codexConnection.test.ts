@@ -77,6 +77,46 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
 }
 const ask=(signal=AbortSignal.timeout(8000))=>propose({prompt:'private'},signal);
 
+const sample=()=>propose({prompt:'Сделай презентацию про кофейню в стиле этой.'},AbortSignal.timeout(8000));
+
+it.each([
+  'return process.exit(1);',
+  "notify('item/started',{item:{type:'reasoning'}});return failure('other');",
+])('recovers a lost reference turn before any reply: %s',async event=>{
+  const f=await fixture('if(first){'+event+'}');
+  try{
+    expect(await sample()).toEqual({message:'ok',actions:[]});
+    expect(await f.calls()).toBe(2);
+    expect(JSON.stringify(f.warn.mock.calls)).not.toMatch(/кофейн|private|fixture/);
+  }finally{await f.remove();}
+});
+
+it.each([
+  ["return failure('other');",2],
+  ["notify('item/agentMessage/delta',{delta:'private'});return failure('other');",1],
+  ["return notify('turn/completed',{turn:{status:'interrupted'}});",1],
+  ["return failure({httpConnectionFailed:{httpStatusCode:403}});",1],
+  ["return failure('usageLimitExceeded');",1],
+  ["return failure('unauthorized');",1],
+  ["return notify('turn/completed',{turn:{status:'failed',error:{message:'permission denied',codexErrorInfo:'other'}}});",1],
+  ["notify('error',{willRetry:false,error:{codexErrorInfo:'unauthorized'}});return process.exit(1);",1]
+] as const)('bounds automatic retries for a reference: %s',async(event,calls)=>{
+  const f=await fixture(event);
+  try{
+    await expect(sample()).rejects.toThrow();
+    expect(await f.calls()).toBe(calls);
+    expect(JSON.stringify(f.warn.mock.calls)).not.toMatch(/кофейн|private|fixture/);
+  }finally{await f.remove();}
+});
+
+it('keeps a generic stop manual outside reference presentations',async()=>{
+  const f=await fixture("return failure('other');");
+  try{
+    await expect(ask()).rejects.toThrow(codexErrors.stopped[0]);
+    expect(await f.calls()).toBe(1);
+  }finally{await f.remove();}
+});
+
 it('reconnects once with a fresh process when the first turn failed before output',{timeout:10000},async()=>{
   const f=await fixture('if(first)return failure(disconnected);');
   try{

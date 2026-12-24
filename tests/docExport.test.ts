@@ -21,6 +21,16 @@ describe('«Документ» as Markdown', () => {
     expect(docMarkdown(it)).toBe('Покупки\n\n- хлеб\n- молоко\n\nШаги\n\n1. первый\n2. второй\n');
   });
 
+  it('writes embedded formulas as LaTeX blocks between paragraphs', async () => {
+    const { setDocObjects } = await import('../src/labs/docPage');
+    const doc: Item = { id: 'd', type: 'page', x: 0, y: 0, w: 794, h: 1123, z: 0, text: 'One\n\nTwo',
+      rs: [{ s: 4, e: 5, o: 'eq' }] };
+    const eq: Item = { ...doc, type: 'formula', id: 'eq', inDoc: doc.id, formula: { latex: '\\frac{x}{2}', mask: '', width: 40, height: 36 } };
+    setDocObjects(id => id === eq.id ? eq : undefined);
+    try { expect(docMarkdown(doc)).toBe('One\n\n$$\n\\frac{x}{2}\n$$\n\nTwo\n'); }
+    finally { setDocObjects(() => undefined); }
+  });
+
   it('has its headings after #s', () => {
     const text = 'Договор\nТекст договора\nРаздел 1';
     const it = { id: 'd', type: 'page', x: 0, y: 0, w: 794, h: 1123, z: 0, text, rs: [{ s: 7, e: 8, h: 1 }, { s: text.length, e: text.length + 1, h: 2 }] } as Item;

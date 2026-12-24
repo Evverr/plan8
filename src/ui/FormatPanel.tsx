@@ -3,10 +3,12 @@
 import { constraintButton } from './Constraints';
 import { useEscape } from './useEscape';
 import { swatchStyle, textSwatch } from './ColorChoices';
-import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { Drop, FontSizeDrop } from './FormatDrop';
+import { FontSizeControl } from '../labs/FontSizeControl';
 import { PanelHeading } from './PanelHeading';
-import { currentLocale, interfaceText } from '../i18n/english';
+import { interfaceText } from '../i18n/english';
+import { useLanguage } from '../labs/access';
 
 import type { Editor } from '../editor/editor';
 import { alignOf, roundTenth, itemWeight, kanbanOf, KB, DEFAULTS, MARK_COLORS, STRONG_SWATCHES, type Item, type ListKind, type TextAlign } from '../model/types';
@@ -44,10 +46,10 @@ function Btn({ icon, label, on, off, swatch, menu, onClick }: {
   );
 }
 
-function Pick({ value, label, onClick }: { value: string; label: string; onClick?: () => void }) {
+function Pick({ value, label, onClick, fitLabel }: { value: string; label: string; onClick?: () => void; fitLabel?: boolean }) {
   return (
     <button className="fpick" title={label} aria-label={`${interfaceText(label)}: ${interfaceText(value)}`} onClick={onClick}>
-      {value}<Icon name="drop" className="caret" />
+      {fitLabel ? <span className="fpick-label">{value}</span> : value}<Icon name="drop" className="caret" />
     </button>
   );
 }
@@ -124,7 +126,10 @@ function textRoom(): number {
   return innerWidth - EDGE - (rail ? rail.right + EDGE : EDGE);
 }
 
-/** Hung 20px over the top dot of the selected text or sticker (under the bottom dot when there's no room above). */
+/** Geometry edits may resize the target. A different selection, camera or viewport still needs placement. */
+export const panelViewKey = (editor: Editor, key: string) =>
+  `${key}|${editor.cam.x},${editor.cam.y},${editor.cam.z}|${innerWidth},${innerHeight}`;
+
 /** Puts a panel over this box on the board, if it fits under the top bar (when level with it), otherwise
  *  under it, clear of the tool rail (or, with `under` given, there whatever); gives back whether it
  *  should be under. */
@@ -175,14 +180,21 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   onBack?: () => void }) {
   const [wait] = useState(!!after);
   const sort = useSortable('planx-order-text', ORDER, 'x');
+  const locale = useLanguage();
   const labs = useLabs();
   const dark = useDarkTheme();
   const el = sort.ref;
-  const panelDrag = useTransientPanelDrag(el, `${item.id}|${session.key}`, () => !customizeOn(), session);
+  const panelKey = `${item.id}|${session.key}`;
+  const panelDrag = useTransientPanelDrag(el, panelKey, () => !customizeOn(), session);
+  const stepHold = useRef<string | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   useEscape(!!menu, () => setMenu(null));
   useLayoutEffect(() => {
     const box = el.current!;
+    // Keep the existing screen position through text reflow, without recording a panel drag.
+    if (!leaving && stepHold.current === panelViewKey(editor, panelKey)) return;
+    if (stepHold.current) box.style.removeProperty('--step-label-width');
+    stepHold.current = null;
     if (dock) {
       box.style.left = `${Math.max(EDGE, Math.min(dock.cx - box.offsetWidth / 2, innerWidth - box.offsetWidth - EDGE))}px`;
       box.style.top = `${dock.bottom - box.offsetHeight}px`;
@@ -207,7 +219,12 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // A menu closes on a click anywhere else, and when another item gets selected.
   useEffect(() => {
-    const close = (e: PointerEvent) => { if (!el.current?.contains(e.target as Node)) setMenu(null); };
+    const close = (e: PointerEvent) => {
+      if (el.current?.contains(e.target as Node)) return;
+      if (stepHold.current) el.current?.style.removeProperty('--step-label-width');
+      stepHold.current = null;
+      setMenu(null);
+    };
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
   }, []);
@@ -296,6 +313,16 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   // A mixed selection has no single size to show.
   const partSize = roundTenth(picked && item.type === 'text' ? runSize(runsOf(picked), picked.s, picked.e, fs)
     : (rich ? rich.z : caret ? paraAt(caret.text, runsOf(caret), caret.s, 'z') : undefined) ?? fs);
+  const changeSize = (size: number, step = false) => {
+    // Bold text may become a heading at 22, 30 or 40. Keep the arrows under the pointer.
+    if (step && !stepHold.current) {
+      const label = el.current?.querySelector('.fpick-label');
+      if (label) el.current?.style.setProperty('--step-label-width', `${label.getBoundingClientRect().width}px`);
+    }
+    if (!step) el.current?.style.removeProperty('--step-label-width');
+    stepHold.current = step ? panelViewKey(editor, panelKey) : null;
+    if (!sizePart(size)) set({ fs: size });
+  };
   /** Aligns the paragraphs the caret's in (or what's picked) on their own; false with no document being
    *  typed in (the whole text's then). The menu stays open. */
   const alignPart = (a: TextAlign): boolean => {
@@ -343,15 +370,17 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
             {labs.docTable && <button className="tf-item" onClick={() => { richTable(); setMenu(null); }}>Таблица</button>}
           </>}
         </>}>
-          <Pick value={mixedStyle ? '—' : level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" onClick={() => toggle('style')} />
+          <Pick value={mixedStyle ? '—' : level ? `Заголовок ${level}` : md?.k === 'quote' ? 'Цитата' : md?.k === 'code' ? 'Блок кода' : level !== null ? 'Обычный' : heading?.[0] ?? 'Обычный'} label="Стиль" fitLabel={labs.fontSizeSteps} onClick={() => toggle('style')} />
         </Drop></span>,
         gap2: <div className="fsep" />,
         // (In a document being typed in, the selected text: see sizePart.)
-        size: <span className="sort-wrap"><FontSizeDrop open={menu === 'size'} value={partSize} onPick={s => sizePart(s) || set({ fs: s })}>
+        size: <span className="sort-wrap"><FontSizeDrop open={menu === 'size'} value={partSize} onPick={changeSize}>
           {/* Several picked of different sizes (fs 0): none to show. */}
-          <Pick value={partSize ? partSize.toLocaleString(currentLocale()) : '—'} label="Размер" onClick={() => toggle('size')} />
+          {labs.fontSizeSteps ? <FontSizeControl key={panelKey} value={partSize} locale={locale}
+            toggle={() => toggle('size')} close={() => setMenu(null)} onChange={size => changeSize(size, true)} />
+            : <Pick value={partSize ? partSize.toLocaleString(locale) : '—'} label="Размер" onClick={() => toggle('size')} />}
         </FontSizeDrop></span>,
-        gap3: <div className="fsep" />,
+        gap3: labs.fontSizeSteps ? undefined : <div className="fsep" />,
         bold: <span className="sort-wrap"><Btn icon="bold" label="Жирный" on={picked || rich ? partHas('b') : bold} onClick={() => stylePart('b') || set({ fw: bold ? 500 : 700 })} /></span>,
         italic: <span className="sort-wrap"><Btn icon="italic" label="Курсив" on={picked || rich ? partHas('i') : item.fi} onClick={() => stylePart('i') || set({ fi: item.fi ? undefined : true })} /></span>,
         underline: <span className="sort-wrap"><Btn icon="underline" label="Подчёркнутый" on={picked || rich ? partHas('u') : item.fu} onClick={() => stylePart('u') || set({ fu: item.fu ? undefined : true })} /></span>,

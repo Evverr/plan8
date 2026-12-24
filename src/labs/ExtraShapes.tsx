@@ -1,11 +1,8 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useLayoutEffect, useRef } from 'react';
 import type { Editor, Tool } from '../editor/editor';
 import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
-import { ToolPreview } from '../ui/ToolPreview';
-import { inRailGap } from '../ui/railGap';
+import { useToolDrag } from '../ui/useToolDrag';
 import { useEscape } from '../ui/useEscape';
-import { layerRoot } from './sideViewport';
 import { diagramTools } from './diagramShapes';
 import './extraShapes.css';
 
@@ -13,14 +10,11 @@ import './extraShapes.css';
 const tools: Tool[] = ['arrow', 'longHexagon', ...diagramTools];
 const groups = Array.from({ length: Math.ceil(tools.length / 10) }, (_, i) => tools.slice(i * 10, i * 10 + 10));
 
-type Drag = { id: number; tool: Tool; x: number; y: number };
 export function ExtraShapes({ editor, anchor, shapes, onClose }: {
   editor: Editor; anchor: HTMLButtonElement; shapes: [Tool, PanelIconName, string][]; onClose: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const start = useRef<Drag | null>(null);
-  const [ghost, setGhost] = useState<Drag | null>(null);
-  const dragged = useRef(false);
+  const drag = useToolDrag(editor, onClose);
   useEscape(true, () => { onClose(); anchor.focus({ preventScroll:true }); });
   useLayoutEffect(() => {
     const el = panel.current!, rail = el.parentElement!;
@@ -49,44 +43,17 @@ export function ExtraShapes({ editor, anchor, shapes, onClose }: {
     };
   }, [anchor, onClose]);
 
-  const press = (e: ReactPointerEvent<HTMLButtonElement>, tool: Tool) => {
-    if (!e.isPrimary || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragged.current = false;
-    start.current = { id:e.pointerId, tool, x:e.clientX, y:e.clientY };
-  };
-  const move = (e: ReactPointerEvent) => {
-    const d = start.current;
-    if (!d || d.id !== e.pointerId || (!dragged.current && Math.hypot(d.x - e.clientX, d.y - e.clientY) < 5)) return;
-    dragged.current = true;
-    setGhost({ ...d, x:e.clientX, y:e.clientY });
-  };
-  const finish = (e: ReactPointerEvent) => {
-    const d = start.current;
-    if (!d || d.id !== e.pointerId) return;
-    start.current = null;
-    setGhost(null);
-    const canvas = editor.canvas;
-    if (!dragged.current || e.type !== 'pointerup' || !canvas || document.elementFromPoint(e.clientX, e.clientY) !== canvas) return;
-    const r = canvas.getBoundingClientRect();
-    editor.dropItem(d.tool, { x:e.clientX-r.left, y:e.clientY-r.top });
-    onClose();
-  };
   const tile = (tool: Tool) => {
     const [, icon, label] = shapes.find(([key]) => key === tool)!;
     const selected = editor.tool === tool;
     return <button key={tool} className={`fb ${selected ? 'on' : ''}`} title={label} aria-label={label}
       data-shape={tool} aria-pressed={selected}
-      onPointerDown={e => press(e, tool)} onClick={e => {
-        if (dragged.current && e.detail) return;
-        editor.setTool(tool);
-        onClose();
-      }}>
+      {...drag.button(tool)}>
       <PanelIcon name={icon} />
     </button>;
   };
   return <div ref={panel} className="pop extra-shapes" role="dialog" aria-label="Дополнительные фигуры" data-nosort
-    onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish}>
+    {...drag.panel}>
     <div className="extra-shape-scroll">
       <div className="extra-shape-groups">
         {groups.map((tools, group) => <div key={group} className="extra-shape-group">
@@ -94,8 +61,6 @@ export function ExtraShapes({ editor, anchor, shapes, onClose }: {
         </div>)}
       </div>
     </div>
-    {ghost && !inRailGap(ghost.x, ghost.y) && createPortal(<div className="pick-ghost preview" style={{ left:ghost.x, top:ghost.y }}>
-      <ToolPreview editor={editor} tool={ghost.tool} zoom={editor.cam.z} />
-    </div>, layerRoot())}
+    {drag.preview}
   </div>;
 }

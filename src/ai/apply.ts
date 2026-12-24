@@ -1,18 +1,54 @@
 import type {Board} from '../model/board';
+import {referenceStyle} from '../editor/styleClipboard';
 import {isOrdinaryFrame,type Item} from '../model/types';
 import {frameMemberIds} from '../canvas/geometry';
 import {pickedGroup,ungrouped} from '../labs/groups';
 import {family} from './family';
+import {tableAppearance} from './slideTemplates';
 import {editableFields,editItem,editLink,object,requireValue as check} from './properties';
 
 type Data=Record<string,unknown>;
 type Targets={
   b:Board; ids:string[]; implicit:Set<string>; source:(ref:unknown)=>string;
-  wrappers:Set<string>; locked:Set<string>;
+  wrappers:Set<string>; locked:Set<string>; samples?:ReadonlyMap<string,string>;
 };
 type Command={help:string; args:string[]; run:(ctx:Targets,a:Data)=>string[]};
+const styleFields=new Set('color tc sc vc fo to so vo sw fs ff fw fi fu fx ta va mk mo rad textPaddingX textPaddingY shadow shadowBlur shadowColor shadowOpacity shadowX shadowY'.split(' '));
+const textFields=new Set('tc to fs ff fw fi fu fx ta va mk mo'.split(' '));
+
+// A built-in card is a wrapper. Its visible fill and label belong to two
+// separate children. Never read an unrelated ID from an imported member list.
+export function styleParts(b:Board,i:Item){
+  if(!i.inst||!(i.objectLayout?.frame??b.get(i.inst))?.cardTemplate) return;
+  const parts=(i.members??[]).map(id=>b.get(id)).filter(p=>p?.host===i.id&&!p.hid&&!p.stowed);
+  const face=parts.find(p=>p?.type==='rect'),label=parts.find(p=>p?.type==='text');
+  if(face&&label) return {face,label};
+}
+
+function styleItem(b:Board,source:Item,target:Item,fields?:string[]){
+  const from=styleParts(b,source),to=styleParts(b,target);
+  const changes=[];
+  for(const part of to?[to.face,to.label]:[target]){
+    const data:Data={};
+    for(const ref of from?[from.face,from.label]:[source]){
+      const look=fields?Object.fromEntries(fields.map(k=>[k,read(b,ref.id,k)])):referenceStyle(b,ref,part);
+      for(const [key,value] of Object.entries(look)){
+        if(!editableFields.items.includes(key)) continue;
+        const text=textFields.has(key);
+        if(from&&text!==(ref===from.label)||to&&text!==(part===to.label)) continue;
+        data[key]=value??null;
+      }
+    }
+    if(Object.keys(data).length) changes.push({id:part.id,data});
+  }
+  check(changes.length);
+  for(const change of changes) editItem(b,change.id,change.data);
+}
 
 export function itemKind(i:Item){
+  if(i.slides?.length) return 'presentation';
+  if(i.webObject) return i.webObject.kind;
+  if(i.shapeLine) return i.shapeLine==='arrow'?'arrow':'line';
   return i.objectLayout?.frame.cardTemplate?'card':i.pad?'pad':i.comp?'component':i.inst?'instance':i.doodle?'doodle':i.tl?'timeline':i.kb?'kanban':
     i.type==='page'?'document':i.code?'code':i.hd?'title':i.form?'form':i.poll?'poll':i.pt?'endpoint':i.type;
 }
@@ -109,9 +145,34 @@ const commands:Record<string,Command>={
   set:{help:'задать свойства из values',args:['values'],run:(ctx,a)=>patch(ctx,()=>object(a.values))},
   add:{help:'прибавить values к числам каждого объекта',args:['values'],run:(ctx,a)=>relative(ctx,a,false)},
   multiply:{help:'умножить числа каждого объекта на коэффициенты из values',args:['values'],run:(ctx,a)=>relative(ctx,a,true)},
+  style:{help:'перенести совместимое оформление с образца source без содержимого',args:['source'],run:(ctx,a)=>{
+    const sample=typeof a.source==='string'?ctx.samples?.get(a.source):undefined;
+    const source=ctx.b.get(sample??ctx.source(a.source));
+    check(source);
+    const ids=ctx.ids.filter(id=>id!==source.id);
+    check(ids.length);
+    for(const id of ids){
+      const target=ctx.b.get(id);
+      check(target);
+      if(source.type==='table'&&target.type==='table') ctx.b.update(id,tableAppearance(target,source));
+      else styleItem(ctx.b,source,target);
+    }
+    return ids;
+  }},
   copy:{help:'перенести перечисленные свойства fields с объекта source',args:['source','fields'],run:(ctx,a)=>{
-    const source=ctx.source(a.source);
+    const sample=typeof a.source==='string'?ctx.samples?.get(a.source):undefined;
+    const source=sample??ctx.source(a.source);
     check(Array.isArray(a.fields)&&a.fields.length<=editableFields.items.length);
+    if(sample){
+      const ref=ctx.b.get(sample);
+      check(ref&&a.fields.every(key=>typeof key==='string'&&styleFields.has(key)));
+      for(const id of ctx.ids){
+        const target=ctx.b.get(id);
+        check(target);
+        styleItem(ctx.b,ref,target,a.fields);
+      }
+      return ctx.ids;
+    }
     const values=Object.fromEntries(a.fields.map(key=>{
       check(typeof key==='string');
       return [key,read(ctx.b,source,key)??null];

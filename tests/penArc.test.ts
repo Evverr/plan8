@@ -47,7 +47,7 @@ it('stores only the two arrow ends and rotates the entire silhouette as their di
   expect(nearInk(first, { x: 20, y: 7 }, 0)).toBe(false);
   pressPenGrip(ed, first, penGripAt(ed, first, q)!, q);
   if (ed.gesture?.type !== 'pathNode') throw new Error('Missing arrow endpoint drag');
-  moveNode(ed, ed.gesture, { x: 0, y: -200 }, false);
+  moveNode(ed, ed.gesture, { x: 0, y: -200 });
   board.endGesture();
   const moved = board.get(arrow.id)!;
   expect(nodesOf(moved).map(n => n.p)).toEqual([p, { x: 0, y: -200 }]);
@@ -59,6 +59,47 @@ it('stores only the two arrow ends and rotates the entire silhouette as their di
   });
   board.undo();
   expect(inkPoints(board.get(arrow.id)!)).toEqual(outline);
+});
+
+it('stretches only the shaft with Command, combines with Shift and retains the new proportions', () => {
+  const board = new Board();
+  const arrow = { id: 'taper', type: 'ink', z: 1, w: 1, sw: 0, shapeLine: 'arrow' } as const;
+  board.add({ x: 0, y: 0, h: 1, ...arrow, ...shapedBy(arrow, [node(p), node(q)]) });
+  const ed = { tool: 'select', board, cam: { z: 1 }, reach: (px: number) => px, requestRender() {} } as Editor;
+  const current = () => board.get(arrow.id)!;
+  const grab = (at: typeof p) => {
+    pressPenGrip(ed, current(), penGripAt(ed, current(), at)!, at);
+    if (ed.gesture?.type !== 'pathNode') throw new Error('Missing grip');
+    return ed.gesture;
+  };
+  const first = current(), original = inkPoints(first), g = grab(q);
+  moveNode(ed, g, { x: 210, y: 145 }, { metaKey: true, shiftKey: true });
+  const diagonal = nodesOf(current())[1].p;
+  expect(diagonal.x).toBeCloseTo(diagonal.y, 3);
+  moveNode(ed, g, { x: 200, y: 0 }, { metaKey: true });
+  expect(current().h).toBeCloseTo(first.h, 3);
+  expect(nearInk(current(), { x: 160, y: 14 }, 0)).toBe(false);
+  const extended = inkPoints(current());
+  original.forEach(({ x, y }, i) => {
+    expect(extended[i].x).toBeCloseTo(x < 50 ? x : x + 100, 3);
+    expect(extended[i].y).toBeCloseTo(y, 3);
+  });
+  moveNode(ed, g, { x: 200, y: 0 });
+  expect(current().h).toBeCloseTo(2 * first.h, 3);
+  moveNode(ed, g, { x: 200, y: 0 }, { metaKey: true });
+  board.endGesture();
+  board.undo();
+  expect(inkPoints(current())).toEqual(original);
+  board.redo();
+  expect(inkPoints(current())).toEqual(extended);
+  const tail = grab(p);
+  moveNode(ed, tail, { x: 168, y: 300 }, { ctrlKey: true, shiftKey: true });
+  expect(current().w).toBeCloseTo(first.h, 3);
+  expect(nodesOf(current())[0].p.x).toBeCloseTo(200, 3);
+  moveNode(ed, tail, { x: 200, y: 0 }, { ctrlKey: true });
+  expect(current().w).toBeGreaterThan(25);
+  expect(current().h).toBeCloseTo(first.h, 3);
+  board.endGesture();
 });
 
 it('keeps empty corners free after picking a straight shape line or a tapered arrow', () => {
@@ -157,8 +198,8 @@ it('drags the midpoint as one undo step and preserves the arc when changing thic
   expect(grip.part).toBe('bend');
   pressPenGrip(ed, it, grip, mid);
   if (ed.gesture?.type !== 'pathNode') throw new Error('Missing pen gesture');
-  moveNode(ed, ed.gesture, { x: 50, y: 20 }, false);
-  moveNode(ed, ed.gesture, { x: 50, y: 100 }, false);
+  moveNode(ed, ed.gesture, { x: 50, y: 20 });
+  moveNode(ed, ed.gesture, { x: 50, y: 100 });
   board.endGesture();
   const arc = board.get(it.id)!;
   expect(arc.bends).toEqual([2]);

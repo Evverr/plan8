@@ -6,6 +6,9 @@ import {mindSize} from '../canvas/text';
 import {Board} from '../model/board';
 import {DEFAULTS,FILLS,kanbanLane,uid,type Item} from '../model/types';
 import {tableLook} from '../model/table';
+import {currentLocale,interfaceText} from '../i18n/english';
+import {labOn} from '../labs/labs';
+import {chartColumns,chartKinds,initialColumns,makeChart,pieAllowed,radarWarning,type ChartKind} from '../labs/tableChart';
 import {columns,kanbanLayout,kanbanSize,stageOrder,STAGE_COLORS} from '../labs/kanban';
 import {HEADER_W,headerHeight,tiedAt} from '../labs/header';
 import {DAY,TL_PAD,dayKey} from '../canvas/timeline';
@@ -102,6 +105,22 @@ export function tidyEditedMaps(b:Board,before:Board,changed:ReadonlySet<string>,
   }
 }
 
+export function tableGraph(table:Item,kind:unknown){
+  valid(labOn('tableChart')&&chartKinds.some(([k])=>k===kind));
+  const columns=chartColumns(table),choice=initialColumns(columns);
+  const english=currentLocale()==='en';
+  valid(choice,english?'A chart needs labels and numeric values.':'Для графика нужны подписи и числовые значения.');
+  const chart=makeChart(table,kind as ChartKind,choice.category,choice.series);
+  valid(chart);
+  if(kind==='pie') valid(chart.series.length===1&&pieAllowed(chart.series[0].values),
+    english?'A pie chart needs one series of nonnegative numbers.':'Для круговой диаграммы нужен один ряд неотрицательных чисел.');
+  if(kind==='radar'){
+    const warning=radarWarning(chart);
+    if(warning) throw new Error(interfaceText(warning));
+  }
+  return chart;
+}
+
 // Build each section independently so native mind layout cannot move an existing branch.
 function section(raw:unknown):Item[] {
   const b=new Board();
@@ -116,7 +135,7 @@ function section(raw:unknown):Item[] {
     b.update(h.id,{h:h.h,...tiedAt(h,item)});
   }
   try {
-    const {kind,title:name}=record(raw,'kind title nodes columns start tasks rows text');
+    const {kind,title:name}=record(raw,'kind title nodes columns start tasks rows text chart showTable');
     const heading=label(name,90);
     switch(kind) {
       case 'mind': {
@@ -135,8 +154,9 @@ function section(raw:unknown):Item[] {
         layoutMap(b,b.list().find(i=>!i.parent)!,b.list());
         break;
       }
+      case 'chart':
       case 'table': {
-        const a=record(raw,'kind title rows');
+        const a=record(raw,kind==='chart'?'kind title rows chart showTable':'kind title rows');
         const rows=array(a.rows,1,30).map(r=>array(r,1,12).map(c=>{
           valid(typeof c==='string'||typeof c==='number');
           valid(String(c).length<=500);
@@ -146,7 +166,16 @@ function section(raw:unknown):Item[] {
         const cols=rows[0].map((_,i)=>Math.max(132,Math.min(320,24+9*Math.max(...rows.map(r=>r[i].length)))));
         const heights=rows.map(r=>Math.max(44,...r.map((s,i)=>20+21*sum(s.split('\n').map(line=>Math.max(1,Math.ceil(line.length*9/(cols[i]-24))))))));
         const t=add('table',{...tableLook(cols.length),cols,rows:heights,cells:rows.flat(),w:sum(cols),h:sum(heights)});
-        title(t,heading,'none','ink');
+        if(kind==='chart'){
+          valid(a.showTable===undefined||typeof a.showTable==='boolean');
+          const chart=tableGraph(t,a.chart);
+          if(!a.showTable){
+            delete chart.source;
+            b.remove([t.id]);
+          }
+          const graph=add('chart',{chart,x:a.showTable?t.w+80:0,y:a.showTable?(t.h-DEFAULTS.chart.h)/2:0});
+          title(graph,heading,'none','ink');
+        }else title(t,heading,'none','ink');
         break;
       }
       case 'document': {
@@ -226,5 +255,6 @@ export function addBlocks(b:Board,raw:unknown,center:Point,layer:string|undefine
     const settings=it.type==='mind'&&!it.parent ? b.mindDefaults() : {};
     b.add({...it,...settings,x:it.x+left-size.x,y:it.y+top-size.y,ly:layer,z:++z});
   }
+  for(const it of items) if(it.chart?.source) b.addLink({id:uid(),from:it.chart.source,to:it.id,fromSide:'right',toSide:'left',style:'elbow'});
   return {count,ids:items.map(i=>i.id)};
 }

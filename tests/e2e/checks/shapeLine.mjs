@@ -185,6 +185,24 @@ export const checks = {
     expect((await selected(p))?.shapeLine, 'select by the filled head').toBe('arrow');
   },
 
+  async 'tapered arrow grip preserves head with Command and locks direction with Shift'(p) {
+    await p.click(await openShapes(p));
+    await p.click(await p.at('.draw-panel button[aria-label="Клиновидная стрелка"]'));
+    await p.click([300, 400]);
+    await p.click([500, 400]);
+    const before = await selected(p);
+    await p.drag([500, 400], [700, 400], { modifiers: 4 });
+    expect((await selected(p)).h, 'head kept its size').toBeNear(before.h, .01);
+    expect(await points(p), 'only the tip moves').toBe('300,400,700,400');
+    await p.drag([700, 400], [775, 464], { modifiers: 12 });
+    expect((await selected(p)).h, 'still the same head').toBeNear(before.h, .01);
+    expect((await points(p)).split(',')[3], 'horizontal').toBe('400');
+    const x = Number((await points(p)).split(',')[2]);
+    await p.drag([x, 400], [611, 182], { modifiers: 8 });
+    const ends = (await points(p)).split(',').map(Number);
+    expect(ends[2] - 300, 'diagonal').toBe(400 - ends[3]);
+  },
+
   async 'line grips fade independently from 55% to 80% without a hand cursor'(p) {
     await p.waitForPanels();
     await p.ev(`(() => {

@@ -1,4 +1,5 @@
 import { linkFrozen } from './freezeTextLink';
+import { formulaSlots } from './docFormulas';
 import { PAGE, pageMargins, type Item, type TextAlign } from '../model/types';
 import type { Point } from '../canvas/geometry';
 import { font, fontOf, LINE_HEIGHT } from '../canvas/text';
@@ -6,6 +7,7 @@ import { drawIcon } from '../icons/icons';
 import type { TextRun } from '../model/textLinks';
 import { labOn } from './labs';
 import { codeTokens } from './codeColors';
+import { interfaceText } from '../i18n/english';
 
 /**
  * «Документ» (src/labs): a sheet on the board (A4 by default), its margins as ГОСТ has them, its text typed in as a
@@ -57,10 +59,18 @@ export const CODE_SIZE = 0.9, CODE_IN = 12;
 let objectOf: (id: string) => Item | undefined = () => undefined;
 export const setDocObjects = (get: (id: string) => Item | undefined): void => { objectOf = get; };
 export const docObject = (id: string): Item | undefined => objectOf(id);
+// During a text drag only the local preview of the sheet uses the proposed drawing.
+const proposed = new WeakMap<Item, Item>();
+export function previewDocObject(sheet: Item, object: Item): void { proposed.set(sheet, object); }
 /** The table `id` if it's in this document's text (`inDoc`): one gone out of it (its place left over in the
  *  text, say) takes no room there and isn't shown in it. */
-export const docObjectIn = (doc: Item, id: string): Item | undefined => { const o = objectOf(id); return o?.inDoc === doc.id ? o : undefined; };
+export const docObjectIn = (doc: Item, id: string): Item | undefined => {
+  const draft = proposed.get(doc);
+  const o = draft?.id === id ? draft : objectOf(id);
+  return o?.inDoc === doc.id ? o : undefined;
+};
 export const OBJ_GAP = 8;
+export { FORMULA_GAP } from './docFormulas';
 /** A list in a list: how deep at most (0 the first), and its bullets at each depth. */
 export const LIST_DEPTH = 4, BULLETS = ['•', '◦', '▪'];
 
@@ -70,7 +80,7 @@ export const LIST_DEPTH = 4, BULLETS = ['•', '◦', '▪'];
  *  or not); its paragraph's kind (`k`: a quote's, or a divider's). */
 export interface DocLine { s: number; e: number; size: number; h: number; page: number; y: number; indent: number; mark?: string; a?: TextAlign; box?: 'todo' | 'done'; k?: string;
   /** The place of what's put in the text there (its id), as tall as it with the room over and under it. */
-  o?: string; tall?: number }
+  o?: string; tall?: number; formulaY?: number }
 
 let measure: CanvasRenderingContext2D | null = null;
 const laidOut = new Map<string, { key: string; text: string; lines: DocLine[] }>();
@@ -83,12 +93,36 @@ function piecesOf(runs: TextRun[], s: number, e: number): Array<{ s: number; e: 
   return cuts.slice(0, -1).map((c, i) => ({ s: c, e: cuts[i + 1], r: runs.filter((r) => r.s <= c && r.e >= cuts[i + 1] && (r.b || r.i || r.m || r.fs)).reduce<TextRun | undefined>((m, r) => ({ ...m, ...r }), undefined) }));
 }
 
+/** Use the same type metrics for wrapping, hitting a line and anchoring ink. */
+function spanWidth(text: string, st: ReturnType<typeof fontOf>, runs: TextRun[], s: number, e: number,
+  size: number, bold: boolean, block: boolean): number {
+  let w = 0;
+  for (const p of piecesOf(runs, s, e)) {
+    const px = p.r?.fs ?? (p.r?.m && !block ? size * CODE_SIZE : size);
+    if (!measure) { w += (p.e - p.s) * px * 0.55; continue; }
+    measure.font = font(px, bold || p.r?.b ? 700 : st.weight, p.r?.m || block ? 'mono' : st.family, !!p.r?.i || st.italic);
+    w += measure.measureText(text.slice(p.s, p.e)).width;
+  }
+  return w;
+}
+
+export function lineSpan(doc: Item, l: DocLine, s = l.s, e = l.e) {
+  const text = doc.text ?? '', st = fontOf(doc), area = textArea(doc);
+  const width = (end: number) => spanWidth(text, st, doc.rs ?? [], l.s, end, l.size, !!l.h, l.k === 'code');
+  const align = l.k === 'code' ? 'left' : l.a ?? doc.ta;
+  const offset = align === 'center' || align === 'right' ? (area.w - l.indent - width(l.e)) / (align === 'center' ? 2 : 1) : 0;
+  const left = s === l.s ? 0 : width(s);
+  return { x: doc.x + area.x + l.indent + offset + left, y: doc.y + area.y + l.y,
+    w: width(e) - left, h: l.tall ?? l.size * DOC_LINE };
+}
+
 /** Its lines, laid out: each paragraph wrapped at the sheet's width, its words measured in their own
  *  styles (a word too long for a line broken where it comes to), lines filling page after page. */
 export function docLines(it: Item): DocLine[] {
   const text = it.text ?? '', fs = it.fs ?? 16, st = fontOf(it), runs = (it.rs ?? []) as Array<TextRun & { h?: number }>;
   // (And the sizes of what's put in it.)
-  const objs = runs.filter((r) => r.o).map((r) => { const o = docObjectIn(it, r.o!); return o ? `${o.w}x${o.h}` : '-'; }).join();
+  const objects = runs.filter(r => r.o).map(r => ({ at: r.s, item: docObjectIn(it, r.o!) })).sort((a, b) => a.at - b.at);
+  const objs = objects.map(({ item: o }) => o ? `${o.w}x${o.h}:${o.formulaRow ?? ''}:${o.formulaX ?? ''}:${o.formulaY ?? ''}` : '-').join();
   const area = textArea(it);
   // (Its text told apart on its own: the same string as last time (the board's, unchanged) at once, not
   // gone through letter by letter as part of a key, a hundred pages of it, each time it's drawn.)
@@ -103,19 +137,11 @@ export function docLines(it: Item): DocLine[] {
   /** How wide s…e is at `size`, `bold` (a heading) or as each piece's style has it (in a block of code, all
    *  of it monospaced). */
   let block = false;
-  const width = (s: number, e: number, size: number, bold: boolean) => {
-
-    let w = 0;
-    for (const p of piecesOf(styled, s, e)) {
-      const px = p.r?.fs ?? (p.r?.m && !block ? size * CODE_SIZE : size);
-      if (!measure) { w += (p.e - p.s) * px * 0.55; continue; }
-      measure.font = font(px, bold || p.r?.b ? 700 : st.weight, p.r?.m || block ? 'mono' : st.family, !!p.r?.i || st.italic);
-      w += measure.measureText(text.slice(p.s, p.e)).width;
-    }
-    return w;
-  };
+  const width = (s: number, e: number, size: number, bold: boolean) =>
+    spanWidth(text, st, styled, s, e, size, bold, block);
   const sizes = styled.filter(r => r.fs);
   const lines: DocLine[] = [];
+  const formulas = formulaSlots(objects, { w: area.w, h: area.h - OBJ_GAP * 2 });
   let page = 0, y = 0, at = 0, indent = 0, mark: string | undefined, a: TextAlign | undefined, box: DocLine['box'], k: string | undefined;
   // A numbered list's count at each depth, while its paragraphs follow one another.
   let nums: number[] = [];
@@ -125,11 +151,16 @@ export function docLines(it: Item): DocLine[] {
   let under = 0, carry = 0;
   const put = (s: number, e: number, size: number, h: number, first: boolean, obj?: Item) => {
     const largest = sizes.reduce((max, r) => r.s < e && r.e > s ? Math.max(max, r.fs!) : max, size);
-    const tall = obj ? obj.h + OBJ_GAP * 2 : largest * DOC_LINE, gap = first && y > 0 ? Math.max(h ? headingOver(size) : 0, under) : 0;
+    const slot = obj && formulas.get(obj.id);
+    const tall = obj ? (slot?.row.height ?? obj.h) + OBJ_GAP * 2 : largest * DOC_LINE, gap = first && y > 0 ? Math.max(h ? headingOver(size) : 0, under) : 0;
+    if (obj && slot && !slot.first) {
+      lines.push({ s, e, size, h, page, y: lines[lines.length - 1].y, indent: slot.x, formulaY: slot.y, o: obj.id, tall });
+      return;
+    }
     // (A pixel's grace: a table stretched to the page's bottom, its rows rounded a little over, kept there.)
     if (y + gap + tall > area.h + 1 && y > 0) { page++; y = 0; }
     else y += gap;
-    lines.push({ s, e, size, h, page, y, indent, ...(first && mark && { mark }), ...(first && box && { box }), ...(a && { a }), ...(k && { k }), ...(largest > size && { tall }), ...(obj && { o: obj.id, tall }) });
+    lines.push({ s, e, size, h, page, y, indent, ...(slot && { indent: slot.x, formulaY: slot.y }), ...(first && mark && { mark }), ...(first && box && { box }), ...(a && { a }), ...(k && { k }), ...(largest > size && { tall }), ...(obj && { o: obj.id, tall }) });
     y += tall;
   };
   for (const para of text.split('\n')) {
@@ -389,7 +420,7 @@ export function needsDocHint(it: Item, editing: boolean): boolean {
 export function drawDocHint(ctx: CanvasRenderingContext2D, it: Item, dark: boolean): void {
   const ink = dark ? '#858B95' : '#B5B5B5';
   const hint: Item = {
-    ...it, id: 'doc-placeholder', fs: 16, text: 'Здесь будет находиться текст',
+    ...it, id: 'doc-placeholder', fs: 16, text: interfaceText('Напишите что-нибудь'),
     rs: undefined, links: undefined, tc: undefined, to: 1, ta: 'left', fw: 500, fi: false,
   };
   drawDocPage(ctx, hint, 0, { ink, link: ink, tint: () => ink });

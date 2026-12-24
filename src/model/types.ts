@@ -124,6 +124,8 @@ export interface Item extends DashPattern, LineCorners {
   sharp?: boolean;
   /** Two-point line (true) or filled, tapered arrow from Shapes. */
   shapeLine?: boolean | 'arrow';
+  /** Size of a tapered arrow's head and shaft relative to its length. Defaults to 1. */
+  arrowScale?: number;
   /** Automatic route between its endpoints. Omitted for a straight or manually bent line. */
   inkStyle?: 'curve' | 'arc' | 'elbow';
   /** Unsmoothed freehand samples. Unlike pen-tool vertices, these have no editing handles. */
@@ -231,9 +233,19 @@ export interface Item extends DashPattern, LineCorners {
   /** A header over a kanban or timeline, its id: one with it, picked, moved, copied and deleted with
    *  it, never apart; no description. */
   tie?: string;
-  /** A table put in a document's text («Таблица в документе», src/labs/docObjects.ts): the document's
-   *  id. It stands where its paragraph is there, moved, copied and deleted with it (picked on its own). */
+  /** Owner of a table, drawing or formula embedded as a paragraph. */
   inDoc?: string;
+  /** Consecutive formulas with this key may share a row if there is room. */
+  formulaRow?: string;
+  /** Preferred position in a formula area. With no Y use automatic row layout. */
+  formulaX?: number;
+  formulaY?: number;
+  /** Strokes of one drawing paragraph, in local document units. */
+  docInk?: { pts: number[]; sw: number; color?: string; fo?: number; hl?: boolean; rawInk?: boolean }[];
+  /** When a drawing reaches into a side margin its origin is the left edge of the sheet. */
+  inkFull?: boolean;
+  /** Marks use the coordinate system of a range of characters, a cell or a sheet. */
+  docMarks?: import('./docMarks').DocMark[];
   /** A document's sheet's own margins («Поля документа», src/labs): top, right, bottom, left (unset: ГОСТ's, see pageMargins). */
   pm?: number[];
   /** Hidden («Скрыть объект», src/labs): not drawn, but picked as ever (its frame shows it then). */
@@ -272,6 +284,17 @@ export interface Item extends DashPattern, LineCorners {
   /** Frames: what was put in them and moves with them. Frames from before this have none and hold
    *  whatever lies inside. */
   members?: string[];
+  /** Slide order on a presentation frame and the local slide key of a direct member. */
+  slides?: string[];
+  slideId?: string;
+  /** Presentation export only. Missing on older decks means preserve Plan's chart appearance. */
+  pptxChartsAsImages?: boolean;
+  /** Opt in to matching the slideshow instead of exporting editable content. */
+  pptxSlidesAsImages?: boolean;
+  /** Playback in Plan and standalone HTML. PPTX always contains the finished slides. */
+  slidePlayback?: 'auto' | 'click' | 'together';
+  slideEffect?: 'rise' | 'fade' | 'right';
+  slideSpeed?: 'normal' | 'slow' | 'fast';
   /** Hide the expanded frame's plaque without discarding its name. */
   hideFrameTitle?: boolean;
   /** Mind map nodes in a branch led down from the central topic (see model/mind.ts). */
@@ -303,6 +326,8 @@ export interface Item extends DashPattern, LineCorners {
   /** In groups («Группы», src/labs/groups.ts): the groups it's in, the outermost first; picked, all of the
    *  outermost is picked with it. */
   gp?: string[];
+  /** Resize handles for each saved group level. Older groups have no override. */
+  groupResize?: Record<string, boolean>;
   /** A frame that's a timeline (src/labs, "Объекты"): the month it starts with, "YYYY-MM" (see canvas/timeline.ts). */
   tl?: string;
   /** A timeline's step: how many times the usual width a day takes (1, 2, 4 or 6; 1 left out). */

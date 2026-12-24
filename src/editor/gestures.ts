@@ -19,6 +19,7 @@ import { pressTask, taskFieldAt } from './tasks';
 import { cellAt, MIN_COL, MIN_ROW, movedLines, freshTable, withScale, type TableLine } from '../model/table';
 import { snapToGuides, type Guide } from '../canvas/guides';
 import { shapeStyle } from './shapeStyle';
+import { activePresentation } from '../labs/presentation';
 import { canMoveTo, foldedWays, folding, mindWay, mindRoot, mindLevelGap, mindWays, moveBranch, nearestFamily, type Way } from '../model/mind';
 import { pinchZoom } from './camera';
 import { zoomToBox } from '../labs/zoomBox';
@@ -33,7 +34,9 @@ import { MIND_TOPIC, type PenTool } from './tools';
 import { clickTypes, isStraightShapeLine, onMindText, textExpansionAt, updateCursor } from './hover';
 import type { Editor } from './editor';
 import { isLocked, labOn } from '../labs/labs';
-import { dropDocObjects, roomFor } from '../labs/docObjects';
+import { moveInkSpace, finishInkSpace, type InkSpace } from '../labs/docInkSpace';
+import { appendDocInk, resumeDrawingAt } from '../labs/docInk';
+import { dropDocObjects, fitFormula, roomFor } from '../labs/docObjects';
 import { addPad, padStart, tearOff } from '../labs/stickyPad';
 import { aboveText, belowText } from '../labs/docPage';
 import { marginClick, marginDouble, marginSide } from '../labs/pageSwipe';
@@ -44,7 +47,7 @@ import { addCodeAt } from '../labs/codeBlock';
 import { onCodeText } from '../labs/codeBlock';
 import { toggleHits } from '../model/selection';
 import { levelIn, withGroups } from '../labs/groups';
-import { eraseArea, eraserStyle, eraseSmart } from '../labs/eraseArea';
+import { eraseArea, eraseDocMarks, eraseDocInk, eraserStyle, eraseSmart } from '../labs/eraseArea';
 import { nibDrag, nibRelease } from '../labs/nib';
 import type { InkStroke } from '../canvas/renderer';
 import { gridKind } from '../labs/boardGrid';
@@ -81,7 +84,7 @@ export type Gesture =
   | { type: 'create'; id: string; origin: Point; last?: Point }
   | { type: 'tab'; id: string; side: Side; start: Point; fromContour?: Link['fromContour']; expandOnly?: boolean }
   | { type: 'padTear'; id: string; start: Point; moved: boolean }
-  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'embed' | 'mermaid' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
+  | { type: 'place'; at: Point; tool: 'sticky' | 'pad' | 'text' | 'task' | 'table' | 'mind' | 'timeline' | 'form' | 'poll' | 'embed' | 'presentation' | 'mermaid' | 'opinion' | 'todo' | 'kanban' | 'calendar' | 'header' | 'page' | 'code'; to?: Point }
   /** «Канбан»: a stage's pill pressed (`i` where its column is now), dragged along the header. */
   | OpinionDrag
   | TodoDrag
@@ -99,7 +102,8 @@ export type Gesture =
   | { type: 'lasso'; points: Point[]; tip?: Point; addOnly: boolean }
   | { type: 'marquee'; start: Point; base: Set<string>; basePins?: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number;
       component?: string; within?: ReadonlySet<string>; lockOnClick?: string }
-  | { type: 'draw'; tool: PenTool; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point; line?: Point[] }
+  | InkSpace
+  | { type: 'draw'; tool: PenTool; highlightDoc?: string; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point; line?: Point[] }
   | { type: 'erase'; last: Point; pendingTouch?: boolean }
   // "Перо" (src/labs): a corner being pressed (its handles dragged out); a node of a path being changed.
   | { type: 'nib' }
@@ -255,7 +259,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       nibDrag(ed, w, sp);
       return;
     case 'pathNode':
-      moveNode(ed, g, w, e.altKey);
+      moveNode(ed, g, w, e);
       ed.requestRender();
       return;
     case 'pinch': {
@@ -348,7 +352,9 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (!g.pulled && card?.joint && o0 && g.orig.size === 1 &&
         slideInsert(ed, card, { x: o0.x + dx + card.w / 2, y: o0.y + dy + card.h / 2 })) return;
       const carded = labOn('kanban') && !!card && (!!kanbanOf(all, card.id) || (!!o0 && !!dropTarget(all, { ...card, x: o0.x + dx, y: o0.y + dy })));
-      const free = !!g.ringFold || ed.tool === 'smart' || e.metaKey || e.ctrlKey || carded, near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind';
+      const sheet = card?.type === 'formula' && card.inDoc && !g.orig.has(card.inDoc) && board.get(card.inDoc);
+      const free = !!g.ringFold || ed.tool === 'smart' || e.metaKey || e.ctrlKey || carded;
+      const near = !e.shiftKey && labOn('nearGuides') && card?.type !== 'mind' && !(sheet && pointInRect(w, sheet));
       if (!free && (e.shiftKey || near)) {
         const moving = [...g.orig].map(([id, o]) => { const it = board.get(id); return it && { ...it, x: o.x + dx, y: o.y + dy }; }).filter((i): i is Item => !!i);
         const bs = moving.map(boxOf), view = ed.viewRect();
@@ -413,10 +419,27 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       // An instance stretches what's in it (see stretched in model/components.ts), from its contents' corner.
       if (it.inst && g.box) {
         const g0 = g.orig.grow ?? { w: 0, h: 0 }, b = g.box;
-        const nw = g.only === 'h' ? b.w : Math.max(20, Math.round(b.w + w.x - g.start.x)), nh = g.only === 'w' ? b.h : Math.max(20, Math.round(b.h + (g.only === 'tr' ? -1 : 1) * (w.y - g.start.y)));
+        const dx = w.x - g.start.x, dy = (g.only === 'tr' ? -1 : 1) * (w.y - g.start.y);
+        let nw = g.only === 'h' ? b.w : Math.max(20, Math.round(b.w + dx));
+        let nh = g.only === 'w' ? b.h : Math.max(20, Math.round(b.h + dy));
+        // Scale the visible bounds at pointer-down, including any previous stretch.
+        const proportional = e.shiftKey && b.w > 0 && b.h > 0;
+        if (proportional) {
+          const vertical = g.only === 'h' || (g.only !== 'w' && Math.abs(dy) > Math.abs(dx));
+          const k = Math.max(20 / Math.min(b.w, b.h), vertical ? nh / b.h : nw / b.w);
+          nw = b.w * k;
+          nh = b.h * k;
+        }
         const grow = { w: g0.w + nw - b.w, h: g0.h + nh - b.h };
         const layout = g.orig.objectLayout;
-        if (layout?.frame.cardTemplate) clampCardGrowth(grow, layout.parts);
+        if (layout?.frame.cardTemplate) {
+          clampCardGrowth(grow, layout.parts);
+          if (proportional) {
+            const k = Math.max((grow.w - g0.w) / b.w, (grow.h - g0.h) / b.h);
+            grow.w = g0.w + k * b.w;
+            grow.h = g0.h + k * b.h;
+          }
+        }
         board.update(g.id, { grow: grow.w || grow.h ? grow : undefined,
           ...(g.only === 'tr' ? { y: g.orig.y + g0.h - grow.h } : {}) });
         return;
@@ -462,7 +485,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (it.tl) nw = TL_PAD * 2 + Math.max(7, Math.round((nw - TL_PAD * 2) / dayOf(it))) * dayOf(it);
       // Stickers, icons, emoji, drawings and pictures keep their proportions; Shift flips that: a sticker of any shape, or a shape kept in proportion.
       const keep = (!g.only || g.only === 'tl' || g.only === 'bl' || g.only === 'tr') && (it.type === 'sticky' || it.type === 'image' ? !e.shiftKey : it.type === 'icon' || it.type === 'emoji' || it.type === 'ink' || it.type === 'audio' || e.shiftKey);
-      if (it.type === 'formula') {
+      if (it.type === 'formula' || (it.slides && !it.fold)) {
         const k = Math.max(min / Math.min(w0, h0), !sx || (sy && Math.abs(d.y) > Math.abs(d.x)) ? nh / h0 : nw / w0);
         nw = w0 * k;
         nh = h0 * k;
@@ -488,6 +511,10 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (it.type === 'frame' && !it.fold && !it.comp && !it.inst && !it.tl && !it.kb) {
         const held = [...ed.carried([it]).keys()].filter((id) => id !== it.id).map((id) => board.get(id)).filter((o): o is Item => !!o);
         ({ w: nw, h: nh } = clampFrameResize(g.orig, held, { w: nw, h: nh }, sx, sy, e.altKey));
+        if (it.slides) {
+          nw = Math.max(nw, nh * 16 / 9);
+          nh = nw * 9 / 16;
+        }
       }
       // A fixed text box keeps its resized height even when the text no longer fits.
       if (it.type === 'text' && !it.tb) nh = itemTextHeight(it, it.text, nw);
@@ -506,6 +533,12 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       if (it.hd) { nw = Math.max(HEADER_MIN_W, nw); nh = Math.max(sy ? nh : it.hdH ? it.h : 0, headerHeight(it, { w: nw })); }
       // A table put in a document's text («Таблица в документе», src/labs): no wider than its text, no taller than a page.
       if (it.type === 'table' && it.inDoc) { const room = roomFor(it); nw = Math.min(nw, room.w); nh = Math.min(nh, Math.max(room.h, it.h)); }
+      if (it.type === 'formula' && it.inDoc) {
+        const room = roomFor(it);
+        const size = fitFormula({ w: nw, h: nh }, { w: room.w, h: Math.max(room.h, it.h) });
+        nw = size.w;
+        nh = size.h;
+      }
       // Text wrapping onto more lines (or fewer) takes the text just under it along.
       const moves = pushedBelow(it, nh - it.h, board.list());
       board.transact(() => {
@@ -698,6 +731,9 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       ed.requestRender();
       return;
     }
+    case 'inkSpace':
+      moveInkSpace(ed, g, w);
+      return;
     case 'draw': {
       g.line = !g.smart && e.shiftKey ? inkLine(g.pts[0], w) : undefined;
       // Keep the old half-step at 50%. Even at maximum, the pen must
@@ -974,8 +1010,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         // dragged in its own right, never a label carried along with a frame or component.
         if (labOn('docTable') && g.moved) dropDocObjects(board, [...g.orig.keys()].filter(id => {
           const item = board.get(id);
-          return item && !(item.inDoc && g.orig.has(item.inDoc)) && (item.type !== 'text' || ed.selection.has(id));
-        }));
+          return item && !(item.inDoc && g.orig.has(item.inDoc)) && (item.type === 'table' || ed.selection.has(id));
+        }), g);
         const lead = board.get(g.id);
         updateMindTarget(ed, g, e.metaKey || e.ctrlKey);
         if (g.mindTo && lead?.parent && g.mindTo !== lead.parent) hangBranch(ed, g.id, g.mindTo, { x: lead.x + lead.w / 2, y: lead.y + lead.h / 2 });
@@ -987,10 +1023,12 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         board.endGesture();
         if (g.blockedVertical && !e.altKey && e.type === 'pointerup') explainColumnMove({ x: e.clientX, y: e.clientY });
         noteMindMoved(ed, [...ed.selection]);
-        // Picked by the press that dragged it: let go, not picked (no frame, no panel; a click picks it), nor
-        // what was picked before (that was let go of as it was taken).
-        if (g.fresh) ed.setSelection([]);
-        else if ([...ed.selection].some(id => !board.get(id))) ed.setSelection([...ed.selection].filter(id => board.get(id)));
+        // A fresh drag releases its item. Inside an open slide return focus to the deck.
+        if (g.fresh) {
+          const deck = g.was?.length ? activePresentation(ed) : undefined;
+          const inside = deck && !ed.selection.has(deck.id) && activePresentation(ed, [deck], new Set(g.was));
+          ed.setSelection(inside ? [deck.id] : [], false);
+        } else if ([...ed.selection].some(id => !board.get(id))) ed.setSelection([...ed.selection].filter(id => board.get(id)));
         // (One torn off a pad of stickers, «Стопка стикеров», as a sticker dragged without being picked first
         // (\`fresh\`): not picked once let go, no frame, no panel; a click, its panel, a double click, typed in.)
       } else if (g.parentPress && g.dbl) {
@@ -1029,6 +1067,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         const it = board.get(g.id);
         if (it?.type === 'page') {
           if (e.type === 'pointercancel') return;
+          if (resumeDrawingAt(ed, it, g.start)) return;
           marginDouble(ed, it.id, g.pageDouble);
         }
         // A group picked («Группы», src/labs/groups.ts): a level in, the group within it that's double
@@ -1129,6 +1168,10 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     case 'padTear':
       return;
     case 'place': {
+      if (g.tool === 'presentation') {
+        if (e.type !== 'pointercancel') ed.addPresentation(g.at);
+        return;
+      }
       if (g.tool === 'timeline') { ed.addTimeline(g.at); return; }
       // «Стопка стикеров» (src/labs): a pad of them there.
       if (g.tool === 'pad') { addPad(ed, g.at); return; }
@@ -1324,6 +1367,14 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
     case 'marquee':
       if (g.zoom) zoomToBox(ed, g.rect);
       else if (g.lockOnClick && !g.rect && e.type !== 'pointercancel') ed.revealLock(g.lockOnClick);
+      ed.requestRender();
+      return;
+    case 'inkSpace':
+      if (e.type === 'pointerup') {
+        const p = ed.local(e);
+        moveInkSpace(ed, g, ed.toWorld(p.x, p.y));
+        finishInkSpace(ed, g);
+      }
       ed.requestRender();
       return;
     case 'draw': {
@@ -1522,12 +1573,13 @@ function addInk(ed: Editor, tool: PenTool, drawn: Point[], smart = false): void 
   const x = Math.floor(x1 - sw / 2), y = Math.floor(y1 - sw / 2);
   const w = Math.ceil(x2 + sw / 2) - x, h = Math.ceil(y2 + sw / 2) - y;
   const r = (v: number) => Math.round(v * 10) / 10;
-  ed.addItem(ed.newItem('ink', x, y, {
+  const stroke = ed.newItem('ink', x, y, {
     // At 400% zoom, rounding a 0.2 px pen stroke from 0.05 to 0.1 board units doubles its width.
     w, h, iw: w, smartInk: smart || undefined, sw: tool === 'pen' ? sw : r(sw), color: style.color, hl: tool === 'marker' || undefined, fo: style.op,
     rawInk: style.rawInk || undefined,
     pts: pts.flatMap((p) => style.rawInk ? [p.x - x, p.y - y] : [r(p.x - x), r(p.y - y)]),
-  }));
+  });
+  if (smart || !appendDocInk(ed, stroke)) ed.addItem(stroke);
 }
 
 /** A line's points with those it hardly turns at left out (Ramer–Douglas–Peucker): none further than `eps`
@@ -1556,6 +1608,8 @@ export function eraseAlong(ed: Editor, a: Point, b: Point): void {
   const tol = 8 / ed.cam.z, steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / tol));
   const gone = new Set<string>();
   for (const it of ed.board.list()) {
+    if (it.docMarks) eraseDocMarks(ed, it, a, b, tol, true);
+    if (it.docInk) { eraseDocInk(ed, it, a, b, tol, true); continue; }
     const hit = eraseSmart(ed, it, a, b, tol);
     if (hit !== undefined) {
       if (hit) gone.add(it.id);

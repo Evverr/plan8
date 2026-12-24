@@ -143,6 +143,14 @@ export const checks = {
       expect(fill.h, size + ' fill indicator height').toBe(diameter);
       expect(await p.ev(`[...document.querySelectorAll('${palette} .sw')].every(el =>
         el.clientWidth === ${diameter} && el.clientHeight === ${diameter})`), size + ' visible colour circles').toBe(true);
+      expect(await p.ev(`(() => {
+        const [top, bottom] = document.querySelectorAll('${palette} .ink-palette-row');
+        const mid = (top.getBoundingClientRect().bottom + bottom.getBoundingClientRect().top) / 2;
+        return [top, bottom].every((row, i) => [...row.querySelectorAll('.sw')].every(button => {
+          const r = button.getBoundingClientRect();
+          return document.elementFromPoint(r.left + r.width / 2, mid + (i ? 1 : -1)) === button;
+        }));
+      })()`), size + ' each colour owns its half of the gap between rows').toBe(true);
       const indicator = q => p.ev(`(() => {
         const s = getComputedStyle(document.querySelector('${q} .font-swatch'));
         return [s.width, s.height, s.backgroundColor].join();

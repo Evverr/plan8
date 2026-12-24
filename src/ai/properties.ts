@@ -1,4 +1,6 @@
 import {changeCornerCount,cornerCount,MAX_CORNERS} from '../canvas/geometry';
+import {geometryControl} from '../labs/shapeGeometry';
+import {isShape} from '../model/types';
 import {FONTS} from '../canvas/text';
 import {SHADOW_LIMIT,supportsShadow} from '../labs/shapeShadow';
 import {POLYGONS,INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
@@ -67,6 +69,9 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   ta:v=>one(v,'left center right'),va:v=>one(v,'top bottom'),ls:v=>one(v,'bullet number'),
   sw:v=>number(v,0,200),rad:v=>number(v,0,200),sharp:bool,frameContrast:bool,
   corners:v=>number(v,3,MAX_CORNERS,true),
+  shapeAngle:v=>number(v,-89,89),rayDepth:v=>number(v,1,95),waveHeight:v=>number(v,0,50),
+  textPaddingX:v=>number(v,0,5000),textPaddingY:v=>number(v,0,5000),
+  slidePlayback:v=>one(v,'auto click together'),slideEffect:v=>one(v,'rise fade right'),slideSpeed:v=>one(v,'normal slow fast'),
   shadow:bool,shadowBlur:v=>number(v,0,SHADOW_LIMIT),shadowColor:v=>color(v,STRONG_COLORS),shadowOpacity:opacity,
   shadowX:v=>number(v,-SHADOW_LIMIT,SHADOW_LIMIT),shadowY:v=>number(v,-SHADOW_LIMIT,SHADOW_LIMIT),
   ...tips,inkDash:bool,inkHeads:v=>one(v,'start end both'),hl:bool,
@@ -93,7 +98,7 @@ const itemFields:Record<string,(v:unknown)=>unknown>={
   pm:v=>{const a=array(v,4);requireValue(a.length===4);return a.map(n=>number(n,0,200));},
 };
 const linkFields:Record<string,(v:unknown)=>unknown>={
-  ...tips,color:v=>color(v,STROKE_COLORS),lo:opacity,lw:v=>number(v,.5,8),dash:bool,
+  ...tips,scaleWithZoom:bool,color:v=>color(v,STROKE_COLORS),lo:opacity,lw:v=>number(v,.5,8),dash:bool,
   style:v=>one(v,'straight elbow arc'),heads:v=>one(v,'start both none'),
   fromSide:v=>one(v,'top right bottom left'),toSide:v=>one(v,'top right bottom left'),fromAt:opacity,toAt:opacity,
   via:v=>array(v,100).map(pt=>({x:coord(object(pt).x),y:coord(object(pt).y)})),
@@ -118,6 +123,13 @@ export function editItem(b:Board,id:string,data:Data){
   const i=b.get(id)!;
   const p=validated(data,itemFields,['x','y','z','w','h','type','emoji','icon','doodle','cols','rows','cells','kb','tl']) as Partial<Item>;
   for(const k of ['emoji','icon','doodle'] as const) if(k in p) requireValue(slot(i)===k,'Выбери заменяемый элемент нужного типа.');
+  if('slidePlayback' in p||'slideEffect' in p||'slideSpeed' in p) requireValue(i.slides?.length);
+  if('textPaddingX' in p||'textPaddingY' in p) requireValue(isShape(i)&&!i.pt);
+  for(const key of ['shapeAngle','rayDepth','waveHeight'] as const) if(key in p){
+    const control=geometryControl({...i,...p,...(p.shape&&{type:'polygon' as const})});
+    requireValue(control?.key===key);
+    if(p[key]!=null) p[key]=Math.max(control.min,Math.min(control.max,p[key]!));
+  }
   if('code' in p) requireValue(!!i.code);
   if('fv' in p||'fd' in p) requireValue(i.form);
   if('po' in p||'pq' in p||'pd' in p) requireValue(i.poll);

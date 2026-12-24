@@ -1,10 +1,10 @@
 import type { Gesture } from '../editor/gestures';
-import { snapLineEnd, snapRectangleEdge, snapVertex } from '../canvas/guides';
+import { lockLineAngle, snapLineEnd, snapRectangleEdge, snapVertex } from '../canvas/guides';
 import { drawResizeHandle, handleOpacity } from '../canvas/renderer';
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { isLocked } from './labs';
-import { taperedArrow } from './taperedArrow';
+import { stretchArrowTail, taperedArrow } from './taperedArrow';
 import { VERTEX_RADIUS, GRIP_STROKE, arrowPoints, arcMiddle, bendAt, center, distToSegment, fromLocal, toLocal, inkNodes, shapeLinePath, flattenPath, pathNodes, samePoint, type PathNode, type Point } from '../canvas/geometry';
 
 /**
@@ -29,9 +29,9 @@ const curved = (nodes: PathNode[]) => nodes.some((n) => !samePoint(n.i, n.p) || 
 const r1 = (v: number) => Math.round(v * 10) / 10, r4 = (v: number) => Math.round(v * 10000) / 10000;
 
 /** What makes an item (a figure or a line) go through these nodes, boxed around its outline. */
-export function shapedBy(it: Pick<Item, 'type' | 'sw' | 'w' | 'iw' | 'inkStyle' | 'shapeLine' | 'elbowRadius' | 'elbowCorners'>, nodes: PathNode[]): Partial<Item> {
+export function shapedBy(it: Pick<Item, 'type' | 'sw' | 'w' | 'iw' | 'inkStyle' | 'shapeLine' | 'arrowScale' | 'elbowRadius' | 'elbowCorners'>, nodes: PathNode[]): Partial<Item> {
   const figure = it.type === 'polygon';
-  const flat = it.shapeLine === 'arrow' && nodes.length === 2 ? taperedArrow(nodes[0].p, nodes[1].p)
+  const flat = it.shapeLine === 'arrow' && nodes.length === 2 ? taperedArrow(nodes[0].p, nodes[1].p, it.arrowScale)
     : flattenPath(shapeLinePath(nodes, it.inkStyle, it), figure);
   const k = figure ? 1 : it.w / (it.iw || it.w || 1), sw = figure ? 0 : (it.sw ?? 2) * k, pad = sw / 2;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
@@ -283,7 +283,8 @@ export function pressNode(ed: Editor, sp: Point, w: Point): boolean {
 
 /** A corner or handle dragged by `d` from where it was: a handle turns its pair along, opposite, keeping
  *  that one's length (but with Alt, or when the pair is on its corner). */
-export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, w: Point, alt: boolean): void {
+export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, w: Point,
+  keys: Partial<Pick<MouseEvent, 'altKey' | 'metaKey' | 'ctrlKey' | 'shiftKey'>> = {}): void {
   const it = ed.board.get(g.id);
   if (!it) return;
   if (g.original) w = toLocal(g.original, w);
@@ -328,7 +329,19 @@ export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, 
     const smart = ed.tool === 'smart';
     if (original?.shapeLine && !smart && nodes.length === 2) {
       const anchor = fromLocal(original, nodes[1 - g.index].p);
-      const p = toLocal(original, snapLineEnd(anchor, fromLocal(original, add(was.p)), ed.cam.z));
+      const raw = fromLocal(original, add(was.p));
+      const end = original.shapeLine === 'arrow' && keys.shiftKey ? lockLineAngle(anchor, raw) : snapLineEnd(anchor, raw, ed.cam.z);
+      if (original.shapeLine === 'arrow') {
+        const drag = keys.metaKey || keys.ctrlKey
+          ? stretchArrowTail(anchor, fromLocal(original, was.p), end, original.arrowScale)
+          : { end, scale: original.arrowScale };
+        const p = toLocal(original, drag.end);
+        nodes[g.index] = { p, i: p, o: p };
+        const arrowScale = drag.scale === 1 ? undefined : drag.scale;
+        ed.board.update(it.id, { ...rebox({ ...original, arrowScale }, nodes), arrowScale });
+        return;
+      }
+      const p = toLocal(original, end);
       d.x = p.x - was.p.x;
       d.y = p.y - was.p.y;
     } else if (original && (smart || (original.smartShape && original.type === 'polygon'))) {
@@ -350,7 +363,7 @@ export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, 
     if (g.part === 'o') delete n.bend;
     else if (g.index) delete nodes[g.index - 1].bend;
     const len = Math.hypot(was[other].x - was.p.x, was[other].y - was.p.y), dx = moved.x - was.p.x, dy = moved.y - was.p.y, l = Math.hypot(dx, dy);
-    if (!alt && len > 0.5 && l > 0.5) n[other] = { x: was.p.x - (dx / l) * len, y: was.p.y - (dy / l) * len };
+    if (!keys.altKey && len > 0.5 && l > 0.5) n[other] = { x: was.p.x - (dx / l) * len, y: was.p.y - (dy / l) * len };
   }
   const result = it.smartArrow ? arrowPoints(nodes[0].p, nodes[1].p).map(p => ({ p, i:p, o:p })) : nodes;
   ed.board.update(it.id, rebox(g.original ?? it, result));

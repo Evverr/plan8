@@ -62,7 +62,9 @@ export function topics(index:string,input:unknown){
   const last=Array.isArray(q.history)?q.history.at(-1):undefined;
   const answer=last?.role==='assistant'&&typeof last.text==='string'&&last.text.trim().endsWith('?')&&current.length<=5&&
     /^(на |в |из |да |нет |перв|втор|трет|англ|русск|испан|немец|франц|кита|япон|по |into |in |the |english|spanish|russian)/.test(current.join(' '));
-  const continuation=follow.test(current.join(' '))||answer;
+  const quantity=last?.role==='assistant'&&typeof last.text==='string'&&last.text.trim().endsWith('?')&&
+    /^(?:\d+|пять|шесть|семь|восемь|девять|десять|five|six|seven|eight|nine|ten)$/.test(current.join(' '));
+  const continuation=follow.test(current.join(' '))||answer||quantity;
   const history=continuation&&Array.isArray(q.history)?q.history.slice(-6):[];
   const previous=history.filter(m=>m?.role==='user').slice(-2).flatMap(m=>topicWords(m.text));
   const proposal=topicWords(history.at(-1)?.role==='assistant'?history.at(-1)?.text:'');
@@ -79,10 +81,13 @@ export function topics(index:string,input:unknown){
     const terms=[...new Set(patterns.toLowerCase().replaceAll('ё','е').split(',').map(s=>s.trim()).filter(Boolean))];
     const direct=match(current,terms);
     const selected=types.split(/\s+/).some(kind=>kinds.has(kind));
+    // «График смен» is a work schedule, even though 'график' can also mean a chart.
+    if(name==='charts'&&!selected&&/график[а-я]* (?:смен|работ|дежурств|отпуск)/.test(current.join(' '))) continue;
     let score=(direct?10+direct:0)+(selected?9:0);
     if(continuation) score+=Math.min(6,match(previous,terms)+match(proposal,terms));
     // A card can be selected without its kanban. Keep the stage commands
     // ahead of generic examples and old topics within the reference budget.
+    if(name==='presentations'&&(direct||selected||score&&continuation)) score+=25;
     if(name==='structures'&&items.some(i=>i?.kind==='task'&&i.column!=null)) score+=22;
     if(name==='editing'&&relevant) score+=4;
     if(name==='copies'&&relevant&&continuation&&/разн|вариант|different|more/.test(current.join(' '))) score+=7;

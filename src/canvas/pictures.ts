@@ -63,9 +63,27 @@ function picture(it: Item, formula = false) {
   return c;
 }
 
-/** A shelf thumbnail is saved after one paint and cannot redraw on image load. */
+/** Thumbnails and exported pages cannot redraw on image load. */
 export async function preparePictures(items: Item[]) {
-  await Promise.allSettled(items.filter(it => it.type === 'image').map(it => picture(it)?.img.decode()));
+  await Promise.allSettled(items.filter(it => it.type === 'image' || it.type === 'formula')
+    .map(it => picture(it, it.type === 'formula')?.img.decode()));
+}
+
+/** Resolution of the visible portion, excluding the cropped-away pixels. */
+export function bitmapSize(it: Item) {
+  if (it.type !== 'image' || it.doodle || !/^data:image\/(png|jpeg|webp);/i.test(it.src ?? '')) return;
+  const img = picture(it)?.img;
+  if (!img?.naturalWidth) return;
+  return { w: img.naturalWidth * (it.imageCrop?.w ?? 1), h: img.naturalHeight * (it.imageCrop?.h ?? 1) };
+}
+
+/** The original resolution and transparent edges for a formula embedded in a PDF. */
+export async function formulaPixels(it: Item, color: string): Promise<ImageData> {
+  const image = picture(it, true);
+  if (!image) throw new Error('Missing formula mask');
+  await image.img.decode();
+  const canvas = formulaInk(image.img, color);
+  return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
 }
 
 /** Draws the picture stretched over the item, its corners rounded by its `rad`; a plain box until it has loaded. */

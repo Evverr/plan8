@@ -1,4 +1,5 @@
 import * as Y from 'yjs';
+import { trackDocMarks, type DocMark } from './docMarks';
 import { resolveChart, type TableChart } from '../labs/tableChart';
 import { linkShape, linkTrack, pathAt } from '../canvas/geometry';
 import type { Item, Link, LinkStyle, Side } from './types';
@@ -402,6 +403,22 @@ export class Board {
   update(id: string, patch: Partial<Item>): void {
     const m = this.items.get(id);
     if (!m) return;
+    if ('gp' in patch && !('groupResize' in patch)) {
+      // A newly formed group gets handles independently of the selection
+      // preference. Retain nested choices and discard only removed levels.
+      const previous = (m.get('gp') as string[] | undefined) ?? [];
+      const choices = m.get('groupResize') as Item['groupResize'];
+      const entries = (patch.gp ?? []).flatMap(g => {
+        const on = previous.includes(g) ? choices?.[g] : true;
+        return typeof on === 'boolean' ? [[g, on] as const] : [];
+      });
+      patch = { ...patch, groupResize: entries.length ? Object.fromEntries(entries) : undefined };
+    }
+    if ('text' in patch && !('docMarks' in patch) && m.get('type') === 'page' && m.has('docMarks')) {
+      const marks = m.get('docMarks') as DocMark[];
+      const moved = trackDocMarks(marks, (m.get('text') as string) ?? '', patch.text ?? '');
+      if (moved !== marks) patch = { ...patch, docMarks: moved };
+    }
     if ('sc' in patch && m.has('todo') && !m.has('sw')) patch = { sw: 2, ...patch };
     // A direct colour change restores the usual link between node and branch.
     if (m.has('mindBranchInk') && !('mindBranchInk' in patch) && ('sc' in patch || 'fc' in patch || 'color' in patch))

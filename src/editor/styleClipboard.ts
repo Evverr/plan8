@@ -47,7 +47,7 @@ const outline = (i: Item) => !i.hd && !i.kb && (strokable(i) || i.type === 'mind
 const supported = (i: Item) => !i.code && !i.form && !i.poll && !i.webObject && !i.opinion && !i.todo &&
   (fillable(i) || HAS_FONT.includes(i.type) || tinted(i) || i.type === 'image' || i.type === 'emoji');
 
-function fromItem(editor: Editor, i: Item, text = i): Style {
+function fromItem(editor: Pick<Editor, 'board'>, i: Item, text = i): Style {
   const get = (id: string) => editor.board.get(id);
   const s: Style = { fromShape: isShape(i), fromMind: i.type === 'mind' };
   if (tinted(i)) s.stroke = { color: i.color ?? (i.hd ? 'blue' : 'ink'), opacity: i.fo ?? (i.hl ? MARKER_OPACITY : 1) };
@@ -99,7 +99,7 @@ function visiblePaint(s: Style) {
   return undefined;
 }
 
-function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
+function itemPatch(editor: Pick<Editor, 'board'>, i: Item, s: Style): Partial<Item> {
   const p: Partial<Item> = {};
   if (isOrdinaryFrame(i) && s.frame) {
     // An empty group resets the palette row and rounding to the frame defaults.
@@ -151,6 +151,21 @@ function itemPatch(editor: Editor, i: Item, s: Style): Partial<Item> {
     if (opacity !== undefined) p.fo = opacity;
   }
   return p;
+}
+
+/** Apply a reference without reading or replacing the user's style clipboard. */
+export function referenceStyle(board: Editor['board'], source: Item, target: Item) {
+  const patch = itemPatch({ board }, target, fromItem({ board }, source));
+  if (textColors(source) && textColors(target) && HAS_FONT.includes(source.type) && HAS_FONT.includes(target.type)) {
+    for (const k of fontKeys) Object.assign(patch, { [k]: source[k] });
+    patch.fs = source.fs ?? DEFAULTS[source.type].fs;
+    patch.ta = alignOf(source);
+  }
+  if (isShape(source) && isShape(target)) {
+    patch.textPaddingX = source.textPaddingX;
+    patch.textPaddingY = source.textPaddingY;
+  }
+  return patch;
 }
 
 export function styleActions(editor: Editor) {

@@ -5,7 +5,10 @@ import { uid } from '../model/types';
 import { center, distToSegment, fromLocal, inkPoints, polyPoints, toLocal, type Point } from '../canvas/geometry';
 import { eraserStyle } from '../editor/drawingSettings';
 export { ERASER_SIZES, eraserStyle, setEraserStyle, subscribeEraser, type EraserStyle } from '../editor/drawingSettings';
-import { isLocked } from './labs';
+import { isLocked, labOn } from './labs';
+import { pageShown } from './docPage';
+import { placedMarks, relativePoints } from './docMarks';
+import { tidyDocObjects, withoutObject } from './docObjects';
 
 /**
  * "Ластик кружком" (src/labs): the eraser takes off only what of a drawn line is under its circle (as
@@ -54,7 +57,11 @@ export function eraseSmart(ed: Editor, it: Item, start: Point, end: Point, radiu
 
 /** The line's points on the board (turned as it's turned), with more between them, `step` apart at most. */
 function densePoints(it: Item, step: number): Point[] {
-  const pts = inkPoints(it).map((p) => (it.rot ? fromLocal(it, p) : p)), out: Point[] = [];
+  return densify(inkPoints(it).map((p) => (it.rot ? fromLocal(it, p) : p)), step);
+}
+
+function densify(pts: Point[], step: number) {
+  const out: Point[] = [];
   pts.forEach((p, i) => {
     const q = pts[i - 1];
     if (q) {
@@ -66,6 +73,93 @@ function densePoints(it: Item, step: number): Point[] {
   return out;
 }
 
+/** Cut in current page coordinates, then put the remaining paths back into
+ * their text or cell coordinate system. Do not change the underlying content. */
+export function eraseDocMarks(ed: Editor, it: Item, a: Point, b: Point, r: number, whole: boolean) {
+  if (!it.docMarks?.length || !labOn('docInk') || isLocked(it) || ed.hidden().has(it.id)
+    || (it.inDoc && isLocked(ed.board.get(it.inDoc)))) return;
+  if (Math.min(a.x, b.x) > it.x + it.w + r || Math.max(a.x, b.x) < it.x - r
+    || Math.min(a.y, b.y) > it.y + it.h + r || Math.max(a.y, b.y) < it.y - r) return;
+  const visible = it.type === 'page' ? pageShown(it) : 0;
+  const gone = new Set<string>(), kept: typeof it.docMarks = [];
+  for (const { pts, box, mark, page } of placedMarks(it)) {
+    if (page !== visible || !pts.some((p, i) => touches(a, b, pts[i - 1] ?? p, p, r + mark.sw / 2))) {
+      kept.push(mark);
+      continue;
+    }
+    gone.add(mark.id);
+    if (whole) continue;
+    let path: Point[] = [];
+    const keep = () => {
+      if (path.length > 1) kept.push({ ...mark, pts: relativePoints(path, box) });
+      path = [];
+    };
+    for (const p of densify(pts, Math.max(.5, r / 3))) {
+      if (distToSegment(p, a, b) <= r + mark.sw / 2) keep();
+      else path.push(p);
+    }
+    keep();
+  }
+  if (!gone.size) return;
+  if (!whole) {
+    ed.board.update(it.id, { docMarks: kept.length ? kept : undefined });
+    return;
+  }
+  // A stroke crossing a table belongs to both it and its sheet. A duplicate
+  // document may have the same stroke ids, so only visit this document.
+  const docId = it.inDoc ?? it.id;
+  ed.board.transact(() => {
+    for (const owner of ed.board.list()) {
+      if (!owner.docMarks?.length || (owner.id !== docId && owner.inDoc !== docId) || isLocked(owner)) continue;
+      const docMarks = owner.docMarks.filter(m => !gone.has(m.id));
+      if (docMarks.length !== owner.docMarks.length)
+        ed.board.update(owner.id, { docMarks: docMarks.length ? docMarks : undefined });
+    }
+  });
+}
+
+/** Only touch the ink on the page in view. Its paragraph stays in place until
+ * the last stroke is erased, so the user can rub out and redraw in one spot. */
+export function eraseDocInk(ed: Editor, block: Item, a: Point, b: Point, r: number, whole: boolean) {
+  const doc = block.inDoc && ed.board.get(block.inDoc);
+  if (!doc || !block.docInk || !labOn('docInk') || isLocked(doc) || isLocked(block) || ed.hidden().has(block.id)) return;
+  if (Math.min(a.x, b.x) > block.x + block.w + r || Math.max(a.x, b.x) < block.x - r
+    || Math.min(a.y, b.y) > block.y + block.h + r || Math.max(a.y, b.y) < block.y - r) return;
+  const docInk: typeof block.docInk = [];
+  let changed = false;
+  for (const stroke of block.docInk) {
+    const item = { ...block, ...stroke }, path = inkPoints(item);
+    if (!path.some((p, i) => touches(a, b, path[i - 1] ?? p, p, r + stroke.sw / 2))) {
+      docInk.push(stroke);
+      continue;
+    }
+    changed = true;
+    if (whole) continue;
+    let pts: number[] = [];
+    const keep = () => {
+      if (pts.length >= 4) docInk.push({ ...stroke, pts });
+      pts = [];
+    };
+    for (const p of densePoints(item, Math.max(0.5, r / 3))) {
+      if (distToSegment(p, a, b) <= r + stroke.sw / 2) keep();
+      else pts.push(p.x - block.x, p.y - block.y);
+    }
+    keep();
+  }
+  if (!changed) return;
+  if (docInk.length) {
+    ed.board.update(block.id, { docInk });
+    return;
+  }
+  ed.board.transact(() => {
+    if (ed.docDrawingId === block.id) ed.docDrawingId = undefined;
+    ed.board.update(doc.id, withoutObject({ text: doc.text ?? '', rs: doc.rs, links: doc.links }, block.id));
+    ed.board.remove([block.id]);
+  });
+  // The usual document layout listener is suspended during an eraser gesture.
+  if (ed.gesture) tidyDocObjects(ed.board);
+}
+
 /** The eraser moved from a to b: what of each drawn line its circle passes over goes; what's left of
  *  one is the lines between (each kept as the line was: colour, width, opacity). One undo step with
  *  the rest of the stroke (the gesture's). */
@@ -74,6 +168,8 @@ export function eraseArea(ed: Editor, a: Point, b: Point): void {
   const x1 = Math.min(a.x, b.x) - r, y1 = Math.min(a.y, b.y) - r, x2 = Math.max(a.x, b.x) + r, y2 = Math.max(a.y, b.y) + r;
   const gone: string[] = [], added: Item[] = [];
   for (const it of ed.board.list()) {
+    if (it.docMarks) eraseDocMarks(ed, it, a, b, r, false);
+    if (it.docInk) { eraseDocInk(ed, it, a, b, r, false); continue; }
     const hit = eraseSmart(ed, it, a, b, r);
     if (hit !== undefined) {
       if (hit) gone.push(it.id);

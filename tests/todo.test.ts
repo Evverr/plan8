@@ -120,7 +120,7 @@ describe('Список дел', () => {
   });
 
   it('starts with rounded corners and a translucent green stripe', () => {
-    expect(newTodo()).toMatchObject({ w: 376, h: 480, rad: 10, sc: 'green', so: .75, sw: 2 });
+    expect(newTodo()).toMatchObject({ w: 376, h: 480, rad: 10, sc: 'green', so: .9, sw: 2 });
   });
 
   it('starts a section with one branch and leaves later tasks outside it', () => {

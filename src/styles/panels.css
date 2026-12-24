@@ -53,8 +53,16 @@
 .tfmt .sort-wrap > .fb::after, .tfmt .tf-drop > .fb::after, .tfmt .tf-drop > .fpick::after {
   content: ""; position: absolute; top: 50%; height: var(--bar-h); transform: translateY(-50%);
   left: calc(var(--gap) / -2); right: calc(var(--gap) / -2); }
+/* Two rows share the gap equally, including the custom colour button. */
+:is(.ink-palette-row, .ink-colors, .params-colors.two-rows) .sw { position: relative; overflow: visible; }
+:is(.ink-palette-row, .ink-colors, .params-colors.two-rows) .sw::after {
+  content: ""; position: absolute; height: auto; transform: none;
+  inset: calc(-1 * var(--sw-border) - var(--sw-row-gap) / 2) calc(-1 * var(--sw-border));
+}
 /* Swatches sit 7px apart within their group. */
 .bar .sw:not(.custom)::after { left: -3.5px; right: -3.5px; }
+.bar .ink-palette-row:first-child .sw::after { top: calc(-1 * (var(--s8) + var(--sw-border))); }
+.bar .ink-palette-row:last-child .sw::after { bottom: calc(-1 * (var(--s8) + var(--sw-border))); }
 .tools .fb::after, .draw-panel .fb::after, .draw-panel .ink-preset::after {
   content: ""; position: absolute; left: 50%; width: var(--rail-w); transform: translateX(-50%);
   top: calc(var(--gap) / -2); bottom: calc(var(--gap) / -2); }
@@ -105,7 +113,7 @@
 .ink-style { position: absolute; isolation: isolate; width: var(--e196); max-width: calc(100vw - 16px); padding: var(--s18) var(--params-inset); display: flex; flex-direction: column; gap: var(--s16);
   background: var(--surface); border-radius: var(--s12); box-shadow: var(--shadow); }
 .ink-style-color { width: max-content; flex-direction: row; align-items: center; gap: var(--s20); }
-.ink-color-rows { display: grid; gap: var(--s10); }
+.ink-color-rows { --sw-row-gap: var(--s10); display: grid; gap: var(--sw-row-gap); }
 .ink-colors { display: grid; grid-template-columns: repeat(11, var(--e26)); gap: var(--s6); justify-items: center; }
 .ink-colors .sw { margin: 0; }
 .ink-sliders { display: flex; flex-direction: column; flex: none; width: var(--e150); gap: var(--s16); }

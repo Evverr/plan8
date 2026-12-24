@@ -549,6 +549,38 @@ export const checks = {
     }
   },
 
+  async 'Shift resizes an instance in its current visible proportions from corners and sides'(p) {
+    const origin = await fixture(p);
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.cam = { x: 300 - ${origin.x}, y: 250 - ${origin.y}, z: 1 }; e.camChanged();
+      planx.board.update('a', { constraints: {point: 0, size: 'fixed'} });
+      e.setSelection(['instance']);
+    })()`);
+    const bounds = () => p.ev(`(async () => {
+      const {instanceBounds} = await import('/src/canvas/geometry.ts');
+      const b = planx.board;
+      return instanceBounds(b.get('instance'), b.list());
+    })()`);
+    await p.drag([593,373], [643,393]);
+    const base = await bounds();
+    expect(base.w, 'free width').toBeNear(300);
+    expect(base.h, 'free height').toBeNear(100);
+    await p.drag([643,393], [703,400], { modifiers: 8 });
+    const larger = await bounds();
+    expect(larger.w, 'wider').toBeNear(360);
+    expect(larger.h, 'current aspect ratio').toBeNear(120);
+    await p.drag([703,287], [613,296], { modifiers: 8 });
+    const smaller = await bounds();
+    expect(smaller.w, 'smaller from top right').toBeNear(270);
+    expect(smaller.h, 'smaller height').toBeNear(90);
+    expect(smaller.y + smaller.h, 'opposite corner stays still').toBeNear(larger.y + larger.h);
+    await p.drag([405,410], [405,430], { modifiers: 8 });
+    const taller = await bounds();
+    expect(taller.h, 'stretch bottom edge').toBeNear(110);
+    expect(taller.w, 'width follows height').toBeNear(330);
+  },
+
   async 'manual constraints keep all four balls and resize handle on the visible instance frame'(p) {
     const origin = await fixture(p);
     await p.ev(`(() => { const b = planx.board;
@@ -890,6 +922,46 @@ export const checks = {
     await p.click([900, 600]);
     await p.click([390, 330]);
     expect(await selected(p), 'leaving resets selection to the group').toBe('instance');
+  },
+
+  async 'instance siblings toggle with Shift and a different instance is picked whole'(p) {
+    const { y } = await fixture(p);
+    await p.ev(`planx.board.add({...planx.board.get('instance'), id:'other', y:${y + 210}, members:[]})`);
+    await p.click([390, 330]);
+    await p.click([390, 330]);
+    const toggle = async x => {
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.mouse(type, x, 330, 8);
+    };
+    await toggle(540);
+    expect(await selected(p), 'Shift adds the child').toBe('instance~a,instance~b');
+    await toggle(390);
+    expect(await selected(p), 'Shift removes one child').toBe('instance~b');
+    await p.click([390, 540]);
+    expect(await selected(p), 'another instance starts at the frame').toBe('other');
+  },
+
+  async 'instance siblings stay accessible after an inner group or a closed parent selection'(p) {
+    await fixture(p);
+    await p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('groups', true))`);
+    await p.ev(`(() => {
+      const b = planx.board;
+      b.transact(() => {
+        b.add({...b.get('a'), id:'c', x:b.get('a').x+300});
+        b.update('source', {w:480, members:['a','b','c']});
+        b.update('instance', {w:480});
+        for (const id of ['a', 'b']) b.update(id, {gp:['nested']});
+      });
+    })()`);
+    await until(() => p.ev("!!planx.board.get('instance~b')?.gp?.length"), 'instance group materialized');
+    await p.ev("planx.editor.setSelection(['instance~a'])");
+    expect(await selected(p), 'inner group').toBe('instance~a,instance~b');
+    await p.click([690, 330]);
+    expect(await selected(p), 'neighbor of group').toBe('instance~c');
+    await p.ev(`planx.board.update('source', {stowed:true, first:'instance'})`);
+    await p.click([390, 330]);
+    expect(await selected(p), 'still inside the closed parent').toBe('instance~a,instance~b');
+    for (const type of ['mousePressed', 'mouseReleased']) await p.mouse(type, 390, 330, 8);
+    expect(await selected(p), 'Shift removes just that grouped child').toBe('instance~b');
   },
 
   async 'component constraints: a copy still picks its child on a double click'(p) {

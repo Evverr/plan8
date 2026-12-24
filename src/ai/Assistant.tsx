@@ -4,7 +4,9 @@ import {useEscape} from '../ui/useEscape';
 import {boardAccess,rememberCreated,type Access} from './boardScope';
 import {recoverTurn,resolveTurn,type Pending} from './chatRecovery';
 import {catalogueRequest,generalContext,type LastResult} from './boardIntent';
-import {scopeCreation} from './requestedBlock';
+import {renderDiagrams} from './diagrams';
+import {showSlide} from '../labs/presentation';
+import {namedStyleRequest,referenceAnswer,scopeCreation} from './requestedBlock';
 import {personalApp} from '../labs/desktop';
 import {family} from './family';
 import {selectionSnapshot} from './snapshot';
@@ -43,12 +45,13 @@ function toolHints(prompt:string) {
     .map(({label,hint,enabled})=>({label:interfaceText(label),hint:interfaceText(hint),enabled}));
 }
 
-function context(ed:Editor,prompt:string,target?:Set<string>,access?:Access) {
+function context(ed:Editor,prompt:string,target?:Set<string>,access?:Access,refs?:Map<string,string>) {
   const start=ed.toWorld(0,0), end=ed.toWorld(innerWidth,innerHeight);
-  return {today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end},...selectionSnapshot(ed,start,end,prompt,target,access)};
+  return {today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end},...selectionSnapshot(ed,start,end,prompt,target,access,refs)};
 }
 
-function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement,pins:string[]=[]){
+function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement,pins:string[]=[],slide?:{id:string;key:string}){
+  if(slide&&ids?.has(slide.id)) showSlide(editor,slide.id,slide.key);
   editor.setSelection(ids?[...ids]:[],true,false,pins);
   const canvas=editor.canvas;
   if(!ids||!canvas) return;
@@ -186,6 +189,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   const revisedTarget=useRef<{key:string;ids:Set<string>}|undefined>(undefined);
   const activeTarget=revisedTarget.current?.key===archive.key?revisedTarget.current.ids:pinned;
   const clarification=useRef<Pending|undefined>(undefined);
+  const referenceQuestion=useRef<{key:string;prompt:string;question:string}|undefined>(undefined);
   const sessionKey=JSON.stringify([profile,boardId,provider.id]);
   const lastResult=useRef<LastResult|undefined>(undefined);
   const remember=!!pinned && labOn('objectMemory');
@@ -259,7 +263,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   }, [showHistory]);
   const input=useRef<HTMLTextAreaElement>(null);
   const hidden=useRef(minimized);
-  const backgroundResult=useRef<{selection:string[],pins:string[]}|null>(null);
+  const backgroundResult=useRef<{selection:string[],pins:string[],slide?:{id:string;key:string}}|null>(null);
   const unreadAnswer=useRef(false);
   useLayoutEffect(()=>{
     // Acknowledged from the rail. Don't reopen history or move the camera later.
@@ -284,7 +288,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     if(result&&box){
       backgroundResult.current=null;
       const ids=new Set(result.selection.filter(id=>editor.board.get(id)||editor.board.getLink(id)));
-      const frame=requestAnimationFrame(()=>focusContext(editor,ids,box,result.pins));
+      const frame=requestAnimationFrame(()=>focusContext(editor,ids,box,result.pins,result.slide));
       return ()=>cancelAnimationFrame(frame);
     }
     if(entry==='switch'&&box){
@@ -360,6 +364,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     if(await archive.clear()){
       lastResult.current=undefined;
       clarification.current=undefined;
+      referenceQuestion.current=undefined;
       revisedTarget.current=undefined;
       rememberCreated(editor.board,sessionKey,[]);
       setHistoryCleared(true);
@@ -375,6 +380,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     setDraft(drafts.current.get(id)??'');
     setNotice('');setSearch('');setLimit(60);setHistoryCleared(false);
     clarification.current=undefined;
+    referenceQuestion.current=undefined;
     lastResult.current=undefined;
     input.current?.focus();
   }
@@ -426,18 +432,25 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       prompt=plan?.prompt??text;
       clarification.current=undefined;
       const last=messages.at(-1);
+      const target=plan?plan.target:pinned;
+      const referenceKey=JSON.stringify([archive.key,contextId(target??editor.selection)]);
+      const pendingReference=referenceQuestion.current;
+      referenceQuestion.current=undefined;
+      if(pendingReference?.key===referenceKey&&last?.role==='assistant'&&last.text===pendingReference.question&&prompt===text)
+        prompt=referenceAnswer(pendingReference.prompt,text)??prompt;
       const continuation=last?.role==='assistant'&&last.text.trim().endsWith('?')&&prompt.length<100&&
         !/^(новая тема|начн[её]м заново|new topic)/i.test(prompt);
       const previous=continuation&&prompt===text?messages.at(-2)?.text:'';
       const access=personal?boardAccess(board,sessionKey,prompt,previous):undefined;
-      const snapshot=context(editor,prompt,plan?plan.target:pinned,access);
+      const samples=new Map<string,string>();
+      const snapshot=context(editor,prompt,target,access,samples);
       if(turn&&plan?.target) turnSelection=[...plan.target];
       // Compare the actual targets, including nested contents and incident links.
       // Prepare against the latest board so unrelated edits survive the request.
       const ids=[...snapshot.items,...snapshot.links].map(i=>i.id);
       const fingerprint=()=>{
         const parents=snapshot.features?.cardBoards?.map(f=>f.id)??[];
-        const items=family(board,[...ids,...parents]);
+        const items=family(board,[...ids,...parents,...samples.values()]);
         const scope=new Set([...ids,...items.map(i=>i.id)]);
         return JSON.stringify([items,board.linkList().filter(l=>scope.has(l.id)||scope.has(l.from)||scope.has(l.to))]);
       };
@@ -445,21 +458,27 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       unchanged=()=>original===fingerprint();
       const origin=editor.toWorld(innerWidth/2,innerHeight/2);
       const intent=!pinned&&personal?generalContext(prompt,archive.data,archive.key,lastResult.current,snapshot.selected,ids):undefined;
-      const literal=intent?.literal??(personal&&pinned?catalogueRequest(prompt,last?.text):undefined);
+      const literal=namedStyleRequest(prompt,english,snapshot.items,snapshot.nearby)??
+        intent?.literal??(personal&&pinned?catalogueRequest(prompt,last?.text):undefined);
       const payload=literal?undefined:withHistory({lang:currentLocale(),board:{...snapshot,conversation:pinned?'object':'board',
         freshTopic:intent?.fresh||undefined,lastResultIds:intent?.lastResultIds},interfaceHints:toolHints(prompt),prompt},intent?.archive??archive.data,remember);
       outcome='failed';
-      const reply=literal??scopeCreation(prompt,await ask(payload,signal,provider.id,boardId,turn),english);
+      const reply=literal??scopeCreation(prompt,await ask(payload,signal,provider.id,boardId,turn),english,snapshot.items,snapshot.nearby);
       response=reply;
       // Independent creation and text-only replies cannot overwrite edited objects.
       if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
       current();
       const formulas=await renderFormulas(reply.actions,signal);
       current();
-      const adding=reply.actions.some(a=>['add_items','add_blocks','add_doodles'].includes((a as {op:string})?.op));
+      const web=await renderDiagrams(reply.actions,prompt,signal);
+      current();
+      const adding=reply.actions.some(raw=>{
+        const a=raw as {op:string;id?:unknown};
+        return ['add_items','add_blocks','add_doodles'].includes(a?.op)||(a?.op==='add_slides'&&a.id===undefined);
+      });
       const layer=adding ? newItemLayer(board,false) : undefined;
       const prepareReply=()=>prepare(board,ids,reply.actions,layer,origin,
-        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas,snapshot.features);
+        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas,snapshot.features,web,samples);
       let pending=prepareReply();
       if(pending.removed){
         const previous=confirmationTail;
@@ -502,13 +521,15 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         const box=workspace.current?.closest<HTMLElement>('.plan-assistant');
         if(hidden.current||!box){
           // Never interrupt a gesture on the canvas while the assistant is minimized.
-          backgroundResult.current={selection,pins};
+          backgroundResult.current={selection,pins,slide:pending.slideView};
         }else{
           automatic.current=contextId(selection);
-          focusContext(editor,new Set(selection),box,pins);
+          focusContext(editor,new Set(selection),box,pins,pending.slideView);
         }
       }
       unreadAnswer.current=reply.actions.length===0 && !!reply.message.trim();
+      if(!reply.actions.length&&snapshot.nearby&&reply.message.includes('?')&&/образец|образц|шаблон|како|which|template|reference/i.test(reply.message))
+        referenceQuestion.current={key:referenceKey,prompt,question:reply.message};
       archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn);
       setDraft('');
       setNotice('');
@@ -631,8 +652,8 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }}/>
     </div>
     <div className="ai-info">{!showHistory && (currentLocale() === 'en' ? <small>
-      {interfaceText(provider.label)} receives your request, recent messages{remember?', a summary and relevant excerpts from this chat':''} and data from {(pinned ?? editor.selection).size ? 'the selected objects and their contents' : 'the visible board (up to 40 objects)'}{personalApp() ? ', plus relevant objects elsewhere on this board when requested' : pinned ? ', plus up to 8 nearby objects if mentioned' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
-    </small> : <small>В {provider.label} уйдут запрос, последние сообщения{remember?', сводка и подходящие фрагменты этого чата':''} и данные {(pinned??editor.selection).size?'выделенных объектов и их содержимого':'видимой части доски (до 40 объектов)'}{personalApp()?', по запросу — другие объекты этой доски':pinned?', при упоминании соседей — сведения ещё о 8 видимых объектах':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
+      {interfaceText(provider.label)} receives your request, recent messages{remember?', a summary and relevant excerpts from this chat':''} and data from {(pinned ?? editor.selection).size ? 'the selected objects and their contents' : 'the visible board (up to 40 objects)'}{personalApp() ? ', plus relevant objects elsewhere on this board when requested' : (pinned ?? editor.selection).size ? ', plus details of the requested reference by name or up to 8 visible neighbors' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
+    </small> : <small>В {provider.label} уйдут запрос, последние сообщения{remember?', сводка и подходящие фрагменты этого чата':''} и данные {(pinned??editor.selection).size?'выделенных объектов и их содержимого':'видимой части доски (до 40 объектов)'}{personalApp()?', по запросу — другие объекты этой доски':(pinned??editor.selection).size?', по запросу — сведения об образце по названию или о видимых соседях (до 8 на экране)':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
       {!showHistory && !busy && !notice && messages.at(-1)?.failed &&
         <div role="alert" className="ai-notice ai-error" data-modal-no-drag>{messages.at(-1)?.text}</div>}
       {archive.error && <div role="alert" className="ai-notice ai-error">Не удалось сохранить или загрузить историю на этом устройстве.</div>}

@@ -1,11 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../src/model/types';
-import { asOne, scaled, scaleFor, scaleOrigin } from '../src/labs/multi';
-import { setLab } from '../src/labs/labs';
+import { asOne, groupBox, groupGripAt, resizeGroup, scaled, scaleFor, scaleOrigin, setGroupResize } from '../src/labs/multi';
+import { labOn, setLab } from '../src/labs/labs';
+import { Board } from '../src/model/board';
+import { copiesOf } from '../src/editor/copies';
+import type { Editor } from '../src/editor/editor';
 
 const item = (id: string, extra: Partial<Item> = {}): Item => ({ id, type: 'sticky', x: 0, y: 0, w: 100, h: 100, z: 1, ...extra });
 
 describe('several picked at once', () => {
+  it('keeps resize local to a saved group, including nesting, ungrouping and duplication', () => {
+    const multi = labOn('multi'), groups = labOn('groups');
+    const board = new Board(), selection = new Set(['a', 'b']);
+    const ed = { board, selection, selectedItems: () => board.list().filter(i => selection.has(i.id)),
+      requestRender() {}, tool: 'select', cam: { z: 1 }, reach: (n: number) => n, toScreen: (p: unknown) => p } as unknown as Editor;
+    try {
+      setLab('groups', true);
+      setLab('multi', false);
+      board.add(item('a'));
+      board.add(item('b', {x: 150}));
+      board.add(item('c', {x: 300}));
+      expect(groupBox(ed)).toBeNull();
+      for (const id of selection) board.update(id, {gp: ['inner']});
+      expect(resizeGroup(ed)).toEqual({id: 'inner', on: true});
+      expect(groupGripAt(ed, {x: 253, y: 50})).toBe('right');
+      setGroupResize(ed, 'inner', false);
+      expect(labOn('multi')).toBe(false);
+      setLab('multi', true);
+      expect(groupBox(ed)).toBeNull();
+      selection.add('c');
+      for (const id of selection) board.update(id, {gp: ['outer', ...board.get(id)!.gp ?? []]});
+      expect(resizeGroup(ed)).toEqual({id: 'outer', on: true});
+      const copy = copiesOf(ed.selectedItems(), [], 10, 4).items.find(i => i.gp?.length === 2)!;
+      const [outer, inner] = copy.gp!;
+      expect(inner).not.toBe('inner');
+      expect(copy.groupResize).toEqual({[outer]: true, [inner]: false});
+      for (const id of selection) board.update(id, {gp: board.get(id)!.gp!.slice(1)});
+      selection.delete('c');
+      expect(resizeGroup(ed)).toEqual({id: 'inner', on: false});
+      expect(board.get('a')!.groupResize).toEqual({inner: false});
+      expect(board.get('c')!.groupResize).toBeUndefined();
+      for (const id of selection) board.update(id, {gp: ['legacy'], groupResize: undefined});
+      expect(resizeGroup(ed)?.on).toBe(true);
+      setLab('multi', false);
+      expect(resizeGroup(ed)?.on).toBe(false);
+    } finally {
+      setLab('multi', multi);
+      setLab('groups', groups);
+      board.doc.destroy();
+    }
+  });
+
   it('keeps proportions with Shift at the corner, never below a tenth', () => {
     const box = { x: 0, y: 0, w: 200, h: 100 }, start = { x: 200, y: 100 };
     expect(scaleFor(box, start, { x: 400, y: 120 }, true)).toEqual([2, 2]);

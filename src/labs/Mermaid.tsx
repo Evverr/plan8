@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MermaidPicker } from './MermaidPicker';
 import { connectMermaid } from './mermaidEngine';
 import { interfaceText as tr } from '../i18n/english';
 import { FONTS } from '../canvas/text';
@@ -75,10 +76,13 @@ export function Mermaid({ initial, save, close }: {
   return <>
     <iframe className="diagram-engine" title={tr('Текстовая диаграмма')} sandbox="allow-scripts" ref={frame} tabIndex={-1} aria-hidden="true" />
     <div className="diagram-columns">
-      <DiagramCode code={code} example={example} change={change} apply={apply} />
+      <div>
+        <DiagramCode code={code} example={example} change={change} apply={apply} />
+        <MermaidPicker code={code} change={change} />
+      </div>
       <div>{tr('Предпросмотр')}<div className="diagram-preview" aria-live="polite">
         {result ? <img alt={tr('Текстовая диаграмма')} src={result.preview} /> : error ? <span role="alert">{error}</span> :
-          code.trim() ? tr('Строим диаграмму…') : tr('Вставьте код Mermaid слева или попробуйте пример.')}
+          code.trim() ? tr('Строим диаграмму…') : tr('Выберите шаблон или вставьте код Mermaid.')}
       </div></div>
     </div>
     <div className="modal-foot">

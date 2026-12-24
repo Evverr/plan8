@@ -3,7 +3,8 @@ import { TEXT_COLORS, type Item } from '../model/types';
 import { linkInk } from '../model/boardColors';
 import { headingAt, paraAt, setHeading, setPara, setRun, type RunStyle, type TextRun } from '../model/textLinks';
 import { FONTS } from '../canvas/text';
-import { CODE_SIZE, docObjectIn, HEADING_SIZE, headingOver, headingUnder, LIST_DEPTH, OBJ_GAP } from './docPage';
+import { formulaColor, readTheme } from '../canvas/renderer';
+import { CODE_SIZE, docObjectIn, HEADING_SIZE, headingOver, headingUnder, LIST_DEPTH, OBJ_GAP, textArea } from './docPage';
 import { objectPicture } from './docObjects';
 import { codeTokens } from './codeColors';
 import { labOn } from './labs';
@@ -51,13 +52,20 @@ export function toHtml(it: Item, urls = false): string {
   return text.split('\n').map((para, n) => {
     const s0 = at, h = headingAt(text, runs, s0), l = paraAt(text, runs, s0, 'l'), z = paraAt(text, runs, s0, 'z'), a = paraAt(text, runs, s0, 'a'), k = paraAt(text, runs, s0, 'k'), d = paraAt(text, runs, s0, 'd'), g = paraAt(text, runs, s0, 'g');
     at += para.length + 1;
-    // A table put in its place («Таблица в документе»): as tall as its room on the sheet, a picture of it
-    // there, not typed in (taken out whole, as a letter is).
+    // A non-editable paragraph occupies the same space as the object on the sheet.
     const oid = paraAt(text, runs, s0, 'o'), obj = oid && !placed.has(oid) ? docObjectIn(it, oid) : undefined;
     if (obj) placed.add(obj.id);
     if (obj) {
-      const pic = objectPicture(obj);
-      return `<div data-h="0" data-o="${oid}" contenteditable="false" class="rich-obj" style="height:${obj.h + OBJ_GAP * 2}px;background:url(${pic}) no-repeat 0 ${OBJ_GAP}px / ${obj.w}px ${obj.h}px"></div>`;
+      const size = `no-repeat 0 ${obj.type === 'formula' ? 'center' : OBJ_GAP + 'px'} / ${obj.w}px ${obj.h}px`;
+      let paint: string;
+      if (obj.type === 'formula') {
+        // Use the stored mask directly, even when this page hasn't been painted on the canvas yet.
+        const mask = obj.formula?.mask ?? '', color = formulaColor(obj, readTheme());
+        paint = /^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(mask) && /^(#[\da-f]+|rgba?\([\d,. ]+\))$/i.test(color)
+          ? `background-color:${color};opacity:${obj.fo ?? 1};mask:url(${mask}) ${size}` : '';
+      } else paint = `background:url(${objectPicture(obj)}) ${size}`;
+      const wide = obj.inkFull ? `margin-left:-${textArea(it).x}px;width:${it.w}px;` : '';
+      return `<div data-h="0" data-o="${oid}" contenteditable="false" class="rich-obj" style="${wide}height:${obj.h + OBJ_GAP * 2}px;${paint}"></div>`;
     }
     // (Its links blue in it, as on the sheet: marked, their colour not taken for one of the text's.)
     const links = it.links ?? [];

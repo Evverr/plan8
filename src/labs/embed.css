@@ -57,3 +57,43 @@
   outline: none; caret-color: #fff; border-radius: 0; overflow: auto; color-scheme: dark;
 }
 .diagram-source textarea::selection { color: transparent; background: rgba(88, 156, 255, .38); }
+
+/* Mermaid shortcuts stay in the code column. The palette scrolls independently. */
+.diagram-templates { position: relative; margin-top: 16px; font: 14px/1.4 var(--ui); }
+.diagram-templates strong { display: block; margin-bottom: 10px; font-weight: 600; }
+.diagram-chips { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.diagram-chips button {
+  border: 0; border-radius: 8px; padding: 7px 11px; background: var(--fmt-hover); color: var(--ink);
+  font: 500 13px/18px var(--ui); cursor: pointer;
+}
+.diagram-chips button:is(:hover,:focus-visible,[aria-expanded=true],[aria-pressed=true]) {
+  outline: 2px solid var(--fmt-on-ink); outline-offset: -2px;
+}
+.diagram-chips button[aria-pressed=true] { color: var(--fmt-on-ink); }
+.diagram-chips .diagram-more { letter-spacing: 1px; }
+.diagram-templates .diagram-palette {
+  position: absolute; bottom: calc(100% + 8px); left: 0; box-sizing: border-box; padding: 16px;
+  width: min(452px, calc(100vw - 90px)); max-height: min(390px, 45vh);
+  overflow-y: auto; overscroll-behavior: contain; background: #1d1d1f; color: #fff; border-radius: 15px;
+}
+.diagram-palette .diagram-chips + .diagram-chips { border-top: 1px solid #444; margin-top: 12px; padding-top: 12px; }
+.diagram-palette .diagram-chips strong { flex-basis: 100%; color: #eee; margin: 0 0 3px; }
+.diagram-palette .diagram-chips button { background: #353537; color: #fff; }
+.diagram-palette .diagram-chips button:is(:focus-visible,:hover,[aria-pressed=true]) { outline-color: #54b8ff; background: #444449; }
+.diagram-palette[role=alert] .diagram-chips { margin-top: 12px; }
+.diagram-palette .diagram-chips .diagram-replace { background: #146ad1; }
+@media (min-width: 661px) {
+  .web-dialog.wide .diagram-code, .web-dialog.wide .diagram-preview { height: clamp(180px, 100vh - 296px, 520px); }
+}
+@media (max-width: 660px) {
+  .diagram-templates .diagram-palette { max-height: max(112px, 26vh); }
+}
+:root[data-glass] .diagram-templates .pop.diagram-palette { background-color: #1d1d1f !important; }
+:root[data-glass] .diagram-templates .pop.diagram-palette::before { display: none; }
+@media (min-width: 850px) {
+  .diagram-templates .diagram-palette { max-height: clamp(140px, 100vh - 280px, 530px); }
+}
+@media (max-width: 480px) {
+  .diagram-templates > .diagram-chips { gap: 4px; }
+  .diagram-templates > .diagram-chips button { padding-inline: 6px; font-size: 12px; }
+}

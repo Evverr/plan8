@@ -95,6 +95,55 @@ export const checks = {
     expect(all.w).toBe(270);
   },
 
+  async 'font size arrows: presets, hold, custom size and the original menu when switched off'(p) {
+    await p.waitForPanels();
+    await put(p, `b.add(e.newItem('text', X, Y, { id:'sample', fs:16, text:'Один два три', autoWidth:true, w:114, h:21 }));
+      e.setSelection(['sample']); e.startEditing('sample',null,'end');`);
+    const size = '.tfmt button[aria-label^="Размер:"]';
+    const up = '.tfmt button[aria-label="Увеличить кегль"]';
+    const down = '.tfmt button[aria-label="Уменьшить кегль"]';
+    const shown = () => p.ev(`document.querySelector('${size}')?.textContent`);
+    const edit = async text => {
+      const [x,y] = await p.at(size);
+      await p.click([x,y]);
+      for (const type of ['mousePressed','mouseReleased']) {
+        await p.cdp('Input.dispatchMouseEvent', { type, x, y, button:'left', buttons:type === 'mousePressed' ? 1 : 0, clickCount:2 });
+      }
+      await until(() => p.ev("document.activeElement.matches('.tf-size-input')"), 'font size input');
+      await p.cdp('Input.insertText', { text });
+    };
+    await until(() => p.rect(up), 'font size arrows on by default');
+    await sleep(400);
+    const origin = await p.at(up);
+    await p.click(origin);
+    expect(await shown()).toBe('18');
+    await p.mouse('mousePressed', ...origin);
+    try {
+      await until(async () => Number(await shown()) >= 24, 'held arrow repeats', 3000);
+    } finally { await p.mouse('mouseReleased', ...origin); }
+    const released = await shown();
+    await sleep(350);
+    expect(await shown(), 'released').toBe(released);
+    expect((await p.at(up)).join(), 'stable panel').toBe(origin.join());
+    await edit('17,5');
+    await p.cdp('Input.insertText', { text:'8' });
+    expect(await p.ev('document.activeElement.value'), 'tenths only').toBe('17,5');
+    await p.key('Enter','Enter',13);
+    expect((await item(p,'sample')).fs).toBe(17.5);
+    await p.click(await p.at(down));
+    expect(await shown()).toBe('16');
+    await edit('257');
+    await p.key('Enter','Enter',13);
+    expect(await p.ev("document.activeElement.getAttribute('aria-invalid')")).toBe('true');
+    await p.key('Escape','Escape',27);
+    expect(await shown()).toBe('16');
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('fontSizeSteps', false))");
+    await until(() => p.rect(size+' .caret'), 'original dropdown');
+    expect(await p.ev("!!document.querySelector('.tf-size-steps')")).toBe(false);
+    await p.click(await p.at(size));
+    await until(() => p.rect('.tf-menu .tf-item.num'), 'font size choices');
+  },
+
   async 'inline text: resize a word, preserve bold and fit two lines'(p) {
     await p.waitForPanels();
     await put(p, `b.add(e.newItem('text', X, Y, { id:'sized', text:'До слово тут\\nВторая строка', autoWidth:true, fs:20, w:280, h:52 }));

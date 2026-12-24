@@ -10,6 +10,7 @@ import { PanelIcon } from '../../ui/PanelIcon';
 import { FormulaHelp } from './FormulaHelp';
 import { PanelHeading } from '../../ui/PanelHeading';
 import { isLocked } from '../labs';
+import { fitFormula, objMax } from '../docObjects';
 import { cleanLatex, formulaBox, LIMIT, safeLatex } from './model';
 import { renderFormula } from './preview';
 import './formula.css';
@@ -130,8 +131,10 @@ export function FormulaDialog({ editor, item, close }: Props) {
       const others = old ? [] : editor.shown().filter(i => i.type !== 'frame').map(boxOf);
       const box = formulaBox(formula, { ...a, w: b.x - a.x, h: b.y - a.y }, others, old);
       const target = old ?? editor.newItem('formula', box.x, box.y, { ...box, formula });
-      if (old) editor.board.update(old.id, { ...box, formula });
-      else editor.addItem(target);
+      if (old) {
+        const size = old.inDoc ? fitFormula({ w: box.w, h: box.h }, objMax(editor.board.get(old.inDoc))) : box;
+        editor.board.update(old.id, { ...size, formula });
+      } else editor.addItem(target);
       editor.setSelection([target.id]);
       close();
     } catch { setError('Не удалось отобразить формулу. Проверьте запись или сократите её.'); }

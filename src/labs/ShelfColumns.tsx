@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type HTMLAttributes, type ReactNode, type PointerEvent } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type PointerEvent } from 'react';
 import { currentLocale, interfaceText } from '../i18n/english';
 import { readJSON, writeJSON } from '../storage';
 import { PanelIcon } from '../ui/PanelIcon';
@@ -19,6 +19,60 @@ const dates = {
 };
 
 const WIDTHS_KEY = 'planx-shelf-column-widths';
+const FOLDERS_KEY = 'planx-shelf-open-folders';
+const SCROLL_KEY = 'planx-shelf-column-scroll';
+
+function rememberScroll(view: HTMLElement, columns: HTMLElement) {
+  const lists = () => Array.from(columns.querySelectorAll<HTMLElement>('.sc-list'));
+  const details = () => view.querySelector<HTMLElement>('.sc-details');
+  const path = () => JSON.stringify(Array.from(columns.children, c => c.getAttribute('data-folder-id')));
+  const saved = readJSON<{ path: string; left: number; tops: number[]; details: number }>(SCROLL_KEY);
+  if (saved?.path === path() && Array.isArray(saved.tops)) {
+    columns.setAttribute('data-wheel-scroll', '');
+    columns.scrollLeft = saved.left;
+    lists().forEach((list, i) => { list.scrollTop = saved.tops[i] ?? 0; });
+    const info = details();
+    if (info) info.scrollTop = saved.details;
+  }
+  const save = () => writeJSON(SCROLL_KEY, {
+    path: path(), left: columns.scrollLeft, tops: lists().map(list => list.scrollTop), details: details()?.scrollTop ?? 0,
+  });
+  let timer: number;
+  const moved = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(save, 150);
+  };
+  view.addEventListener('scroll', moved, true);
+  window.addEventListener('pagehide', save);
+  return () => {
+    clearTimeout(timer);
+    view.removeEventListener('scroll', moved, true);
+    window.removeEventListener('pagehide', save);
+    save();
+  };
+}
+
+/** Root folders start open, subfolders closed. Switching the whole view off preserves both choices. */
+export function useFolderExpansion(folders: FolderEntry[]) {
+  const [choices, setChoices] = useState(() => readJSON<Record<string, boolean>>(FOLDERS_KEY) ?? {});
+  const ids = new Set(folders.map(f => f.id));
+  const isOpen = (folder: FolderEntry) => typeof choices[folder.id] === 'boolean'
+    ? choices[folder.id] : !folder.parent || !ids.has(folder.parent);
+  const toggle = (folder: FolderEntry) => {
+    const next = { ...choices, [folder.id]: !isOpen(folder) };
+    writeJSON(FOLDERS_KEY, next);
+    setChoices(next);
+  };
+  return { isOpen, toggle };
+}
+
+export function FolderToggle({ folder, open, onToggle }: { folder: FolderEntry; open: boolean; onToggle: () => void }) {
+  const label = interfaceText(open ? 'Свернуть папку' : 'Развернуть папку');
+  return <button type="button" className="sc-folder-toggle" aria-expanded={open}
+    aria-label={label + ' «' + nameOf(folder) + '»'} title={label} onClick={onToggle}>
+    <PanelIcon name="chevron-down" />
+  </button>;
+}
 const listWidth = (list: HTMLElement) => list.getBoundingClientRect().width - parseFloat(getComputedStyle(list).paddingRight);
 const minimumWidth = (view: HTMLElement) => Math.min(168, Math.floor(view.clientWidth * .38));
 
@@ -28,32 +82,37 @@ function sizeColumn(column: HTMLElement, total: number, width?: number) {
   column.querySelector('.sc-divider')?.setAttribute('aria-valuenow', String(percent));
 }
 
-export function ColumnItem({ folder, color, title, time }: { folder?: boolean; color?: string; title: string; time: number }) {
+export function ColumnItem({ folder, tree, color, title, time }: { folder?: boolean; tree?: boolean; color?: string; title: string; time: number }) {
   return <>
     <span className={folder ? 'sc-folder' : 'sc-page'} style={color ? { color } : undefined} aria-hidden="true" />
     <span className="sc-title" translate="no" title={title}>{title}</span>
     {time > 0 && <time>{dates[currentLocale()].format(time)}</time>}
-    {folder && <PanelIcon name="chevron-down" className="sc-arrow" />}
+    {folder && !tree && <PanelIcon name="chevron-down" className="sc-arrow" />}
   </>;
 }
 
 type Props = {
   path: FolderEntry[];
+  loaded: boolean;
   folders: FolderEntry[];
   boards: BoardEntry[];
   preview?: BoardEntry;
+  previewFolder?: FolderEntry;
   dark: boolean;
+  expanded: boolean;
+  isOpen: (folder: FolderEntry) => boolean;
+  onExpand: (expanded: boolean) => void;
   folderRow: (folder: FolderEntry, index: number, siblings: FolderEntry[]) => ReactNode;
   boardRow: (board: BoardEntry) => ReactNode;
-  actions: ReactNode;
+  status: ReactNode;
+  actions: (folder: FolderEntry | null) => ReactNode;
   menu: string | null;
   onMenu: (key: string) => void;
   columnDrop: (id: string | null) => HTMLAttributes<HTMLDivElement>;
 };
 
-function ColumnDetails({ path, folders, boards, preview, dark }: Pick<Props, 'path' | 'folders' | 'boards' | 'preview' | 'dark'>) {
-  const folder = path.at(-1);
-  const item = preview ?? folder;
+function ColumnDetails({ path, folders, boards, preview, previewFolder, dark }: Pick<Props, 'path' | 'folders' | 'boards' | 'preview' | 'previewFolder' | 'dark'>) {
+  const item = preview ?? previewFolder ?? path.at(-1);
   if (!item) return null;
   const date = new Intl.DateTimeFormat(currentLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
   const thumb = preview && tileThumb(preview.id, dark);
@@ -77,13 +136,16 @@ function ColumnDetails({ path, folders, boards, preview, dark }: Pick<Props, 'pa
 }
 
 export function ShelfColumns(props: Props) {
-  const { path, folders, boards, folderRow, boardRow, actions, menu, onMenu, columnDrop } = props;
+  const { path, folders, boards, expanded, onExpand, folderRow, boardRow, actions, menu, onMenu, columnDrop } = props;
   const browser = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const widths = useRef<number[]>([]);
   const drag = useRef<{ pointer: number; x: number; changed: boolean; move: (delta: number) => boolean } | null>(null);
   const anchor = useRef({ x: 0, y: 0 });
   const here = path.at(-1)?.id;
+  const [hovered, setHovered] = useState<string | null>();
+  const actionColumn = hovered === null || path.some(folder => folder.id === hovered)
+    ? hovered : expanded ? null : here ?? null;
 
   useLayoutEffect(() => {
     const saved = readJSON<unknown>(WIDTHS_KEY);
@@ -158,10 +220,20 @@ export function ShelfColumns(props: Props) {
       }
     };
     reveal();
-    const observer = new ResizeObserver(reveal);
+    let width = view.clientWidth, height = view.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (width === view.clientWidth && height === view.clientHeight) return;
+      width = view.clientWidth;
+      height = view.clientHeight;
+      reveal();
+    });
     observer.observe(view);
     return () => observer.disconnect();
-  }, [here, path.length]);
+  }, [here, path.length, expanded, props.loaded]);
+
+  useLayoutEffect(() => {
+    if (props.loaded) return rememberScroll(browser.current!, root.current!);
+  }, [props.loaded]);
 
   useLayoutEffect(() => {
     const view = browser.current!, columns = root.current!;
@@ -211,7 +283,25 @@ export function ShelfColumns(props: Props) {
 
   const ids = new Set(folders.map(f => f.id));
   const parent = (id?: string | null) => id && ids.has(id) ? id : null;
-  return <div className="sc-browser" ref={browser} data-depth={Math.min(2, path.length)}>
+  const byFolder = new Map<string | null, BoardEntry[]>();
+  for (const board of boards) {
+    const id = parent(board.folder);
+    const list = byFolder.get(id);
+    if (list) list.push(board);
+    else byFolder.set(id, [board]);
+  }
+  const expandLabel = interfaceText(expanded ? 'Свернуть папки в корне' : 'Развернуть папки в корне');
+  const rows = (id: string | null): ReactNode => {
+    const siblings = folders.filter(f => parent(f.parent) === id);
+    return <>
+      {siblings.map((folder, i) => <Fragment key={folder.id}>
+        {folderRow(folder, i, siblings)}
+        {expanded && props.isOpen(folder) && <div className="sc-children">{rows(folder.id)}</div>}
+      </Fragment>)}
+      {byFolder.get(id)?.map(boardRow)}
+    </>;
+  };
+  return <div className="sc-browser" ref={browser} data-depth={Math.min(2, path.length)} data-tree={expanded || undefined}>
     <div className="shelf-columns" ref={root} onPointerDown={e => {
       if (e.pointerType === 'touch') e.currentTarget.removeAttribute('data-wheel-scroll');
     }} onContextMenu={e => {
@@ -226,13 +316,19 @@ export function ShelfColumns(props: Props) {
     }}>
       {[null, ...path].map((level, index) => {
         const id = level?.id ?? null;
-        const siblings = folders.filter(f => parent(f.parent) === id);
         return <div className="sc-column" key={id ? 'folder:' + id : 'root'} role="group" {...columnDrop(id)}
+          onPointerEnter={() => setHovered(id)}
           aria-label={level ? nameOf(level) : interfaceText('Папки')}>
           <div className="sc-list">
-            {siblings.map(folderRow)}
-            {boards.filter(b => parent(b.folder) === id).map(boardRow)}
-            {index === path.length && actions}
+            {rows(id)}
+            {index === (expanded ? 0 : path.length) && props.status}
+          </div>
+          <div className="sc-footer">
+            {index === 0 && <button type="button" className="sc-expand" aria-expanded={expanded}
+              aria-label={expandLabel} title={expandLabel} onClick={() => onExpand(!expanded)}>
+              <PanelIcon name="chevron-down" />
+            </button>}
+            <div className="sc-actions" {...(actionColumn === id ? {} : { inert: '' })}>{actions(level)}</div>
           </div>
           <button type="button" className="sc-divider" role="separator" aria-orientation="vertical"
             aria-label={interfaceText('Ширина колонки')} data-index={index}

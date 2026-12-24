@@ -43,6 +43,13 @@ export function snapToGuides(box: Rect, others: Rect[], tol: number): { dx: numb
   return { dx, dy, guides };
 }
 
+/** Shift keeps the distance to the anchor and locks the direction in 45° steps. */
+export function lockLineAngle(anchor: Point, raw: Point): Point {
+  const dx = raw.x - anchor.x, dy = raw.y - anchor.y, len = Math.hypot(dx, dy);
+  const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  return { x: anchor.x + Math.cos(a) * len, y: anchor.y + Math.sin(a) * len };
+}
+
 /** Project onto the nearest axis or diagonal within 5 screen pixels.
  * Limit the angle to 5° too, so short lines can still be drawn freely. */
 export function snapLineEnd(anchor: Point, raw: Point, zoom: number): Point {

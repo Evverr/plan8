@@ -883,7 +883,7 @@ export const checks = {
     })()`);
     const list = () => p.ev("planx.board.list().find(it => it.todo)");
     const defaults = await list();
-    expect([defaults.rad, defaults.sc, defaults.so].join(), 'initial corners and stripe').toBe('10,green,0.75');
+    expect([defaults.rad, defaults.sc, defaults.so].join(), 'initial corners and stripe').toBe('10,green,0.9');
     await p.click([508,420]);
     await until(() => p.rect('.bar.panel .item-menu'), 'list panel');
     await p.itemMenu('Параметры');
@@ -914,9 +914,9 @@ export const checks = {
       const ctx = planx.editor.canvas.getContext('2d');
       return [[401,265],[680,265],[401,201],[401,544],[560,201]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data).slice(0,3).join());
     })()`);
-    expect(it.so, 'changing color keeps stripe opacity').toBe(.75);
+    expect(it.so, 'changing color keeps stripe opacity').toBe(.9);
     const stripe = pixels[0].split(',').map(Number);
-    [232,129,97].forEach((value, i) => expect(stripe[i], 'red at 75% over yellow').toBeNear(value, 1));
+    [227,104,66].forEach((value, i) => expect(stripe[i], 'red at 90% over yellow').toBeNear(value, 1));
     expect(pixels[1], 'light yellow frame fill without right border').toBe('255,253,248');
     expect(pixels[2] !== pixels[0] && pixels[3] !== pixels[0], 'both ends clipped').toBeTruthy();
     expect(pixels[4], 'no top border').toBe('255,253,248');
@@ -926,7 +926,7 @@ export const checks = {
     expect((await darkPixel(560,265)).join(), 'yellow list at 73% background brightness').toBe('29,31,32');
     const darkStripe = await darkPixel(401,265);
     [79,40,28].forEach((value, i) => expect(darkStripe[i], 'dark stripe at 54%').toBeNear(value, 1));
-    expect((await list()).so, 'saved opacity unchanged').toBe(.75);
+    expect((await list()).so, 'saved opacity unchanged').toBe(.9);
     await p.mouse('mouseMoved',436,278);
     await sleep(300);
     const highlighted = await darkPixel(560,278);

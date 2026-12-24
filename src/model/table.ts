@@ -55,6 +55,18 @@ export function cellAt(it: Item, p: Point): number | null {
   return r * cols.length + c;
 }
 
+/** A strict subset of the table made up of entire rows or entire columns. */
+export function wholeLines(it: Item, cells: number[]): { axis: 'col' | 'row'; lines: number[] } | null {
+  const n = colsOf(it).length, m = rowsOf(it).length, picked = new Set(cells);
+  if (!picked.size || picked.size === n * m || cells.some(i => i < 0 || i >= n * m)) return null;
+  for (const axis of ['row', 'col'] as const) {
+    const lines = new Set(cells.map(i => axis === 'row' ? Math.floor(i / n) : i % n));
+    // No duplicates and all indices in bounds, so matching the area proves every cell is present.
+    if (picked.size === lines.size * (axis === 'row' ? n : m)) return { axis, lines: [...lines].sort((a, b) => a - b) };
+  }
+  return null;
+}
+
 /** A line of a table: the right edge of a column or the bottom edge of a row. */
 export interface TableLine { id: string; axis: 'col' | 'row'; index: number }
 
@@ -112,6 +124,7 @@ export function withCounts(it: Item, columns: number, rows: number): Partial<Ite
     fmt.push((existing ? it.cellFmt?.[index] : r === 0 ? headerFormat(it.cellFmt?.[n - 1]) : null) ?? null);
   }
   return {
+    ...(it.docMarks?.length && { docMarks: it.docMarks.filter(({ anchor }) => !('row' in anchor) || (anchor.row < rows && anchor.col < columns)) }),
     ...(columns !== n && { cols, w: sum(cols) }),
     ...(rows !== m && { rows: lines, h: sum(lines) }),
     cells, cellFmt: fmt.some(Boolean) ? fmt : undefined,

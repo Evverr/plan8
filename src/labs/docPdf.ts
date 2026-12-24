@@ -3,7 +3,11 @@ import { saveFile } from '../files';
 import { offlineApp } from '../offline';
 import type { Editor } from '../editor/editor';
 import { pdfPageSize } from './docFormats';
-import { FILLS, STROKE_COLORS, TEXT_COLORS, alignOf, textPad, textPadY, type Item } from '../model/types';
+import { formulaColor, inkStrokeColor } from '../canvas/renderer';
+import { formulaPixels } from '../canvas/pictures';
+import { markPaths } from './docMarks';
+import { inkPoints, type Point } from '../canvas/geometry';
+import { MARKER_OPACITY, FILLS, STROKE_COLORS, TEXT_COLORS, alignOf, textPad, textPadY, type Item } from '../model/types';
 import type { TextLink, TextRun } from '../model/textLinks';
 import { font, fontOf, layoutText, type FontStyle } from '../canvas/text';
 import { gridPath, gridRuns } from './tableGrid';
@@ -85,6 +89,7 @@ function roundRect(x: number, y: number, w: number, h: number, r: number | [numb
 
 /** What the pages share: their fonts and the opacities drawn in. */
 class Doc {
+  formulas: Item[] = [];
   fonts = new Map<string, TtfFont>();
   alphas = new Map<string, string>();
   constructor(readonly loaded: Map<string, TtfFont>) {}
@@ -142,6 +147,13 @@ function piecesOf(text: string, s: number, e: number, runs: TextRun[], links: Te
 function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocLine[]): void {
   const theme = lightTheme(), text = it.text ?? '', runs = (it.rs ?? []) as TextRun[], links = it.links ?? [], st = fontOf(it), area = textArea(it), m = ctx();
   const tint = (c: string) => (c.startsWith('#') ? c : TEXT_COLORS[c] || theme.ink), ink = it.tc ? tint(it.tc) : theme.ink, align = it.ta ?? 'left', alpha0 = it.to ?? 1;
+  const inkPath = (pts: Point[], stroke: NonNullable<Item['docInk']>[number]) => {
+    if (!pts.length) return;
+    const path = pts.map((p, i) => n2(p.x) + ' ' + n2(p.y) + (i ? ' l' : ' m'));
+    if (path.length === 1) path.push(n2(pts[0].x) + ' ' + n2(pts[0].y) + ' l');
+    pg.stroke(path.join(' '), inkStrokeColor(stroke.color ?? 'ink', theme), stroke.sw, stroke.fo ?? (stroke.hl ? MARKER_OPACITY : 1));
+  };
+  for (const { pts, mark } of markPaths({ ...it, x: 0, y: 0 }, n)) inkPath(pts, mark);
   all.forEach((l, li) => {
     if (l.page !== n || l.o) return;
     const top = area.y + l.y, tall = l.tall ?? l.size * DOC_LINE, left = area.x, block = l.k === 'code';
@@ -170,10 +182,21 @@ function drawPage(ed: Editor, pg: Page, doc: Doc, it: Item, n: number, all: DocL
     const lw = pieces.reduce((s, p) => s + p.w, 0), room = area.w - l.indent, la = block ? 'left' : l.a ?? align;
     drawPieces(pg, doc, pieces, left + l.indent + (la === 'center' ? (room - lw) / 2 : la === 'right' ? room - lw : 0), base, mid, l.size, fm.fontBoundingBoxDescent, alpha, ink);
   });
-  // Its tables on this page, as they stand on it.
+  // Embedded objects on this page, as they stand on it.
   for (const id of objectsIn(it)) {
     const t = ed.board.get(id), s = slotOf(it, id);
-    if (t && s && s.page === n) drawTable(pg, doc, t, s.x - it.x, s.y - it.y, theme.ink, theme.line, theme.surface, tint);
+    if (!t || !s || s.page !== n) continue;
+    const x = s.x - it.x, y = s.y - it.y;
+    if (t.docInk) {
+      for (const stroke of t.docInk) inkPath(inkPoints({ ...t, x, y, pts: stroke.pts }), stroke);
+    } else if (t.type === 'formula' && t.formula) {
+      const img = doc.formulas.push(t);
+      pg.ops.push(`q ${doc.gs(t.fo ?? 1)} ${n2(t.w)} 0 0 ${n2(-t.h)} ${n2(x)} ${n2(y + t.h)} cm /Eq${img} Do Q`);
+    } else if (t.type === 'table') {
+      drawTable(pg, doc, t, x, y, theme.ink, theme.line, theme.surface, tint, () => {
+        for (const { pts, mark } of markPaths({ ...t, x, y })) inkPath(pts, mark);
+      });
+    }
   }
 }
 
@@ -195,13 +218,14 @@ function box(pg: Page, x: number, mid: number, size: number, ticked: boolean, in
 }
 
 /** A table at `x`, `y` on its page: its cells filled as theirs, their text as they mark it, its lines. */
-function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: string, line0: string, paper: string, tint: (c: string) => string): void {
+function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: string, line0: string, paper: string,
+  tint: (c: string) => string, highlights: () => void): void {
   const lineOf = (c?: string) => (c === 'none' ? null : c ? (c === 'ink' ? ink : c.startsWith('#') ? c : STROKE_COLORS[c] || line0) : line0);
   const cols = colsOf(t), rows = rowsOf(t), r8 = Math.min(8, t.w / 2, t.h / 2), m = ctx();
   pg.rect(x, y, t.w, t.h, paper, 1, r8);
   const n = cols.length * rows.length, dx = x - t.x, dy = y - t.y;
   for (let i = 0; i < n; i++) {
-    const c = cellItem(t, i), r = cellRect(t, i), f = t.cellFmt?.[i] as { bg?: unknown; bgo?: unknown } | null | undefined, bg = f?.bg;
+    const r = cellRect(t, i), f = t.cellFmt?.[i] as { bg?: unknown; bgo?: unknown } | null | undefined, bg = f?.bg;
     const rx = r.x + dx, ry = r.y + dy, cols0 = i % cols.length, row = Math.floor(i / cols.length);
     if (typeof bg === 'string') {
       const fill = bg === 'doc' || bg.toUpperCase() === '#EEF0F7' ? '#EEF0F7' : bg.startsWith('#') ? bg : FILLS[bg] ?? FILLS.blue;
@@ -209,7 +233,11 @@ function drawTable(pg: Page, doc: Doc, t: Item, x: number, y: number, ink: strin
       const rr: [number, number, number, number] = [row === 0 && cols0 === 0 ? r8 : 0, row === 0 && cols0 === cols.length - 1 ? r8 : 0, row === rows.length - 1 && cols0 === cols.length - 1 ? r8 : 0, row === rows.length - 1 && cols0 === 0 ? r8 : 0];
       pg.rects(rx, ry, r.w, r.h, fill, typeof f?.bgo === 'number' ? f.bgo : 1, rr);
     }
+  }
+  highlights();
+  for (let i = 0; i < n; i++) {
     if (!cellText(t, i)) continue;
+    const c = cellItem(t, i), r = cellRect(t, i), rx = r.x + dx, ry = r.y + dy;
     // Its text as the board lays it out (drawText): its lines in the cell, its Markdown as it marks it.
     const shown = mdCell(c), st: FontStyle = fontOf(c), size = c.fs ?? 16, padX = textPad(t), padY = textPadY(t), al = alignOf(c), text = shown.text ?? '';
     const lay = layoutText(m, text, r.w - padX * 2, r.h - padY * 2, size, st);
@@ -261,7 +289,22 @@ export async function docPdfBytes(ed: Editor, it: Item, name: string): Promise<U
   const fonts: string[] = [];
   for (const [k, f] of doc.fonts) fonts.push(`/F${ALL_FILES.indexOf(k)} ${await embedFont(pdf, f)} 0 R`);
   const gs = [...doc.alphas].map(([a, name]) => `/${name} << /Type /ExtGState /ca ${a} /CA ${a} >>`).join(' ');
-  pdf.set(resources, `<< /Font << ${fonts.join(' ')} >> /ExtGState << ${gs} >> >>`);
+  const images: string[] = [];
+  for (const formula of doc.formulas) {
+    const { data, width, height } = await formulaPixels(formula, formulaColor(formula, lightTheme()));
+    const colors = new Uint8Array(width * height * 3), alpha = new Uint8Array(width * height);
+    for (let i = 0; i < alpha.length; i++) {
+      colors[i * 3] = data[i * 4];
+      colors[i * 3 + 1] = data[i * 4 + 1];
+      colors[i * 3 + 2] = data[i * 4 + 2];
+      alpha[i] = data[i * 4 + 3];
+    }
+    const header = `/Type /XObject /Subtype /Image /Width ${width} /Height ${height} /BitsPerComponent 8`;
+    const mask = await pdf.addStream(`${header} /ColorSpace /DeviceGray`, alpha);
+    const image = await pdf.addStream(`${header} /ColorSpace /DeviceRGB /SMask ${mask} 0 R`, colors);
+    images.push(`/Eq${images.length + 1} ${image} 0 R`);
+  }
+  pdf.set(resources, `<< /Font << ${fonts.join(' ')} >> /ExtGState << ${gs} >> /XObject << ${images.join(' ')} >> >>`);
   pdf.set(tree, `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`);
   pdf.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R >>`);
   const info = pdf.add(`<< /Title ${pdfText(name)} /Producer (Plan) >>`);

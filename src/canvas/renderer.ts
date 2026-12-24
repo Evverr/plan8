@@ -32,7 +32,8 @@ import { mdCell } from '../labs/mdInline';
 import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from '../labs/sideTabs';
 import { zoomFade } from '../labs/zoomFade';
 import { drawTextOverview } from '../labs/textOverview';
-import { gripsOn } from '../labs/tableMove';
+import { gripsOn } from '../labs/tableGripState';
+import { SLIDE_PLAY_WIDTH, SLIDE_WHITE } from '../model/frame';
 import { gridStep } from './gridStep';
 import { gridDotsOpacity, gridKind } from '../labs/boardGrid';
 import { drawCode } from '../labs/codeBlock';
@@ -45,6 +46,7 @@ import { drawTableChart } from '../labs/drawTableChart';
 import { drawOpinion, type OpinionDrag } from '../labs/opinion';
 import { drawTodo, type TodoDrag } from '../labs/todo';
 import { drawKanban, drawNewCard, glideOffset, gliding, newCardBox, kanbanPlusTargets } from '../labs/kanban';
+import { markPaths } from '../labs/docMarks';
 import { drawDocHint, needsDocHint, drawDocPage, drawDocSkeleton, drawPager, pagerCount, pageShown } from '../labs/docPage';
 import { pageFlip } from '../labs/pageSwipe';
 import { drawPadHolder, padSticker } from '../labs/stickyPad';
@@ -88,6 +90,11 @@ function tone(theme: Theme, role: PaletteRole, source: string, scale = theme.ton
     ?? shade(source, scale);
 }
 
+export function formulaColor(it: Item, theme: Theme): string {
+  const color = it.color?.startsWith('#') ? it.color : ICON_COLORS[it.color ?? 'ink'];
+  return color ? tone(theme, 'formula', color, theme.tones.text) : theme.ink;
+}
+
 export function readTheme(): Theme {
   const root = document.documentElement, cs = getComputedStyle(root);
   // White exports temporarily switch the root theme. Dark panels alone leave the board light.
@@ -129,6 +136,8 @@ export interface Scene {
   height: number;
   dpr: number;
   selection: Set<string>;
+  /** A presentation keeps its outline while an object inside it is selected or moved. */
+  activeDeck?: string;
   editingId: string | null;
   /** The figure or line whose nodes are being changed ("Перо", src/labs): its nodes in place of the frame. */
   nodesOf?: string | null;
@@ -231,16 +240,18 @@ export interface Scene {
    *  its cards where it'd go in (drawn blue). */
   kanbanDrop?: { id: string; col: number; x: number; w: number; y: number | null } | null;
   /** «Таблица в документе»: a table dragged over a sheet, drawn see-through, and where it'd go in its text (a blue line across it). */
-  docDrop?: { id: string; x: number; y: number; w: number } | null;
+  docDrop?: { id?: string; x: number; y: number; w: number; h?: number } | null;
   /** «Канбан»: cards taken up (dragged over a kanban or out of one): drawn a little tilted, see-through. */
   lifted?: string[];
   /** Picked links' colours being set: drawn in them, not in the selection's blue. */
   linksAsThey?: boolean;
   /** Left see-through where nothing is drawn (a picture saved without the board's background). */
   noBackground?: boolean;
+  /** Keep layout and contrast from the entire slide while painting one animation layer. */
+  slideLayer?: { id?: string; paragraph?: { start: number; end: number; textOnly: boolean } };
 }
 
-export interface InkStroke { pts: Point[]; color: string; width: number; hl: boolean; op?: number; sharp?: boolean; rawInk?: boolean }
+export interface InkStroke { highlightDoc?: string; pts: Point[]; color: string; width: number; hl: boolean; op?: number; sharp?: boolean; rawInk?: boolean }
 
 /** Corner radius of everything with corners except stickers, in board units. */
 const corner = (it: Item) => (it.type === 'rect' || it.type === 'frame' ? it.rad ?? RECT_CORNER : it.type === 'image' ? it.rad ?? 0 : it.type === 'task' ? TASK_RAD
@@ -541,6 +552,7 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
   ctx.globalAlpha = textAlpha;
   const overflow = it.tb ? textBoxOverflow(l, w, it.h, s.selection.has(it.id)) : null;
   const count = overflow?.count ?? l.lines.length;
+  const paragraph = s.slideLayer?.paragraph;
   if (overflow && !count && !overflow.arrow) {
     // Even a box shorter than one complete row needs an overflow marker.
     ctx.fillStyle = ink;
@@ -551,6 +563,11 @@ function drawText(ctx: CanvasRenderingContext2D, it: Item, pad: number, color: s
     const lineHeight = row?.height ?? l.lineHeight, mid = y + lineHeight / 2;
     let line = l.lines[i], x = anchor;
     const at = text.indexOf(line, from);
+    if (paragraph && (at < paragraph.start || at >= paragraph.end)) {
+      from = at + line.length;
+      y += lineHeight;
+      continue;
+    }
     const base = y + (row?.baseline ?? (lineHeight + ascent - descent) / 2);
     let width = row?.width;
     if (overflow && i === count - 1) {
@@ -750,11 +767,12 @@ function layoutFrameTitle(ctx: CanvasRenderingContext2D, it: Item, zoom: number)
   // frameTitleBox scales the base text width itself. Measuring an already scaled font here would
   // make the plaque wider than its text when zoomed out.
   ctx.font = font(FRAME_TITLE_FS, 500);
-  const label = frameTitleBox(it, ctx.measureText(it.text ?? '').width, zoom);
+  const play = it.slides?.length && labOn('presentation') ? SLIDE_PLAY_WIDTH : 0;
+  const label = frameTitleBox(it, ctx.measureText(it.text ?? '').width + play, zoom);
   ctx.font = font(FRAME_TITLE_FS * scale, 500);
-  const shown = fitText(ctx, it.text ?? '', Math.max(0, label.w - pad * 2));
-  label.w = fittedFrameTitleWidth(ctx.measureText(shown).width, label.w, zoom);
-  return { label, shown, scale, pad };
+  const shown = fitText(ctx, it.text ?? '', Math.max(0, label.w - pad * 2 - play * scale));
+  label.w = fittedFrameTitleWidth(ctx.measureText(shown).width + play * scale, label.w, zoom);
+  return { label, shown, scale, pad: pad + play * scale };
 }
 
 /** Hit the same fitted plaque that was painted, respecting objects drawn above it. */
@@ -813,6 +831,11 @@ function drawPlaque(ctx: CanvasRenderingContext2D, { label, shown, scale, pad }:
 function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameTitle = false) {
   const { theme, cam } = s;
   const editing = s.editingId === it.id;
+  if (s.slideLayer?.paragraph?.textOnly && it.type !== 'text') {
+    const pad = textInsets(it);
+    drawText(ctx, it, pad.left, it.color === 'none' ? theme.ink : theme.stickyInk, true, s, pad.top, pad.right, pad.bottom);
+    return;
+  }
   switch (it.type) {
     case 'sticky':
       ctx.globalAlpha = it.fo ?? 1;
@@ -1013,10 +1036,10 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       if (it.chart) drawTableChart(ctx, it, it.chart, theme);
       break;
     case 'formula': {
-      const color = it.color?.startsWith('#') ? it.color : ICON_COLORS[it.color ?? 'ink'];
+      if (it.inDoc && it.inDoc === s.editingId) break; // The editable paragraph paints the formula.
       ctx.save();
       ctx.globalAlpha = it.fo ?? 1;
-      drawPicture(ctx, it, 'transparent', false, undefined, color ? tone(theme, 'formula', color, theme.tones.text) : theme.ink);
+      drawPicture(ctx, it, 'transparent', false, undefined, formulaColor(it, theme));
       ctx.restore();
       break;
     }
@@ -1067,6 +1090,7 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       ctx.restore();
       // (Being typed in: its pages as they come, «Документ».)
       const of = pagerCount(it), n = pageShown(it, of);
+      if (!editing) drawMarks(ctx, it, theme, pageFlip(it.id)?.page ?? n, s.stroke);
       // (Its letters while they come out 4 px at least, 25% at its usual size; smaller, its skeleton.)
       if (s.live && needsDocHint(it, editing)) {
         drawDocHint(ctx, it, theme.dark);
@@ -1086,6 +1110,14 @@ function drawItem(ctx: CanvasRenderingContext2D, it: Item, s: Scene, deferFrameT
       break;
     }
     case 'ink': {
+      if (it.docInk) {
+        if (it.inDoc && it.inDoc === s.editingId) break; // Now painted in the text editor.
+        for (const stroke of it.docInk) {
+          strokeInk(ctx, { pts: inkPoints({ ...it, pts: stroke.pts }), color: stroke.color ?? 'ink',
+            width: stroke.sw, op: stroke.fo, hl: !!stroke.hl, rawInk: stroke.rawInk }, theme);
+        }
+        break;
+      }
       const nodes = it.bends || it.inkStyle ? shapeLinePath(inkNodes(it), it.inkStyle, it) : undefined;
       strokeInk(ctx, { pts: nodes ? nodes.map(n => n.p) : inkPoints(it), color: it.color ?? 'ink', width: (it.sw ?? 2) * it.w / (it.iw || it.w), hl: !!it.hl, op: it.fo, sharp: it.sharp, rawInk: it.rawInk }, theme, nodes, it);
       break;
@@ -1507,6 +1539,19 @@ function drawFolded(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editing: 
   for (const b of buttons) { ctx.globalAlpha = s.hotPlus === `fb:${it.id}:${b.kind}` ? 1 : 0.5; drawIcon(ctx, b.icon, b.x, b.y, b.s, theme.icon); ctx.globalAlpha = 1; }
 }
 
+export function drawMarks(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, page?: number, stroke?: InkStroke | null) {
+  const preview = stroke?.highlightDoc && stroke.highlightDoc === (it.inDoc ?? it.id) ? stroke : null;
+  if (!it.docMarks?.length && !preview) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(it.x, it.y, it.w, it.h);
+  ctx.clip();
+  for (const { pts, mark } of markPaths(it, page))
+    strokeInk(ctx, { pts, color: mark.color ?? 'ink', width: mark.sw, op: mark.fo, hl: !!mark.hl, rawInk: mark.rawInk }, theme);
+  if (preview) strokeInk(ctx, preview, theme);
+  ctx.restore();
+}
+
 /** A grid on the panel colour with round corners and each cell's text; the cell being edited is
  *  left to the overlay. */
 function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCell: number | null) {
@@ -1531,6 +1576,7 @@ function drawTable(ctx: CanvasRenderingContext2D, it: Item, s: Scene, editingCel
     ctx.fillRect(r.x, r.y, r.w, r.h);
   });
   ctx.globalAlpha = 1;
+  drawMarks(ctx, it, theme, undefined, s.stroke);
   // The grid in the table's line colour (like a shape's outline; the usual is the panels' line grey).
   const lineOf = (c?: string) => c === 'none' ? null : c ? (c === 'ink' ? theme.ink : tone(theme, 'grid', c.startsWith('#') ? c : STROKE_COLORS[c] || theme.line)) : theme.line;
   const runs = gridRuns(it);
@@ -2040,6 +2086,22 @@ function drawLifted(ctx: CanvasRenderingContext2D, s: Scene, ids: Set<string>, t
 /** Mind map nodes in maps with round ends («Круглые края»), worked out once per drawing (see corner). */
 let roundMinds = new Set<string>();
 
+/** Painting another page must not register its links as clickable regions on the live board. */
+export function drawSlide(ctx: CanvasRenderingContext2D, scene: Scene): void {
+  const hits = textLinkRects;
+  textLinkRects = [];
+  try { drawScene(ctx, { ...scene, noBackground: true }); }
+  finally { textLinkRects = hits; }
+}
+
+/** White slides stay paper white, including when the surrounding board is dark. */
+export function paperTheme(theme: Theme): Theme {
+  if (!theme.dark) return theme;
+  return { ...theme, dark: false, tones: boardTones(false), surface: '#FFFFFF', ink: '#333333',
+    muted: '#777777', line: '#D3D8E1', icon: '#444444', stickyInk: '#333333', link: '#A8AFBB',
+    previewColor: undefined, previewFill: undefined };
+}
+
 export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   const { cam, theme, dpr } = s;
   if (s.live) {
@@ -2080,6 +2142,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   }
   const now0 = performance.now(), lifted = s.live && s.lifted?.length ? new Set(s.lifted) : null;
   const titles = frameTitleVisible(cam.z) ? frameTitleLayers(s.items, s.editingId) : undefined;
+  const paper = new Set<string>();
+  if (theme.dark) for (const it of s.items) {
+    if (it.slides && it.color === SLIDE_WHITE) for (const id of it.members ?? []) paper.add(id);
+  }
+  const onPaper = paper.size ? { ...s, theme: paperTheme(theme) } : s;
   const titleMask = titles?.size && s.links.length ? new Path2D() : undefined;
   // Pen lines and connectors share crossings. Both use the final routes after
   // spreading elbows (mind branches intentionally keep their common stem).
@@ -2106,6 +2173,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   const gaps = lineGaps(s.items, s.get, drawnLinks, strokes, view, cam.z, linkWidth(cam.z), lifted);
   for (let i = 0; i <= s.items.length; i++) {
     for (const frame of titles?.get(i) ?? []) {
+      if (s.slideLayer && frame.id !== s.slideLayer.id) continue;
       if (lifted?.has(frame.id) || s.docDrop?.id === frame.id) continue;
       const b = boxOf(frame);
       if (!rectsIntersect({ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }, view)) continue;
@@ -2115,10 +2183,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     }
     if (i === s.items.length) break;
     const it = s.items[i];
-    if (edges) {
+    if (edges && !s.slideLayer?.id) {
       const branches = layers.get(i);
       if (branches) drawBranches(ctx, s, branches, edges, changed, virtual, mixed);
     }
+    if (s.slideLayer && it.id !== s.slideLayer.id) continue;
     const b = hugsContents(it) ? sceneBounds(it, s) : boxOf(it), box = it.type === 'frame' ? { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 } : b;
     if (lifted?.has(it.id) || s.docDrop?.id === it.id) continue;
     // Hidden («Скрыть объект», src/labs), or in an instance hidden: not drawn (its frame shows it, picked).
@@ -2136,24 +2205,25 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       if (holes) clipGaps(ctx, view, holes);
       if (glide) ctx.translate(glide.x, glide.y);
       // The instance title sits above its contents' board-aligned bounds, including turned copies.
-      if (it.inst) drawItem(ctx, it, s);
-      else turned(ctx, it, () => drawItem(ctx, it, s, it.type === 'frame'));
+      const scene = paper.has(it.id) ? onPaper : s;
+      if (it.inst) drawItem(ctx, it, scene);
+      else turned(ctx, it, () => drawItem(ctx, it, scene, it.type === 'frame'));
       if (glide || holes) ctx.restore();
     }
   }
   if (lifted) drawLifted(ctx, s, lifted);
   // («Таблица в документе»: one dragged over a sheet, over all, at 60%, not tilted.)
-  if (s.live && s.docDrop) drawLifted(ctx, s, new Set([s.docDrop.id]), 0, 0.6);
+  if (s.live && s.docDrop?.id) drawLifted(ctx, s, new Set([s.docDrop.id]), 0, 0.6);
   // «Канбан»: where a card being dragged would go in, a blue line between the cards there (only between two).
   // («Таблица в документе»: where a table'd go in a sheet's text, so too, but a pixel thin, at half.)
   if (s.kanbanDrop?.y != null || s.docDrop) {
     const d = (s.docDrop ?? s.kanbanDrop) as { x: number; w: number; y: number };
     ctx.save();
-    if (s.docDrop) ctx.globalAlpha = 0.5;
+    if (s.docDrop?.id) ctx.globalAlpha = 0.5;
     ctx.beginPath();
     ctx.moveTo(d.x, d.y);
-    ctx.lineTo(d.x + d.w, d.y);
-    ctx.lineWidth = (s.docDrop ? 1 : 2) / cam.z;
+    ctx.lineTo(d.x + d.w, d.y + (s.docDrop?.h ?? 0));
+    ctx.lineWidth = (s.docDrop?.id ? 1 : s.docDrop ? 1.5 : 2) / cam.z;
     ctx.lineCap = 'round';
     ctx.strokeStyle = SELECT_COLOR;
     ctx.stroke();
@@ -2187,7 +2257,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.restore();
     }
   }
-  if (drawnLinks.length) drawLinks(ctx, { ...s, links: drawnLinks }, view, strokes, mixed, gaps, titleMask);
+  if (drawnLinks.length && !s.slideLayer?.id) drawLinks(ctx, { ...s, links: drawnLinks }, view, strokes, mixed, gaps, titleMask);
   // Every component's tick, right of it: an instance in its place, the component put away.
   for (const it of s.items) {
     // (Its title being typed in too: done with it there and then.)
@@ -2246,7 +2316,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     }
   }
   for (const stroke of s.pendingInk ?? []) strokeInk(ctx, stroke, theme);
-  if (s.stroke) strokeInk(ctx, s.stroke, theme);
+  if (s.stroke && !s.stroke.highlightDoc) strokeInk(ctx, s.stroke, theme);
   if (s.guides.length) {
     ctx.strokeStyle = theme.muted;
     ctx.globalAlpha = 0.3;
@@ -2283,8 +2353,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   const now = performance.now();
   if (s.live) for (const id of picked) if (!s.selection.has(id) && !unpicked.has(id)) unpicked.set(id, { at: now, dots: id === pickedAlone });
   for (const id of s.selection) unpicked.delete(id);
+  if (s.activeDeck) unpicked.delete(s.activeDeck);
   // (Dragged, it shows as not picked: nothing to fade out once it's let go and so unpicked.)
   if (s.live) picked = new Set(s.dragging ? [] : s.selection);
+  if (s.live && s.activeDeck && !s.selection.has(s.activeDeck)) picked.add(s.activeDeck);
   // Clicking away from Parameters must not flash a second deselection outline.
   if (s.live && s.paramsPreview) for (const id of s.paramsPreview) picked.delete(id);
   if (s.live) pickedAlone = s.selection.size === 1 && s.showHandle && !s.dragging ? [...s.selection][0] : null;
@@ -2315,16 +2387,20 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
     ctx.globalAlpha = 1;
   }
-  // («Связи» on: what the lit links join, framed as picked.)
-  if (s.related) for (const id of s.related.items) {
+  // Context outlines stay at full selection opacity even while a child is dragged.
+  const contextOutline = (id: string) => {
     const got = s.selection.has(id) ? undefined : s.get(id), it = got && framedBox(got, s);
-    if (!it || it.pt) continue;
+    if (!it || it.pt) return;
     ctx.globalAlpha = PICK_FRAME;
     ctx.save();
     hiddenUnder(ctx, it, s, view);
     outline(ctx, it, cam.z, theme.pick, [], PICK_LINE, PICK_RAD);
     ctx.restore();
     ctx.globalAlpha = 1;
+  };
+  if (s.activeDeck) contextOutline(s.activeDeck);
+  if (s.related) for (const id of s.related.items) {
+    if (id !== s.activeDeck) contextOutline(id);
   }
   for (const id of s.lasso?.picked ?? s.selection) {
     const got = s.get(id), framed = got && framedBox(got, s);

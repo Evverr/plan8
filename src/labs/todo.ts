@@ -17,7 +17,7 @@ import plus from './todo/plus.svg';
 
 type Rows = NonNullable<Item['todo']>;
 export const TODO_SIZE = { w: 376, h: 480 };
-const DEFAULT_STRIPE = .75;
+const DEFAULT_STRIPE = .9;
 export const newTodo = (): Partial<Item> => ({ ...TODO_SIZE, todo: [], text: '', color: '#ffffff', rad: 10, sc: 'green', so: DEFAULT_STRIPE, sw: 2, nt: false });
 export const TODO_STEP = 40;
 // Keep some room for the label even on a narrow card.
@@ -660,8 +660,8 @@ export function drawTodo(ctx: CanvasRenderingContext2D, it: Item, theme: Theme, 
   ctx.clip();
   if (stripe) {
     ctx.save();
-    // Keep custom opacities. Older lists used 60% for the default stripe.
-    const automatic = it.so === DEFAULT_STRIPE || it.so === .6;
+    // Older lists used 60% or 75% for the default stripe.
+    const automatic = it.so === DEFAULT_STRIPE || it.so === .75 || it.so === .6;
     ctx.globalAlpha *= theme.dark && automatic ? darkTodo.stripe : it.so ?? 1;
     ctx.fillStyle = stripe;
     ctx.fillRect(0, 0, it.sw ?? 2, h);

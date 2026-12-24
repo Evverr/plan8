@@ -44,6 +44,14 @@ export function codexProblem(info:unknown):CodexProblem|'context'|undefined {
   }
 }
 
+// A legacy worker can report only "other" or close the pipe after an error.
+// Never turn access or policy failures into an automatic second submission.
+export function retryableStop(info:unknown,message:unknown){
+  if(info!=null&&info!=='other') return false;
+  if(typeof message!=='string') return message==null;
+  return !/\b4\d\d\b|cancel|interrupt|abort|quota|limit|billing|credits|sign[ -]?in|login|auth|token|permission|access|denied|forbidden|refus|policy|safety|block|invalid|unsupported|not (?:allowed|supported)|доступ|авторизац|отмен|лимит|заблок/i.test(message);
+}
+
 // Retry only a complete envelope with a malformed nested JSON string.
 // Never salvage partial edits or choose between competing commands.
 export function malformedOperations(output:unknown){

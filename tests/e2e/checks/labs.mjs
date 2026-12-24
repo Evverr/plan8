@@ -748,6 +748,8 @@ export const checks = {
     const removedOff = ['Тихая панель', 'Меню у заголовков таймлайна и канбана', 'Предупреждать об изменении главного компонента'];
     expect(await p.ev(`[...document.querySelectorAll('.settings-title')].map(h => h.textContent).join('|')`),
       'settings categories').toBe('Общие|Инструменты|Работа с объектами|Совместная работа');
+    expect(await p.ev(`document.querySelector('[data-setting="fontSizeSteps"]')?.getAttribute('aria-checked')`),
+      'font size arrows on by default').toBe('true');
     expect(await p.ev(`import('/src/labs/labs.ts').then(({ SETTINGS_LABS }) => {
       const ids = [...document.querySelectorAll('.settings-row[data-setting]')].map(row => row.dataset.setting);
       const board = SETTINGS_LABS.map(lab => lab.id).filter(id => id !== 'welcomeButton' && id !== 'shelfColumns');
@@ -1799,6 +1801,18 @@ export const checks = {
       return needsDocHint(planx.board.get('${id}'), planx.editor.editingId === '${id}');
     })()`);
     expect(await visible(), 'empty document shows the hint').toBe(true);
+    const hint = (lang) => p.ev(`(async () => {
+      const { drawDocHint } = await import('/src/labs/docPage.ts');
+      const { setLocale } = await import('/src/i18n/english.ts');
+      setLocale('${lang}');
+      const ctx = document.createElement('canvas').getContext('2d');
+      let text = '';
+      ctx.fillText = t => { text += t; };
+      drawDocHint(ctx, planx.board.get('${id}'), false);
+      return text;
+    })()`);
+    expect(plain(await hint('en')), 'English hint').toBe('Write something');
+    expect(plain(await hint('ru')), 'Russian hint').toBe('Напишите что-нибудь');
     await p.ev(`planx.editor.startEditing('${id}', null, 'end')`);
     await sleep(200);
     expect(await visible(), 'editing immediately hides the hint').toBe(false);
@@ -1909,7 +1923,7 @@ export const checks = {
     await p.click(await p.at('.tfmt button[aria-label^="Размер"]'));
     await sleep(150);
     expect(await p.ev(`[...document.querySelectorAll('.tf-menu .tf-item.num')].map(b => b.textContent).join()`), 'size choices')
-      .toBe('10,12,13,14,16,18,20,24,36,48,64,128');
+      .toBe('10,12,13,14,16,18,20,24,36,48,64,96,128');
     expect(await p.ev(`(() => {
       const items = [...document.querySelectorAll('.tf-menu .tf-item.num')], menu = items[0].parentElement;
       const visible = items.filter(b => b.offsetTop + b.offsetHeight <= menu.clientHeight);

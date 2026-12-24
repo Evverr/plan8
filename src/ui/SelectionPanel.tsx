@@ -6,7 +6,7 @@ import { darkThemeOn } from '../labs/theme';
 import { autoInk } from '../model/color';
 import { asOne, type TextPanelItem } from '../labs/multi';
 import { isOrdinaryFrame, isShape, resolveInk } from '../model/types';
-import { frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
+import { frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch, SLIDE_WHITE } from '../model/frame';
 import { PenWidth } from './PenWidth';
 import { marginsOn, subscribeMargins, toggleMargins } from '../labs/docMargins';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
@@ -15,6 +15,7 @@ import type { Item } from '../model/types';
 import { fillable, FILLS, CARD_SWATCHES, STICKY_SWATCHES, INK_COLORS, ICON_COLORS, INK_EXTRA_SWATCH, INK_LIGHT_SWATCHES, INK_STRONG_SWATCHES, LIGHT_SWATCHES, MARKER_OPACITY, STRONG_SWATCHES, strokable as canStroke, STROKE_COLORS } from '../model/types';
 import { mindRoot, MIND_FILLS, MIND_STROKES, fillOpacity, displayedMindFill, displayedMindStroke } from '../model/mind';
 import { colsOf, rowsOf } from '../model/table';
+import { copyableLines } from '../labs/tableCopy';
 import { PanelIcon, preloadTextIcons, type PanelIconName } from './PanelIcon';
 import { openSwap, swapKind } from '../labs/swap';
 import { useSortable } from './sortable';
@@ -30,7 +31,7 @@ import { CodeLang } from '../labs/CodeLang';
 import { DocSave } from '../labs/DocSave';
 import { componentActionFor, ItemMenuButton, LinkParams } from '../labs/ContextMenu';
 import { boxOf, instanceBounds } from '../canvas/geometry';
-import { placeOver } from './FormatPanel';
+import { panelViewKey, placeOver } from './FormatPanel';
 import { cellAnchor } from './cellAnchor';
 import { canCrop, croppingId, subscribeCrop, toggleCrop } from '../labs/imageCrop';
 import { pickedGroup } from '../labs/groups';
@@ -295,6 +296,8 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
   const lines = inks.filter(i => i.sharp);
   const inkOpacity = <OpacitySlider editor={editor} value={Number(same(inks.map((i) => String(i.fo ?? (i.hl ? MARKER_OPACITY : 1)))) ?? 1)} onChange={(v) => editor.setOpacity('icon', v)} />;
   if (items.length && items.every(i => i.type === 'frame')) {
+    const slides = items.every(it => it.slides?.length);
+    const fills: Array<[string, string]> = slides ? [[SLIDE_WHITE, SLIDE_WHITE], ...LIGHT_SWATCHES.slice(1)] : LIGHT_SWATCHES;
     const light = same(items.map(i => i.frameContrast ? undefined : i.color ?? 'gray'));
     const strong = same(items.map(i => i.frameContrast ? i.color : undefined));
     const paintFrame = (color: string, contrast = false) => editor.board.transact(() => {
@@ -317,11 +320,11 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
           target="stroke" current={strongKey(stroke)} allowNone onPick={hex => paintFrame(paintValue(STRONG_SWATCHES, hex))} />
         : <div className="ink-palette-rows">
           <div className="ink-palette-row">
-            <Swatches editor={editor} swatches={[...LIGHT_SWATCHES, NONE_SWATCH]} current={light}
+            <Swatches editor={editor} swatches={[...fills, NONE_SWATCH]} current={light}
               onPick={c => paintFrame(c)} label="Светлый фрейм" noneLabel="Без заливки" showCustom={false} />
           </div>
           <div className="ink-palette-row">
-            <Swatches editor={editor} swatches={STRONG_SWATCHES} current={strong ?? (light?.startsWith('#') ? light : null)}
+            <Swatches editor={editor} swatches={STRONG_SWATCHES} current={strong ?? (light?.startsWith('#') && !(slides && light === SLIDE_WHITE) ? light : null)}
               onPick={c => paintFrame(c, !c.startsWith('#'))} label="Контрастный фрейм" noneLabel="" />
           </div>
         </div>}
@@ -494,7 +497,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   const wait = useRef(false), had = useRef(false);
   // Over what's picked, it stays where it is while rows or columns are being added or taken away (the
   // table growing under it), till the pointer leaves it or the board's scrolled.
-  const hold = useRef(false), flipping = useRef(false), want = useRef(false), placed = useRef(false), lastPick = useRef('');
+  const hold = useRef(false), flipping = useRef(false), want = useRef(false), placed = useRef(''), lastPick = useRef('');
   // What opens from it (palette, alignment, reactions) turns to its other side when there's no room
   // for it where it opens (lying over the panel, past the window's edge).
   // (Once it's there: with nothing picked it isn't.)
@@ -526,6 +529,10 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
     if (!el) return;
     if (over) {
       if (hold.current) return;
+      const pick = items.map(i => i.id).join();
+      const view = panelViewKey(editor, pick);
+      // Changing the number of rays or corners fits a new box around the shape.
+      if (view === placed.current && items.some(i => isShape(i) && editor.paramsPreview.has(i.id))) return;
       const all = editor.board.list(), boxes = items.map((i) => (i.inst ? instanceBounds(i, all) : boxOf(i)));
       if (!boxes.length) return;
       const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
@@ -534,7 +541,6 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
         : { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
       // «Перестроение панели» (src/labs): something else picked, the same panel goes by it: a copy of it
       // where it was fading out quickly, it fading in by the new one as quickly.
-      const pick = items.map((i) => i.id).join();
       if (lastPick.current && lastPick.current !== pick && labOn('panelGlide') && placed.current) swapFade(el);
       lastPick.current = pick;
       // Going over to the other side (dragged up past the top, say): it fades out where it is, then
@@ -543,8 +549,9 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       want.current = under;
       // Placed for the first time (just picked, just made): on its side at once, not gliding over to it from
       // the other (a sheet taller than the screen: at the screen's bottom from the start).
-      if (!placed.current) {
-        placed.current = true;
+      const first = !placed.current;
+      placed.current = view;
+      if (first) {
         if (under !== down) setDown(under);
         return;
       }
@@ -604,6 +611,11 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
   const constraints = constraintButton(editor);
   if (pinsOnly && !constraints) return null;
   const tables = items.filter((i) => i.type === 'table');
+  const copy = items.length === 1 && !linkCount ? copyableLines(items[0], cells) : null;
+  const copyLabel = copy?.axis === 'col'
+    ? (copy.lines.length === 1 ? 'Дублировать столбец' : 'Дублировать столбцы')
+    : (copy?.lines.length === 1 ? 'Дублировать строку' : 'Дублировать строки');
+  const duplicateTitle = copy ? `${copyLabel} (${device.apple ? '⌘D' : 'Ctrl+D'})` : 'Дублировать (Ctrl+D)';
   // (Shapes, not blocks of code: «Без текста».)
   // A single picker can replace any number of compatible parts, including hidden card emoji.
   const swappable = (() => {
@@ -724,7 +736,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
           e => e.metaKey || e.ctrlKey ? editor.bringToFront() : editor.shiftZ(1), `На слой выше (${modifiedClick} — на передний план)`) : undefined,
         back: items.length > 0 ? btn('to-back', 'На слой ниже',
           e => e.metaKey || e.ctrlKey ? editor.sendToBack() : editor.shiftZ(-1), `На слой ниже (${modifiedClick} — на задний план)`) : undefined,
-        duplicate: editor.tool !== 'smart' && items.length > 0 ? btn('duplicate', 'Дублировать (Ctrl+D)', () => editor.duplicate()) : undefined,
+        duplicate: editor.tool !== 'smart' && items.length > 0 ? btn('duplicate', duplicateTitle, () => editor.duplicate()) : undefined,
         fold: frame ? btn(frame.fold ? 'arrow-right' : 'arrow-left', frame.fold ? 'Развернуть фрейм' : 'Свернуть фрейм',
           () => editor.setFolded(frame.id, !frame.fold)) : undefined,
         grouped: !labs.groups ? undefined : oneGroup ? (

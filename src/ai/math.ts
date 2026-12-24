@@ -1,3 +1,4 @@
+import {creationItems} from './diagrams';
 import {commandBudget} from './limits';
 import {cleanLatex,safeLatex,type Formula} from '../labs/formula/model';
 import {requireValue as check} from './properties';
@@ -14,12 +15,10 @@ export async function renderFormulas(actions:unknown[],signal:AbortSignal){
     sources.add(latex);
   };
   for(const raw of actions){
-    const action=raw as {op?:string;items?:{type?:string;latex?:unknown}[];latex?:unknown};
+    const action=raw as {op?:string;latex?:unknown};
     if(action?.op==='set_formula') collect(action.latex);
-    if(action?.op==='add_items'&&Array.isArray(action.items)){
-      for(const item of action.items) if(item?.type==='formula') collect(item.latex);
-    }
   }
+  for(const item of creationItems(actions)) if(item.type==='formula') collect(item.latex);
   check(sources.size<=commandBudget);
   const rendered=new Map<string,Formula>();
   if(!sources.size) return rendered;
