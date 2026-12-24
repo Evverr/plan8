@@ -35,7 +35,15 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
     if (it.type === 'ink' && it.sharp) delete it.born;
     if (whole) it.inst = mapped(it.inst);
     if (it.members) it.members = it.members.map((m) => map.get(m)).filter((m): m is string => !!m);
-    if (it.gp) it.gp = groups(it.gp);
+    if (it.gp) {
+      const path = it.gp;
+      it.gp = groups(path);
+      if (it.groupResize) {
+        const choices = it.groupResize;
+        it.groupResize = Object.fromEntries((it.gp ?? []).flatMap((g, i) =>
+          typeof choices[path[i]] === 'boolean' ? [[g, choices[path[i]]]] : []));
+      }
+    }
     if (it.sequence) {
       const paper = map.get(it.sequence.paper);
       if (paper) it.sequence = { ...it.sequence, paper };

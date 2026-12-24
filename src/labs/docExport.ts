@@ -3,11 +3,12 @@ import type { Item } from '../model/types';
 import { pdfPageSize } from './docFormats';
 import { headingAt, paraAt, type TextRun } from '../model/textLinks';
 import { drawScene } from '../canvas/renderer';
+import { preparePictures } from '../canvas/pictures';
 import { fileName, saveFile } from '../files';
 import { pdfOfPages } from './exportPdf';
 import { lightTheme } from './exportPng';
 import { docObject, pagesOf, showPage } from './docPage';
-import { objectsIn, slotOf } from './docObjects';
+import { objectPicture, objectsIn, slotOf } from './docObjects';
 import { cellText, colsOf, rowsOf } from '../model/table';
 import { labOn } from './labs';
 import { saveDocPdf } from './docPdf';
@@ -71,9 +72,11 @@ export function docMarkdown(it: Item): string {
     }
     // A table put in its place («Таблица в документе»): as Markdown has one, its first row the header.
     const table = paras[i].o ? docObject(paras[i].o!) : undefined;
+    if (table?.type === 'formula') return (i ? '\n\n' : '') + '$$\n' + (table.formula?.latex ?? '') + '\n$$';
     // (A part of a long one after the one before it, the same header: its rows go on under that one's.)
     const before = prev?.o ? docObject(prev.o) : undefined;
-    if (table && before && labOn('mdFull') && sameHeader(table, before)) return rowsOf(table).length > 1 ? `\n${tableMarkdown(table, true)}` : '';
+    if (table?.docInk) return (i ? '\n\n' : '') + '![](' + objectPicture(table, lightTheme()) + ')';
+    if (table && before?.type === 'table' && labOn('mdFull') && sameHeader(table, before)) return rowsOf(table).length > 1 ? `\n${tableMarkdown(table, true)}` : '';
     if (table) { const line = tableMarkdown(table); return i === 0 ? line : `\n\n${line}`; }
     const line = k === 'hr' ? '---' : q + (h && p.trim() ? `${'#'.repeat(h)} ${p.replace(/^\*\*(.*)\*\*$/, '$1')}` : l ? `${'    '.repeat(d)}${marker(l, d)} ${p}` : p);
     return i === 0 ? line : `${l && prev.l && prev.k === k ? '\n' : q && prev.k === 'quote' ? '\n>\n' : '\n\n'}${line}`;
@@ -108,6 +111,7 @@ export function saveMarkdown(ed: Editor, it: Item): void {
 export async function savePdf(ed: Editor, it: Item): Promise<void> {
   // («PDF с текстом», src/labs: written by us, its text real text in it, not pictures of its pages.)
   if (labOn('pdfText')) { await saveDocPdf(ed, it, titleOf(it), fileName(ed, 'pdf', titleOf(it))); return; }
+  await preparePictures(objectsIn(it).map(id => ed.board.get(id)).filter((t): t is Item => t?.type === 'formula'));
   const scale = 2, pages = pagesOf(it), out: Array<{ jpeg: Uint8Array; w: number; h: number }> = [];
   // (A long one takes a while: how far it's got said at the top, every few pages.)
   const say = (text: string) => window.dispatchEvent(new CustomEvent('planx:say', { detail: { text } }));

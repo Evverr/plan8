@@ -318,6 +318,7 @@ export function syncOps(items: Item[], links: Link[], fit?: (it: Item) => number
       const want: Item = { ...src, id, x: at.x + dx, y: at.y + dy, w: at.w, h: at.h, from: src.id, host: inst.id, comp: undefined, inst: undefined, rx: old?.rx };
       // A group in each replica has its own stable path, even after detaching.
       if (src.gp) want.gp = src.gp.map(map);
+      if (src.groupResize) want.groupResize = Object.fromEntries(Object.entries(src.groupResize).map(([g, on]) => [map(g), on]));
       if (src.groupPins) want.groupPins = Object.fromEntries(Object.entries(src.groupPins).map(([g, rule]) => [map(g), rule]));
       // The inner instance already supplied its visible children. Its copied
       // frame groups them, without painting a second background or title.

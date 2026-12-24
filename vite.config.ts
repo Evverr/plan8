@@ -14,6 +14,8 @@ export default defineConfig({
     'import.meta.env.PLAN_ACCESS': JSON.stringify(process.env.PLAN_ACCESS === '1'),
   },
   cacheDir: process.env.PLAN_VITE_CACHE_DIR,
+  // A first drop or download must not make Vite discover a new dependency and reload the board.
+  optimizeDeps: { include: ['jszip', 'pptxgenjs'] },
   server: {
     fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/plan-access.json*', '**/plan-visitor.key', '**/.git/**', '**/.plan-local/**', '**/.planx/**', '**/macos/**', '**/plan-addons/**', '**/shelf-*.json*'] },
     ...(['1','codex','cowork','custom'].includes(process.env.PLAN_AI ?? '') ? {host:'127.0.0.1',cors:false as const} : {}),

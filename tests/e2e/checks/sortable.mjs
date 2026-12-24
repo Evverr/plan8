@@ -28,6 +28,53 @@ export async function carry(p, from, path) {
 }
 
 export const checks = {
+  async 'variant rail: only the pressed shape or sticker follows the pointer and lands once'(p) {
+    await p.waitForPanels();
+    const open = async (key) => {
+      await p.click(await p.at('.tools [data-key="' + key + '"] button'));
+      await until(() => p.rect('.shape-panel'), 'variant rail open');
+    };
+    const drag = async (selector, tool, x, y) => {
+      const from = await p.at(selector);
+      const pt = await p.ev(`planx.editor.toWorld(${x}, ${y})`);
+      const count = await p.ev('planx.board.list().length');
+      await p.mouse('mouseMoved', ...from);
+      await p.mouse('mousePressed', ...from);
+      await sleep(300);
+      await p.mouse('mouseMoved', x, y);
+      await until(() => p.rect('.pick-ghost.preview canvas.tp-' + tool), tool + ' preview', 2000);
+      expect(await p.ev('!!planx.editor.placementPreview()'), 'previous tool hidden').toBe(false);
+      expect((await settled(p)).ghost, 'one preview').toBe(1);
+      await p.mouse('mouseReleased', x, y);
+      await until(() => p.ev('planx.board.list().length > ' + count), tool + ' dropped', 2000);
+      await sleep(200);
+      expect(await p.ev('planx.board.list().length'), 'one new item').toBe(count + 1);
+      expect((await settled(p)).ghost, 'preview dismissed').toBe(0);
+      expect(await p.ev(`(() => {
+        const item = planx.board.list().find(i => Math.abs(i.x + i.w / 2 - ${pt.x}) < 1 && Math.abs(i.y + i.h / 2 - ${pt.y}) < 1);
+        return item?.pad ? 'pad' : item?.type;
+      })()`), 'pressed variant at release').toBe(tool);
+    };
+    await open('oval');
+    await p.click(await p.at('.shape-panel [data-key="star"]'));
+    expect(await p.ev('planx.editor.tool'), 'star selected').toBe('star');
+    await drag('.shape-panel [data-key="ellipse"]', 'ellipse', 400, 320);
+    await open('sticky');
+    const pad = '.shape-panel button[aria-label="Стопка стикеров"]';
+    const single = '.shape-panel button[aria-label="Стикер"]';
+    await p.drag(await p.at(pad), await p.at(single));
+    expect(await p.ev('planx.board.list().length'), 'release over rail creates nothing').toBe(1);
+    expect(await p.ev('planx.editor.tool'), 'cancel preserves selection').toBe('sticky');
+    await drag(pad, 'pad', 735, 350);
+    await open('sticky');
+    await p.click(await p.at(pad));
+    expect(await p.ev('planx.editor.tool'), 'click still selects the pad').toBe('pad');
+    await drag('.tools [data-key="sticky"] button', 'pad', 990, 350);
+    await open('sticky');
+    await p.click(await p.at(pad));
+    await drag(single, 'sticky', 520, 590);
+  },
+
   async 'quick rail drops: first movement outside, one movement, and a held button'(p) {
     await p.ev("localStorage.removeItem('planx-labs')");
     await p.reload();

@@ -109,7 +109,7 @@
 .op-pop.palette-pop { gap: 0; padding: 0 var(--s12); }
 .op-pop.palette-pop:has(> .paint-target) { padding-left: calc(var(--s12) - 4px); padding-right: calc(var(--s12) + 3px); }
 .op-pop.palette-pop.ink-palette-pop { height: auto; min-height: calc(var(--e52) + var(--s24)); padding-top: var(--s8); padding-bottom: var(--s8); }
-.ink-palette-rows { display: grid; gap: var(--s4); }
+.ink-palette-rows { --sw-row-gap: var(--s4); display: grid; gap: var(--sw-row-gap); }
 .ink-palette-row { display: flex; align-items: center; }
 /* Over the panel's own buttons, with what opens from it (any colour's picker falling over them). */
 .op-pop { z-index: 9; }

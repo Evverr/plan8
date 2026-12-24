@@ -11,15 +11,19 @@ window.addEventListener('message', event => {
         htmlLabels: false, flowchart: { htmlLabels: false }, theme: 'default',
       });
       const prepared = convert ? await mermaid.prepare(code) : null;
-      if (convert && !/^(?:flowchart(?:-v2)?|sequence)$/.test(prepared.diagramType)) throw new Error();
       const { svg } = await mermaid.render('diagram' + id, code);
       if (last !== id) return;
       // Neither the SVG nor any Mermaid-supplied markup leaves the sandbox.
       const xml = new DOMParser().parseFromString(svg, 'image/svg+xml');
       const root = xml.documentElement;
       if (convert) {
-        const extract = prepared.diagramType === 'sequence' ? extractSequence : extractFlowchart;
-        port.postMessage({ id, flow: extract(root, prepared.parse.model) });
+        const { diagramType:type, parse:{ model } } = prepared;
+        const flow = type === 'sequence' ? extractSequence(root,model)
+          : /^flowchart(?:-v2|-elk)?$/.test(type) ? extractFlowchart(root,model)
+          : extractDiagram(root,type,model);
+        const series = diagramSeries(type,model);
+        if (series) flow.chartData = series;
+        port.postMessage({ id, flow });
         return;
       }
       const [, , w, h] = root.getAttribute('viewBox').trim().split(/[\s,]+/).map(Number);

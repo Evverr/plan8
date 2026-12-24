@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { useState } from 'react';
+import { useStepButtons } from './useStepButtons';
 import type { Editor } from '../editor/editor';
 import { currentLocale } from '../i18n/english';
 import { useNumberDrag } from './useNumberDrag';
@@ -33,53 +34,11 @@ export function NumberField({ editor, label, value, mixed, min, max, unit, hideS
   const change = (next: number) => onChange(Math.max(min, Math.min(max, next)));
   const formatted = decimal ? value.toFixed(1).replace('.', currentLocale() === 'ru' ? ',' : '.') : value;
   const parsed = decimal && partial && /^\d*[.,]?\d+$/.test(partial.trim()) ? Number(partial.replace(',', '.')) : undefined;
-  const latest = useRef({ value, min, max, onChange });
-  const timer = useRef<number | undefined>(undefined);
-  const repeated = useRef(false);
-  const heldRow = useRef<Element | null>(null);
-  useLayoutEffect(() => { latest.current = { value, min, max, onChange }; });
-
-  function stop() {
-    heldRow.current?.classList.remove('number-stepping');
-    heldRow.current = null;
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-  }
-  useLayoutEffect(() => {
-    window.addEventListener('blur', stop);
-    return () => { stop(); window.removeEventListener('blur', stop); };
-  }, []);
-
-  const step = (direction: 1 | -1) => ({
-    onPointerDown(e: PointerEvent<HTMLButtonElement>) {
-      if (!e.isPrimary || e.button !== 0) return;
-      // A long press can otherwise select the nearest label on tablets.
-      e.preventDefault();
-      stop();
-      const button = e.currentTarget;
-      button.closest('.number-field')?.querySelector('input')?.blur();
-      heldRow.current = button.closest('.menu-row, .params-inline') ?? button.parentElement;
-      heldRow.current?.classList.add('number-stepping');
-      repeated.current = false;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      const repeat = () => {
-        const current = latest.current;
-        const next = Math.max(current.min, Math.min(current.max, offset(current.value, direction)));
-        if (next === current.value) return;
-        repeated.current = true;
-        timer.current = window.setTimeout(repeat, 1000 / 6);
-        current.onChange(next);
-      };
-      timer.current = window.setTimeout(repeat, 450);
-    },
-    onPointerUp: stop,
-    onPointerCancel: stop,
-    onLostPointerCapture: stop,
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-    // A hold already applied its steps. Keyboard activation still counts as one click.
-    onClick(e: React.MouseEvent) {
-      if (!repeated.current || e.detail === 0) change(offset(value, direction));
-    },
+  const step = useStepButtons(direction => {
+    const next = Math.max(min, Math.min(max, offset(value, direction)));
+    if (next === value) return false;
+    onChange(next);
+    return true;
   });
 
   return (

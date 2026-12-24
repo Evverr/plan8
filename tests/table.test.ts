@@ -1,8 +1,165 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { Board } from '../src/model/board';
+import { Editor } from '../src/editor/editor';
+import { onKeyDown, onPaste } from '../src/editor/keys';
+import { copyableLines, withCopies } from '../src/labs/tableCopy';
+import { beginCellCopy, copyCellBlock, withCellBlock } from '../src/labs/tableCellsCopy';
+import { cellEdges } from '../src/labs/tableGrid';
+import { copyGripAt, endGrip, moveGrip, startGrip } from '../src/labs/tableMove';
 import { cellAt, cellItem, cellRect, freshTable, lineAt, movedLines, newTable, withCellFormat, withCount, withScale, withTableFormat } from '../src/model/table';
 import type { Item } from '../src/model/types';
 
 const table = (extra: Partial<Item> = {}): Item => ({ id: 't', type: 'table', x: 0, y: 0, z: 0, ...newTable(), ...extra } as Item);
+
+vi.hoisted(() => vi.stubGlobal('location', { search: '' }));
+afterAll(() => vi.unstubAllGlobals());
+
+describe('copy table cells and lines', () => {
+  const t = table({ cols: [100, 120, 140], rows: [30, 40, 50], cells: [...'abcdefghi'],
+    cellFmt: [null, { bg: 'red', fw: 700, edges: { left: { color: 'blue' } } }] });
+  function setup(cells: number[]) {
+    const board = new Board();
+    board.add(t);
+    const ed = new Editor(board);
+    ed.cam = { x: 0, y: 0, z: 1 };
+    ed.selection = new Set([t.id]);
+    ed.cells = cells;
+    ed.cellAnchor = cells[0];
+    return ed;
+  }
+  it('copies a formatted block, grows both axes, and undoes the paste as one action', () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    const ed = setup([4, 3, 1, 0]);
+    expect(ed.copy()).toBe(true);
+    ed.cells = [8];
+    ed.cellAnchor = 8;
+    ed.pasteHere();
+    const next = ed.board.get('t')!;
+    expect(next.cells).toEqual(['a','b','c','', 'd','e','f','', 'g','h','a','b', '','','d','e']);
+    expect(next).toMatchObject({ w: 500, h: 170, cols: [100,120,140,140], rows: [30,40,50,50] });
+    expect(next.cellFmt?.[11]).toMatchObject({ bg: 'red', fw: 700 });
+    expect(cellEdges(next, 10).right).toEqual(cellEdges(t, 0).right);
+    expect(ed.cells).toEqual([10, 11, 14, 15]);
+    ed.undo();
+    expect(ed.board.get('t')?.cells).toEqual(t.cells);
+    expect(ed.cells).toEqual([8]);
+    ed.redo();
+    expect(ed.cells).toEqual([10, 11, 14, 15]);
+    expect(ed.board.list()).toHaveLength(1);
+  });
+  it('copies inherited formatting and a shared edge to another table, replacing old styles', () => {
+    const block = copyCellBlock({ ...t, fs: 22, sc: 'green' }, [0])!;
+    const other = table({ fs: 14, fw: 700, cellFmt: [null, { fi: true, bg: 'red' }, { edges: { left: { color: 'red' } } }] });
+    const next = { ...other, ...withCellBlock(other, block, 1)!.patch };
+    expect(cellItem(next, 1)).toMatchObject({ text: 'a', fs: 22, fw: undefined });
+    expect(next.cellFmt?.[1]?.bg).toBeUndefined();
+    expect(cellEdges(next, 2).left?.color).toBe('blue');
+    expect(cellEdges(next, 1).bottom?.color).toBe('green');
+    expect(other.cellFmt?.[2]?.edges).toEqual({ left: { color: 'red' } });
+  });
+  it('pastes a keyboard copy into a different table, respecting locked destinations', () => {
+    let copied = '';
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (s: string) => { copied = s; } } });
+    const ed = setup([1]);
+    ed.lastTap = { id: 't', t: 20 };
+    onKeyDown(ed, { key: 'c', code: 'KeyC', metaKey: true } as KeyboardEvent);
+    expect(ed.lastTap.id).toBe('');
+    expect(copied).toContain('planx-copy:');
+    const paste = () => onPaste(ed, { clipboardData: { getData: () => copied }, preventDefault() {} } as unknown as ClipboardEvent);
+    ed.board.add(table({ id: 'dest', x: 600, lock: true }));
+    ed.setSelection(['dest']);
+    ed.pickCell(3, 'one');
+    paste();
+    expect(ed.board.get('dest')?.cells?.[3]).toBe('');
+    ed.board.update('dest', { lock: false });
+    paste();
+    expect(ed.board.get('dest')?.cells?.[3]).toBe('b');
+    expect(ed.board.get('dest')?.cellFmt?.[3]).toMatchObject({ bg: 'red', fw: 700 });
+    expect(ed.board.list()).toHaveLength(2);
+  });
+  it('preserves holes, snapshots overlapping copies and refuses oversized grids', () => {
+    const block = copyCellBlock(t, [0,1,3])!;
+    expect(withCellBlock(t, block, 1)?.patch.cells).toEqual([...'aabddfghi']);
+    expect(withCellBlock(t, [{ ...block[0], row: 9999 }], 1)).toBeNull();
+    expect(t.cells).toEqual([...'abcdefghi']);
+  });
+  it('previews Alt-drag, cancels cleanly and uses the grabbed cell as the drop anchor', () => {
+    const ed = setup([1, 4]);
+    const p = { x: 150, y: 54 }, q = { x: 280, y: 100 };
+    const drag = beginCellCopy(ed, p)!;
+    drag.move(q);
+    expect(ed.tablePreview('t')?.cells).toEqual([...'abcdebghe']);
+    expect(ed.board.get('t')?.cells).toEqual(t.cells);
+    drag.finish();
+    expect(ed.tablePreview('t')).toBeUndefined();
+    const copy = beginCellCopy(ed, { x: 150, y: 20 })!;
+    copy.finish(q);
+    expect(ed.board.get('t')?.cells).toEqual([...'abcdefghb', '', '', 'e']);
+    expect(ed.board.get('t')?.cellFmt?.[8]).toMatchObject({ bg: 'red', fw: 700 });
+    expect(ed.cells).toEqual([8, 11]);
+  });
+  it('copies a column with styling, selects the copy, and restores indices on undo and redo', () => {
+    const ed = setup([1, 4, 7]);
+    ed.duplicate();
+    const next = ed.board.get(t.id)!;
+    expect(next).toMatchObject({ cols: [100, 120, 120, 140], w: 480, cells: [...'abbcdeefghhi'] });
+    expect(next.cellFmt?.[2]).toEqual(t.cellFmt?.[1]);
+    expect(ed.cells).toEqual([2, 6, 10]);
+    ed.undo();
+    expect(ed.board.get(t.id)?.cells).toEqual(t.cells);
+    expect(ed.cells).toEqual([1, 4, 7]);
+    ed.redo();
+    expect(ed.cells).toEqual([2, 6, 10]);
+    expect(ed.board.list()).toHaveLength(1);
+  });
+  it('uses arrow direction, including non-contiguous rows in table order', () => {
+    const ed = setup([8, 7, 6, 2, 1, 0]);
+    ed.duplicateArrow(-1, 0);
+    expect(ed.board.list()).toHaveLength(1);
+    expect(ed.board.get(t.id)?.rows).toEqual(t.rows);
+    ed.duplicateArrow(0, -1);
+    expect(ed.board.get(t.id)).toMatchObject({ rows: [30, 50, 30, 40, 50], h: 200, cells: [...'abcghiabcdefghi'] });
+    expect(ed.cells).toEqual([0, 1, 2, 3, 4, 5]);
+    const left = setup([0, 3, 6]);
+    left.duplicateArrow(-1, 0);
+    expect(left.board.get(t.id)?.cells?.join('')).toBe('aabcddefgghi');
+    expect(left.cells).toEqual([0, 4, 8]);
+  });
+  it('copies by dragging from the selected cells, never deletes on a cancelled or outside drop', () => {
+    const ed = setup([3, 4, 5]), p = { x: 150, y: 54 };
+    expect(copyGripAt(ed, { x: 150, y: 95 })).toBeNull();
+    const grip = copyGripAt(ed, p)!;
+    expect(grip).toEqual({ id: 't', axis: 'row', index: 1 });
+    for (const y of [54, 350, 120, 119]) {
+      startGrip(ed, grip, p, true);
+      moveGrip(ed, { x: p.x, y });
+      endGrip(ed, y === 120);
+      if (y !== 119) expect(ed.board.get(t.id)?.cells).toEqual(t.cells);
+    }
+    expect(ed.board.get(t.id)?.cells?.join('')).toBe('abcdefghidef');
+    expect(ed.cells).toEqual([9, 10, 11]);
+  });
+  it('inserts a copy at the nearest boundary when an Alt-drag starts on a grip', () => {
+    const ed = setup([1, 4, 7]);
+    const grip = { id: t.id, axis: 'col' as const, index: 1 };
+    startGrip(ed, grip, { x: 160, y: -7 }, true);
+    moveGrip(ed, { x: 352, y: -7 });
+    endGrip(ed);
+    expect(ed.board.get(t.id)).toMatchObject({ cols: [100, 120, 140, 120], cells: [...'abcbdefeghih'] });
+    expect(ed.cells).toEqual([3, 7, 11]);
+    ed.undo();
+    startGrip(ed, grip, { x: 160, y: -7 });
+    moveGrip(ed, { x: 352, y: -7 });
+    endGrip(ed);
+    expect(ed.board.get(t.id)?.cols).toEqual([100, 140, 120]);
+  });
+  it('handles narrow tables and excludes incomplete selections, locked tables and excessive sizes', () => {
+    expect(copyableLines(t, [1, 4])).toBeNull();
+    expect(copyableLines({ ...t, lock: true }, [1, 4, 7])).toBeNull();
+    expect(copyableLines({ ...t, cols: [90] }, [0, 1, 2])).toEqual({ axis: 'col', lines: [0] });
+    expect(withCopies({ ...t, rows: Array(2501).fill(25) }, { axis: 'col', lines: [1] }, 2)).toBeNull();
+  });
+});
 
 describe('table', () => {
   it('finds cells and their boxes row by row', () => {

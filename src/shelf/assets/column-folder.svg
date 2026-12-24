@@ -7,12 +7,12 @@
 <path d="M11.4053 4.98633C12.0102 4.98646 12.5823 5.26045 12.9619 5.73145L14.3076 7.40137H18C19.1046 7.40137 20 8.2968 20 9.40137V17C19.9999 18.1045 19.1045 19 18 19H6C4.89548 19 4.00007 18.1045 4 17V9.40137C4 9.39224 4.00085 9.38313 4.00098 9.37402C4.00077 9.36428 4 9.35452 4 9.34473V6.98633C4 5.88176 4.89543 4.98633 6 4.98633H11.4053Z" stroke-width="2.8" stroke-linejoin="round" stroke="url(#paint1_linear_234_11)" mask="url(#stroke1_234_11)"/>
 <defs>
 <linearGradient id="paint0_linear_234_11" x1="12" y1="4.98633" x2="12" y2="18.9999" gradientUnits="userSpaceOnUse">
-<stop stop-color="white"/>
-<stop offset="1" stop-color="#D7D7D7"/>
+<stop stop-color="#BFBFBF"/>
+<stop offset="1" stop-color="#A1A1A1"/>
 </linearGradient>
 <linearGradient id="paint1_linear_234_11" x1="12" y1="4.98633" x2="12" y2="18.9999" gradientUnits="userSpaceOnUse">
-<stop stop-color="#DFDFDF"/>
-<stop offset="1" stop-color="#B6B6B6"/>
+<stop stop-color="#A7A7A7"/>
+<stop offset="1" stop-color="#898989"/>
 </linearGradient>
 <path id="stroke0_234_11" d="M11.4053 4.98633C12.0102 4.98646 12.5823 5.26045 12.9619 5.73145L14.3076 7.40137H18C19.1046 7.40137 20 8.2968 20 9.40137V17C19.9999 18.1045 19.1045 19 18 19H6C4.89548 19 4.00007 18.1045 4 17V9.40137C4 9.39224 4.00085 9.38313 4.00098 9.37402C4.00077 9.36428 4 9.35452 4 9.34473V6.98633C4 5.88176 4.89543 4.98633 6 4.98633H11.4053Z"/>
 </defs>

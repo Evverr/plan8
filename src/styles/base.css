@@ -43,15 +43,15 @@ button { font: inherit; color: inherit; }
   background: rgb(159 164 179 / 48%);
 }
 /* Keep the 4/6px thumb, with another 4px of native hit area on either side. */
-:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar:vertical { width: 14px; }
-:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical {
+:is(.search-list, .slide-list, .modal.settings .modal-body)::-webkit-scrollbar:vertical { width: 14px; }
+:is(.search-list, .slide-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical {
   background-clip: padding-box;
   border-inline-width: 5px;
 }
-:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:hover,
-:is(.search-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:active { border-inline-width: 4px; }
+:is(.search-list, .slide-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:hover,
+:is(.search-list, .slide-list, .modal.settings .modal-body)::-webkit-scrollbar-thumb:vertical:active { border-inline-width: 4px; }
 @supports not selector(::-webkit-scrollbar) {
-  :is(.search-list, .modal.settings .modal-body) { --native-scroll-inset: 4px; }
+  :is(.search-list, .slide-list, .modal.settings .modal-body) { --native-scroll-inset: 4px; }
   :where(*) { scrollbar-width: thin; scrollbar-color: rgb(159 164 179 / 20%) transparent; }
   :where(*:hover) { scrollbar-color: rgb(159 164 179 / 48%) transparent; }
 }

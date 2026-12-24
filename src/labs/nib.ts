@@ -2,7 +2,7 @@ import { darkThemeOn } from './theme';
 import { INK_COLORS, resolveInk } from '../model/types';
 import type { Editor } from '../editor/editor';
 import { flattenPath, samePoint, type PathNode, type Point } from '../canvas/geometry';
-import { snapLineEnd } from '../canvas/guides';
+import { lockLineAngle, snapLineEnd } from '../canvas/guides';
 import { drawNodes } from './paths';
 import { fillArrow, taperedArrow } from './taperedArrow';
 
@@ -31,8 +31,7 @@ const CLOSE = 9;
 function snapped(ed: Editor, w: Point, shift: boolean, last = nodes?.[nodes.length - 1]?.p): Point {
   if (!last) return w;
   if (!shift) return ed.lineFromShapes ? snapLineEnd(last, w, ed.cam.z) : w;
-  const dx = w.x - last.x, dy = w.y - last.y, len = Math.hypot(dx, dy), a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
-  return { x: last.x + Math.cos(a) * len, y: last.y + Math.sin(a) * len };
+  return lockLineAngle(last, w);
 }
 
 const closing = (ed: Editor, sp: Point | null) => {

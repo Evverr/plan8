@@ -185,7 +185,7 @@
 .params-title { padding: 0 0 var(--s12); font-size: var(--panel-type-body); line-height: 1.3; font-weight: var(--weight-medium); color: var(--ink); }
 /* The colours in one row, edge to edge: the first circle under the label, the last at the right edge. */
 .params-colors { display: flex; flex-wrap: nowrap; justify-content: space-between; padding: 0 0 var(--s8); }
-.params-colors.two-rows { display: grid; grid-template-columns: repeat(11, var(--e26)); gap: var(--s5); justify-content: space-between; }
+.params-colors.two-rows { --sw-row-gap: var(--s5); display: grid; grid-template-columns: repeat(11, var(--e26)); gap: var(--sw-row-gap); justify-content: space-between; }
 /* (no side margins, the scaled sizes' either: the gap does it) */
 :root .params-group .params-colors .sw { margin: 0; }
 /* What scrolls, when the window's too small: inside, not the popup, whose glass (below) would scroll away. */

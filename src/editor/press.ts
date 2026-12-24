@@ -1,5 +1,7 @@
 import { contourAt, contourFromSide, contourPort, nearContour } from '../labs/contourLinks';
 import { firstInstance } from '../model/components';
+import { insideInstance } from '../labs/groups';
+import { presentationToPick } from '../labs/presentation';
 import { canDragWindow, startWindowDrag } from '../labs/windowDrag';
 import { SELECTION_PREVIEW_PX } from '../device';
 import type { Item } from '../model/types';
@@ -22,6 +24,8 @@ import { paraAt, setPara } from '../model/textLinks';
 import { toggleAudio } from '../canvas/audio';
 import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, frameButtonUnder, offComponent, sideAt, linkEndAt, onHandle, onInstanceGlyph, onRotate, onTopRight, onTopLeft, onBottomLeft, plusAt, rootPlusAt, ringAt, tickAt, pickedUnder, textExpansionAt } from './hover';
 import { grabbableLine } from './tables';
+import { beginInkSpace } from '../labs/docInkSpace';
+import { inkDocument } from '../labs/docInk';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
 import type { Editor } from './editor';
@@ -108,7 +112,8 @@ export function dragByFinger(ed: Editor, e: PointerEvent, start: { x: number; y:
   const w = ed.toWorld(start.x, start.y);
   const ctx = ed.canvas?.getContext('2d');
   const items = ed.shown();
-  const hit = (ctx && frameTitleAt(ctx, items, w, ed.cam.z)) ?? pickedUnder(ed, w) ?? hitItem(items, w, ed.cam.z);
+  const item = (ctx && frameTitleAt(ctx, items, w, ed.cam.z)) ?? pickedUnder(ed, w) ?? hitItem(items, w, ed.cam.z);
+  const hit = presentationToPick(ed, item) ?? item;
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   ed.touch.use(e);
   ed.touch.heldForSelection = false;
@@ -123,6 +128,14 @@ export function dragByFinger(ed: Editor, e: PointerEvent, start: { x: number; y:
       ed.pointers.set(e.pointerId, start);
       return true;
     }
+  }
+  const space = beginInkSpace(ed, hit, w);
+  if (space) {
+    ed.setSelection([]);
+    ed.pointers.set(e.pointerId, start);
+    ed.gesture = space;
+    ed.requestRender();
+    return true;
   }
   if (!hit || isLocked(hit)) return false;
   const host = hit.host && !ed.selection.has(hit.id) ? ed.board.get(hit.host) : undefined;
@@ -146,7 +159,7 @@ export function selectByFinger(ed: Editor, w: { x: number; y: number }): void {
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   const host = hit?.host && picked?.id !== hit.host && picked?.host !== hit.host ? hit.host : undefined;
   const next = ed.tool === 'smart' && picked ? under(ed, picked.id, w) : null;
-  const id = next?.id ?? link?.id ?? host ?? hit?.id;
+  const id = presentationToPick(ed, hit, link)?.id ?? next?.id ?? link?.id ?? host ?? hit?.id;
   ed.setSelection(id ? [id] : []);
   ed.requestRender();
 }
@@ -208,23 +221,27 @@ export function press(ed: Editor, e: PointerEvent): void {
     return;
   }
   const title = ctx && frameTitleAt(ctx, ed.shown(), w, ed.cam.z);
+  let hit = (e.button === 0 && !e.shiftKey ? pickedUnder(ed, w) : null) ?? hitItem(ed.shown(), w, ed.cam.z);
+  const link = ed.linkAt(w, hit);
+  if (link) hit = null;
   // Inside the frame the plaque can overlap content and resize handles. Keep
   // dragging available, and rename only on release after a double press.
   const titleCorner = title && ed.selection.size === 1 && ed.selection.has(title.id) && !isLocked(title)
     && (onRotate(ed, title, w) || onTopRight(ed, title, w));
-  if (title && !isLocked(title) && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
-    ed.offComponent = ed.compHere && offComponent(ed, w, title) ? { ...sp, id: ed.compHere } : null;
+  // An initial press on slide content grabs the whole presentation like its
+  // title, before hyperlinks, table cells or other child controls can act.
+  const deck = ctx && presentationToPick(ed, title ?? hit, title ? null : link);
+  const frame = deck ?? title;
+  if (frame && !isLocked(frame) && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    ed.offComponent = ed.compHere && offComponent(ed, w, frame) ? { ...sp, id: ed.compHere } : null;
     const now = performance.now();
-    const dbl = ed.lastTap.id === title.id && (now - ed.lastTap.t < 380 || e.detail >= 2);
-    ed.lastTap = { id: title.id, t: now };
-    const fresh = !ed.selection.has(title.id), was = fresh ? [...ed.selection] : undefined;
-    if (fresh) { ed.setPicking(true); ed.setSelection([title.id]); }
-    ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(items), moved: false, id: title.id, dbl, frameTitle: dbl, fresh, was };
+    const dbl = !deck && ed.lastTap.id === frame.id && (now - ed.lastTap.t < 380 || e.detail >= 2);
+    ed.lastTap = { id: frame.id, t: now };
+    const fresh = !ed.selection.has(frame.id), was = fresh ? [...ed.selection] : undefined;
+    if (fresh) { ed.setPicking(true); ed.setSelection([frame.id]); }
+    ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(items), moved: false, id: frame.id, dbl, frameTitle: dbl, fresh, was };
     return;
   }
-  let hit = (e.button === 0 && !e.shiftKey ? pickedUnder(ed, w) : null) ?? hitItem(ed.shown(), w, ed.cam.z);
-  const link = ed.linkAt(w, hit);
-  if (link) hit = null;
   const picked = ed.selection.size === 1 ? board.get([...ed.selection][0]) : undefined;
   if (e.button === 0 && ed.pickForLink && pickLineObject(ed, hit)) return;
   // Resolve the visible control once, before the background or an existing line can take the press.
@@ -292,20 +309,20 @@ export function press(ed: Editor, e: PointerEvent): void {
     const card = board.get(hit.host);
     if (card && ed.cardParts(card)) hit = card;
   }
-  // Keep the closed parent (solid diamond) selected as a whole between clicks.
-  // Ordinary copies still allow selecting the child under the pointer.
+  const siblings = insideInstance(hit?.host, ed.selection, id => board.get(id));
+  // Keep the closed parent (solid diamond) whole until one of its children is selected.
   let parent = false;
   if (hit && ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld()
       && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
     const owner = hit.host ? board.get(hit.host) : hit;
     const source = owner?.inst && !owner.inst.startsWith('@') ? board.get(owner.inst) : undefined;
-    if (owner && source?.comp && source.stowed && !source.obj && firstInstance(source, items)?.id === owner.id) {
+    if (!siblings && owner && source?.comp && source.stowed && !source.obj && firstInstance(source, items)?.id === owner.id) {
       hit = owner;
       parent = true;
     }
   }
-  const inside = !!hit?.host && !e.shiftKey && !e.altKey && ed.selection.size === 1
-    && (ed.selection.has(hit.host) || board.get([...ed.selection][0])?.host === hit.host);
+  const inside = !!hit?.host && !e.altKey
+    && (siblings || (!e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.host)));
   const entering = inside && !!hit && !ed.selection.has(hit.id);
   if (hit?.host && !ed.selection.has(hit.id) && !inside) hit = board.get(hit.host) ?? hit;
 
@@ -432,6 +449,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'timeline':
     case 'form':
     case 'embed':
+    case 'presentation':
     case 'mermaid':
     case 'opinion':
     case 'todo':
@@ -466,7 +484,10 @@ export function press(ed: Editor, e: PointerEvent): void {
     case 'marker': {
       const shaft = ed.tool === 'smart' && picked?.type === 'ink' && picked.sharp ? picked.id : undefined;
       if (ed.selection.size) ed.setSelection([]);
-      ed.gesture = { type: 'draw', tool: ed.tool === 'smart' ? 'pen' : ed.tool, smart: ed.tool === 'smart', shaft, pts: [w] };
+      const space = beginInkSpace(ed, hit, w);
+      if (space) { ed.gesture = space; ed.requestRender(); return; }
+      const highlightDoc = ed.tool === 'marker' ? inkDocument(ed, hit)?.id : undefined;
+      ed.gesture = { type: 'draw', tool: ed.tool === 'smart' ? 'pen' : ed.tool, smart: ed.tool === 'smart', shaft, pts: [w], highlightDoc };
       ed.requestInkRender();
       return;
     }
@@ -692,11 +713,12 @@ export function press(ed: Editor, e: PointerEvent): void {
     const cell = hit.type === 'table' && ed.selection.size === 1 && ed.selection.has(hit.id);
     // (Picked by this press: its frame shows once it's let go without being dragged, see Scene.dragging.)
     const fresh = !e.shiftKey && !ed.selection.has(hit.id), was = fresh ? [...ed.selection] : undefined;
-    if (cell) { /* keeps the table selected */ }
+    if (cell && !(siblings && e.shiftKey)) { /* keeps the table selected */ }
     else if (e.shiftKey) {
       const next = new Set(ed.selection);
       if (next.has(hit.id)) next.delete(hit.id); else next.add(hit.id);
-      ed.setSelection(next);
+      // Toggle the child itself without expanding an inner group again.
+      ed.setSelection(next, !siblings);
     } else if (!ed.selection.has(hit.id)) { ed.setPicking(true); ed.setSelection([hit.id]); }
     // A link on a part of its text opens once let go, not dragged (see endGesture).
     const url = e.button === 0 && !e.shiftKey && !e.altKey && ed.editingId !== hit.id ? linkPartAt(hit, w) ?? undefined : undefined;
@@ -704,9 +726,9 @@ export function press(ed: Editor, e: PointerEvent): void {
     const tap = hit.type === 'task' && !entering && !e.shiftKey && e.button === 0 && ed.editingId !== hit.id && taskButtonAt(hit, w) ? sp : undefined;
     // A subtask pressed: dragged, it goes elsewhere among them ("Перетаскивание подзадач", src/labs).
     const part = tap && labOn('subDrag') ? taskPartAt(hit, w) : null, sub = typeof part === 'object' && part && !part.del ? part.sub : undefined;
-    // A table in a document's text not picked before («Таблица в документе», src/labs): dragged, the whole
+    // An embedded table or formula not picked before («Таблица в документе», src/labs): dragged, the whole
     // document goes (the table in its place in it); only picked first, it's taken out of it.
-    const doc = fresh && hit.type === 'table' && hit.inDoc && labOn('docTable') ? ed.board.get(hit.inDoc) : undefined;
+    const doc = fresh && (hit.type === 'table' || hit.type === 'formula') && hit.inDoc && labOn('docTable') ? ed.board.get(hit.inDoc) : undefined;
     const orig = doc && !isLocked(doc) ? ed.dragSet(items, new Set([doc.id])) : ed.dragSet(items);
     ed.gesture = { type: 'drag', start: w, orig, moved: false, id: hit.id, dbl, parentPress: parent && same, pickChild, cell, again, url, tap, sub, fresh, was, pageMargin, pageDouble, ...(doc && orig.has(doc.id) && { whole: true }) };
     if (insideComponent && ed.byFinger) holdForMarquee();

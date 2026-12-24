@@ -1,5 +1,8 @@
 import {boardScope,type Access} from './boardScope';
+import {nearbyObjects,nearbyRequest} from './nearby';
 import {selectionBytes} from './limits';
+import {activeSlide} from '../labs/presentation';
+import {slideExamples} from './slideTemplates';
 import {columnOf} from '../labs/kanban';
 import {dayKey,dayOf,tlStart,TL_PAD} from '../canvas/timeline';
 import {displayedMindFill,displayedMindStroke} from '../model/mind';
@@ -96,7 +99,7 @@ const emojiNames:Record<string,string> = {
 };
 
 // Send editable data only. Never serialize embedded files, image bytes or audio.
-export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection,access?:Access){
+export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection,access?:Access,refs?:Map<string,string>){
   const selected=selection.size>0;
   const shown=ed.shown();
   const roots=shown.filter(i=>selected?selection.has(i.id):
@@ -125,10 +128,11 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   const locked=lockedIds(ed.board);
   // Only include relationships in the existing scope, never adjacent hidden content.
   const owners=new Map<string,Item>();
-  const expanded=access&&boardScope(shown,roots,visible,selected,prompt,access);
+  const neighbors=selected&&roots.length?nearbyRequest(prompt):undefined;
+  const expanded=access&&!neighbors?boardScope(shown,roots,visible,selected,prompt,access):undefined;
   const included=expanded?.items??(selected?visible:visible.slice(0,40));
   for(const owner of included){
-    if(owner.kb||owner.tl) for(const id of owner.members??[]) owners.set(id,owner);
+    if(owner.kb||owner.tl||owner.slides?.length) for(const id of owner.members??[]) owners.set(id,owner);
   }
   // A selected card needs its actual column. Other customers' orders stay out
   // of the prompt. Only move_cards can use these parent IDs as destinations.
@@ -148,13 +152,19 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   const encoder=new TextEncoder();
   const bytes=(value:unknown)=>encoder.encode(JSON.stringify(value)).length;
   const detailed=selected&&roots.length<=4&&/оглавлен|допиш|раздел|документ|перепиш|абзац|дополни|редактир|исправ|главу|главы|contents|document|append|section|paragraph|содерж|перескаж|сократ|резюм|вывод|итог|переве|текст|прочти|прочита|выдели|собери|анализ|сравн|разбер|преврат|составь|по этому|из этого|из них|analy[sz]|summari|extract|translate|read|rewrite|turn .* into|compare/i.test(prompt);
+  const inScope=new Map(included.map(i=>[i.id,i]));
   const items=included.map((i,index)=>{
+    const budget=Math.max(0,remaining-340*(included.length-index-1));
     const item=describe(i,locked.has(i.id),selection.has(i.id),owners.get(i.id),selected?undefined:40);
+    if(i.slides?.length){
+      item.activeSlide=i.slides.indexOf(activeSlide(ed.board,i))+1;
+      const examples=slideExamples(i,inScope);
+      if(bytes(examples)<budget/2) item.slideExamples=examples;
+    }
     if(i.type==='mind'){
       item.color=displayedMindFill(i,id=>ed.board.get(id));
       item.sc=displayedMindStroke(i,id=>ed.board.get(id));
     }
-    const budget=Math.max(0,remaining-340*(included.length-index-1));
     if(access&&selection.has(i.id)&&i.type==='task'&&i.subs?.length){
       const full={...item,subs:i.subs.map(({t,done})=>({t,done})),truncated:(i.text?.length??0)>500||(i.desc?.length??0)>250};
       if(bytes(full)<=budget) Object.assign(item,full);
@@ -196,15 +206,7 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
     n+([i.id,i.ru,i.en].join(' ').toLowerCase().includes(w.slice(0,5))?1:0),0)}))
     .sort((a,b)=>b.score-a.score).slice(0,32).map(i=>[i.id,i.name]):undefined;
   // Nearby material is opt-in and read-only. Never include its IDs in the edit scope.
-  let nearby;
-  if(!expanded && selection!==ed.selection && roots.length && /соседн|соседей|рядом стоящ|окружающ|вокруг|по соседству|nearby|surrounding|adjacent/i.test(prompt)){
-    const own=new Set(visible.map(i=>i.id));
-    const distance=(i:Item)=>Math.min(...roots.map(r=>Math.hypot(
-      Math.max(0,r.x-i.x-i.w,i.x-r.x-r.w),Math.max(0,r.y-i.y-i.h,i.y-r.y-r.h))));
-    nearby=shown.filter(i=>!own.has(i.id)&&i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y)
-      .map(i=>({i,d:distance(i)})).sort((a,b)=>a.d-b.d).slice(0,8)
-      .map(({i})=>({type:i.type,text:i.text?.slice(0,160),x:i.x,y:i.y,color:i.color,emoji:i.emoji,icon:i.icon}));
-  }
+  const nearby=neighbors?nearbyObjects(ed.board,shown,roots,new Set(inScope.keys()),start,end,prompt,neighbors,refs):undefined;
   return {selected,capabilities,nearby,scope:expanded?.scope??(selected?'selection':'viewport'),
     expanded:expanded?true:undefined,features,createdIds:expanded?.createdIds,missingCreated:expanded?.missingCreated,
     partial:(expanded?.partial??(visible.length>items.length))||pickedLinks.length+relevant.length>links.length,items,links,
@@ -221,6 +223,12 @@ function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit
     column:owner?.kb?columnOf(owner,i.x+i.w/2):undefined,day,days,
     taskStart:owner&&day!==undefined?dayKey(tlStart(owner),day):undefined,
     taskFinish:owner&&day!==undefined&&days?dayKey(tlStart(owner),day+days-1):undefined,
+    slideCount:i.slides?.length,activeSlide:undefined as number|undefined,
+    slideExamples:undefined as ReturnType<typeof slideExamples>|undefined,
+    slide:owner?.slides?.length?Math.max(0,owner.slides.indexOf(i.slideId??''))+1:undefined,
+    slidePlayback:i.slidePlayback,slideEffect:i.slideEffect,slideSpeed:i.slideSpeed,
+    chart:i.chart?.kind,textPaddingX:i.textPaddingX,textPaddingY:i.textPaddingY,
+    shapeAngle:i.shapeAngle,rayDepth:i.rayDepth,waveHeight:i.waveHeight,
     rowCount:i.rows?.length,latex:i.formula?.latex,
     editable:!locked,locked,host,inst,comp,group:gp,replace:slot(i),emoji,icon,doodle,
     code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),

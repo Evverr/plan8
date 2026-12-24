@@ -1,18 +1,21 @@
 import { center, fromLocal, toLocal, linkShape, linkTrack, pathAt, projectPath, type Point, type Rect } from '../canvas/geometry';
-import { LINE_HEIGHT, naturalTextSize, textContentSize } from '../canvas/text';
+import { LINE_HEIGHT, mindSize, naturalTextSize, textContentSize } from '../canvas/text';
 import type { Editor } from '../editor/editor';
 import { interfaceText as tr } from '../i18n/english';
 import type { Board } from '../model/board';
+import { tidyBranches } from '../model/mind';
 import { includeFlowchartLabels, markSequence, positionLineInsert } from '../model/flowchartLabels';
 import { roundTenth, textInsets, uid, type Item, type Link, type PolyShape, type Side } from '../model/types';
 import { isLocked, labOn } from './labs';
+import { mermaidChartDraft } from './mermaidCharts';
 import { DIAGRAM_CONTENT } from './embed';
 
 type Part = { xy: number[]; paint: 'fill' | 'line' | 'ink' | 'box' };
 type Node = { id: string; kind: string; parts: Part[]; text: string; tx?: number; ty?: number; radius?: number; members?: string[];
+  parent?: string; angle?: number; dashed?: boolean; bold?: boolean;
   fill?: string; stroke?: string; ink?: string; group?: string; fs?: number; weight?: number };
 type Edge = { from: string; to: string; xy: number[]; stroke: string; type: string; text: string; labelAt?: number[]; color?: string };
-type Layout = Rect & { sequence?: boolean; nodes: Node[]; edges: Edge[]; heading?: Point & { text: string } };
+type Layout = Rect & { chartData?: unknown; sequence?: boolean; nodes: Node[]; edges: Edge[]; heading?: Point & { text: string } };
 
 const numeric = (n: number) => Number.isFinite(n) && Math.abs(n) < 1e7;
 const string = (s: string) => typeof s === 'string' && s.length <= 50000;
@@ -28,13 +31,20 @@ function validate(data: unknown): asserts data is Layout {
       !Array.isArray(g.nodes) || !g.nodes.length || g.nodes.length > 1000 ||
       !Array.isArray(g.edges) || g.edges.length > 2000) throw new Error();
   const ids = new Set<string>();
-  let count = 0;
+  let count = 0, topics = 0;
   for (const n of g.nodes) {
     if (!string(n.id) || !n.id || ids.has(n.id) || !string(n.text) || !string(n.kind) ||
         ![n.fill, n.stroke, n.ink].every(paint) || !Array.isArray(n.parts) || !n.parts.length || n.parts.length > 64 ||
         (n.group !== undefined && !string(n.group)) ||
         ![n.fs, n.weight].every(v => v === undefined || (numeric(v) && v > 0 && v <= 500)) ||
         ![n.tx, n.ty, n.radius].every(v => v === undefined || numeric(v))) throw new Error();
+    if (n.kind === 'topic') {
+      // Topic parents must precede their children. A malformed tree must never enter Yjs.
+      if (topics ? !n.parent || !ids.has(n.parent) : n.parent !== undefined) throw new Error();
+      topics++;
+    }
+    if ((n.angle !== undefined && (!numeric(n.angle) || Math.abs(n.angle) > 360)) ||
+        [n.dashed,n.bold].some(v => v !== undefined && typeof v !== 'boolean')) throw new Error();
     ids.add(n.id);
     for (const p of n.parts) {
       if (!coords(p.xy) || !['line', 'box', 'fill', 'ink'].includes(p.paint)) throw new Error();
@@ -49,7 +59,7 @@ function validate(data: unknown): asserts data is Layout {
         !paint(e.color) || !coords(e.xy) || (e.labelAt && (!Array.isArray(e.labelAt) || e.labelAt.length !== 2 || !e.labelAt.every(numeric)))) throw new Error();
     count += e.xy.length;
   }
-  if (count > 500000) throw new Error();
+  if ((topics && (topics !== g.nodes.length || g.edges.length)) || count > 500000) throw new Error();
 }
 
 function bounds(parts: Part[]): Rect {
@@ -57,6 +67,11 @@ function bounds(parts: Part[]): Rect {
   for (const { xy } of parts) for (let i = 0; i < xy.length; i += 2) {
     x = Math.min(x, xy[i]); y = Math.min(y, xy[i+1]);
     right = Math.max(right, xy[i]); bottom = Math.max(bottom, xy[i+1]);
+  }
+  if (parts.length === 1 && parts[0].paint === 'line') {
+    // Horizontal and vertical strokes still need a selectable bounding box.
+    if (right - x < 0.1) { x -= 0.05; right += 0.05; }
+    if (bottom - y < 0.1) { y -= 0.05; bottom += 0.05; }
   }
   if (right <= x || bottom <= y) throw new Error();
   return { x, y, w: right - x, h: bottom - y };
@@ -82,6 +97,15 @@ function appearance(n: Node): Partial<Item> {
 }
 
 function figure(n: Node, box: Rect, scale: number): Pick<Item, 'type'> & Partial<Item> {
+  if (n.kind === 'topic') return { type:'mind', mrd:true, mns:true, hideMindColors:false,
+    fc:n.parent ? n.fill?.slice(0,7) : undefined };
+  if (n.kind === 'stroke') {
+    if (!n.stroke || n.stroke === 'none' || n.parts.length !== 1 || n.parts[0].paint !== 'line') throw new Error();
+    const iw = dimension(box.w * scale), height = dimension(box.h * scale);
+    return { type:'ink', sharp:true, shapeLine:true, noGaps:true, contourLinks:false, iw, color:n.stroke.slice(0,7),
+      fo:parseInt(n.stroke.slice(7),16)/255,
+      pts:n.parts[0].xy.map((v,i) => i%2 ? (v-box.y)*height/box.h : (v-box.x)*iw/box.w) };
+  }
   if (n.kind === 'phase' || n.kind === 'lifeline') return { type: 'rect', rad: 0 };
   if (n.kind === 'fragment') return { type: 'rect', rad: 0, inkDash: true, dashLength: 2, dashGap: 2 };
   if (n.kind === 'separator') {
@@ -201,6 +225,10 @@ function fitCaption(it: Item) {
 
 export function flowchartDraft(source: Item, data: unknown) {
   validate(data);
+  if (data.chartData && labOn('tableChart')) {
+    const native = mermaidChartDraft(source,data.chartData);
+    if (native) return native;
+  }
   const scale = Math.min(source.w / data.w, source.h / data.h) * DIAGRAM_CONTENT;
   if (!numeric(scale) || scale <= 0) throw new Error();
   const c = center(source), d = center(data);
@@ -248,13 +276,17 @@ export function flowchartDraft(source: Item, data: unknown) {
       if (!groups.has(n.group)) groups.set(n.group, uid());
       item.gp = [...(source.gp ?? []), groups.get(n.group)!];
     }
+    if (n.kind === 'topic' && n.parent) item.parent = ids.get(n.parent);
+    if (n.bold) item.fw = 700;
+    if (n.dashed) item.inkDash = true;
+    if (n.angle) item.rot = (source.rot ?? 0) + n.angle;
     if (n.weight) item.sw = dimension(n.weight * scale);
     if (n.fs) item.fs = dimension(n.fs * scale);
     if (item.type === 'frame') item.members = n.members?.map(key => ids.get(key)!) ?? [];
     if (item.type === 'text') {
       item.color = item.tc ?? 'ink';
       item.fo = item.to;
-      if (data.sequence) {
+      if (data.sequence || n.angle !== undefined) {
         item.autoWidth = true;
         item.w = fitDimension(naturalTextSize(item).w);
         item.x = p.x - item.w / 2;
@@ -262,7 +294,14 @@ export function flowchartDraft(source: Item, data: unknown) {
       item.h = fitDimension(naturalTextSize(item).h);
       item.y = p.y - item.h / 2;
     }
-    fitCaption(item);
+    if (item.type === 'mind') {
+      item.fs = dimension(Math.max(12,Math.min(32,(n.parent ? 14 : 18) * scale)));
+      Object.assign(item,mindSize(item));
+      item.x = p.x - item.w/2;
+      item.y = p.y - item.h/2;
+    } else {
+      fitCaption(item);
+    }
     items.set(id, item);
     boxes.set(n.id, box);
   }
@@ -289,6 +328,7 @@ export function flowchartDraft(source: Item, data: unknown) {
       tipScale, scaleWithZoom: true, endGap: 1,
       dash: e.stroke === 'dotted', heads: both ? 'both' : e.type === 'arrow_open' ? 'none' : undefined,
       startTip: both ? tip : undefined, endTip: tip };
+    if (e.type === 'start_point') { link.heads = 'start'; link.startTip = 'triangle'; }
     if (data.sequence) {
       link.color = e.color?.slice(0, 7) || 'ink';
       link.noGaps = true;
@@ -342,6 +382,11 @@ export function flowchartDraft(source: Item, data: unknown) {
     items.set(title.id, { ...title, w, h, x: p.x - w/2, y: p.y - h/2 });
   }
   const parts = [...items.values()];
+  if (parts[0].type === 'mind') {
+    // Board measures mind nodes again on editing. Use its own branch spacing now.
+    const positions = tidyBranches(parts[0].id,parts);
+    for (const it of parts) Object.assign(it,positions.get(it.id));
+  }
   if (data.sequence) markSequence(parts, new Set(data.nodes.filter(n => n.kind === 'lifeline').map(n => ids.get(n.id)!)));
   return { items: parts, links };
 }
@@ -349,7 +394,10 @@ export function flowchartDraft(source: Item, data: unknown) {
 // Stage everything before the first Yjs write. A missing endpoint must never leave half a diagram.
 export function replaceFlowchart(board: Board, source: Item, data: unknown) {
   const { items, links } = flowchartDraft(source, data);
+  // Every replacement becomes a frame member. An unassigned member would appear on slide one.
+  if (source.slideId) for (const it of items) it.slideId = source.slideId;
   const objects = items.filter(it => it.contourLinks && !it.joint && !it.autoWidth);
+  if (!objects.length) objects.push(...items.filter(it => it.type === 'chart' || it.type === 'table'));
   if (!objects.length) objects.push(items[0]);
   const choose = (id: string) => {
     const peer = board.get(id);
@@ -375,8 +423,9 @@ export function replaceFlowchart(board: Board, source: Item, data: unknown) {
 export function canConvertFlowchart(it: Item) {
   if (it.webObject?.kind !== 'mermaid' || !string(it.webObject.code) || !labOn('mermaid') || !labOn('flowchartObjects') || isLocked(it) ||
       it.host || it.joint || it.inDoc) return false;
-  return /^(?:flowchart|graph|sequenceDiagram)\b/i.test(it.webObject.code.trim().replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')
-    .replace(/^(?:\s*%%[^\n]*\n)*/, '').trimStart());
+  const header = it.webObject.code.trim().replace(/^---\s*\n[\s\S]*?\n---\s*\n/, '')
+    .replace(/^(?:\s*%%[^\n]*\n)*/, '').trimStart();
+  return /^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram|gitGraph|gantt|pie|journey|c4-beta|C4(?:Context|Container|Component|Dynamic|Deployment)|mindmap|timeline|kanban|quadrantChart|xychart|radar|sankey|treemap|venn|ishikawa|block|architecture|requirementDiagram|packet|treeView|agentflow|swimlane|eventmodeling|usecase|cynefin|wardley|railroad|json|yaml|zenuml)\b/i.test(header);
 }
 
 const converting = new WeakSet<Editor>();

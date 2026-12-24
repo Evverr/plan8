@@ -2,6 +2,7 @@ import type { Editor } from '../editor/editor';
 import type { Point, Rect } from '../canvas/geometry';
 import { DEFAULTS, type Item } from '../model/types';
 import { font } from '../canvas/text';
+import { interfaceText } from '../i18n/english';
 
 /**
  * «Стопка стикеров» (src/labs): a pad of stickers on the board (`pad`), in a holder of its own, as a folded
@@ -65,7 +66,7 @@ export function drawPadHolder(ctx: CanvasRenderingContext2D, it: Item, look: { s
   ctx.globalAlpha = 0.45;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(PAD_NAME, it.x + it.w / 2, it.y + PAD_TOP / 2);
+  ctx.fillText(interfaceText(PAD_NAME), it.x + it.w / 2, it.y + PAD_TOP / 2);
   ctx.globalAlpha = 1;
   const r = padSticker(it);
   ctx.fillStyle = under;

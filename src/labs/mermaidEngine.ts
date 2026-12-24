@@ -1,6 +1,7 @@
 import renderer from 'mermaid/dist/mermaid.min.js?url';
 import runner from './mermaid-frame.js?raw';
 import extractor from './flowchart-frame.js?raw';
+import diagrams from './diagram-frame.js?raw';
 import sequence from './sequence-frame.js?raw';
 
 // Preview and conversion use the same isolated renderer, including for older saved boards.
@@ -14,7 +15,7 @@ export function connectMermaid(el: HTMLIFrameElement, ready: (port: MessagePort)
   };
   el.srcdoc = `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-    <body><script nonce="${nonce}" src="${url}"></script><script nonce="${nonce}">${convert ? extractor + '\n' + sequence : ''}
+    <body><script nonce="${nonce}" src="${url}"></script><script nonce="${nonce}">${convert ? extractor + '\n' + sequence + '\n' + diagrams : ''}
     ${runner}</script></body>`;
   return () => { el.onload = null; port1.close(); port2.close(); };
 }

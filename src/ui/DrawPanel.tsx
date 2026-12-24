@@ -1,3 +1,4 @@
+import { finishDocInk } from '../labs/docInk';
 import { useEscape } from './useEscape';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DRAW_TOOLS, INK_RANGE, type Editor, type Pens, type PenTool, type Tool } from '../editor/editor';
@@ -47,7 +48,8 @@ function Slider({ label, value, min, max, unit, onChange }: { label: string; val
 
 /** Drawing tools next to the tool rail, as in Miro: pen, highlighter, eraser, then the pen's three presets.
  *  Clicking the preset in use opens its colours and widths. */
-export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor; tool: Tool; pens: Pens; backToShapes?: () => void }) {
+export function DrawPanel({ editor, tool, pens, backToShapes, onFinish }: { editor: Editor; tool: Tool; pens: Pens; backToShapes?: () => void; onFinish?: () => void }) {
+  const penLabel = (t: Tool | 'formula', label: string) => editor.docDrawingId && t === tool && (t === 'pen' || t === 'marker') ? 'Продолжить печатать под рисунком' : label;
   const [editing, setEditing] = useState(false);
   useEscape(editing, () => setEditing(false));
   const [picking, setPicking] = useState(false);
@@ -129,9 +131,10 @@ export function DrawPanel({ editor, tool, pens, backToShapes }: { editor: Editor
           </button>}
         </>
       ) : sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
-        <button className={`fb ${tool === t ? 'on' : ''}`} title={label} aria-label={label} aria-pressed={tool === t}
+        <button className={`fb ${tool === t ? 'on' : ''}`} title={penLabel(t, label)} aria-label={penLabel(t, label)} aria-pressed={tool === t}
           onClick={() => {
             setEditing(false);
+            if (t === tool && finishDocInk(editor)) { onFinish?.(); return; }
             if (t === 'formula') editor.openFormula();
             else editor.setTool(t);
           }}>

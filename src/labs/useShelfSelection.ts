@@ -15,6 +15,7 @@ export function useShelfSelection(enabled: boolean, scope: string, windowDrag: b
   const root = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<Set<string>>(empty);
   const selectedNow = useRef(selected);
+  const rangeStart = useRef<HTMLElement | null>(null);
   const [marquee, setMarquee] = useState<Rect | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const hold = useRef<number | undefined>(undefined);
@@ -37,11 +38,14 @@ export function useShelfSelection(enabled: boolean, scope: string, windowDrag: b
 
   useEffect(() => {
     finish(); choose(new Set());
+    // A folder click may open a new column while its row stays in the previous one.
+    if (!enabled || !rangeStart.current?.isConnected) rangeStart.current = null;
   }, [scope, enabled]); // A different folder, search, or page starts with no selection.
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (gesture.current) finish(true); else choose(new Set());
+      if (gesture.current) finish(true);
+      else { rangeStart.current = null; choose(new Set()); }
     };
     const blur = () => { if (gesture.current) finish(true); };
     window.addEventListener('keydown', escape);
@@ -103,6 +107,7 @@ export function useShelfSelection(enabled: boolean, scope: string, windowDrag: b
   const canStart = (target: EventTarget | null): target is Element => target instanceof Element &&
     !target.closest('a, button, input, textarea, select, [role="menu"], .shelf-head, .shelf-backdrop, .page-view');
   const start = (el: HTMLDivElement, pointer: number | null, clientX: number, clientY: number, shift: boolean) => {
+    rangeStart.current = null;
     const r = el.getBoundingClientRect();
     const items = [...el.querySelectorAll<HTMLElement>('[data-shelf-item]')].map((item) => {
       const box = item.getBoundingClientRect();
@@ -192,13 +197,31 @@ export function useShelfSelection(enabled: boolean, scope: string, windowDrag: b
     el.setPointerCapture(e.pointerId);
     frame.current = requestAnimationFrame(scroll);
   };
-  const itemClick = (key: string, e: MouseEvent) => {
+  const itemClick = (key: string, e: MouseEvent<HTMLElement>) => {
     if (!enabled || e.metaKey || e.ctrlKey) return false;
     if (performance.now() < ignoreClickUntil.current) { e.preventDefault(); return true; }
+    const list = e.currentTarget.closest('.sc-list');
     if (e.shiftKey) {
       e.preventDefault();
+      // Render order already accounts for sorting, filtering and inline subfolders.
+      if (list) {
+        const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-shelf-item]'));
+        const from = rangeStart.current ? rows.indexOf(rangeStart.current) : -1;
+        const to = rows.indexOf(e.currentTarget);
+        if (from >= 0 && to >= 0) {
+          const range = rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+          choose(new Set(range.map(row => row.dataset.shelfItem!)));
+          return true;
+        }
+        rangeStart.current = e.currentTarget;
+      }
       choose(toggleHits(selectedNow.current, [key]));
       return true;
+    }
+    if (list) {
+      rangeStart.current = e.currentTarget;
+      if (selectedNow.current.size) choose(empty);
+      return false;
     }
     if (e.detail > 0 && selectedNow.current.has(key)) { e.preventDefault(); return true; }
     return false;
@@ -211,7 +234,7 @@ export function useShelfSelection(enabled: boolean, scope: string, windowDrag: b
   };
   return {
     root, selected: enabled ? selected : empty, marquee: enabled ? marquee : null, itemClick, take,
-    clear: () => { finish(); choose(new Set()); },
+    clear: () => { finish(); rangeStart.current = null; choose(new Set()); },
     afterDrag: () => { ignoreClickUntil.current = performance.now() + 200; },
     handlers: {
       onPointerDown,

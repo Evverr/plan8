@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{title}}</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; height: 100vh; display: grid; place-items: center; overflow: hidden;
+  background: #101114; color: white; font: 500 14px system-ui,sans-serif; user-select: none; }
+nav { position: fixed; bottom: max(14px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 3px; padding: 5px; border-radius: 15px; background: #23252ce6;
+  opacity: .72; transition: opacity .2s; }
+nav:hover, nav:focus-within { opacity: 1; }
+button { background: transparent; color: inherit; border: 0; border-radius: 10px; cursor: pointer;
+  width: 36px; height: 36px; display: grid; place-items: center; }
+button:hover:enabled { background: #ffffff24; }
+button:disabled { opacity: .3; cursor: default; }
+button[hidden] { display: none; }
+nav svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+output { min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+{{styles}}
+</style>
+</head>
+<body>
+<main>{{slides}}</main>
+<nav>
+<button id="prev" aria-label="{{prev}}" title="{{prev}}"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+<output aria-live="polite"></output>
+<button id="next" aria-label="{{next}}" title="{{next}}"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+<button id="full" data-enter="{{enter}}" data-exit="{{exit}}"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+</nav>
+<script>
+'use strict';
+const pages = document.querySelectorAll('main section');
+const prev = document.getElementById('prev'), next = document.getElementById('next');
+const full = document.getElementById('full'), count = document.querySelector('output');
+const manual = {{manual}};
+let index = 0, step = 0;
+const last = i => manual ? Number(pages[i].dataset.steps) - 1 : 0;
+function show(i, n) {
+  if (!pages[i]) return;
+  if (i !== index) pages[index].hidden = true;
+  index = i;
+  step = n;
+  const page = pages[i];
+  if (manual) for (const piece of page.querySelectorAll('[data-step]')) piece.toggleAttribute('hidden', Number(piece.dataset.step) > step);
+  page.hidden = false;
+  prev.disabled = !index && !step;
+  next.disabled = index === pages.length - 1 && step === last(index);
+  count.textContent = (index + 1) + ' / ' + pages.length;
+}
+function move(dir) {
+  if (step + dir >= 0 && step + dir <= last(index)) show(index, step + dir);
+  else if (pages[index + dir]) show(index + dir, dir < 0 ? last(index - 1) : 0);
+}
+prev.onclick = () => move(-1);
+next.onclick = () => move(1);
+document.querySelector('main').onclick = () => {
+  if (window.getSelection()?.isCollapsed !== false) move(1);
+};
+full.hidden = !document.fullscreenEnabled;
+function fullscreenLabel() {
+  full.title = document.fullscreenElement ? full.dataset.exit : full.dataset.enter;
+  full.setAttribute('aria-label', full.title);
+}
+full.onclick = () => {
+  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  change.catch(() => {});
+};
+document.addEventListener('fullscreenchange', fullscreenLabel);
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
+  if (['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)) move(1);
+  else if (['ArrowLeft','ArrowUp','PageUp'].includes(e.key)) move(-1);
+  else if (e.key === 'Home') show(0, 0);
+  else if (e.key === 'End') show(pages.length - 1, last(pages.length - 1));
+  else return;
+  e.preventDefault();
+});
+fullscreenLabel();
+show(0, 0);
+</script>
+</body>
+</html>

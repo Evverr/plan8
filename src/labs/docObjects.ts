@@ -1,14 +1,18 @@
-import type { Item } from '../model/types';
+import { uid, type Item } from '../model/types';
 import type { Board } from '../model/board';
 import { paraAt, setPara, type TextLink, type TextRun } from '../model/textLinks';
 import { colsOf, rowsOf, tableLook } from '../model/table';
-import { DOC_LINE, docLines, docObject, OBJ_GAP, PAGE_TEXT, pageShown, showPage, textArea, type DocLine } from './docPage';
+import { DOC_LINE, docLines, docObject, docObjectIn, headingUnder, OBJ_GAP, PAGE_TEXT, pageShown, previewDocObject, showPage, textArea, type DocLine } from './docPage';
 import { drawScene, readTheme } from '../canvas/renderer';
+import { labOn } from './labs';
+import { FORMULA_GAP, formulaSlots, openFormulaPlace } from './docFormulas';
 
 export function slotOf(doc: Item, id: string): { x: number; y: number; page: number } | null {
   const l = docLines(doc).find((d) => d.o === id);
-  const a = textArea(doc);
-  return l ? { x: doc.x + a.x, y: doc.y + a.y + l.y + OBJ_GAP, page: l.page } : null;
+  if (!l) return null;
+  const a = textArea(doc), obj = docObjectIn(doc, id);
+  const inset = OBJ_GAP + (l.formulaY ?? 0);
+  return { x: doc.x + (obj?.inkFull ? 0 : a.x + l.indent), y: doc.y + a.y + l.y + inset, page: l.page };
 }
 
 /** Whether a table put in a document is out of sight there: on a page it doesn't show. */
@@ -36,8 +40,7 @@ export function tidyDocObjects(board: Board): void {
     if (s) lastSeen.set(it.id, { page: s.page, w: it.w, h: it.h });
     if (s && (Math.abs(s.x - it.x) > 0.01 || Math.abs(s.y - it.y) > 0.01)) Object.assign(p, { x: s.x, y: s.y });
     // (Grown past its text or a page some way not held back as it was done: back within them.)
-    const lim = inDocLimit(it, {}, false);
-    if (lim?.cols || lim?.rows) Object.assign(p, lim);
+    Object.assign(p, fitted(it, doc));
     if (Object.keys(p).length) moves.set(it.id, p);
   }
   // A place in a document's text for a table that's out of it now (on the board on its own, or in another):
@@ -77,6 +80,20 @@ export function withObject(t: Text, id: string, after: number): Text {
   return { text, rs: setPara(text, shifted(t.rs, at, 1), at, at, 'o', id), links: shifted(t.links, at, 1) };
 }
 
+/** A drawing can also start at a visual line break inside a wrapped paragraph.
+ * Keep the paragraph's formatting on both sides of that break. */
+export function withObjectBeforeLine(t: Text, id: string, at: number): Text {
+  const before = t.text.slice(0, at), para = before.split('\n').length - 1;
+  if (!at || before.endsWith('\n')) return withObject(t, id, para - 1);
+  const text = before + '\n' + t.text.slice(at);
+  let rs = shifted(t.rs, at, 1);
+  for (const key of ['h', 'l', 'z', 'a', 'k', 'd'] as const) {
+    const value = paraAt(t.text, t.rs, at, key);
+    if (value) rs = setPara(text, rs, at, at, key, value);
+  }
+  return withObject({ text, rs, links: shifted(t.links, at, 1) }, id, para);
+}
+
 /** Its text with the paragraph a table (`id`) was put in taken out. */
 export function withoutObject(t: Text, id: string): Text {
   const a = t.rs?.find((r) => r.o === id);
@@ -100,7 +117,7 @@ export const objectsIn = (doc: Item): string[] => ((doc.rs ?? []) as TextRun[]).
 /** Where a table let go with its top at `y` goes in a sheet's page shown: after which paragraph (−1: over
  *  the first), the one whose middle is over that or the last over it (its own place, `skip`, left out), and
  *  where that is on the board (between that paragraph and the next, a little under it), for the blue line. */
-function spotAt(doc: Item, y: number, skip?: string): { after: number; y: number } {
+export function spotAt(doc: Item, y: number, skip: string): { after: number; y: number; objectY: number } {
   const text = doc.text ?? '', n = pageShown(doc), top0 = doc.y + textArea(doc).y, lines = docLines(doc).filter((l) => l.page === n && l.o !== skip);
   const para = (l: DocLine) => text.slice(0, l.s).split('\n').length - 1, top = (l: DocLine) => top0 + l.y, bottom = (l: DocLine) => top(l) + (l.tall ?? l.size * DOC_LINE);
   let after = -1;
@@ -112,22 +129,115 @@ function spotAt(doc: Item, y: number, skip?: string): { after: number; y: number
   if (after < 0 && n > 0 && lines.length) after = para(lines[0]) - 1;
   const prev = lines.filter((l) => para(l) <= after).pop(), next = lines.find((l) => para(l) > after);
   const from = prev ? bottom(prev) : top0, to = next ? top(next) : from + OBJ_GAP * 2;
-  return { after, y: Math.round(from + Math.min((to - from) / 2, OBJ_GAP)) };
+  // The insertion guide is between paragraphs. The actual object has its own padding.
+  const objectY = from + (prev?.h ? headingUnder(prev.size) : 0) + OBJ_GAP;
+  return { after, y: Math.round(from + Math.min((to - from) / 2, OBJ_GAP)), objectY };
 }
 
 function canDrop(it: Item): boolean {
-  return !it.host && !it.calendar && (it.type === 'table' || (it.type === 'text' && !!it.text?.trim()
-    && !it.lock && !it.gp?.length && !it.lineLabel && !it.tie && !it.hd));
+  if (it.host || it.calendar) return false;
+  if (it.type === 'table') return true;
+  if (it.lock || it.gp?.length || it.lineLabel || it.tie || it.hd) return false;
+  return it.type === 'formula' ? !!it.formula && labOn('formula') : it.type === 'text' && !!it.text?.trim();
 }
 
-/** The sheet an item goes into if let go where it is now: one half of it or more is over (the top one), and
- *  where in it (see spotAt), the blue line across its text there. */
-export function docDropAt(board: Board, it: Item): { doc: Item; after: number; x: number; y: number; w: number } | null {
+type Drag = { start: { x: number; y: number }; orig: ReadonlyMap<string, { x: number; y: number }> };
+type Drop = {
+  doc: Item; after: number; x: number; y: number; w: number; h?: number;
+  beside?: Item; formulaX?: number; formulaY?: number;
+  spacingOnly?: { x: number; y: number };
+  arranged?: { id: string; x: number; y: number }[];
+};
+
+/** A formula already on a sheet can extend its area down over the text.
+ * A new formula from the canvas still starts a paragraph when dropped below. */
+function formulaDrop(doc: Item, it: Item, x: number, y: number): Drop | null {
+  const area = textArea(doc), page = pageShown(doc), top = doc.y + area.y;
+  const left = doc.x + area.x, room = objMax(doc);
+  const lines = docLines(doc).filter(l => l.page === page && l.o && l.formulaY != null);
+  const origin = lines.find(l => l.o === it.id);
+  const under = lines.find(l => y >= top + l.y && y < top + l.y + l.tall!);
+  const anchor = under ?? (origin && y >= top + origin.y ? origin : undefined);
+  if (!anchor) return null;
+  const members = lines.filter(l => l.y === anchor.y).map(line => ({ line, item: docObjectIn(doc, line.o!)! }));
+  const originalIndex = members.findIndex(r => r.item.id === it.id);
+  const row = members.filter(r => r.item.id !== it.id);
+  const rowY = top + anchor.y, height = anchor.tall!;
+  const para = (line: DocLine) => (doc.text ?? '').slice(0, line.s).split('\n').length - 1;
+  const next = it.inDoc === doc.id ? row.findIndex(r => x < left + r.line.indent + r.item.w / 2) : -1;
+  const index = next < 0 ? row.length : next;
+  const localY = it.y - rowY - OBJ_GAP;
+  const manual = members.some(r => r.item.formulaY != null);
+  // Keep the existing horizontal reorder gesture for an automatic row.
+  const swap = originalIndex !== index && localY + it.h > 0 && localY < height - OBJ_GAP * 2;
+  const moving = originalIndex >= 0;
+  // The canvas rounds a dragged position to a whole unit. Preserve an
+  // automatic row when only that rounding changed the vertical coordinate.
+  const shiftedDownOrUp = origin && Math.abs(localY - origin.formulaY!) > 0.5;
+  if (manual || (moving && !swap && (originalIndex === 0 || shiftedDownOrUp))) {
+    const held = row.map(({ line, item }) => ({
+      id: item.id, x: line.indent, y: line.formulaY!, w: item.w, h: item.h,
+    }));
+    const target = { x: it.x - left, y: localY, w: it.w, h: it.h };
+    if (!moving) {
+      // On initial insertion still prefer the space to the right of a formula.
+      const beside = held.filter(b => localY < b.y + b.h && localY + it.h > b.y);
+      const right = beside.reduce((end, b) => Math.max(end, b.x + b.w + FORMULA_GAP), 0);
+      if (right + it.w <= room.w) target.x = Math.max(target.x, right);
+    }
+    const place = openFormulaPlace(target, held, { w: room.w, h: room.h - anchor.y });
+    if (place && it.w <= room.w && it.h <= room.h) {
+      const last = members[members.length - 1];
+      return {
+        doc, after: para(last.line), beside: last.item,
+        x: left + Math.max(0, place.x - FORMULA_GAP / 2), y: rowY + OBJ_GAP + place.y, w: 0, h: it.h,
+        formulaX: place.x, formulaY: place.y,
+        arranged: moving ? [...held, { id: it.id, ...place }] : undefined,
+      };
+    }
+    return { doc, after: para(members[members.length - 1].line), x: left, y: rowY + height, w: area.w };
+  }
+  if (!row.length) return null;
+  const last = row[row.length - 1];
+  const width = row.reduce((w, entry) => w + entry.item.w + FORMULA_GAP, it.w);
+  if (width > area.w) return { doc, after: para(last.line), x: left, y: rowY + height, w: area.w };
+  // A new formula appends. For an existing one the pointer can also pick a
+  // position before the first formula or between two neighbors.
+  const after = next < 0 ? para(last.line) : para(row[next].line) - 1;
+  // Use the dragged edge for spacing, even when grabbed off center. Lay out
+  // the proposed order so the guide already accounts for the right margin.
+  const formulaRow = last.item.formulaRow ?? last.item.id;
+  const trial = row.map(r => r.item);
+  trial.splice(index, 0, { ...it, formulaRow, formulaX: it.x - left, formulaY: undefined });
+  const slots = formulaSlots(trial.map((item, at) => ({ item, at })), room);
+  const offset = slots.get(it.id)!.x, prev = trial[index - 1];
+  const minimum = prev ? slots.get(prev.id)!.x + prev.w + FORMULA_GAP : 0;
+  const formulaX = offset > minimum + 0.01 ? offset : undefined;
+  const spacingOnly = originalIndex === index ? { x: left + offset, y: rowY + (height - it.h) / 2 } : undefined;
+  return { doc, after, beside: last.item, formulaX, spacingOnly,
+    x: left + Math.max(0, offset - FORMULA_GAP / 2), y: rowY + OBJ_GAP, w: 0, h: height - 2 * OBJ_GAP };
+}
+
+/** The sheet and insertion guide for the current drag. */
+export function docDropAt(board: Board, it: Item, drag?: Drag): Drop | null {
   if (!canDrop(it)) return null;
-  const half = (it.w * it.h) / 2, over = (d: Item) => Math.max(0, Math.min(it.x + it.w, d.x + d.w) - Math.max(it.x, d.x)) * Math.max(0, Math.min(it.y + it.h, d.y + d.h) - Math.max(it.y, d.y));
-  const doc = board.list().filter((i) => i.type === 'page' && !i.hid).reverse().find((d) => over(d) >= half);
-  if (!doc || (it.type === 'text' && doc.lock)) return null;
-  const area = textArea(doc), spot = spotAt(doc, it.y + 10, it.id);
+  const doc = board.list().filter((i) => i.type === 'page' && !i.hid).reverse().find(d => {
+    const w = Math.max(0, Math.min(it.x + it.w, d.x + d.w) - Math.max(it.x, d.x));
+    const h = Math.max(0, Math.min(it.y + it.h, d.y + d.h) - Math.max(it.y, d.y));
+    // A large formula will shrink to fit the page once released.
+    const area = it.type === 'formula' ? Math.min(it.w, d.w) * Math.min(it.h, d.h) : it.w * it.h;
+    return w * h >= area / 2;
+  });
+  if (!doc || (it.type !== 'table' && doc.lock)) return null;
+  let y = it.y + 10;
+  if (it.type === 'formula') {
+    const start = drag?.orig.get(it.id);
+    const x = it.x + (drag && start ? drag.start.x - start.x : it.w / 2);
+    if (drag && start) y = it.y + drag.start.y - start.y;
+    const row = formulaDrop(doc, it, x, y);
+    if (row) return row;
+  }
+  const area = textArea(doc), spot = spotAt(doc, y, it.id);
   return { doc, after: spot.after, x: doc.x + area.x, y: spot.y, w: area.w };
 }
 
@@ -141,8 +251,20 @@ export const docTableLook = (n: number): Partial<Item> => {
   return { ...look, so: (look.so ?? 0.08) * 2, vo: (look.vo ?? 0.04) * 2, cellFmt: look.cellFmt?.map((f) => (f ? { ...f, bg: DOC_TABLE_HEAD, bgo: 1 } : f)) };
 };
 
-/** An object fitted to a sheet: as wide as its text at most, as tall as a page (see inDocLimit). */
-const fitted = (it: Item, doc: string): Partial<Item> => inDocLimit({ ...it, inDoc: doc }, {}) ?? {};
+export function fitFormula(size: Pick<Item, 'w' | 'h'>, room: Pick<Item, 'w' | 'h'>) {
+  const k = Math.min(1, room.w / size.w, room.h / size.h);
+  return { w: size.w * k, h: size.h * k };
+}
+
+/** Keep the formula's aspect ratio and leave drawings at their own size. */
+function fitted(it: Item, doc: Item): Partial<Item> {
+  if (it.type === 'table') return fitTableToPage(it, {}, objMax(doc), true) ?? {};
+  if (it.type === 'formula') {
+    const size = fitFormula(it, objMax(doc));
+    if (size.w < it.w - 0.001 || size.h < it.h - 0.001) return size;
+  }
+  return {};
+}
 
 /** How big a table put in a document may be: as wide as its text, as tall as a page of it (ГОСТ's margins;
  *  a sheet's own, objMax). */
@@ -153,18 +275,18 @@ export const objMax = (doc: Item | undefined): { w: number; h: number } => {
   return { w: a.w, h: a.h - OBJ_GAP * 2 };
 };
 
-/** Keep shrinking embedded tables and changing the sheet in the same undo step. */
+/** Keep shrinking embedded objects and changing the sheet in the same undo step. */
 export function setPageFormat(board: Board, doc: Item, { w, h }: Pick<Item, 'w' | 'h'>) {
   if (doc.w === w && doc.h === h) return;
-  const room = objMax({ ...doc, w, h });
+  const resized = { ...doc, w, h };
   board.beginGesture();
   board.transact(() => {
     board.update(doc.id, { w, h });
     for (const id of objectsIn(doc)) {
-      const table = board.get(id);
-      if (table?.type !== 'table' || table.inDoc !== doc.id) continue;
-      const patch = fitTableToPage(table, {}, room, true);
-      if (patch?.cols || patch?.rows) board.update(id, patch);
+      const obj = board.get(id);
+      if (obj?.inDoc !== doc.id) continue;
+      const patch = fitted(obj, resized);
+      if (Object.keys(patch).length) board.update(id, patch);
     }
   });
   board.endGesture();
@@ -228,13 +350,13 @@ export function withBoardText(doc: Text, item: Item, after: number): Text {
   return { text: paragraphs.join('\n'), rs: insert(doc.rs, runs), links: links.length ? links : undefined };
 }
 
-/** Tables remain objects. Text becomes native paragraphs in the same undo step as the drag. */
-export function dropDocObjects(board: Board, ids: Iterable<string>): void {
+/** Tables and formulas remain objects. Text becomes native paragraphs in the same undo step as the drag. */
+export function dropDocObjects(board: Board, ids: Iterable<string>, drag?: Drag): void {
   const textOf = (d: Item): Text => ({ text: d.text ?? '', rs: d.rs as TextRun[] | undefined, links: d.links });
   for (const id of ids) {
     const it = board.get(id);
     if (!it || !canDrop(it)) continue;
-    const spot = docDropAt(board, it), was = it.inDoc ? board.get(it.inDoc) : undefined;
+    const spot = docDropAt(board, it, drag), was = it.inDoc ? board.get(it.inDoc) : undefined;
     if (it.type === 'text') {
       if (spot) board.transact(() => {
         board.update(spot.doc.id, withBoardText(textOf(spot.doc), it, spot.after));
@@ -243,6 +365,28 @@ export function dropDocObjects(board: Board, ids: Iterable<string>): void {
       continue;
     }
     if (!spot && !was) continue;
+    if (spot?.arranged) {
+      // Capture the automatic positions once. On subsequent drags leave the
+      // other formulas alone, including their preferences for a wider sheet.
+      const formulaRow = it.formulaRow ?? uid();
+      board.transact(() => {
+        for (const p of spot.arranged!) {
+          if (p.id !== id && board.get(p.id)?.formulaY != null) continue;
+          board.update(p.id, { formulaRow, formulaX: p.x, formulaY: p.y });
+        }
+        const slot = slotOf(spot.doc, id);
+        if (slot) {
+          board.update(id, { x: slot.x, y: slot.y });
+          showPage(spot.doc.id, slot.page);
+        }
+      });
+      continue;
+    }
+    if (spot?.spacingOnly) {
+      // Horizontal adjustments don't touch paragraph anchors or text formatting.
+      board.update(id, { ...spot.spacingOnly, formulaX: spot.formulaX });
+      continue;
+    }
     board.transact(() => {
       // (Out of where it was; moved in the same one, put in again in what's left, its paragraphs after its
       // place one fewer.)
@@ -257,9 +401,31 @@ export function dropDocObjects(board: Board, ids: Iterable<string>): void {
       }
       if (spot) {
         const doc = spot.doc, t = withObject(left ?? textOf(doc), id, after);
+        const patch: Partial<Item> = { inDoc: doc.id, ...fitted(it, doc) };
+        if (it.z <= doc.z) patch.z = board.maxZ() + 1;
+        if (it.type === 'formula') {
+          const neighbor = spot.beside;
+          patch.formulaRow = neighbor ? neighbor.formulaRow ?? neighbor.id : uid();
+          patch.formulaX = spot.formulaX;
+          patch.formulaY = spot.formulaY;
+          // Give legacy formulas an explicit key too, so a copy of the document
+          // keeps the row when the individual object IDs change.
+          if (neighbor && !neighbor.formulaRow) board.update(neighbor.id, { formulaRow: patch.formulaRow });
+          // Record the aligned position in the drag itself. A later non-undoable
+          // correction would leave the formula on the sheet after undoing the drop.
+          patch.rot = undefined;
+          const sheet = { ...doc, ...t };
+          previewDocObject(sheet, { ...it, ...patch });
+          const slot = slotOf(sheet, id);
+          if (slot) {
+            patch.x = slot.x;
+            patch.y = slot.y;
+            showPage(doc.id, slot.page);
+          }
+        }
         board.update(doc.id, { text: t.text, rs: t.rs, links: t.links });
-        board.update(id, { inDoc: doc.id, ...fitted(it, doc.id), ...(it.z <= doc.z && { z: board.maxZ() + 1 }) });
-      } else board.update(id, { inDoc: undefined });
+        board.update(id, patch);
+      } else board.update(id, { inDoc: undefined, formulaRow: undefined, formulaX: undefined, formulaY: undefined });
     });
   }
 }
@@ -267,8 +433,8 @@ export function dropDocObjects(board: Board, ids: Iterable<string>): void {
 /** An embedded object as a picture (its data URL), for the field a document's typed in (which covers the sheet and
  *  what's on it): drawn as the board draws it, at twice the size, kept while it's the same. */
 const pictures = new Map<string, { key: string; url: string }>();
-export function objectPicture(it: Item): string {
-  const key = JSON.stringify(it), was = pictures.get(it.id);
+export function objectPicture(it: Item, theme = readTheme()): string {
+  const key = JSON.stringify([it, theme.dark]), was = pictures.get(it.id);
   if (was?.key === key) return was.url;
   const scale = 2, canvas = document.createElement('canvas');
   canvas.width = Math.ceil(it.w * scale) + 2;
@@ -277,7 +443,7 @@ export function objectPicture(it: Item): string {
   if (!ctx) return '';
   const one = { ...it, x: 0, y: 0, inDoc: undefined };
   drawScene(ctx, {
-    items: [one], links: [], get: (id) => (id === it.id ? one : undefined), cam: { x: 0, y: 0, z: scale }, theme: readTheme(),
+    items: [one], links: [], get: (id) => (id === it.id ? one : undefined), cam: { x: 0, y: 0, z: scale }, theme,
     width: canvas.width, height: canvas.height, dpr: 1, noBackground: true, selection: new Set(), editingId: null, marquee: null, linkPreview: null,
     peers: [], showHandle: false, byFinger: false, hotDot: null, hotPlus: null, plusFade: 0, mindMove: null, tableLines: [], editingCell: null,
     guides: [], pickedCells: null, stroke: null,

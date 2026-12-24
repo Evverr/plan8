@@ -22,6 +22,24 @@ async function open(p, shapes, english = false) {
 }
 
 export const checks = {
+  async 'star ray changes resize the star without moving its toolbar or settings'(p) {
+    await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('panelOver',true))");
+    await open(p,['star']);
+    const button = '.params-count [aria-label="Увеличить: Количество лучей"]';
+    await sleep(220);
+    const at = await p.at(button);
+    const positions = () => p.ev(`JSON.stringify(['.bar.panel-over', '.params-pop', '${button}'].map(q=>{
+      const r=document.querySelector(q).getBoundingClientRect(); return [r.left,r.top];
+    }))`);
+    const start = await positions();
+    for (const n of [6,7,8]) {
+      await p.click(at);
+      await sleep(140);
+      expect(await p.ev("planx.board.get('star').corners"),'ray count').toBe(n);
+      expect(await positions(),'same panel and button positions at '+n).toBe(start);
+    }
+    expect(await p.ev("planx.board.get('star').h !== 160"),'bounds still fit the star').toBe(true);
+  },
   async 'a signed slope can be dragged on two shapes and undone together'(p) {
     await open(p,['parallelogram','flowManual']);
     expect(await p.ev("document.querySelector('.params-shape-value input').value"),'mixed slope').toBe('');

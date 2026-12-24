@@ -59,7 +59,8 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const done = useRef(false);
   const id = item.id;
 
-  const commit = () => {
+  const commit = (event?: React.FocusEvent) => {
+    if (event?.relatedTarget?.matches?.('.tf-size-input')) return;
     if (done.current || (!ref.current && !rich.current)) return;
     done.current = true;
     if (code) setLiveCode(null);

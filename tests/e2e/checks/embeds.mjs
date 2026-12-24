@@ -437,11 +437,13 @@ export const checks = {
     await p.drag([x, y], [x + 20, y], {steps: 5});
     await p.drag([x, y], [x - 8, y], {steps: 2});
     await p.click(await p.at(field('Ряды') + ' + .number-steps button:first-child'));
+    expect(await p.ev("planx.editor.tablePreview('grid').cells.length"), 'live preview grows').toBe(15);
     expect(await p.ev("planx.board.get('grid').cells.length"), 'only applies the draft on submit').toBe(4);
     await submit();
     expect(await p.ev("planx.board.get('grid').cells[6]"), 'cell D kept at second row and column').toBe('D');
     expect(await p.ev("planx.board.get('grid').cells.length"), 'new dimensions').toBe(15);
     await enter(p, field('Ряды'), '1');
+    expect(await p.ev("planx.editor.tablePreview('grid').rows.length"), 'live preview shrinks').toBe(1);
     await submit();
     expect(!!await p.rect('.table-size [role=alert]'), 'warns on data loss').toBe(true);
     expect(await p.ev("planx.board.get('grid').rows.length"), 'has not removed data').toBe(3);
@@ -454,5 +456,9 @@ export const checks = {
     expect(await p.ev("planx.board.get('grid').cells[7]"), 'rechecks data added after the first warning').toBe('E');
     await submit();
     expect(await p.ev("planx.board.get('grid').rows.length"), 'removed after confirmation').toBe(1);
+    await enter(p, field('Ряды'), '4');
+    await p.click([175, 600]);
+    expect(await p.ev("!!planx.editor.tablePreview('grid')"), 'no preview after dismissal').toBe(false);
+    expect(await p.ev("planx.board.get('grid').rows.length"), 'discarded draft').toBe(1);
   },
 };

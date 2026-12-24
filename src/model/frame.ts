@@ -18,6 +18,8 @@ export const FRAME_TITLE_MIN_ZOOM = 0.1, FRAME_TITLE_INSIDE_ZOOM = 0.35;
 export { FRAME_DEFAULT_FILL };
 export const FRAME_DEFAULT_STROKE = '#647283';
 export const FRAME_RADIUS = 8;
+export const SLIDE_WHITE = '#FFFFFF';
+export const SLIDE_PLAY_WIDTH = 22;
 
 const channels = (color: string): number[] => color.startsWith('#')
   ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
@@ -112,14 +114,14 @@ export const frameColorPatch = (color: string, contrast = false): Partial<Item> 
 export const frameStrokeOpacity = (it: Pick<Item, 'color' | 'sc' | 'so'>): number =>
   it.so ?? (it.sc !== undefined ? 1 : (it.color ?? 'gray') === 'gray' ? 0.25 : 0.3);
 
-type FramePaint = Pick<Item, 'color' | 'sc' | 'so'>;
+type FramePaint = Pick<Item, 'color' | 'sc' | 'so' | 'slides'>;
 export const frameStrokeKey = (it: FramePaint) => it.sc ?? it.color ?? 'gray';
 
 /** Older frames derive their outline from the fill. Keep its current appearance
  * when the user edits just the fill, including when removing it entirely. */
 export function frameFillPatch(it: FramePaint, color: string, contrast = false): Partial<Item> {
   return {
-    color, frameContrast: contrast || undefined, frameExactFill: undefined,
+    color, frameContrast: contrast || undefined, frameExactFill: it.slides && color === SLIDE_WHITE ? true : undefined,
     ...(it.sc === undefined && { sc: frameStrokeKey(it), so: frameStrokeOpacity(it) }),
   };
 }
@@ -136,6 +138,7 @@ export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'f
   const opacity = frameStrokeOpacity(it);
   return {
     fill: it.color === 'none' ? null : previewFill
+      ?? (it.slides && it.color === SLIDE_WHITE ? SLIDE_WHITE : undefined)
       ?? (dark && !it.frameContrast ? darkSwatch('frame', FILLS[it.color ?? 'gray'] ?? '') : undefined)
       ?? (!dark && it.frameExactFill && it.color?.startsWith('#') ? it.color : frameFillColor(it.color ?? 'gray', dark, it.frameContrast)),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),

@@ -1,9 +1,12 @@
 import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
-import type { Point } from '../canvas/geometry';
-import { cellRect, cellText, colsOf, headerFormat, rowsOf, withCount } from '../model/table';
+import { hitItem, type Point } from '../canvas/geometry';
+import { cellAt, cellRect, cellText, colsOf, headerFormat, rowsOf, withCount } from '../model/table';
+import { copyableLines, insertCopies } from './tableCopy';
 import { isLocked } from './labs';
 import { PICK_FRAME } from '../canvas/renderer';
+import { setGripTable, shownFor } from './tableGripState';
+import { moveCellMarks } from '../model/docMarks';
 import { inDocLimit } from './docObjects';
 
 /**
@@ -38,6 +41,7 @@ export function withMoved(it: Item, axis: 'col' | 'row', from: number, to: numbe
   const fmt = Array.from({ length: size }, (_, i) => it.cellFmt?.[i] ?? null);
   return {
     ...(axis === 'col' ? { cols: moved(cols, from, to) } : { rows: moved(rows, from, to) }),
+    ...moveCellMarks(it, axis, i => order.indexOf(i)),
     cells: take(Array.from({ length: size }, (_, i) => cellText(it, i))),
     cellFmt: fmt.some(Boolean) ? take(fmt) : undefined,
   };
@@ -49,13 +53,14 @@ export function withInserted(it: Item, axis: 'col' | 'row', at: number): Partial
   const cols = colsOf(it), rows = rowsOf(it), n = cols.length, size = n * rows.length;
   const cells = Array.from({ length: size }, (_, i) => cellText(it, i)), fmt = Array.from({ length: size }, (_, i) => it.cellFmt?.[i] ?? null);
   const keepFmt = (f: typeof fmt) => (f.some(Boolean) ? f : undefined);
+  const marks = moveCellMarks(it, axis, i => i >= at ? i + 1 : i);
   if (axis === 'col') {
     const next = [...cols.slice(0, at), cols[Math.max(0, at - 1)], ...cols.slice(at)];
     const regrid = <T>(all: T[], blank: (r: number, row: T[]) => T) => rows.flatMap((_, r) => { const row = all.slice(r * n, r * n + n); return [...row.slice(0, at), blank(r, row), ...row.slice(at)]; });
-    return { cols: next, w: sum(next), cells: regrid(cells, () => ''), cellFmt: keepFmt(regrid(fmt, (r, row) => (r === 0 ? headerFormat(row[Math.max(0, at - 1)]) : null))) };
+    return { ...marks, cols: next, w: sum(next), cells: regrid(cells, () => ''), cellFmt: keepFmt(regrid(fmt, (r, row) => (r === 0 ? headerFormat(row[Math.max(0, at - 1)]) : null))) };
   }
   const next = [...rows.slice(0, at), rows[Math.max(0, at - 1)], ...rows.slice(at)];
-  return { rows: next, h: sum(next), cells: [...cells.slice(0, at * n), ...Array<string>(n).fill(''), ...cells.slice(at * n)],
+  return { ...marks, rows: next, h: sum(next), cells: [...cells.slice(0, at * n), ...Array<string>(n).fill(''), ...cells.slice(at * n)],
     cellFmt: keepFmt([...fmt.slice(0, at * n), ...Array<null>(n).fill(null), ...fmt.slice(at * n)]) };
 }
 
@@ -70,6 +75,7 @@ export function withRemoved(it: Item, axis: 'col' | 'row', index: number): Parti
   const next = (axis === 'col' ? cols : rows).filter((_, i) => i !== index);
   return {
     ...(axis === 'col' ? { cols: next, w: sum(next) } : { rows: next, h: sum(next) }),
+    ...moveCellMarks(it, axis, i => i === index ? -1 : i > index ? i - 1 : i),
     cells: all.map((i) => cellText(it, i)),
     cellFmt: fmt.some(Boolean) ? fmt : undefined,
   };
@@ -77,14 +83,12 @@ export function withRemoved(it: Item, axis: 'col' | 'row', index: number): Parti
 
 /** The table the pills are out for: put out by a double click on it (on a cell or a line), a second
  *  click on it, or by the gear on its panel; put away as something else is picked. Typing in one of its cells, they're out too. */
-let shownFor: string | null = null;
 const fns = new Set<() => void>();
 export const subscribeGrips = (fn: () => void) => { fns.add(fn); return () => { fns.delete(fn); }; };
-export const gripsOn = (id: string | undefined): boolean => !!id && shownFor === id;
 function show(ed: Editor, id: string | null): void {
   if (id && ed.board.get(id)?.calendar) return;
   if (shownFor === id) return;
-  shownFor = id;
+  setGripTable(id);
   delete held.row;
   delete held.col;
   fns.forEach((f) => f());
@@ -312,12 +316,30 @@ export const setHotGrip = (ed: Editor, g: Grip | null) => {
 };
 
 /** A pill being dragged: which, and from and to where the pointer's gone (on the board). */
-let drag: { grip: Grip; from: Point; at: Point } | null = null;
+let drag: { grip: Grip; from: Point; at: Point; copy?: number[] } | null = null;
 export const gripDragging = () => !!drag;
 
-export function startGrip(ed: Editor, grip: Grip, w: Point): void {
+/** Alt-drag can start anywhere in a fully selected row or column, even away from its pill. */
+export function copyGripAt(ed: Editor, sp: Point): Grip | null {
+  if (!ed.cells.length || ed.selection.size !== 1 || ed.editingId || drag) return null;
+  const w = ed.toWorld(sp.x, sp.y), it = hitItem(ed.shown(), w, ed.cam.z);
+  if (!it || it.rot || !ed.selection.has(it.id)) return null;
+  const source = copyableLines(it, ed.cells);
+  if (!source) return null;
+  const i = cellAt(it, w);
+  if (i == null || !ed.cells.includes(i)) return null;
+  const n = colsOf(it).length;
+  return { id: it.id, axis: source.axis, index: source.axis === 'col' ? i % n : Math.floor(i / n) };
+}
+
+export function startGrip(ed: Editor, grip: Grip, w: Point, copy = false): void {
   if (ed.editingId === grip.id) ed.stopEditing();
   drag = { grip, from: w, at: w };
+  if (copy) {
+    const it = ed.board.get(grip.id), source = it && copyableLines(it, ed.cells);
+    drag.copy = source?.axis === grip.axis && source.lines.includes(grip.index) ? source.lines : [grip.index];
+    showGrips(ed, grip.id);
+  }
   hot = grip;
   ed.requestRender();
 }
@@ -328,9 +350,24 @@ export function moveGrip(ed: Editor, w: Point): void {
   ed.requestRender();
 }
 
+/** The boundary closest to the pointer, shared by preview and drop. A click is not a drag. */
+function copyBoundary(ed: Editor, it: Item): number | null {
+  if (!drag?.copy) return null;
+  const { at, from, grip } = drag, col = grip.axis === 'col', margin = OFF / ed.cam.z;
+  if (Math.abs(col ? at.x - from.x : at.y - from.y) * ed.cam.z < 3 ||
+    at.x < it.x - margin || at.x > it.x + it.w + margin || at.y < it.y - margin || at.y > it.y + it.h + margin) return null;
+  const sizes = col ? colsOf(it) : rowsOf(it), pos = col ? at.x - it.x : at.y - it.y;
+  let offset = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    if (pos < offset + sizes[i] / 2) return i;
+    offset += sizes[i];
+  }
+  return sizes.length;
+}
+
 /** Whether the column or row being dragged is off the table, to be taken away when let go. */
 function off(ed: Editor, it: Item): boolean {
-  if (!drag) return false;
+  if (!drag || drag.copy) return false;
   const m = OFF / ed.cam.z, p = drag.at, col = drag.grip.axis === 'col', mx = col ? 0 : m, my = col ? m : 0;
   return p.x < it.x - mx || p.x > it.x + it.w + mx || p.y < it.y - my || p.y > it.y + it.h + my;
 }
@@ -354,9 +391,17 @@ function target(it: Item): number {
   return to;
 }
 
-export function endGrip(ed: Editor): void {
+export function endGrip(ed: Editor, cancelled = false): void {
   if (!drag) return;
   const it = ed.board.get(drag.grip.id), { axis, index } = drag.grip;
+  if (drag.copy || cancelled) {
+    const lines = drag.copy, boundary = it && !cancelled ? copyBoundary(ed, it) : null;
+    drag = null;
+    hot = null;
+    if (it && lines && boundary != null) insertCopies(ed, it, { axis, lines }, boundary);
+    ed.requestRender();
+    return;
+  }
   const to = it ? target(it) : -1, gone = !!it && off(ed, it), at = drag.at;
   drag = null;
   hot = null;
@@ -430,9 +475,9 @@ export function drawGrips(ctx: CanvasRenderingContext2D, ed: Editor): void {
       ctx.fillRect(home.x + along.x, home.y + along.y, w, h);
     }
     const to = target(it);
-    if (to !== index && !away) {
-      // Past the one under the pointer when going on, before it when going back.
-      const at = sum(sizes.slice(0, to + (to > index ? 1 : 0)));
+    const boundary = drag.copy ? copyBoundary(ed, it) : to === index || away ? null : to + (to > index ? 1 : 0);
+    if (boundary !== null) {
+      const at = sum(sizes.slice(0, boundary));
       const p = ed.toScreen(axis === 'col' ? { x: it.x + at, y: it.y } : { x: it.x, y: it.y + at });
       ctx.globalAlpha = 0.8;
       if (axis === 'col') ctx.fillRect(Math.round(p.x) - 1, p.y, 2, it.h * z);

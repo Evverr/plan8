@@ -1,7 +1,8 @@
 import {requestReaders} from './reader';
-import {AssistantError, AssistantLimitError, parseReply, replySchema, systemPrompt} from './protocol';
+import {AssistantError, AssistantLimitError, codexSlideFormat, parseReply, replySchema, systemPrompt} from './protocol';
 import {codexErrors, type CodexProblem} from '../../src/ai/codexErrors';
-import {codexProblem, malformedOperations, watchDns} from './codexConnection';
+import {codexProblem, malformedOperations, retryableStop, watchDns} from './codexConnection';
+import {asksForSample,slideRequest} from '../../src/ai/requestedBlock';
 import {setTimeout as wait} from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -11,7 +12,9 @@ import { createInterface } from 'node:readline';
 
 export {AssistantError};
 class ConnectionError extends AssistantError{
-  constructor(readonly kind:CodexProblem,readonly retry=false){super(codexErrors[kind][0]);}
+  constructor(readonly kind:CodexProblem,readonly retry=false,readonly stage?:'startup'|'closed'|'failed'|'interrupted'){
+    super(codexErrors[kind][0]);
+  }
 }
 type Started = {thread?: {id?:string; ephemeral?:boolean; environments?:unknown[] | null};
   sandbox?: {type?:string; networkAccess?:boolean}; approvalPolicy?:string};
@@ -43,7 +46,7 @@ export async function propose(input: unknown, signal: AbortSignal, probeOnly:'is
       signal.throwIfAborted();
       if(!(e instanceof ConnectionError)) throw e;
       // Only fixed categories and timings, no provider text, prompts or IDs.
-      console.warn('[Plan Codex]',e.kind,'attempt',attempt,'elapsedMs',Date.now()-started);
+      console.warn('[Plan Codex]',e.kind,'attempt',attempt,'elapsedMs',Date.now()-started,...(e.stage?[e.stage]:[]));
       if(probeOnly||!e.retry||attempt!==1||deadline-Date.now()<15000) throw e;
       repair=e.kind==='protocol';
       if(!repair) await wait(1200,undefined,{signal});
@@ -75,7 +78,11 @@ async function run(input:unknown,signal:AbortSignal,probeOnly:'isolation'|'login
   const exited = new Promise<void>(resolve=>child.once('close',()=>resolve()));
   child.on('error',()=>fail('start'));
   child.stdin.on('error',()=>fail('stopped'));
-  let submitted=false,received=false,checking=false;
+  const prompt=(input as {prompt?:unknown}|null)?.prompt;
+  const reference=typeof prompt==='string'&&!!slideRequest(prompt)&&asksForSample(prompt);
+  let submitted=false,received=false,answerStarted=false,checking=false;
+  let lastError:unknown,blocked=false;
+  const retryReference=()=>reference&&!answerStarted&&!blocked&&!signal.aborted;
   let stopDns=()=>{};
   function watch(){
     if(probeOnly||received||checking) return;
@@ -90,7 +97,7 @@ async function run(input:unknown,signal:AbortSignal,probeOnly:'isolation'|'login
     signal.throwIfAborted();
     if(failure||line.done){
       const kind=failure??'stopped';
-      throw new ConnectionError(kind,kind==='stopped'&&!submitted);
+      throw new ConnectionError(kind,kind==='stopped'&&(!submitted||retryReference()),submitted?'closed':'startup');
     }
     if((size+=line.value.length)>2_000_000) throw new ConnectionError('protocol');
     let m;
@@ -122,9 +129,10 @@ async function run(input:unknown,signal:AbortSignal,probeOnly:'isolation'|'login
     await rpc('initialize',{clientInfo:{name:'plan_local',version:'1.0.0'},capabilities:{experimentalApi:true}});
     send({method:'initialized'});
     if(probeOnly!=='isolation') await rpc('account/login/start',await login());
-    let instructions=await systemPrompt(input);
+    const slideFormat=codexSlideFormat(input,repair);
+    let instructions=await systemPrompt(input,!!slideFormat);
     if(readers?.instructions) instructions=instructions.replace('Не вызывай внешние инструменты.','')+'\n'+readers.instructions;
-    const baseInstructions=repair?instructions+'\nThe previous response could not be decoded. Generate a fresh complete JSON object. Double-escape line breaks and quotes inside the operations JSON string. Prefer short plain text.':instructions;
+    const baseInstructions=repair&&!slideFormat?instructions+'\nThe previous response could not be decoded. Generate a fresh complete JSON object. Double-escape line breaks and quotes inside the operations JSON string. Prefer short plain text.':instructions;
     watch();
     const t=await rpc('thread/start',{cwd:dir,ephemeral:true,environments:[],approvalPolicy:'never',
       sandbox:'read-only',baseInstructions,config:{web_search:search},
@@ -140,20 +148,23 @@ async function run(input:unknown,signal:AbortSignal,probeOnly:'isolation'|'login
     checking=false;
     threadId=t.thread.id;
     submitted=true;
-    await rpc('turn/start',{threadId:t.thread.id,environments:[],outputSchema:replySchema(input),
+    await rpc('turn/start',{threadId:t.thread.id,environments:[],outputSchema:slideFormat??replySchema(input),
       input:[{type:'text',text:JSON.stringify(input),text_elements:[]}]});
-    let lastError:unknown;
     for (;;) {
       const m=await next();
       if(m.params?.threadId!==t.thread.id) continue;
       if(m.method==='error'){
         // Let the CLI finish its own reconnect. Never race it with a second worker.
         const info=m.params.error?.codexErrorInfo;
-        if(!m.params.willRetry) lastError=info;
+        if(!m.params.willRetry){
+          lastError=info;
+          if(!retryableStop(info,m.params.error?.message)&&!['network','busy'].includes(codexProblem(info)??'')) blocked=true;
+        }
         else if(codexProblem(info)==='network') watch();
         continue;
       }
       const item=m.params.item;
+      if(m.method==='item/agentMessage/delta'||item?.type==='agentMessage'&&item.text) answerStarted=true;
       if(item?.type==='agentMessage'||item?.type==='reasoning'||m.method==='item/agentMessage/delta'){
         received=true;
         stopDns();
@@ -166,13 +177,16 @@ async function run(input:unknown,signal:AbortSignal,probeOnly:'isolation'|'login
         const kind=codexProblem(info);
         if(kind==='limit') throw new AssistantLimitError(codexErrors.limit[0]);
         if(kind==='context') throw new AssistantError('Слишком много данных для Codex. Выдели меньше объектов или сократи запрос.');
-        if(kind) throw new ConnectionError(kind,turn?.status==='failed'&&!received&&(kind==='network'||kind==='busy'));
+        const failed=turn?.status==='failed';
+        const canReconnect=failed&&!blocked&&(!received||retryReference());
+        if(kind) throw new ConnectionError(kind,canReconnect&&(kind==='network'||kind==='busy'));
         // Older CLI builds may report a generic error after all reconnects.
         // Only classify transport errors. Never forward the provider's text.
         if((info==null||info==='other')&&turn?.status==='failed'&&
           /stream disconnected|connection (?:reset|timed out)|error sending request|failed to connect|dns error/i.test(turn.error?.message??''))
-          throw new ConnectionError('network',!received);
-        throw new ConnectionError('stopped');
+          throw new ConnectionError('network',canReconnect&&retryableStop(info,turn.error?.message));
+        throw new ConnectionError('stopped',failed&&retryReference()&&retryableStop(info,turn?.error?.message),
+          failed?'failed':'interrupted');
       }
       try {return parseReply(output);}
       catch(e){

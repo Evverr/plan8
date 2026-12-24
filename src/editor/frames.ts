@@ -7,9 +7,10 @@ import type { Scene, Theme } from '../canvas/renderer';
 import { frameButtons, type FrameButton } from '../model/frame';
 import { descendants, foldedAway } from '../model/mind';
 import { isLocked, labOn } from '../labs/labs';
+import { hideOtherSlides } from '../labs/presentation';
 
 export function canUnframe(i: Item): boolean {
-  return isOrdinaryFrame(i) && !isLocked(i);
+  return isOrdinaryFrame(i) && !i.slides && !isLocked(i);
 }
 
 /** An open frame cannot be squeezed directly against what it holds. */
@@ -241,6 +242,7 @@ export function unseen(it: Item): boolean {
 export function hiddenIn(board: Board, items: Item[]): Set<string> {
   const out = new Set<string>();
   for (const f of items) {
+    if (f.slides) hideOtherSlides(board, f, out);
     // The component layout keeps a 10px minimum text box. Hide that last sliver beside the emoji.
     if (f.type === 'text' && f.w <= 10 && f.host && board.get(f.host)?.objectLayout?.frame.cardTemplate) out.add(f.id);
     if (f.type === 'emoji' && f.host && board.get(f.host)?.hideCardEmoji) out.add(f.id);
@@ -259,8 +261,10 @@ export function linksIn(board: Board, items: Item[], hidden: Set<string>): Link[
     (!hidden.has(l.from) && !hidden.has(l.to) && !hidden.has(l.mind) && !hidden.has(board.get(l.mind)?.parent ?? '')));
   if (!hidden.size) return links;
   const stand = new Map<string, string>();
+  const offSlide = new Set<string>();
   for (const f of items) {
     if (hidden.has(f.id)) continue;
+    if (f.slides) hideOtherSlides(board, f, offSlide);
     for (const id of hiddenBy(board, f, items)) stand.set(id, f.id);
   }
   // A curved link meets the bar on its side towards the other end.
@@ -269,7 +273,8 @@ export function linksIn(board: Board, items: Item[], hidden: Set<string>): Link[
     if (!l.fromSide || !l.toSide || !a || !b) return { ...l, from, to };
     return { ...l, from, to, fromSide: from !== l.from ? nearestSide(a, center(b)) : l.fromSide, toSide: to !== l.to ? nearestSide(b, center(a)) : l.toSide };
   };
-  return links.map((l) => (stand.has(l.from) || stand.has(l.to) ? moved(l) : l)).filter((l) => l.from !== l.to);
+  return links.map((l) => (stand.has(l.from) || stand.has(l.to) ? moved(l) : l)).filter((l) =>
+    l.from !== l.to && !offSlide.has(l.from) && !offSlide.has(l.to));
 }
 
 /** The frame button under the point, of the topmost frame among these that has one there; `pad`
@@ -291,7 +296,7 @@ type ContainerKind = 'frame' | 'component';
 function kindOf(it: Item): ContainerKind | undefined {
   if (it.type !== 'frame') return undefined;
   if (it.comp || it.inst) return 'component';
-  return it.kb || it.tl ? undefined : 'frame';
+  return it.kb || it.tl || it.slides ? undefined : 'frame';
 }
 
 // An instance and its original have the same nesting limits, wherever the
@@ -399,7 +404,7 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string, com
   for (const id of ids) {
     const it = board.get(id);
     // Mind map branches go wherever their node goes, what's in an instance where its component has it.
-    if (!it || frozen.has(id) || it.host || (it.type === 'mind' && it.parent)) continue;
+    if (!it || frozen.has(id) || it.host || (it.type === 'mind' && it.parent) || it.slides) continue;
     const moving = componentBoxes && hugsContents(it) ? instanceBounds(it, items) : it;
     const c = center(moving);
     const inside = it.type === 'frame' ? new Set(carried(board, [it], items).keys()) : new Set([id]);
@@ -443,10 +448,10 @@ export function settled(board: Board, ids: Iterable<string>, fresh?: string, com
  * What the look into a folded frame shows: the frame as it is unfolded, with what it holds, fitted
  * into a w × h view with `pad` round it.
  */
-export function peekView(board: Board, id: string, theme: Theme, w: number, h: number, dpr: number, pad: number, padY = pad): Scene | null {
+export function peekView(board: Board, id: string, theme: Theme, w: number, h: number, dpr: number, pad: number, padY = pad, slide?: ReadonlySet<string>): Scene | null {
   const f = board.get(id);
   if (f?.type !== 'frame') return null;
-  const items = board.list(), held = carried(board, [f], items);
+  const items = board.list(), held = slide ?? carried(board, [f], items);
   const open: Item = { ...f, ...(f.fold ?? {}), fold: undefined, text: '' };
   // Frames inside it, folded or not, are shown as they are; what they hold stays hidden if folded.
   const inner = hiddenIn(board, items.filter((i) => held.has(i.id) && i.id !== f.id));

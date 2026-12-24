@@ -54,19 +54,84 @@ async function stubAssistant(p){
   await until(()=>p.ev("document.querySelector('.topbar [aria-label=AI]')?.getAttribute('aria-disabled')==='false'"),'AI available',5000);
   await p.click(await p.at('.topbar [aria-label=AI]'));
   await sleep(600);
-  return async(text,actions)=>{
+  return async(text,actions,expected=text)=>{
     await p.ev('window.reply='+JSON.stringify(actions));
     await p.click(await p.at('.plan-assistant textarea'));
     await p.cdp('Input.insertText',{text});
     await until(()=>p.ev("!!document.querySelector('.ai-buttons .btn-ai:not(:disabled)')"),'active submit');
     await p.click(await p.at('.ai-buttons .btn-ai'));
-    await until(()=>p.ev("window.request?.prompt==="+JSON.stringify(text)+"&&!document.querySelector('.ai-buttons.is-working')"),'local response');
+    await until(()=>p.ev("window.request?.prompt==="+JSON.stringify(expected)+"&&!document.querySelector('.ai-buttons.is-working')"),'local response');
     const error=await p.ev("document.querySelector('.plan-assistant .ai-error')?.innerText");
     if(error) throw Error(error);
   };
 }
 
 export const checks={
+  async 'uses a named presentation offscreen without a second selection or a model request'(p){
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=e.board;
+      e.cam={x:0,y:0,z:1};e.camChanged();
+      for(const [name,x,tc,label] of [['target',300,'#222222','Доклад'],['other',700,'#442211','Презентация'],['sample',2800,'#447788','Презентация2']]){
+        const id='title-'+name;
+        b.add({id:name,type:'frame',x,y:200,w:340,h:200,z:1,text:label,slides:[name+'-slide'],members:[id]});
+        b.add({id,type:'text',slideId:name+'-slide',x:x+20,y:240,w:290,h:70,z:2,text:name,tc,fs:26});
+      }
+      e.setSelection(['target']);
+    })()`);
+    await stubAssistant(p);
+    await p.click(await p.at('.plan-assistant textarea'));
+    await p.cdp('Input.insertText',{text:'Возьми стиль у Презентация2'});
+    await p.click(await p.at('.ai-buttons .btn-ai'));
+    await until(()=>p.ev("planx.board.get('title-target').tc==='#447788'"),'exact named source',3000);
+    expect(await p.ev("!!window.request"),'no provider request').toBe(false);
+    expect(await p.ev("[...planx.editor.selection].join()")).toBe('target');
+    expect(await p.ev("planx.board.get('title-target').text")).toBe('target');
+    expect(await p.ev("planx.board.get('title-other').tc")).toBe('#442211');
+    expect(await p.ev("planx.board.get('title-sample').text")).toBe('sample');
+  },
+  async 'clarifies a nearby example in the same selection and takes a fresh snapshot'(p){
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=e.board;
+      const {x,y}=e.toWorld(340,280);
+      for(const [id,dx,color] of [['left',-130,'red'],['target',0,'green'],['right',130,'blue']])
+        b.add({id,type:'rect',x:x+dx,y,w:100,h:70,z:1,color});
+      e.setSelection(['target']);
+    })()`);
+    const send=await stubAssistant(p);
+    const command=[{op:'apply',action:'style',ids:['$selection'],source:'near:1'}];
+    const prompt='Оформи как у соседней фигуры';
+    await send(prompt,command);
+    expect(await p.ev("planx.board.get('target').color")).toBe('green');
+    await send('справа',command,prompt+'\nсправа');
+    expect(await p.ev("window.request.board.nearby.length")).toBe(1);
+    expect(await p.ev("planx.board.get('target').color")).toBe('blue');
+  },
+  async 'reads nearby examples without making them editable in the AI dialog'(p){
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=e.board;
+      const {x,y}=e.toWorld(340,280);
+      for(const [name,dx,tc,text] of [['sample',0,'#447788','Пример'],['target',330,'#222222','Кофейня']]){
+        const id='title-'+name;
+        b.add({id:name,type:'frame',x:x+dx,y,w:300,h:170,z:1,text:name,slides:[name+'-slide'],members:[id]});
+        b.add({id,type:'text',slideId:name+'-slide',x:x+dx+24,y:y+32,w:230,h:65,z:2,text,tc,fs:22});
+      }
+      e.setSelection(['target']);
+    })()`);
+    const send=await stubAssistant(p);
+    await send('Переоформи эту презентацию по образцу слева',[
+      {op:'restyle_slides',id:'target',template:{id:'near:1'}}
+    ]);
+    expect(await p.ev(`(()=>{
+      const s=window.request.board,b=planx.editor.board;
+      return s.nearby.length===1&&s.nearby[0].ref==='near:1'&&s.nearby[0].side==='left'&&
+        !s.items.some(i=>i.id==='sample'||i.id==='title-sample')&&
+        b.get('title-target').tc==='#447788'&&b.get('title-target').text==='Кофейня'&&
+        b.get('title-sample').text==='Пример'&&b.get('target').slides.length===1;
+    })()`),'transfer on the existing slide').toBe(true);
+  },
   async 'right click on the ready AI star acknowledges every reply and keeps both histories'(p){
     const click=await twoBackgroundChats(p);
     const star='.topbar [data-ai-status]';

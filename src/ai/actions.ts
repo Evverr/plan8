@@ -1,17 +1,22 @@
 import {commandBudget} from './limits';
+import {currentLocale} from '../i18n/english';
 import {appendStage,extendTable,moveCards,reparentMind,schedule} from './structures';
 import {formulaBox,type Formula} from '../labs/formula/model';
 import {renderedFormula} from './math';
 import {duplicate,erase} from './copies';
 import {editItem,editLink,object,number} from './properties';
 import {apply,editTarget,itemKind} from './apply';
+import {withGridStyle} from '../labs/tableGrid';
+import {withCellFormats} from '../model/table';
 import {fitTask,setView} from '../model/task';
 import {family,lockedIds} from './family';
-import {addBlocks,appendCards,tidyEditedMaps} from './blocks';
+import {addSlides} from './presentations';
+import {restyleSlides,slideTemplates} from './slideTemplates';
+import {addBlocks,appendCards,tableGraph,tidyEditedMaps} from './blocks';
 import {clearSpace} from './space';
 import {creator,placeBatch} from './create';
 import {grouped} from '../labs/groups';
-import {DEFAULTS,specialShapeSize,FILLS,STROKE_COLORS,TEXT_COLORS,uid} from '../model/types';
+import {type Item,DEFAULTS,POLYGONS,specialShapeSize,FILLS,STROKE_COLORS,TEXT_COLORS,uid} from '../model/types';
 import {addComment} from '../labs/comments';
 import {boundsOf,MAX_CORNERS} from '../canvas/geometry';
 import * as Y from 'yjs';
@@ -30,7 +35,7 @@ function fields(value:unknown, keys:string):Fields {
 }
 // Allow the same styling at creation time as in a later property edit.
 // Structural fields still go through the appropriate native constructor.
-const initialStyle=new Set(('rot fo so to sw rad fw ff fi fu fx va mk mo ls shadow shadowBlur shadowX shadowY shadowColor shadowOpacity frameContrast due subs boss doer').split(' '));
+const initialStyle=new Set(('textPaddingX textPaddingY shapeAngle waveHeight rayDepth rot fo so to sw rad fw ff fi fu fx va mk mo ls shadow shadowBlur shadowX shadowY shadowColor shadowOpacity frameContrast due subs boss doer').split(' '));
 function props(value:unknown,extra:string) {
   const p=fields(value,extra+' x y w h text color sc tc fs desc st shape ta');
   for(const k of ['x','y','w','h']) if(k in p) {
@@ -51,12 +56,14 @@ function props(value:unknown,extra:string) {
 // Only the new updates are merged into the editor, with its normal local undo origin.
 export function prepare(board:Board,scope:string[],actions:unknown,layer?:string,center={x:0,y:0},selection:string[]=scope,formulas:ReadonlyMap<string,Formula>=new Map(),
   features:{reparentMind?:boolean;lock?:boolean;unlock?:boolean;checklists?:boolean;
-    cardBoards?:{id:string;stages:string[]}[]}={}) {
+    cardBoards?:{id:string;stages:string[]}[]}={},web:ReadonlyMap<unknown,Partial<Item>>=new Map(),
+  samples:ReadonlyMap<string,string>=new Map()) {
   check(Array.isArray(actions) && actions.length<=commandBudget);
   const version=board.getVersion(), allowed=new Set(scope), refs=new Map<string,string>();
   const draft=new Board(), updates:Uint8Array[]=[];
   const changedLinks=new Set<string>(),changed=new Set<string>(), generated:string[]=[];
   const create=creator(formulas);
+  let slideView:{id:string;key:string}|undefined;
   function register(id:string,ref:unknown){
     if(ref!==undefined){
       check(typeof ref==='string'&&/^[\w-]{1,64}$/.test(ref)&&!refs.has(ref)&&!draft.get(ref)&&!draft.getLink(ref));
@@ -137,11 +144,54 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           check(a.inside===undefined||typeof a.inside==='boolean');
           // Only descend into parts already shown to the model or just created in this request.
           const ids=a.inside?family(draft,roots).filter(i=>!roots.includes(i.id)).map(i=>exposed(i.id)):roots;
-          next=apply({b:draft,ids,source:exposed,implicit,locked,wrappers},a);
+          next=apply({b:draft,ids,source:exposed,implicit,locked,wrappers,samples},a);
           if(a.action==='unpack'){
             for(const id of next){allowed.add(id);picked.add(id);}
           }
           if(a.action==='select') for(const id of next) picked.add(id);
+          break;
+        }
+        case 'restyle_slides': {
+          fields(a,'op id template');
+          check(actions.length===1);
+          const deck=draft.get(target(a.id))!;
+          const selectedScope=new Set(scope);
+          restyleSlides(draft,deck,slideTemplates(board,selectedScope,a.template,samples),selectedScope);
+          picked.add(deck.id);
+          next=[deck.id];
+          break;
+        }
+        case 'add_slides': {
+          fields(a,'op id title slides ref slidePlayback slideEffect slideSpeed template');
+          const existing=a.id===undefined?undefined:draft.get(target(a.id));
+          const deck=addSlides(draft,existing,a,center,layer,commandBudget-count,(scene,ops)=>{
+            prepare(scene,[],ops,undefined,{x:0,y:0},[],formulas,{checklists:features.checklists},web).commit();
+          },{board,scope:new Set(scope),samples});
+          count+=deck.count;
+          const style:Fields={};
+          for(const k of ['slidePlayback','slideEffect','slideSpeed']) if(k in a) style[k]=a[k];
+          if(Object.keys(style).length) editItem(draft,deck.id,style);
+          if(existing){
+            check(a.ref===undefined);
+            picked.add(deck.id);
+          }else{
+            register(deck.id,a.ref);
+            place(deck.ids);
+          }
+          next=[deck.id];
+          slideView={id:deck.id,key:deck.first};
+          break;
+        }
+        case 'add_chart': {
+          fields(a,'op id chart ref');
+          const table=draft.get(target(a.id))!;
+          const chart=tableGraph(table,a.chart),id=uid(),size=DEFAULTS.chart;
+          check(++count<=commandBudget);
+          draft.add({...size,type:'chart',id,chart,x:table.x+table.w+80,y:table.y+(table.h-size.h)/2,
+            z:draft.maxZ()+1,ly:table.ly});
+          register(id,a.ref);
+          place([id]);
+          draft.addLink({id:uid(),from:table.id,to:id,fromSide:'right',toSide:'left',style:'elbow'});
           break;
         }
         case 'add_blocks': {
@@ -202,6 +252,35 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
           check(old.type==='formula'&&old.formula&&!old.host);
           const formula=renderedFormula(formulas,a.latex);
           draft.update(id,{formula,...formulaBox(formula,old,[],old)});
+          next=[id];
+          break;
+        }
+        case 'format_cells': {
+          fields(a,'op id cells fill vertical horizontal');
+          const id=target(a.id),table=draft.get(id)!;
+          check(table.type==='table'&&table.cols&&table.rows&&!table.calendar);
+          const w=table.cols.length,h=table.rows.length;
+          const cells=a.cells===undefined?[]:list(a.cells).map(value=>{
+            const {row,col}=fields(value,'row col');
+            return number(row,0,h-1,true)*w+number(col,0,w-1,true);
+          });
+          check(a.fill||a.vertical||a.horizontal);
+          for(const key of ['fill','vertical','horizontal'] as const){
+            if(a[key]===undefined) continue;
+            const v=fields(a[key],'color opacity');
+            const style:{color?:string;opacity?:number}={};
+            if('color' in v){
+              const colors=key==='fill'?FILLS:STROKE_COLORS;
+              check(typeof v.color==='string'&&(Object.hasOwn(colors,v.color)||/^#[a-f0-9]{6}$/i.test(v.color)));
+              style.color=v.color;
+            }
+            if('opacity' in v) style.opacity=number(v.opacity,0,1);
+            check(Object.keys(style).length);
+            const current=draft.get(id)!;
+            draft.update(id,key==='fill'?withCellFormats(current,cells,{
+              ...('color' in style&&{bg:style.color}),...('opacity' in style&&{bgo:style.opacity})
+            }):withGridStyle(current,cells,key,style));
+          }
           next=[id];
           break;
         }
@@ -316,26 +395,27 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
             const p:Fields=a.op==='add_doodles'?{...fields(value,'ref doodle x y size'),type:'doodle'}:{...object(value)};
             const style:Fields={};
             for(const key of Object.keys(p)){
-              if(!initialStyle.has(key)||(key==='sw'&&(p.type==='ink'||p.type==='path'))) continue;
+              if(!initialStyle.has(key)||(key==='sw'&&(p.type==='ink'||p.type==='path'||p.type==='line'||p.type==='arrow'))) continue;
               style[key]=p[key];
               delete p[key];
             }
             if(p.color!==undefined && !(['ink','icon','formula'].includes(String(p.type)) && p.color==='ink')) props({color:p.color},'');
-            const native=create(p);
+            const native=create(p,web.get(value));
             let id:string;
             if(native){
               id=native.id;
               draft.add({...native,z:draft.maxZ()+1});
             }else{
               const {ref,corners,...data}=p;
-              const cloud=data.type==='polygon'&&data.shape==='cloud';
+              const polygon=data.type==='polygon'&&typeof data.shape==='string'?POLYGONS.find(s=>s===data.shape):undefined;
+              const custom=polygon&&(polygon==='cloud'||polygon==='longHexagon'||polygon.startsWith('flow'))&&specialShapeSize(polygon);
               const input=props({...data,x:data.x??0,y:data.y??0},'type');
-              if(cloud) delete input.shape;
+              if(custom) delete input.shape;
               id=call('add_items',{items:[input]}).ids[0];
               const item=draft.get(id)!;
-              if(cloud) draft.update(id,{shape:'cloud',...specialShapeSize('cloud'),...(data.w!==undefined&&{w:item.w}),...(data.h!==undefined&&{h:item.h})});
+              if(custom) draft.update(id,{shape:polygon,...custom,...(data.w!==undefined&&{w:item.w}),...(data.h!==undefined&&{h:item.h})});
               if(corners!==undefined){
-                check(item.type==='polygon'&&['triangle','pentagon','hexagon','star'].includes(item.shape??'')&&!cloud);
+                check(item.type==='polygon'&&['triangle','pentagon','hexagon','star'].includes(item.shape??'')&&!custom);
                 draft.update(id,{corners:number(corners,3,MAX_CORNERS,true)});
               }
               if(item.type==='frame'&&item.color&&p.sc===undefined)
@@ -435,6 +515,10 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
     if(actions.some(a=>a.op==='arrange_items'||a.op==='update_items'||a.op==='apply')){
       for(const ids of batches) clearSpace(draft,ids);
     }
+    if(samples.size){
+      for(const id of samples.values()) check(!changed.has(id),currentLocale()==='en'?
+        'This action would change a neighboring object.':'Действие затрагивает соседний объект.');
+    }
     const copied=new Set(copies);
     const nested=new Set<string>();
     for(const id of generated){
@@ -450,7 +534,7 @@ export function prepare(board:Board,scope:string[],actions:unknown,layer?:string
     const focus=boundsOf(generated.flatMap(id=>draft.get(id)??[]));
     const removed=removedItems.length+removedLinks.length;
     const unpackOnly=removed>0&&removed===[...wrappers].filter(id=>board.get(id)).length;
-    return {get affected(){return [...changed,...changedLinks];},removed,removedItems,removedLinks,removedMasters,unpackOnly,focus,selection:selected,pins,copies:copies.filter(id=>draft.get(id)||draft.getLink(id)),changed:!!patch,commit(confirmRemoval=false) {
+    return {slideView,get affected(){return [...changed,...changedLinks];},removed,removedItems,removedLinks,removedMasters,unpackOnly,focus,selection:selected,pins,copies:copies.filter(id=>draft.get(id)||draft.getLink(id)),changed:!!patch,commit(confirmRemoval=false) {
       check(!used && board.getVersion()===version,'Доска изменилась. Повтори запрос.');
       check(!removed || confirmRemoval,'Подтверди удаление.');
       used=true;

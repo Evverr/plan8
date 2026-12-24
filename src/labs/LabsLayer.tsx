@@ -47,7 +47,8 @@ import { useRightPanel } from './rightPanel';
 import { cropDragging, croppingId, drawCrop, endCropDrag, hoverCrop, moveCrop, pressCrop } from './imageCrop';
 import { afterUp as afterJoinUp, beforeUp as beforeJoinUp, drawJoint, notePress as noteJoinPress } from './linkJoint';
 import { toggleDots, useDotsOn } from './linkTool';
-import { drawPuffs, drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pressPlus, releasedForGrips, setHotGrip, setHotPlus, startGrip, tablePlusAt, tablePointer } from './tableMove';
+import { copyGripAt, drawPuffs, drawGrips, endGrip, gripAt, gripDragging, moveGrip, pressedForGrips, pressPlus, releasedForGrips, setHotGrip, setHotPlus, startGrip, tablePlusAt, tablePointer } from './tableMove';
+import { beginCellCopy } from './tableCellsCopy';
 import { railLayoutNow } from '../ui/panels/railLayout';
 import { railAnchorFromButton, railPopupPlacement, type RailAnchor, type RailPopupPlacement } from '../ui/panels/railPopup';
 import './labs.css';
@@ -172,6 +173,17 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     let mindGap: { h: MindGap; from: number; k0: number } | null = null;
     const canvas = () => editor.canvas;
     const local = (e: PointerEvent) => { const r = canvas()!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const world = (e: PointerEvent) => { const p = local(e); return editor.toWorld(p.x, p.y); };
+    let cellDrag: { pointerId: number; drag: NonNullable<ReturnType<typeof beginCellCopy>> } | undefined;
+    const finishCells = (e?: PointerEvent) => {
+      if (!cellDrag) return;
+      const { drag, pointerId } = cellDrag;
+      cellDrag = undefined;
+      drag.finish(e?.type === 'pointerup' ? world(e) : undefined);
+      if (canvas()?.hasPointerCapture(pointerId)) canvas()!.releasePointerCapture(pointerId);
+      editor.setCursor('default', true);
+    };
+    const cancelCells = () => finishCells();
     // The canvas hover handler runs first. Cancel its delayed cursor change while a gap owns the pointer.
     const gapCursor = (axis: 'col' | 'row') => editor.setCursor(axis === 'col' ? 'col-resize' : 'row-resize', true);
     const addPoint = (e: PointerEvent) => {
@@ -227,14 +239,25 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       // table puts them out.
       const plus = e.button === 0 && labOn('tableMove') ? tablePlusAt(editor, local(e)) : null;
       if (plus) { e.stopPropagation(); pressPlus(editor, plus); return; }
-      const grip = e.button === 0 && labOn('tableMove') ? gripAt(editor, local(e)) : null;
+      const copy = e.button === 0 && e.altKey && editor.tool === 'select' && !editor.spaceDown && !laserRef.current && labOn('tableCopy');
+      const grip = e.button === 0 && labOn('tableMove') ? gripAt(editor, local(e)) ?? (copy ? copyGripAt(editor, local(e)) : null) : null;
+      if (copy && !grip && !cellDrag) {
+        const drag = beginCellCopy(editor, world(e));
+        if (drag) {
+          e.stopPropagation();
+          canvas()!.setPointerCapture(e.pointerId);
+          cellDrag = { pointerId: e.pointerId, drag };
+          editor.setCursor('copy', true);
+          return;
+        }
+      }
       if (!grip && e.button === 0 && labOn('tableMove')) pressedForGrips(editor, editor.toWorld(local(e).x, local(e).y), { x: e.clientX, y: e.clientY });
       if (grip) {
         e.stopPropagation();
         canvas()!.setPointerCapture(e.pointerId);
         const p = local(e);
-        startGrip(editor, grip, editor.toWorld(p.x, p.y));
-        canvas()!.style.cursor = 'grabbing';
+        startGrip(editor, grip, editor.toWorld(p.x, p.y), copy);
+        canvas()!.style.cursor = copy ? 'copy' : 'grabbing';
         return;
       }
       const along = e.button === 0 && labOn('tidy') ? gapAt(editor, local(e)) : null, t = tidyNow();
@@ -278,6 +301,11 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       }
     };
     const onMove = (e: PointerEvent) => {
+      if (cellDrag?.pointerId === e.pointerId) {
+        cellDrag.drag.move(world(e));
+        editor.setCursor('copy', true);
+        return;
+      }
       if (drawing) addPoint(e);
       // Over the board or the text being typed: which column and row of a table it's in.
       if (labOn('tableMove')) tablePointer(editor, e.target === canvas() || (e.target as Element | null)?.closest?.('.text-edit') ? local(e) : null);
@@ -330,9 +358,10 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       }
     };
     const onUp = (e: PointerEvent) => {
+      if (cellDrag?.pointerId === e.pointerId) return finishCells(e);
       if (cropDragging()) endCropDrag(editor, local(e));
       if (marginDragging()) endMargin(editor);
-      if (gripDragging()) endGrip(editor);
+      if (gripDragging()) endGrip(editor, e.type === 'pointercancel');
       if (labOn('tableMove')) releasedForGrips(editor, { x: e.clientX, y: e.clientY });
       if (tidyDragging()) { const p = local(e); endTidyDrag(editor, editor.toWorld(p.x, p.y)); }
       if (groupScaling()) endGroupScale(editor);
@@ -345,9 +374,11 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     const onUpLast = () => { if (labOn('linkJoint')) afterJoinUp(editor); };
     const onZoom = (e: Event) => { if (e.target === canvas() && presence.followingId !== null) { presence.stopFollowing(); stopFlight(); } };
     const onScaleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelCells();
       if (e.key === 'Shift' && !e.repeat && groupScaling()) moveGroupScale(editor, e.shiftKey);
     };
     window.addEventListener('keydown', onScaleKey);
+    window.addEventListener('blur', cancelCells);
     window.addEventListener('keyup', onScaleKey);
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('pointermove', onMove);
@@ -359,6 +390,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
     window.addEventListener('gesturestart', onZoom, { capture: true, passive: true });
     return () => {
       window.removeEventListener('keydown', onScaleKey);
+      window.removeEventListener('blur', cancelCells);
+      cancelCells();
       window.removeEventListener('keyup', onScaleKey);
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointermove', onMove);

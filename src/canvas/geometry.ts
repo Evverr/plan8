@@ -1098,7 +1098,7 @@ export function inkPoints(it: Item): Point[] {
   if (it.smartArrow) return inkNodes(it).map(n => n.p);
   if (it.shapeLine === 'arrow' && pts.length === 4) {
     const [a, b] = inkNodes(it);
-    return taperedArrow(a.p, b.p);
+    return taperedArrow(a.p, b.p, it.arrowScale);
   }
   if (it.ph || it.bends || it.inkStyle) return flattenPath(shapeLinePath(inkNodes(it), it.inkStyle, it), false);
   for (let i = 0; i + 1 < pts.length; i += 2) out.push({ x: it.x + pts[i] * k, y: it.y + pts[i + 1] * k });
@@ -1167,6 +1167,7 @@ export function hitItem(items: Item[], p: Point, zoom: number): Item | null {
       continue;
     }
     if (it.type === 'ink') {
+      if (it.inDoc && it.docInk) continue; // Its page handles selection and double clicks.
       // A horizontal or vertical line's box is only as thick as the stroke.
       // Pad the quick bounds check too, then follow the actual path.
       const pad = it.shapeLine ? 10 / zoom : 0;

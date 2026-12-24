@@ -2,6 +2,244 @@
 import { expect, openTab, sleep, until } from '../lib.mjs';
 
 export const checks = {
+  async 'home column view creation follows the pointer and keeps its destination'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.addFolder('a', {title:'Проекты'});
+      s.addFolder('b', {title:'Архив', parent:'a'});
+      s.writeShelf([s.newEntry('file', {folder:'b'})]);
+    })`);
+    const click = async q => p.click(await p.at(q));
+    const column = i => '.sc-column:nth-child(' + i + ')';
+    const actions = '.sc-actions:not([inert])';
+    const hover = async i => {
+      await p.mouse('mouseMoved', ...await p.at(column(i) + ' .sc-list'));
+      await until(() => p.rect(column(i) + ' ' + actions), 'actions under column ' + i);
+      expect(await p.ev(`document.querySelectorAll('${actions}').length`), 'one active pair of buttons').toBe(1);
+      expect((await p.rect(actions)).t, 'same baseline').toBeNear((await p.rect('.sc-expand')).t + 1);
+    };
+    const heading = () => p.ev("document.querySelector('.shelf-dialog h3')?.textContent");
+    await click('.shelf-view-switch');
+    await click('[data-shelf-item="folder:a"]');
+    await click('[data-shelf-item="folder:b"]');
+    const height = (await p.rect(column(2) + ' .sc-list')).h;
+    await hover(3);
+    await hover(1);
+    await click(actions + ' button:last-child');
+    expect(await heading(), 'root even when a nested folder is open').toBe('Доска');
+    await p.escape();
+    await hover(2);
+    expect((await p.rect(column(2) + ' .sc-list')).h, 'no jump as buttons enter').toBe(height);
+    await click(actions + ' button:first-child');
+    expect(await heading(), 'folder destination').toBe('Новая папка в «Проекты»');
+    await click('.folder-dialog button[type=submit]');
+    expect(await p.ev("JSON.parse(localStorage.getItem('planx-folders')).find(f => !['a','b'].includes(f.id)).parent"), 'created in the middle column').toBe('a');
+    await click('.crumbs a');
+    await click('.sc-expand');
+    await click('[data-shelf-item="folder:b"]');
+    await hover(2);
+    await click(actions + ' button:last-child');
+    expect(await heading(), 'tree side column destination').toBe('Доска в «Архив»');
+    await click('.name-dialog button[type=submit]');
+    await until(() => p.rect('.topbar'), 'new board opened');
+    expect(await p.ev("JSON.parse(localStorage.getItem('planx-boards')).find(b => b.id === new URL(location.href).searchParams.get('board')).folder"), 'created in the tree side column').toBe('b');
+  },
+
+  async 'home column view Shift selects folders and boards in list order'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.addFolder('a', {title:'Проекты'});
+      s.addFolder('sub', {title:'Черновики', parent:'a'});
+      s.addFolder('b', {title:'Архив'});
+      s.writeShelf([s.newEntry('first', {folder:'a', opened:1}), s.newEntry('last', {folder:'a', opened:5}),
+        s.newEntry('hidden', {folder:'sub'}), s.newEntry('root', {opened:2})]);
+    })`);
+    const row = key => '[data-shelf-item="' + key + '"]';
+    const click = async key => p.click(await p.at(row(key)));
+    const shift = async key => {
+      const [x,y] = await p.at(row(key));
+      for (const type of ['mouseMoved','mousePressed','mouseReleased']) await p.mouse(type, x, y, 8);
+    };
+    const selected = () => p.ev("[...document.querySelectorAll('.sc-row.selected > .sc-link')].map(el => el.dataset.shelfItem).join()");
+    await p.click(await p.at('.shelf-view-switch'));
+    await click('folder:a');
+    await shift('board:root');
+    expect(await selected(), 'folder anchor survives opening a column').toBe('folder:a,folder:b,board:root');
+    await click('board:first');
+    expect(await selected(), 'regular click clears the range').toBe('');
+    await shift('folder:sub');
+    expect(await selected(), 'upwards in the second column').toBe('folder:sub,board:last,board:first');
+    expect(await p.rect('.sc-column:nth-child(3)'), 'Shift does not open another folder').toBe(null);
+    await shift('board:last');
+    expect(await selected(), 'shrink from the same start').toBe('board:last,board:first');
+    await p.key('Escape','Escape',27);
+    expect(await selected(), 'clear the selection').toBe('');
+    await p.click(await p.at('.crumbs a'));
+    await p.click(await p.at('.sc-expand'));
+    await click('folder:sub');
+    await shift('board:first');
+    expect(await selected(), 'inline rows only, no hidden children or adjacent columns').toBe('folder:sub,board:last,board:first');
+    await p.drag(await p.at(row('board:last')), await p.at(row('folder:b')));
+    await until(() => p.ev(`JSON.parse(localStorage.getItem('planx-folders')).find(f => f.id === 'sub').parent === 'b'`), 'drag selected folder');
+    expect(await p.ev("JSON.parse(localStorage.getItem('planx-boards')).map(b=>b.folder || '-').join()"), 'drag both boards and preserve nested ownership').toBe('b,b,sub,-');
+  },
+
+  async 'home column view remembers the expandable root folder list'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.addFolder('a', {title:'Проекты'});
+      s.addFolder('b', {title:'Материалы'});
+      s.addFolder('sub', {title:'Архив', parent:'a'});
+      s.writeShelf([
+        s.newEntry('first', {title:'Схема', folder:'a', opened:1}),
+        s.newEntry('second', {title:'Тикет', folder:'a', opened:2}),
+        s.newEntry('third', {title:'Бриф', folder:'b'}),
+        s.newEntry('deep', {title:'Черновик', folder:'sub'}),
+        s.newEntry('root', {title:'Заметки'})
+      ]);
+    })`);
+    const click = async selector => p.click(await p.at(selector));
+    const rows = () => p.ev("[...document.querySelectorAll('.sc-column:first-child .sc-link')].map(e => e.dataset.shelfItem).join()");
+    const reload = async () => {
+      await p.ev('window.__leavingShelf = true');
+      await p.cdp('Page.reload');
+      await until(() => p.ev("!window.__leavingShelf && !!document.querySelector('.sc-link[data-shelf-item=\"board:root\"]')"), 'restore first column');
+    };
+    const closed = 'folder:a,folder:b,board:root';
+    const opened = 'folder:a,folder:sub,board:second,board:first,folder:b,board:third,board:root';
+    const folder = id => '[data-shelf-item="folder:' + id + '"]';
+    const arrow = id => folder(id) + ' + .sc-folder-toggle';
+    const toggle = '.sc-expand', file = '[data-shelf-item="board:second"]';
+    await click('.shelf-view-switch');
+    expect(await rows(), 'starts closed').toBe(closed);
+    const start = await p.rect(toggle);
+    const center = r => (r.t + r.b) / 2;
+    for (const q of ['.sc-actions button:first-child', '.sc-actions button:last-child']) {
+      expect(center(await p.rect(q)), 'actions aligned with the chevron').toBeNear(center(start));
+    }
+    expect((await p.rect(folder('a'))).t - (await p.rect('.sc-list')).t, 'top inset').toBeNear(18);
+    expect(!!await p.rect('.sc-expand[aria-expanded="false"][aria-label="Развернуть папки в корне"]'), 'right chevron').toBe(true);
+    await click(toggle);
+    expect(await rows(), 'each root folder followed by just its own sorted boards').toBe(opened);
+    expect((await p.rect(toggle)).t, 'chevron stays put').toBeNear(start.t);
+    expect((await p.rect(file + ' .sc-page')).l - (await p.rect('.sc-folder')).l, 'file indentation').toBeNear(24);
+    await click(file);
+    await until(() => p.rect('.sc-preview'), 'inline preview');
+    expect(await p.ev("document.querySelector('.sc-details h2').textContent"), 'inline board title').toBe('Тикет');
+    await click('.home-tagline');
+    await reload();
+    expect(await rows(), 'expanded after reload').toBe(opened);
+    await until(() => p.ev("document.querySelector('.home-logo-outline')?.naturalWidth > 0"), 'restored outline mark');
+    expect(await p.ev("document.querySelector('.sc-details h2')?.textContent"), 'restored inline preview').toBe('Тикет');
+    await click(folder('a'));
+    expect(await p.ev("document.querySelectorAll('.sc-column').length"), 'folder click does not open another column').toBe(1);
+    expect(await p.ev("location.search"), 'no folder navigation').toBe('');
+    expect(await p.ev("document.querySelector('.sc-details h2').textContent"), 'folder info').toBe('Проекты');
+    expect(await rows(), 'folder click leaves the tree alone').toBe(opened);
+    const side = () => p.ev("[...document.querySelectorAll('.sc-column:nth-child(2) .sc-link')].map(el => el.dataset.shelfItem).join()");
+    const width = (await p.rect('.sc-column')).w;
+    await click(folder('sub'));
+    expect(await side(), 'closed subfolder files on the right').toBe('board:deep');
+    expect((await p.rect('.sc-column')).w, 'tree width unchanged').toBeNear(width);
+    expect(await rows(), 'clicking a closed subfolder leaves it closed').toBe(opened);
+    await click(arrow('sub'));
+    expect(await p.rect('.sc-column:nth-child(2)'), 'opening the subfolder dismisses the extra column').toBe(null);
+    expect(!!await p.rect('[data-shelf-item="board:deep"]'), 'subfolder opens inline').toBe(true);
+    await click(arrow('a'));
+    const partial = 'folder:a,folder:b,board:third,board:root';
+    expect(await rows(), 'fold one folder only').toBe(partial);
+    expect(await side(), 'collapsing alone does not open a column').toBe('');
+    await click(folder('a'));
+    expect(await rows(), 'a closed folder stays closed on click').toBe(partial);
+    const contents = 'folder:sub,board:deep,board:second,board:first';
+    expect(await side(), 'subfolder with its saved expansion, then sorted boards').toBe(contents);
+    await click(arrow('sub'));
+    expect(await side(), 'collapse the subfolder in the right column').toBe('folder:sub,board:second,board:first');
+    await click(folder('sub'));
+    const deep = '[data-shelf-item="board:deep"]';
+    expect(!!await p.rect('.sc-column:nth-child(3) ' + deep), 'next closed level gets its own column').toBe(true);
+    await click(deep);
+    expect(await p.ev("document.querySelector('.sc-details h2').textContent"), 'nested preview').toBe('Черновик');
+    await reload();
+    expect(!!await p.rect('.sc-column:nth-child(3) ' + deep), 'nested columns after reload').toBe(true);
+    expect(await p.ev("document.querySelector('.sc-details h2')?.textContent"), 'restored nested preview').toBe('Черновик');
+    await click(arrow('sub'));
+    expect(await p.rect('.sc-column:nth-child(3)'), 'remove just the open level').toBe(null);
+    expect(await side(), 'nested contents move into the second column').toBe(contents);
+    expect(await p.ev(`document.querySelectorAll('${deep}').length`), 'no duplicate nested board').toBe(1);
+    await click(file);
+    expect(await side(), 'preview keeps the file list').toBe(contents);
+    expect(await p.ev("document.querySelector('.sc-details h2').textContent"), 'right column board preview').toBe('Тикет');
+    await click(arrow('a'));
+    expect(await side(), 'no right list once expanded').toBe('');
+    expect(await p.ev(`document.querySelectorAll('${file}').length`), 'one copy of the board').toBe(1);
+    expect(!!await p.rect('.sc-children ' + file), 'selected board moves inline').toBe(true);
+    expect(!!await p.rect('.sc-preview'), 'preview stays visible').toBe(true);
+    await click(arrow('a'));
+    await click(folder('a'));
+    await click(folder('b'));
+    expect(await side(), 'an expanded folder shows just its details').toBe('');
+    await reload();
+    expect(await rows(), 'individual folder stays closed after reload').toBe(partial);
+    await p.ev("import('/src/i18n/english.ts').then(m => m.setLocale('en'))");
+    await until(() => p.rect('.sc-expand[aria-label="Collapse top-level folders"]'), 'English collapse action');
+    await click(toggle);
+    expect(await rows(), 'folds the first column').toBe(closed);
+    await reload();
+    expect(await rows(), 'collapsed after reload').toBe(closed);
+    expect(!!await p.rect('.sc-expand[aria-label="Expand top-level folders"]'), 'English expand action').toBe(true);
+    await click(toggle);
+    expect(await rows(), 'restore individual choices after switching modes').toBe(partial);
+    expect(!!await p.rect(arrow('a') + '[title="Expand folder"]'), 'English folder action').toBe(true);
+    await click(arrow('a'));
+    expect(!!await p.rect('[data-shelf-item="board:deep"]'), 'nested expansion remembered too').toBe(true);
+    await click(toggle);
+    await click(folder('a'));
+    expect(!!await p.rect('.sc-column:nth-child(2) ' + file), 'standard column navigation restored').toBe(true);
+  },
+
+  async 'home column view remembers folder and scroll position'(p) {
+    await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
+    await until(() => p.rect('.card-new'), 'home');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'templates');
+    await p.ev(`import('/src/shelf/boards.ts').then(s => {
+      s.writeFolders([]);
+      s.addFolder('project', {title:'Проекты'});
+      s.writeShelf(Array.from({length:60}, (_, i) => s.newEntry('file' + i, {title:'План ' + i, folder:'project', opened:100 - i})));
+    })`);
+    const click = async selector => p.click(await p.at(selector));
+    const toggle = '.shelf-view-switch';
+    const list = "document.querySelector('.sc-column:nth-child(2) .sc-list')";
+    const restored = async () => {
+      await until(() => p.ev("!window.__leavingShelf && document.querySelector('.sc-details h2')?.textContent === 'План 0'"), 'restored preview');
+      expect(await p.ev(list + '.scrollTop'), 'restored list offset').toBeNear(500);
+      expect(!!await p.rect('.home-logo-outline'), 'retained logo').toBe(true);
+    };
+    await click(toggle);
+    await click('.home-tagline');
+    await click('[data-shelf-item="folder:project"]');
+    await click('[data-shelf-item="board:file0"]');
+    const top = (await p.rect('.sc-actions:not([inert])')).t;
+    await p.ev(list + '.scrollTop = 500');
+    expect((await p.rect('.sc-actions:not([inert])')).t, 'creation actions stay at the bottom').toBeNear(top);
+    await click(toggle);
+    await until(() => p.rect('.card-new'), 'tiles');
+    await click(toggle);
+    await restored();
+    await p.ev('window.__leavingShelf = true');
+    await p.cdp('Page.navigate', { url: await p.ev("location.origin + '/'") });
+    await restored();
+  },
+
   async 'home column view resize list and preview'(p) {
     await p.ev("import('/src/route.ts').then(m => m.navigate('/'))");
     await until(() => p.rect('.card-new'), 'home');
@@ -180,6 +418,11 @@ export const checks = {
     expect(await rows(), 'folder order and root boards only').toBe('folder:a,folder:b,board:doc');
     await click('[data-shelf-item="folder:a"]');
     await until(() => p.rect('[data-shelf-item="folder:sub"]'), 'child column');
+    await click('.home-tagline');
+    await until(() => p.ev("document.querySelector('.home-logo-outline')?.naturalWidth > 0"), 'outline mark loaded');
+    expect(await p.ev("getComputedStyle(document.querySelector('.home-logo-outline')).objectFit"), 'full outline mark').toBe('contain');
+    await click('.home-tagline');
+    expect(!!await p.rect('.home-logo-outline'), 'second click restores wordmark').toBe(false);
     expect(await p.ev("document.querySelector('.sc-details h2').textContent"),'folder name').toBe('Проекты');
     expect(await p.ev("[...document.querySelectorAll('.sc-details dd')].slice(0,2).map(e=>e.textContent).join()"),'immediate boards and folders').toBe('1,1');
     await click('[data-shelf-item="folder:sub"]');

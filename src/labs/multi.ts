@@ -8,6 +8,7 @@ import { autoInk } from '../model/color';
 import { darkThemeOn } from './theme';
 import { isLocked, labOn } from './labs';
 import { stretchSequence, wholeSequence } from './sequence';
+import { pickedGroup } from './groups';
 
 /**
  * "Несколько сразу": selected items share a text panel and a resize box.
@@ -97,6 +98,27 @@ const around = (rs: Rect[]): Rect => {
   return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y };
 };
 
+/** Only an exact, saved group has its own setting. Mixed selections still use
+ * the preference for ordinary multi-selection. */
+export function resizeGroup(ed: Editor) {
+  if (ed.selection.size < 2 || !labOn('groups')) return null;
+  const first = ed.board.get(ed.selection.values().next().value!);
+  if (first && (first.host || !first.gp?.length)) return null;
+  const picked = pickedGroup(ed.board.list(), ed.selection);
+  if (!picked) return null;
+  const choice = ed.selectedItems().find(i => typeof i.groupResize?.[picked.g] === 'boolean')?.groupResize?.[picked.g];
+  return { id: picked.g, on: choice ?? labOn('multi') };
+}
+
+export function setGroupResize(ed: Editor, group: string, on: boolean) {
+  ed.board.transact(() => {
+    for (const item of ed.selectedItems()) {
+      if (item.gp?.includes(group)) ed.board.update(item.id, { groupResize: { ...item.groupResize, [group]: on } });
+    }
+  });
+  ed.requestRender();
+}
+
 /** What the group handle scales: the picked (but what's in instances, which goes with them), unless
  *  fewer than two, something's locked or a mind map node, or one is being typed in. */
 function group(ed: Editor): Item[] | null {
@@ -104,7 +126,9 @@ function group(ed: Editor): Item[] | null {
   let items = ed.selectedItems().filter((i) => !i.host);
   // Select All on a framed sequence includes its backdrop. Only resize its contents when locked.
   const backdrop = items.find(i => i.type === 'frame' && isLocked(i));
-  if ((backdrop || !labOn('multi')) && !wholeSequence(ed.board, items)) return null;
+  const saved = resizeGroup(ed);
+  if (saved && !saved.on) return null;
+  if ((backdrop || (!saved && !labOn('multi'))) && !wholeSequence(ed.board, items)) return null;
   if (backdrop) items = items.filter(i => i !== backdrop);
   // Not for mind map nodes: they size themselves by their text and lay out by their map.
   return items.length >= 2 && !items.some(isLocked) && !items.some((i) => i.type === 'mind') ? items : null;
@@ -133,7 +157,7 @@ export function groupGripAt(ed: Editor, sp: Point): GroupGrip | null {
   if (!b) return null;
   const h = groupHandle(ed, b)!;
   if (sp.x >= h.x - 4 && sp.x <= h.x + h.w + 4 && sp.y >= h.y - 4 && sp.y <= h.y + h.h + 4) return 'corner';
-  if (!labOn('multi') || ed.tool !== 'select' || ed.spaceDown) return null;
+  if (ed.tool !== 'select' || ed.spaceDown || (!labOn('multi') && !resizeGroup(ed)?.on)) return null;
   const p = ed.toScreen(b), near = ed.reach(5) * ed.cam.z;
   const l = p.x - 3, t = p.y - 3, r = h.x + h.w / 2, bottom = h.y + h.h / 2;
   if (sp.y >= t && sp.y <= bottom) {

@@ -40,6 +40,8 @@ import { ColorPicker } from '../ui/ColorPicker';
 import { useFloatingPicker } from '../ui/useFloatingPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
 import { Switch } from '../ui/Switch';
+import { resizeGroup, setGroupResize } from './multi';
+import { insideInstance } from './groups';
 import { copyItemLink, openUrl } from './itemLink';
 import { richPickedPart } from './RichEditor';
 import { selectedTextAnchor } from './docLinks';
@@ -50,6 +52,7 @@ import { TableSize } from './TableSize';
 import { requestWebObject } from './embed';
 import { canConvertFlowchart, convertFlowchart } from './flowchart';
 import { isLocked, labOn } from './labs';
+import { chartsAsImages } from './presentation';
 import { chartColumns, chartKinds, initialColumns } from './tableChart';
 import { chartWarning } from './drawTableChart';
 import { TableChartDialog } from './TableChartDialog';
@@ -172,7 +175,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   const opened = useRef(false);
   opened.current = !!at;
   useEffect(() => { setMenuShown(!!at?.from); }, [at]);
-  // Keep the initial frame popup position or the user's drag position until the next opening.
+  // Keep the initial geometry popup position or the user's drag position until the next opening.
   const placed = useRef<PopupPosition>(null);
 
   useEffect(() => {
@@ -204,7 +207,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       // The same visible connector as a normal click opens its own menu.
       const link = unlockId || linkedCopy ? null : editor.linkAt(w, hit);
       // Lasso starts with the selection from before the right click, including comments.
-      const id = link?.id ?? unlockId ?? linkedCopy?.id ?? (hit ? (hit.host && !editor.selection.has(hit.id) ? hit.host : hit.id) : null);
+      const siblings = insideInstance(hit?.host, editor.selection, id => editor.board.get(id));
+      const id = link?.id ?? unlockId ?? linkedCopy?.id ?? (hit ? (hit.host && !siblings && !editor.selection.has(hit.id) ? hit.host : hit.id) : null);
       const beforePick = id && (!editor.selection.has(id) || (linkedCopy && editor.selection.size > 1))
         ? { items: editor.selection, comments: editor.selectedComments }
         : undefined;
@@ -244,13 +248,19 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const w = it ? center(it) : editor.toWorld(from.x, from.y);
       placed.current = null;
       const part = it?.type === 'page' && typing === it.id && labOn('docLinks') ? richPickedPart(it.id) : null;
-      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && !linkFrozen(it?.urlFrozen) && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: false, link: link?.id, from, trigger,
+      setAt({ x: button.left + button.width / 2, y: from.top, w, url: labOn('textLink') && !linkFrozen(it?.urlFrozen) && editor.selection.size === 1 ? it?.url ?? null : null, board: false, params: e.type === 'planx:item-params', link: link?.id, from, trigger,
         textAnchor: part ? selectedTextAnchor(part) : undefined });
     };
     window.addEventListener('contextmenu', open);
     window.addEventListener('planx:item-menu', fromPanel);
+    window.addEventListener('planx:item-params', fromPanel);
     const unswipe = attachPageSwipe(editor);
-    return () => { window.removeEventListener('contextmenu', open); window.removeEventListener('planx:item-menu', fromPanel); unswipe(); };
+    return () => {
+      window.removeEventListener('contextmenu', open);
+      window.removeEventListener('planx:item-menu', fromPanel);
+      window.removeEventListener('planx:item-params', fromPanel);
+      unswipe();
+    };
   }, [editor]);
 
   useEffect(() => {
@@ -283,8 +293,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
       const button = trigger?.getBoundingClientRect();
       const from = (button?.width ? trigger?.closest('.more-pop, .bar, .tfmt')?.getBoundingClientRect() : undefined) ?? at.from;
       if (at.params && besideSelection(editor, el, from)) {
-        // Resizing the frame must not move the format choices out from under the pointer.
-        if (el.querySelector('.frame-format-toggle')) {
+        // Frame formats and polygon controls change the selection bounds under the pointer.
+        if (el.querySelector('.frame-format-toggle, .params-count')) {
           placed.current = { left: parseFloat(el.style.left), top: parseFloat(el.style.top) };
         }
         return;
@@ -407,7 +417,8 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
   if (unlock && !labOn('contextMenu')) return (
     <div ref={ref} className="board-menu context-menu plain" role="menu">{unlock}</div>
   );
-  const params = paramItems(editor);
+  const group = resizeGroup(editor);
+  const params = group ? [] : paramItems(editor);
   // An instance picked (or something in one): its component brought out in its place.
   const inOne = one?.host ? editor.board.get(one.host) : one, editInst = inOne?.inst && !inOne.inst.startsWith('@') ? inOne.id : null;
   const tidy = labOn('tidy') && editor.selection.size > 1 && !hasTidyButton(editor, editor.selectedItems(), labOn('align'));
@@ -424,11 +435,21 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
     || Math.abs(snug.w - one.w) > 0.5 || Math.abs(snug.h - one.h) > 0.5);
   const comp = one?.comp ? one : action && action.first ? main : one && all.find((f) => f.comp && !f.stowed && f.members?.includes(one.id));
   const toObjects = labOn('objects') && comp && !comp.obj ? comp : null;
-  if (at.params && params.length) {
+  if (at.params && (group || params.length)) {
     return (
       <div ref={ref} className="board-menu context-menu params-pop" role="dialog" aria-label="Параметры" style={comes} onContextMenu={(e) => e.preventDefault()}>
         {gripBar}
-        <div className="params-body"><ParamsList editor={editor} items={params} part={at.part} /></div>
+        <div className="params-body">{group ? (
+          <div className="params-list">
+            <div className="params-title">{interfaceText('Группа')}</div>
+            <div className="menu-item">
+              <button className="menu-row" role="switch" aria-checked={group.on}
+                onClick={() => setGroupResize(editor, group.id, !group.on)}>
+                <span>{interfaceText('Изменять размер всей группы')}</span><Switch on={group.on} decorative />
+              </button>
+            </div>
+          </div>
+        ) : <ParamsList editor={editor} items={params} part={at.part} />}</div>
       </div>
     );
   }
@@ -447,7 +468,7 @@ export function ContextMenu({ editor, onAI }: { editor: Editor; onAI?: () => voi
         <div className="menu-line" />
         <BoardVisibilityRows />
       </> : <>
-        {params.length > 0 && parameters}
+        {(group || params.length > 0) && parameters}
         {selectSimilar}
         {copyFirst && <>{copy}{ai}<div className="menu-line" /></>}
         {linkMenu && <>
@@ -1299,6 +1320,9 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
   const corners = keys.has('corners') || keys.has('rays') ? cornerCount(it) : undefined;
   const geometry = geometryControl(it);
   const frame = keys.has('frame'), rounding = keys.has('rounding'), shadow = keys.has('shadow');
+  const presentation = frame && targets.every(t => t.slides?.length) && labOn('presentation');
+  const slidePictures = presentation && targets.every(t => t.pptxSlidesAsImages);
+  const chartPictures = presentation && (slidePictures || targets.every(chartsAsImages));
   const image = targets.every(t => t.type === 'image' && !t.doodle);
   const adaptToDark = image && targets.every(t => t.adaptToDark);
   const countLabel = keys.has('rays') ? 'Количество лучей' : 'Количество углов';
@@ -1493,6 +1517,56 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
           </button>
         </div>
         {formatsOpen && <SheetFormats editor={editor} targets={targets} apply={apply} />}
+        {presentation && <>
+          <div className="menu-item">
+            <button className="menu-row pptx-charts-toggle" role="menuitemcheckbox" aria-checked={chartPictures}
+              disabled={slidePictures} onClick={() => set({ pptxChartsAsImages: chartPictures ? false : undefined })}>
+              <span>{interfaceText('Графики в PPTX как изображения')}</span><Switch on={chartPictures} />
+            </button>
+          </div>
+          <div className="menu-item">
+            <button className="menu-row pptx-slides-toggle" role="menuitemcheckbox" aria-checked={slidePictures}
+              title={interfaceText('Каждый слайд в PPTX сохранится одним изображением без возможности редактировать текст')}
+              onClick={() => set({ pptxSlidesAsImages: slidePictures ? undefined : true })}>
+              <span>{interfaceText('Весь слайд картинкой')}</span><Switch on={slidePictures} />
+            </button>
+          </div>
+          <div className="params-group slide-settings">
+            <label className="params-text">
+              <span>{interfaceText('Показ в Plan и HTML')}</span>
+              <span className="select-field"><select aria-label={interfaceText('Анимация в Plan и HTML')}
+                value={same(t => t.slidePlayback ?? 'off') ?? ''} onChange={e => set({ slidePlayback: e.target.value === 'off' ? undefined : e.target.value as Item['slidePlayback'] })}>
+                <option disabled value="">—</option>
+                <option value="off">{interfaceText('Без анимации')}</option>
+                <option value="auto">{interfaceText('Автоматически')}</option>
+                <option value="click">{interfaceText('По щелчку')}</option>
+                <option value="together">{interfaceText('Все сразу')}</option>
+              </select></span>
+            </label>
+            {targets.every(t => t.slidePlayback) && <>
+              <label className="params-text">
+                <span>{interfaceText('Эффект')}</span>
+                <span className="select-field"><select aria-label={interfaceText('Эффект')}
+                  value={same(t => t.slideEffect ?? 'rise') ?? ''} onChange={e => set({ slideEffect: e.target.value as Item['slideEffect'] })}>
+                  <option disabled value="">—</option>
+                  <option value="rise">{interfaceText('Выезд снизу')}</option>
+                  <option value="right">{interfaceText('Выезд слева')}</option>
+                  <option value="fade">{interfaceText('Плавное появление')}</option>
+                </select></span>
+              </label>
+              <label className="params-text">
+                <span>{interfaceText('Скорость')}</span>
+                <span className="select-field"><select aria-label={interfaceText('Скорость')}
+                  value={same(t => t.slideSpeed ?? 'normal') ?? ''} onChange={e => set({ slideSpeed: e.target.value as Item['slideSpeed'] })}>
+                  <option disabled value="">—</option>
+                  <option value="slow">{interfaceText('Медленно')}</option>
+                  <option value="normal">{interfaceText('Обычная')}</option>
+                  <option value="fast">{interfaceText('Быстро')}</option>
+                </select></span>
+              </label>
+            </>}
+          </div>
+        </>}
       </>}
     </>
   );

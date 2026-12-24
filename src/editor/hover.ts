@@ -258,7 +258,7 @@ export function foldBadgeAt(ed: Editor, w: Point, pad = ed.reach(4)): { id: stri
 export function onRotate(ed: Editor, it: Item, w: Point): boolean {
   if (it.shapeLine) return false;
   it = smartFrame(it);
-  if (!ROTATABLE.includes(it.type) || it.fold || it.inst || it.host) return false;
+  if (!ROTATABLE.includes(it.type) || it.fold || it.inst || it.host || (it.type === 'formula' && it.inDoc)) return false;
   const p = toLocal(it, w);
   return p.x <= it.x + ed.reach(3) && p.y <= it.y + ed.reach(3) && Math.hypot(p.x - it.x, p.y - it.y) <= ed.reach(ROTATE_ZONE);
 }

@@ -26,9 +26,30 @@ const outline = (() => {
   return points;
 })();
 
-export function taperedArrow(a: Point, b: Point): Point[] {
+// The head and rounded tail occupy just under 28% of the original length.
+// Stop when they meet so that shortening never turns the shaft inside out.
+const minSpan = .28;
+
+export function stretchArrowTail(anchor: Point, original: Point, end: Point, scale = 1) {
+  const size = Math.hypot(original.x - anchor.x, original.y - anchor.y) * scale;
+  const length = Math.hypot(end.x - anchor.x, end.y - anchor.y);
+  if (!size) return { end, scale: 1 };
+  if (length >= minSpan * size) return { end, scale: size / length };
+  const direction = length ? end : original;
+  const k = minSpan * size / (length || size / scale);
+  return {
+    end: { x: anchor.x + (direction.x - anchor.x) * k, y: anchor.y + (direction.y - anchor.y) * k },
+    scale: 1 / minSpan,
+  };
+}
+
+export function taperedArrow(a: Point, b: Point, scale = 1): Point[] {
   const dx = b.x - a.x, dy = b.y - a.y;
-  return outline.map(({ x, y }) => ({ x: a.x + x * dx - y * dy, y: a.y + x * dy + y * dx }));
+  return outline.map(({ x, y }) => {
+    // The cap stays at the start and every point of the head stays relative to the tip.
+    const u = x < .5 ? x * scale : 1 + (x - 1) * scale, v = y * scale;
+    return { x: a.x + u * dx - v * dy, y: a.y + u * dy + v * dx };
+  });
 }
 
 export function fillArrow(ctx: CanvasRenderingContext2D, points: Point[], color: string): void {

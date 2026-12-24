@@ -41,6 +41,7 @@ import { AudioRecorder } from './ui/AudioRecorder';
 import { catFor, emojiUrl } from './emoji/emoji';
 import { checkFiles, restricted, useAccess, tr as accessText } from './labs/access';
 import { MAX_DOC_MB, readFiles } from './labs/docx';
+import { importPptx, isPptx } from './labs/pptx';
 import { codeFileLanguage } from './labs/codeBlock';
 import { isTextDoc, placeTextFiles } from './labs/docImport';
 import { PageJump } from './labs/PageJump';
@@ -49,6 +50,7 @@ import { useZoomLock } from './labs/zoomLock';
 import { useSortable } from './ui/sortable';
 import { Tooltips } from './ui/Tooltips';
 import { FramePeek } from './ui/FramePeek';
+import { SlideControls } from './labs/SlideControls';
 import { ClearFx, preloadClearFx } from './ui/ClearFx';
 import { BoardMenu } from './ui/BoardMenu';
 import { ProfileDialog, SettingsDialog } from './ui/Dialogs';
@@ -790,7 +792,13 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
           if (!checkFiles(files)) return;
           const texts: { file: File; language?: string }[] = [], rest: File[] = [];
           const tooBig = (name: string) => setToast(`«${name}» больше ${MAX_DOC_MB} МБ, такой не добавить`);
+          const drop = editor.toWorld(at.x, at.y);
+          let decks = 0;
           for (const file of files) {
+            if (labOn('presentation') && isPptx(file)) {
+              void importPptx(editor, file, { x: drop.x + decks++ * 840, y: drop.y });
+              continue;
+            }
             const language = labOn('codeBlock') ? codeFileLanguage(file) : undefined;
             if (language && file.size > MAX_DOC_MB * 1024 * 1024) tooBig(file.name);
             else if (language || (labOn('docPage') && labOn('docDrop') && isTextDoc(file))) texts.push({ file, language });
@@ -966,6 +974,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
 
       {labs.boardMap && minimap && <Minimap editor={editor} items={editor.shown()} onClose={closeMinimap} />}
       <FramePeek editor={editor} board={board} />
+      {labs.presentation && !editor.looking && <SlideControls editor={editor} />}
       {cleared && <ClearFx key={cleared} onDone={endCleared} />}
       <Tooltips />
       <FormulaHost editor={editor} />

@@ -33,7 +33,7 @@ export function creator(formulas:ReadonlyMap<string,Formula>=new Map()){
     seen.add(v);
     return v;
   }
-  return (p:Data):Item|undefined=>{
+  return (p:Data,web?:Partial<Item>):Item|undefined=>{
     const base={id:uid(),x:0,y:0,z:0};
     function keys(extra:string){
       const valid=new Set(('ref type x y '+extra).split(' '));
@@ -86,17 +86,27 @@ export function creator(formulas:ReadonlyMap<string,Formula>=new Map()){
         const i:Item={...base,type:'rect',poll:true,pd:true,pq:text(p.text??''),po:options.map(text),pa:myId(),text:'',rad:POLL_RAD,w:POLL_W,h:1};
         return {...i,h:Math.round(pollLayout(i).h)};
       }
+      case 'mermaid':case 'embed':{
+        keys(p.type==='mermaid'?'code':'url');
+        check(web?.webObject?.kind===p.type);
+        return {...base,...DEFAULTS.rect,type:'rect',...web};
+      }
+      case 'line':case 'arrow':
       case 'ink':case 'path':{
         keys('points color sw');
-        check(Array.isArray(p.points)&&p.points.length>=(p.type==='ink'?2:3)&&p.points.length<=256);
+        const arrow=p.type==='arrow',line=arrow||p.type==='line';
+        check(Array.isArray(p.points)&&p.points.length>=(p.type==='path'?3:2)&&p.points.length<=256);
+        if(line) check(p.points.length===2);
         const nodes=p.points.map(pair=>{
           check(Array.isArray(pair)&&pair.length===2);
           const point={x:number(pair[0],-10000,10000),y:number(pair[1],-10000,10000)};
           return {p:point,i:point,o:point};
         });
-        const type=p.type==='ink'?'ink':'polygon',sw=number(p.sw??2,1,100);
-        const shape=shapedBy({type,w:1,iw:1,sw},nodes);
-        return {...base,type,w:1,h:1,sw,fo:1,color:text(p.color??(type==='ink'?'#212121':'blue')),...(type==='ink'&&{sharp:true}),...shape};
+        const type=p.type==='path'?'polygon':'ink',sw=arrow?0:number(p.sw??2,1,100);
+        const shapeLine=arrow?'arrow':line||undefined;
+        const shape=shapedBy({type,w:1,iw:1,sw,shapeLine},nodes);
+        return {...base,type,w:1,h:1,sw,fo:arrow ? .9 : 1,shapeLine,
+          color:text(p.color??(arrow?'#E0572E':type==='ink'?'#212121':'blue')),...(type==='ink'&&!arrow&&{sharp:true}),...shape};
       }
     }
   };

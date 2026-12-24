@@ -3,7 +3,11 @@ import type { Editor } from '../editor/editor';
 import type { Item } from '../model/types';
 import { fontOf, DEFAULT_FONT, FONTS } from '../canvas/text';
 import { remapLinkLabel, remapLinks, setRun, type TextRun } from '../model/textLinks';
-import { DOC_LINE, docLines, LIST_DEPTH, LIST_IN, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
+import { formulaSlots } from './docFormulas';
+import { DOC_LINE, docLines, docObjectIn, LIST_DEPTH, LIST_IN, OBJ_GAP, pagesOf, pageShown, setLivePages, showPage, textArea } from './docPage';
+import { resumeDrawing } from './docInk';
+import { trackDocMarks } from '../model/docMarks';
+import { drawMarks, readTheme } from '../canvas/renderer';
 import { docTableLook, objectsIn } from './docObjects';
 import { newTable } from '../model/table';
 import { cleanPaste, colorKey, cssColor, fromDom, fromMarkdown, headingStyle, looksLikeMarkdown, toHtml } from './richDoc';
@@ -480,12 +484,54 @@ function markdownWhole(t: string): { l?: string; hr?: boolean; code?: boolean } 
 /** A paragraph that's a divider by Enter: dashes, stars or underscores, two or more (or one long dash). */
 const dashLine = (t: string) => /^([-–—]{2,}|—|\*{3,}|_{3,})$/.test(t);
 
+/** Keep separate non-editable paragraphs for the caret and deletion. Members
+ * after the first share its vertical space, each with its own click target. */
+function arrangeFormulas(el: HTMLElement, doc: Item) {
+  if (!el.querySelector(':scope > .rich-obj[data-o]')) return;
+  const entries = [...el.children].flatMap((node, at) => {
+    const block = node as HTMLElement, id = block.dataset.o;
+    const item = id && docObjectIn(doc, id);
+    return item && item.type === 'formula' ? [{ at, item, block }] : [];
+  });
+  const area = textArea(doc);
+  const slots = formulaSlots(entries, { w: area.w, h: area.h - OBJ_GAP * 2 });
+  for (const { item, block } of entries) {
+    const slot = slots.get(item.id)!;
+    const height = slot.row.height + OBJ_GAP * 2;
+    block.style.width = item.w + 'px';
+    block.style.height = height + 'px';
+    block.style.marginLeft = slot.x + 'px';
+    block.style.marginTop = slot.first ? '' : -height + 'px';
+    block.style.maskPosition = '0 ' + (slot.y + OBJ_GAP) + 'px';
+    // Limit hit testing too when two formulas share the same horizontal space.
+    block.style.clipPath = `inset(${slot.y}px 0 ${Math.max(0, slot.row.height - item.h - slot.y)}px 0)`;
+  }
+}
+
+/** Keep ink out of the editable DOM, including its clipboard and undo stack. */
+function paintEditingMarks(canvas: HTMLCanvasElement, doc: Item, page: number) {
+  const scale = Math.min(2, 4096 / Math.max(doc.w, doc.h));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  canvas.width = Math.ceil(doc.w * scale);
+  canvas.height = Math.ceil(doc.h * scale);
+  ctx.setTransform(scale, 0, 0, scale, -doc.x * scale, -doc.y * scale);
+  // The opaque backing of the text field moves here, underneath the ink.
+  // It also hides the old position of a table while typing moves it.
+  const theme = readTheme(), area = textArea(doc);
+  ctx.fillStyle = theme.surface;
+  ctx.fillRect(doc.x + area.x, doc.y + area.y, area.w, area.h);
+  drawMarks(ctx, doc, theme, page);
+}
+
 export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
   const dark = useDarkTheme();
+  const marks = useRef<HTMLCanvasElement>(null);
   const ref = useRef<HTMLDivElement>(null), done = useRef(false), plain = useRef(false), added = useRef<HTMLElement | null>(null), id = item.id, fs = item.fs ?? 16;
 
   /** Done with it: its text and styles kept (as typed text is, see commitText). */
-  const commit = () => {
+  const commit = (event?: React.FocusEvent) => {
+    if (event?.relatedTarget?.matches?.('.tf-size-input')) return;
     const el = ref.current;
     if (done.current || !el) return;
     done.current = true;
@@ -511,6 +557,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
   useLayoutEffect(() => {
     const el = ref.current!;
     el.innerHTML = toHtml(item);
+    arrangeFormulas(el, item);
     active = { el, fs, range: null, ed: editor, id };
     document.execCommand('defaultParagraphSeparator', false, 'div');
     // (Not scrolled by the browser to what's picked: to where its page starts, see below.)
@@ -535,7 +582,20 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     // Double-clicked under its text or over it: on a plain line there, a new one past a list, a checklist, a
     // quote, code or a table (not going on with it), else the last or first one there.
     const special = (p: Element | null) => !!p && (!!(p as HTMLElement).dataset.l || !!(p as HTMLElement).dataset.k || !!(p as HTMLElement).dataset.o);
-    if (editor.editCaret === 'below') {
+    const caret = editor.editCaret;
+    if (typeof caret === 'object' && 'afterDrawing' in caret) {
+      const block = [...el.children].find(p => (p as HTMLElement).dataset.o === caret.afterDrawing);
+      if (block) {
+        const next = block.nextElementSibling as HTMLElement | null;
+        if (next && !next.textContent && !special(next)) caretTo(next);
+        else {
+          const p = emptyPara();
+          block.after(p);
+          added.current = p;
+          caretTo(p);
+        }
+      }
+    } else if (editor.editCaret === 'below') {
       const last = el.lastElementChild;
       if (special(last) || !last) { const p = emptyPara(); el.append(p); caretTo(p); added.current = p; }
     } else if (editor.editCaret === 'above') {
@@ -570,7 +630,10 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     el.addEventListener('scroll', settle);
     // Numbered lists counted at each depth as they're changed (numberLists).
     numberLists(el);
-    const counted = new MutationObserver(() => numberLists(el));
+    const counted = new MutationObserver(changes => {
+      numberLists(el);
+      if (changes.some(c => c.target === el)) arrangeFormulas(el, item);
+    });
     counted.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-l', 'data-d', 'data-k'] });
     // And a selection dragged with the mouse past its first or last line held there (`span` follows the text
     // as it's typed in, see Range; the last page's to the end of it all).
@@ -619,6 +682,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       toPage(lines, shownNow);
       target = el.scrollTop;
       editor.requestRender();
+      if (marks.current) count();
     };
     document.addEventListener('selectionchange', follow);
     el.addEventListener('input', follow);
@@ -629,12 +693,24 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       clearTimeout(counting);
       counting = window.setTimeout(() => {
         if ([...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent)) return;
-        const now = fromDom(el, getComputedStyle(el).color), lines = docLines({ ...item, text: now.text, rs: now.rs } as Item);
+        const now = fromDom(el, getComputedStyle(el).color), draft = { ...item, text: now.text, rs: now.rs };
+        const lines = docLines(draft);
         setLivePages(id, Math.max(1, ...lines.map((l) => l.page + 1)));
+        if (marks.current && item.docMarks) {
+          draft.docMarks = trackDocMarks(item.docMarks, item.text ?? '', draft.text);
+          paintEditingMarks(marks.current, draft, shownNow);
+        }
         editor.requestRender();
       }, 120);
     };
     el.addEventListener('input', count);
+    const inkChanges = marks.current ? new MutationObserver(count) : null;
+    if (marks.current) {
+      paintEditingMarks(marks.current, item, page);
+      inkChanges?.observe(el, { subtree: true, childList: true, attributes: true,
+        attributeFilter: ['style', 'data-l', 'data-h', 'data-d', 'data-k'] });
+      if (added.current) count();
+    }
     document.addEventListener('selectionchange', clamp);
     // A selection dragged with the mouse: picked here, not by the browser, from where it's pressed to the
     // place in the text nearest the pointer, along the line it's level with when it's past the text's left
@@ -738,6 +814,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       el.removeEventListener('beforeinput', typedOver);
       el.removeEventListener('scroll', settle);
       counted.disconnect();
+      inkChanges?.disconnect();
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('click', offObject);
       window.removeEventListener('pointerup', up);
@@ -758,17 +835,40 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const area = textArea(item), z = editor.cam.z, p = editor.toScreen({ x: item.x + area.x, y: item.y + area.y }), st = fontOf(item);
+  const wide = item.rs?.some(r => r.o && editor.board.get(r.o)?.inkFull);
+  const area = textArea(item), z = editor.cam.z, p = editor.toScreen({ x: item.x + (wide ? 0 : area.x), y: item.y + area.y }), st = fontOf(item);
   return (
+    <>
+    {!!item.docMarks?.length && <canvas ref={marks} aria-hidden style={{
+      position: 'fixed', pointerEvents: 'none', zIndex: 4, left: p.x - (wide ? 0 : area.x) * z,
+      top: p.y - area.y * z, width: item.w * z, height: item.h * z,
+    }} />}
     <div ref={ref} className="rich-edit" contentEditable suppressContentEditableWarning spellCheck={false} role="textbox" aria-multiline aria-label="Текст документа"
       style={{
         // (Room under its text a page tall: a last page half full scrolled to its first line at the top too.)
         ...{ '--text-link': linkInk(dark) },
-        left: p.x, top: p.y, width: area.w, height: area.h, paddingBottom: area.h, transform: `scale(${z})`,
+        left: p.x, top: p.y, width: wide ? item.w : area.w, height: area.h, paddingBottom: area.h,
+        backgroundColor: item.docMarks?.length ? 'transparent' : undefined,
+        paddingLeft: wide ? area.x : undefined, paddingRight: wide ? item.w - area.x - area.w : undefined, transform: `scale(${z})`,
         fontSize: fs, lineHeight: DOC_LINE, fontWeight: st.weight, fontStyle: st.italic ? 'italic' : undefined,
         fontFamily: FONTS[st.family ?? DEFAULT_FONT]?.css, color: item.tc ? cssColor(item.tc) : undefined, textAlign: item.ta ?? 'left',
       }}
       onBlur={commit}
+      onDoubleClick={e => {
+        const oid = (e.target as HTMLElement).closest<HTMLElement>('.rich-obj')?.dataset.o;
+        const block = oid && editor.board.get(oid);
+        if (!block || block.inDoc !== id || block.lock) return;
+        if (block.type === 'formula' && labOn('formula')) {
+          e.preventDefault();
+          commit();
+          editor.openFormula(block.id);
+          return;
+        }
+        if (!block.docInk || !labOn('docInk')) return;
+        e.preventDefault();
+        commit();
+        resumeDrawing(editor, block);
+      }}
       onClick={e => {
         if (e.button !== 0 || e.shiftKey || e.altKey || !getSelection()?.isCollapsed ||
             !labOn('docLinks') || !labOn('textLink')) return;
@@ -964,5 +1064,6 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         else if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyV') plain.current = true;
       }}
     />
+    </>
   );
 }

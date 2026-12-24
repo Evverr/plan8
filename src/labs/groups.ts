@@ -10,6 +10,14 @@ import { uid } from '../model/types';
 /** The groups it's in, the outermost first. */
 export const pathOf = (it: Item | undefined): string[] => it?.gp ?? [];
 
+/** An inner group can select several siblings at once. A selection spanning
+ * different instances must still enter a new instance through its frame. */
+export function insideInstance(host: string | undefined, ids: Set<string>, get: (id: string) => Item | undefined): boolean {
+  if (!host || !ids.size) return false;
+  for (const id of ids) if (get(id)?.host !== host) return false;
+  return true;
+}
+
 /** All that's in a group, at any depth. */
 export const membersOf = (items: Item[], g: string): Item[] => items.filter((i) => pathOf(i).includes(g));
 

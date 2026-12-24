@@ -7,7 +7,7 @@ import { toggleTheme, useDarkTheme } from '../labs/theme';
 import { lazy, Suspense, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ColorChoices } from '../ui/ColorChoices';
 import { newBoardId } from '../collab/connection';
-import { readText, writeText } from '../storage';
+import { readJSON, readText, writeText } from '../storage';
 import { Folder, FolderPlaceholder, folderColor } from './Folder';
 import { FolderShelf } from './FolderShelf';
 import { PagePreview, PagePlaceholder, PAGE_COLORS, PAGE_COLOR_NAMES, pageColor } from './Page';
@@ -37,7 +37,8 @@ import { restricted, tr as accessText } from '../labs/access';
 import { WishlistPage } from '../labs/WishlistPage';
 import { navigate } from '../route';
 import './shelf.css';
-import { ColumnItem, ShelfColumns, ShelfViewSwitch } from '../labs/ShelfColumns';
+import { ColumnItem, FolderToggle, ShelfColumns, ShelfViewSwitch, useFolderExpansion } from '../labs/ShelfColumns';
+import { LOCATION_KEY, restoreColumnLocation, type ColumnLocation, type ColumnPreview } from '../labs/shelfLocation';
 
 const HomeColorsPop = import.meta.env.DEV ? lazy(() => import('../labs/BoardColorsPop')) : null;
 
@@ -47,8 +48,8 @@ type Dialog =
   | { kind: 'add-starters' }
   | { kind: 'full-reset' }
   | { kind: 'empty-trash' }
-  | { kind: 'new-board' }
-  | { kind: 'folder'; folder?: FolderEntry; color: string }
+  | { kind: 'new-board'; parent?: string | null }
+  | { kind: 'folder'; folder?: FolderEntry; color: string; parent?: string | null }
   | { kind: 'rename'; board: BoardEntry }
   | { kind: 'color'; board: BoardEntry }
   | { kind: 'move'; what: Thing }
@@ -60,6 +61,7 @@ type Dialog =
 interface Toast { text: string; undo?: () => void }
 
 const VIEW_KEY = 'planx-shelf-columns';
+const EXPANDED_KEY = 'planx-shelf-root-expanded';
 const SORT_KEY = 'planx-shelf-sort';
 const FAVORITES_KEY = 'planx-shelf-favorites';
 const UNDO_MS = 6000;
@@ -80,7 +82,6 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const labs = useLabs();
   const [boards, setBoards] = useState<BoardEntry[] | null>(null);
   const [storedFolders, setFolders] = useState<FolderEntry[]>(readFolders);
-  const [here, setHere] = useState<string | null>(folderFromUrl);
   const [wish, setWish] = useState(wishFromUrl);
   const [trash, setTrash] = useState(trashFromUrl);
   const [pendingPurge, setPendingPurge] = useState<TrashContents | null>(null);
@@ -100,11 +101,20 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   const [, pictured] = useReducer((n: number) => n + 1, 0);
   const search = useRef<HTMLInputElement>(null);
   const [columnView, setColumnView] = useState(() => readText(VIEW_KEY) === '1');
+  const [expanded, setExpanded] = useState(() => readText(EXPANDED_KEY) === '1');
   const canSwitch = labs.shelfColumns && !trash && !query.trim();
   const columns = canSwitch && columnView;
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  useEffect(() => { setPreviewId(null); }, [columns, favorites, page, wish]);
-  const selectionScope = `${columns}|${here ?? ''}|${query}|${sort}|${page ?? ''}|${wish}|${trash}`;
+  const tree = columns && expanded;
+  const expansion = useFolderExpansion(folders);
+  const lastLocation = (requested: string | null) => {
+    const saved = readJSON<ColumnLocation>(LOCATION_KEY);
+    return restoreColumnLocation(saved, expanded, requested, storedFolders, saved?.preview?.kind === 'board' ? readShelf() ?? [] : []);
+  };
+  const [initial] = useState(() => columns && !page && !wish ? lastLocation(folderFromUrl()) : null);
+  const [here, setHere] = useState(() => initial?.here ?? folderFromUrl());
+  const [preview, setPreview] = useState<ColumnPreview | null>(() => initial?.preview ?? null);
+  const previewId = preview?.kind === 'board' ? preview.id : null;
+  const selectionScope = `${columns}|${expanded}|${here ?? ''}|${query}|${sort}|${page ?? ''}|${wish}|${trash}`;
   const shelfActive = !page && !wish && !dialog;
   const selection = useShelfSelection(shelfActive && labs.shelfSelection, selectionScope,
     shelfActive && labs.windowDrag && personalApp());
@@ -124,7 +134,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       else if (e.key?.startsWith('planx-thumb-')) pictured();
     };
     const back = () => {
-      setPreviewId(null);
+      setPreview(null);
       setHere(folderFromUrl()); setWish(wishFromUrl()); setTrash(trashFromUrl()); setMenu(null); setDialog(null);
       document.querySelector('.shelf-page')?.scrollTo(0, 0);
     };
@@ -249,7 +259,29 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
   }
   const showFolderShelf = !trash || levelFolders.length > 0;
   const previewBoard = columns && previewId ? all.find(b => b.id === previewId &&
-    (favoritesOnly ? b.pinned : !where(b) || path.some(f => f.id === b.folder))) : undefined;
+    (favoritesOnly ? b.pinned : tree || !where(b) || path.some(f => f.id === b.folder))) : undefined;
+  const previewFolder = tree && preview?.kind === 'folder' ? folders.find(f => f.id === preview.id) : undefined;
+  // An open level is already shown inline. Only closed levels on the way to
+  // the selected file or folder need their own column, at any nesting depth.
+  const branch = tree ? pathTo(previewFolder?.id ?? previewBoard?.folder ?? null, folders) : path;
+  const locationData = columns && boards && !page && !wish ? JSON.stringify({
+    tree, folder: current?.id ?? null, branch: branch.map(f => f.id),
+    preview: previewBoard || previewFolder ? preview : null,
+  } satisfies ColumnLocation) : null;
+  useEffect(() => { if (locationData) writeText(LOCATION_KEY, locationData); }, [locationData]);
+  const columnPath = !tree ? path : branch.filter(f => {
+    if (expansion.isOpen(f)) return false;
+    if (f.id !== previewFolder?.id) return true;
+    return preview?.showContents && (folders.some(child => child.parent === f.id)
+      || (favoritesOnly ? shownBoards : all).some(b => b.folder === f.id));
+  });
+  const toggleFolder = (folder: FolderEntry) => {
+    if (expansion.isOpen(folder)) {
+      if (branch.some(f => f.id === folder.id)) setPreview({ kind: 'folder', id: folder.id });
+      selection.clear();
+    }
+    expansion.toggle(folder);
+  };
   const folderLimit = () => setToast({ text: offlineApp
     ? 'На главной можно разместить не больше четырёх папок'
     : 'На главной можно разместить не больше пяти папок' });
@@ -315,10 +347,13 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     },
   } : {};
 
+  // Keep the clicked column as the destination while the pointer moves into the dialog.
+  const createIn = (dialog?.kind === 'new-board' || dialog?.kind === 'folder') && dialog.parent !== undefined
+    ? folders.find(f => f.id === dialog.parent) ?? null : current;
   const createBoard = (title: string) => {
     if (restricted('create')) { setToast({ text: accessText('Создание досок приостановлено','Creating boards is paused') }); return; }
     const id = newBoardId();
-    updateEntry(id, { title, folder: current?.id ?? null });
+    updateEntry(id, { title, folder: createIn?.id ?? null });
     navigate(`${boardUrl(id)}${title ? `&title=${encodeURIComponent(title)}` : ''}`);
   };
 
@@ -567,6 +602,8 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     const key = `folder:${f.id}`, inner = inside(f);
     const color = dialog?.kind === 'folder' && dialog.folder?.id === f.id ? dialog.color : f.color;
     const reorderHere = reorderingFolders && (!columns || parentOf(f) === dragParent());
+    const active = columns && (previewFolder?.id === f.id || columnPath.some(x => x.id === f.id));
+    const choose = () => tree ? setPreview({ kind: 'folder', id: f.id, showContents: true }) : go(f.id);
     const previewBoards = !columns && !inner.own.length && inner.folders.length ? boardsInside(f.id, all, folders) : inner.own;
     const covers = columns ? [] : arrange(previewBoards, '', 'edited', boardTime).slice(0, 3);
     const sheets = covers.map(b => readThumb(b.id, false));
@@ -579,13 +616,14 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
       <div className={`${columns ? 'sc-row' : 'book'} ${dropOn === f.id ? 'drop' : ''} ${selection.selected.has(key) ? 'selected' : ''} ${dragKeys.has(key) ? 'is-dragging' : ''}`} key={key} {...destination('into', f.id)}>
         {reorderHere && reorderZone(f.id, 'before')}
         {reorderHere && index === siblings.length - 1 && reorderZone(null, 'after')}
-        <a className={columns ? 'sc-link' : 'book-cover'} aria-current={columns && path.some(x => x.id === f.id) ? 'location' : undefined}
+        <a className={columns ? 'sc-link' : 'book-cover'} aria-current={active ? 'location' : undefined}
           data-shelf-item={key} data-preview-ids={previewIds || undefined} href={shelfFolderUrl(f.id)} title={columns ? undefined : parts.map(part => interfaceText(part)).join(', ') || interfaceText('пустая')} {...dragFrom({ kind: 'folder', id: f.id })}
-          onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}
-          onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); go(f.id); } }}>
-          {columns ? <ColumnItem folder title={nameOf(f)} time={f.created} />
+          onClick={(e) => { if (selection.itemClick(key, e)) return; if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); choose(); } }}
+          onDoubleClick={(e) => { if (selection.selected.has(key) && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); choose(); } }}>
+          {columns ? <ColumnItem folder tree={tree} title={nameOf(f)} time={f.created} />
             : <Folder color={color} sheets={sheets} title={nameOf(f, UNTITLED_FOLDER)} count={inner.own.length + inner.folders.length} />}
         </a>
+        {tree && <FolderToggle folder={f} open={expansion.isOpen(f)} onToggle={() => toggleFolder(f)} />}
         {searching && <div className="folder-location">{pathText(parentOf(f))}</div>}
         {moreButton(key)}
         {menu === key && (
@@ -624,7 +662,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
             // Keep Enter and modified links native; a pointer click only previews the board.
             if (columns && e.detail > 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
               e.preventDefault();
-              setPreviewId(b.id);
+              setPreview({ kind: 'board', id: b.id });
             }
           }}
           data-imported={droppedId === b.id || undefined} onBlur={droppedId === b.id ? () => setDroppedId(null) : undefined}
@@ -718,7 +756,7 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
     <div ref={selection.root} data-offline={offlineApp || undefined} className={`shelf-page ${selection.marquee ? 'is-selecting' : ''}`} {...dropZone} {...selection.handlers}>
       {selection.marquee && <div className="shelf-marquee" aria-hidden="true" style={{ left: selection.marquee.x, top: selection.marquee.y, width: selection.marquee.width, height: selection.marquee.height }} />}
       {dropping && <div className="shelf-drop" aria-hidden="true"><span>{dropOnShelf ? 'Отпустите, чтобы добавить доску' : 'Отпустите, чтобы открыть доску'}</span></div>}
-      <HomeHeader onPreview={canPreview && darkTheme ? () => setPreviewOpen(true) : undefined}
+      <HomeHeader columns={columns && !page && !wish} onPreview={canPreview && darkTheme ? () => setPreviewOpen(true) : undefined}
         query={query} searchRef={search} onHome={() => navigate(location.pathname)} feedback={labs.wishlist} trashEnabled={labs.shelfTrash}
         onQuery={(value) => { setQuery(value); if (page || wish) navigate(location.pathname); }} />
       {page ? <HomePageView page={page} dark={darkTheme} onDark={toggleTheme} softMenu={softMenu} onSoftMenu={onSoftMenu}
@@ -744,26 +782,36 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
                 </nav>
                 {columns && sortControl}
                 {canSwitch && <ShelfViewSwitch columns={columns} onChange={value => {
+                  if (value) {
+                    const restored = lastLocation(here);
+                    setHere(restored.here);
+                    setPreview(restored.preview);
+                  }
                   setColumnView(value);
                   writeText(VIEW_KEY, value ? '1' : null);
                 }} />}
               </div>
-              {columns ? <ShelfColumns path={path} folders={folders} menu={menu} onMenu={setMenu}
-                preview={previewBoard} dark={darkTheme}
+              {columns ? <ShelfColumns path={columnPath} folders={folders} menu={menu} onMenu={setMenu} loaded={boards !== null}
+                preview={previewBoard} previewFolder={previewFolder} dark={darkTheme} isOpen={expansion.isOpen}
+                expanded={expanded} onExpand={value => {
+                  setExpanded(value);
+                  writeText(EXPANDED_KEY, value ? '1' : null);
+                  setPreview(null);
+                }}
                 columnDrop={id => ({ ...destination('column', id), 'data-drop-active': dropOn === `column:${id ?? ''}` || undefined })}
-                boards={favoritesOnly ? shownBoards.map(b => ({ ...b, folder: null })) : arrange(all, '', sort, boardTime)}
+                boards={favoritesOnly ? (tree ? shownBoards : shownBoards.map(b => ({ ...b, folder: null }))) : arrange(all, '', sort, boardTime)}
                 folderRow={folderTile} boardRow={boardTile}
-                actions={<>
+                status={<>
                   {favoritesOnly && boards && !shownBoards.length && <p className="sc-empty">Здесь пока нет досок. В меню доски выберите «В избранное».</p>}
                   {!boards && <p role="status">Загружаем доски…</p>}
-                  <div className="sc-actions">
-                    {(current || shownFolders.length < MAX_ROOT_FOLDERS) && <button onClick={() => setDialog({ kind: 'folder', color: randomColor() })}>
-                      <PanelIcon name="plus" className="sc-plus" />Папка</button>}
-                    <button {...destination('bin')} className={dropOn === 'trash-target' ? 'drop' : undefined}
-                      onClick={() => { if (!placeholderAction) setDialog({ kind: 'new-board' }); }}>
-                      {placeholderAction ? <PanelIcon name="trashcan" /> : <PanelIcon name="plus" className="sc-plus" />}
-                      {placeholderAction ? placeholderLabel : 'Доска'}</button>
-                  </div>
+                </>}
+                actions={level => <>
+                  {(level || rootFolderCount(folders) < MAX_ROOT_FOLDERS) && <button onClick={() => setDialog({ kind: 'folder', color: randomColor(), parent: level?.id ?? null })}>
+                    <PanelIcon name="plus" className="sc-plus" />Папка</button>}
+                  <button {...destination('bin')} className={dropOn === 'trash-target' ? 'drop' : undefined}
+                    onClick={() => { if (!placeholderAction) setDialog({ kind: 'new-board', parent: level?.id ?? null }); }}>
+                    {placeholderAction ? <PanelIcon name="trashcan" /> : <PanelIcon name="plus" className="sc-plus" />}
+                    {placeholderAction ? placeholderLabel : 'Доска'}</button>
                 </>} /> : showFolderShelf && <FolderShelf>{shownFolders.map(folderTile)}{!trash && (current || shownFolders.length < MAX_ROOT_FOLDERS) && newFolderTile}</FolderShelf>}
             </section>
             {!columns && <section className="shelf-all-boards">
@@ -776,17 +824,17 @@ export function ShelfPage({ page, softMenu, onSoftMenu }: { page: HomePage | nul
           </>}
         </main>}
 
-      {dialog?.kind === 'new-board' && <NameDialog heading={current ? `Доска в «${nameOf(current, UNTITLED_FOLDER)}»` : 'Доска'}
+      {dialog?.kind === 'new-board' && <NameDialog heading={createIn ? `Доска в «${nameOf(createIn, UNTITLED_FOLDER)}»` : 'Доска'}
         placeholder="Название, например «Работа»" action="Создать" onClose={() => setDialog(null)} onSave={createBoard}
-        more={labOn('boardImport') ? <FromElsewhere onFile={(f) => void loadFile(f)} /> : undefined} />}
+        more={labOn('boardImport') ? <FromElsewhere onFile={(f) => void loadFile(f, createIn?.id ?? null)} /> : undefined} />}
       {dialog?.kind === 'folder' && <FolderDialog folder={dialog.folder} color={dialog.color}
-        onColor={color => setDialog({ ...dialog, color })} inside={dialog.folder ? undefined : current} onClose={() => setDialog(null)} onSave={(title, color) => {
+        onColor={color => setDialog({ ...dialog, color })} inside={dialog.folder ? undefined : createIn} onClose={() => setDialog(null)} onSave={(title, color) => {
         if (dialog.folder) {
           const renamed = title !== nameOf(dialog.folder, '');
           updateFolder(dialog.folder.id, renamed ? { title, color, defaultTitle: undefined } : { color });
         }
         else {
-          const fs = readFolders(), parent = current?.id ?? null;
+          const fs = readFolders(), parent = createIn?.id ?? null;
           if (parent === null && rootFolderCount(fs) >= MAX_ROOT_FOLDERS) {
             reread(); setDialog(null); folderLimit(); return;
           }

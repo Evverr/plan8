@@ -146,7 +146,8 @@ describe('flowchart to native objects', () => {
     expect(canConvertFlowchart(source)).toBe(true);
     expect(diagram('---\ntitle: Test\n---\n%% notes\ngraph TD\n A-->B')).toBe(true);
     expect(diagram('sequenceDiagram\n A->>B: flowchart')).toBe(true);
-    expect(diagram('classDiagram\n class A')).toBe(false);
+    expect(diagram('classDiagram\n class A')).toBe(true);
+    expect(diagram('notADiagram\n text')).toBe(false);
     expect(canConvertFlowchart({ ...source, lock:true })).toBe(false);
     expect(canConvertFlowchart({ ...source, host:'copy' })).toBe(false);
     expect(canConvertFlowchart({ ...source, webObject:{ kind:'embed', url:'https://example.org/' } })).toBe(false);

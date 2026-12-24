@@ -63,7 +63,7 @@ export function onKeyDown(ed: Editor, e: KeyboardEvent): void {
       case 'KeyZ': e.preventDefault(); if (e.shiftKey) ed.redo(); else ed.undo(); return;
       case 'KeyY': e.preventDefault(); ed.redo(); return;
       case 'KeyC': ed.copy(); return;
-      case 'KeyX': if (ed.copy()) ed.deleteSelection(); return;
+      case 'KeyX': if (ed.copy(false)) ed.deleteSelection(); return;
       // Ctrl+V comes as the browser's paste (see onPaste): a picture copied anywhere, or what was copied here.
       case 'KeyV': return;
       case 'KeyK':

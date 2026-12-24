@@ -22,8 +22,8 @@ export function ObjectIcon({ id, className }: { id: string; className?: string }
 }
 
 /** The objects there are ("Объекты"): their tool, icon and name. */
-export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел'], ['embed', 'developer-resources', 'Встраивание'], ['mermaid', 'thread', 'Текстовая диаграмма'], ['opinion', 'quantity', 'Мнение']];
-export const availableObjects = () => OBJECTS.filter(([t]) => (t !== 'embed' || labOn('embed')) && (t !== 'mermaid' || labOn('mermaid')) && (t !== 'opinion' || labOn('opinion')) && (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'calendar' || labOn('calendar')) && (t !== 'header' || labOn('headerObject')) && (t !== 'todo' || labOn('todoList')));
+export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел'], ['embed', 'developer-resources', 'Встраивание'], ['presentation', 'screen', 'Презентация'], ['mermaid', 'thread', 'Текстовая диаграмма'], ['opinion', 'quantity', 'Мнение']];
+export const availableObjects = () => OBJECTS.filter(([t]) => (t !== 'presentation' || labOn('presentation')) && (t !== 'embed' || labOn('embed')) && (t !== 'mermaid' || labOn('mermaid')) && (t !== 'opinion' || labOn('opinion')) && (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'calendar' || labOn('calendar')) && (t !== 'header' || labOn('headerObject')) && (t !== 'todo' || labOn('todoList')));
 
 /**
  * "Объекты": the menu its rail button opens, beside it, as the board menu looks. Picking one takes

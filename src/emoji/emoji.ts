@@ -38,6 +38,13 @@ export function onEmojiLoad(fn: () => void): () => void {
  */
 const trimmed = new Map<string, { canvas: HTMLCanvasElement; url: string }>();
 const loading = new Set<string>();
+const pending = new Map<string, Promise<void>>();
+
+/** Exports cannot repaint themselves when a bundled icon arrives. */
+export async function prepareEmoji(ids: string[]) {
+  for (const id of ids) load(id);
+  await Promise.all(ids.map(id => pending.get(id)));
+}
 
 function load(id: string): void {
   const ch = CHAR_BY_ID.get(id);
@@ -59,11 +66,16 @@ function load(id: string): void {
   if (!url || loading.has(id) || typeof document === 'undefined') return;
   loading.add(id);
   const img = new Image();
-  img.onload = () => {
-    const canvas = trim(img);
-    trimmed.set(id, { canvas, url: canvas.toDataURL('image/png') });
-    listeners.forEach((fn) => fn());
-  };
+  pending.set(id, new Promise<void>(resolve => {
+    img.onerror = () => { pending.delete(id); resolve(); };
+    img.onload = () => {
+      pending.delete(id);
+      resolve();
+      const canvas = trim(img);
+      trimmed.set(id, { canvas, url: canvas.toDataURL('image/png') });
+      listeners.forEach((fn) => fn());
+    };
+  }));
   img.src = url;
 }
 

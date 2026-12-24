@@ -162,7 +162,7 @@ const diagramLanguage: Lang = {
   label: 'Mermaid',
   rules: [
     ['com', '%%[^\\n]*'], ['str', STR2], ['str', STR1],
-    ['kw', words('flowchart graph sequenceDiagram classDiagram stateDiagram stateDiagram-v2 erDiagram gantt pie mindmap timeline journey gitGraph quadrantChart subgraph direction end participant actor loop alt else opt note title section classDef style click')],
+    ['kw', words('flowchart graph sequenceDiagram classDiagram stateDiagram stateDiagram-v2 erDiagram gantt pie mindmap timeline journey gitGraph quadrantChart C4Context C4Container C4Component C4Dynamic C4Deployment kanban xychart radar sankey treemap venn ishikawa block architecture requirementDiagram packet treeView agentflow swimlane eventmodeling usecase cynefin wardley railroad json yaml zenuml subgraph direction end participant actor loop alt else opt note title section classDef style click')],
     ['type', words('LR RL TD TB BT')], ['fn', '-->>?|->>|==>|-\\.->|---|:::'], ['num', NUM], ['attr', TYPE],
   ],
 };
