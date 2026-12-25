@@ -8,13 +8,16 @@
 }
 /* An open menu must clear the selection bar, which sits above the strip at rest. */
 .pop.slide-strip:has(.slide-file-menu) { z-index: 7; }
-.slide-strip-resize, .slide-strip-width {
+.slide-strip-resize, .slide-strip-width, .slide-strip-corner {
   position: absolute; touch-action: none; user-select: none;
 }
 .slide-strip-resize { inset: auto 8px -4px; height: 10px; cursor: ns-resize; }
 .slide-strip-width { inset: 8px auto 8px -4px; width: 10px; cursor: ew-resize; }
+.slide-strip-corner { left: -5px; width: 15px; height: 15px; }
+.slide-strip-corner.top-left { top: -5px; cursor: nwse-resize; }
+.slide-strip-corner.bottom-left { bottom: -5px; cursor: nesw-resize; }
 .slide-buttons { display: flex; align-items: center; justify-content: center; gap: 2px; }
-.slide-buttons button, .slide-list button {
+.slide-buttons button, .slide-preview {
   display: grid; place-items: center; flex-shrink: 0; padding: 0; border: 0;
   background: transparent; color: inherit; border-radius: 9px; cursor: pointer;
 }
@@ -38,20 +41,21 @@
   padding: 2px var(--native-scroll-inset, 0px) 2px 6px;
   overflow: hidden auto; overscroll-behavior: contain;
 }
-.slide-list button {
+.slide-cell { position: relative; min-width: 0; }
+.slide-preview {
   position: relative; width: 100%; aspect-ratio: 16/9; box-sizing: border-box; border-radius: 5px;
   overflow: hidden; touch-action: none; cursor: grab;
   /* Keep the shared 2 px focus ring inside the same 1 px inset, including after Shift-click. */
   outline-offset: -3px;
 }
 /* Paint over the absolute canvas, without changing the thumbnail's footprint. */
-.slide-list button::after {
+.slide-preview::after {
   content: ''; position: absolute; inset: 1px; border: 1px solid var(--line);
   border-radius: 4px; pointer-events: none;
 }
-.slide-list button:is(:hover, :focus-visible)::after { border-color: var(--slide-selection); }
-.slide-list button[aria-pressed="true"]::after { border: 2px solid var(--slide-selection); }
-.slide-list button:active { cursor: grabbing; }
+.slide-cell:hover .slide-preview::after, .slide-preview:focus-visible::after { border-color: var(--slide-selection); }
+.slide-preview[aria-pressed="true"]::after { border: 2px solid var(--slide-selection); }
+.slide-preview:active { cursor: grabbing; }
 .slide-list canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
   clip-path: inset(1px round 4px);
@@ -60,7 +64,25 @@
   position: absolute; left: 4px; bottom: 4px; padding: 2px 4px; color: white;
   font: 500 10px/12px var(--ui); border-radius: 4px; background: rgb(0 0 0 / 48%);
 }
-.slide-list button[aria-pressed="true"] span { background: var(--slide-selection); }
+.slide-preview[aria-pressed="true"] span { background: var(--slide-selection); }
+/* Same circle and emphasis as the mind map plus, with a larger click target. */
+.slide-add {
+  position: absolute; right: 1px; bottom: 1px; width: 24px; height: 24px;
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--fmt-on-ink); cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity 140ms;
+}
+.slide-cell:hover .slide-add, .slide-add:focus-visible { opacity: 1; pointer-events: auto; }
+.slide-add::before, .slide-add::after {
+  content: ''; grid-area: 1/1; border-radius: 50%; scale: .9; transition: opacity 140ms, scale 140ms;
+}
+.slide-add::before { width: 18px; height: 18px; background: currentColor; opacity: .5; }
+.slide-add::after {
+  width: 10px; height: 10px; opacity: .75;
+  background: linear-gradient(white 0 0) center/100% 2px no-repeat,
+              linear-gradient(white 0 0) center/2px 100% no-repeat;
+}
+.slide-add:is(:hover, :focus-visible)::before, .slide-add:is(:hover, :focus-visible)::after { opacity: 1; scale: 1; }
 .slide-drag-ghost, .slide-drop-line { position: fixed; z-index: 10; pointer-events: none; }
 .slide-drag-ghost {
   overflow: hidden; border-radius: 5px; opacity: .7; rotate: -1.333deg;

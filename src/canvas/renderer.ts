@@ -33,7 +33,8 @@ import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from
 import { zoomFade } from '../labs/zoomFade';
 import { drawTextOverview } from '../labs/textOverview';
 import { gripsOn } from '../labs/tableGripState';
-import { SLIDE_PLAY_WIDTH, SLIDE_WHITE } from '../model/frame';
+import { SLIDE_PLAY_WIDTH } from '../model/frame';
+import { expandSlideMembers } from '../labs/slideMembers';
 import { gridStep } from './gridStep';
 import { gridDotsOpacity, gridKind } from '../labs/boardGrid';
 import { drawCode } from '../labs/codeBlock';
@@ -1398,7 +1399,7 @@ function branchInk(it: Item, s: Scene) {
   return s.theme.previewColor?.('branch', base) ?? branchLineColor(base, s.theme);
 }
 
-function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[], edges: Map<string, number>, changed: Set<string>, virtual: Set<string>, mixed: boolean) {
+function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, sceneFor: SceneFor, branches: Branch[], edges: Map<string, number>, changed: Set<string>, virtual: Set<string>, mixed: boolean) {
   ctx.save();
   ctx.lineCap = 'round';
   for (const { it, up } of branches) {
@@ -1406,7 +1407,7 @@ function drawBranches(ctx: CanvasRenderingContext2D, s: Scene, branches: Branch[
     const [a, c1, c2, b] = branchCurve(up, it, edges);
     const id = mindLinkId(it.id), selected = (s.lasso?.picked ?? s.selection).has(id);
     const picked = virtual.has(id) && (selected ? !mixed : s.hotLink === id || s.related?.links.has(id));
-    const ink = picked && !s.linksAsThey ? SELECT_COLOR : branchInk(it, s);
+    const ink = picked && !s.linksAsThey ? SELECT_COLOR : branchInk(it, sceneFor(it.id));
     ctx.globalAlpha = it.mindLineOpacity ?? 1;
     ctx.strokeStyle = ink;
     // (Out of a central topic as thick as further on.)
@@ -1943,8 +1944,8 @@ function outlineOn(path: Path2D, it: Item): void {
  * holding their ends, each group cut through all but those. Instances and components show no card of
  * their own, so nothing fades through them but what's in them.
  */
-function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, shapes: (LinkStroke | null)[], mixed: boolean, gaps?: LineGaps, titleMask?: Path2D) {
-  const { cam, dpr, theme } = s;
+function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, sceneFor: SceneFor, view: Rect, shapes: (LinkStroke | null)[], mixed: boolean, gaps?: LineGaps, titleMask?: Path2D) {
+  const { cam, dpr } = s;
   const W = ctx.canvas.width, H = ctx.canvas.height;
   const layer = (c: HTMLCanvasElement | null) => {
     const l = c ?? document.createElement('canvas');
@@ -1998,7 +1999,7 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, shapes: 
       const l = s.links[k], shape = shapes[k]!, lineZ = shape.lineZ;
       const holes = gaps?.get(l.id);
       if (holes) { gc.save(); clipGaps(gc, view, holes); }
-      const look = linkLook(l, theme);
+      const look = linkLook(l, sceneFor(l.from, l.to).theme);
       gc.globalAlpha = l.lo ?? 1;
       const selected = (s.lasso?.picked ?? s.selection).has(l.id);
       const highlight = selected ? !s.linksAsThey && !(mixed && l.mind) : s.related?.links.has(l.id);
@@ -2020,7 +2021,7 @@ function drawLinks(ctx: CanvasRenderingContext2D, s: Scene, view: Rect, shapes: 
         if (it.type === 'text' || it.hd) {
           // Only the glyphs and header icons obscure a line, never the surrounding whitespace.
           gc.save();
-          turned(gc, it, () => drawItem(gc, it, s));
+          turned(gc, it, () => drawItem(gc, it, sceneFor(it.id)));
           gc.restore();
         } else outlineOn(cut, it);
       }
@@ -2059,7 +2060,7 @@ let ghostLayer: HTMLCanvasElement | null = null;
  *  70%, each a little tilted about its middle (as a table's row taken out, see labs/tableMove.ts). */
 let liftLayer: HTMLCanvasElement | null = null;
 const LIFT_TILT = -(4 / 3) * Math.PI / 180, LIFT_ALPHA = 0.7;
-function drawLifted(ctx: CanvasRenderingContext2D, s: Scene, ids: Set<string>, tilt = LIFT_TILT, alpha = LIFT_ALPHA): void {
+function drawLifted(ctx: CanvasRenderingContext2D, s: Scene, sceneFor: SceneFor, ids: Set<string>, tilt = LIFT_TILT, alpha = LIFT_ALPHA): void {
   const c = ctx.canvas;
   if (!liftLayer || liftLayer.width !== c.width || liftLayer.height !== c.height) { liftLayer = document.createElement('canvas'); liftLayer.width = c.width; liftLayer.height = c.height; }
   const g = liftLayer.getContext('2d');
@@ -2074,7 +2075,7 @@ function drawLifted(ctx: CanvasRenderingContext2D, s: Scene, ids: Set<string>, t
     g.translate(m.x, m.y);
     g.rotate(tilt);
     g.translate(-m.x, -m.y);
-    drawItem(g, it, s);
+    drawItem(g, it, sceneFor(id));
   }
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2094,12 +2095,29 @@ export function drawSlide(ctx: CanvasRenderingContext2D, scene: Scene): void {
   finally { textLinkRects = hits; }
 }
 
-/** White slides stay paper white, including when the surrounding board is dark. */
+/** Slides keep the light canvas colours without switching the surrounding interface. */
 export function paperTheme(theme: Theme): Theme {
   if (!theme.dark) return theme;
-  return { ...theme, dark: false, tones: boardTones(false), surface: '#FFFFFF', ink: '#333333',
-    muted: '#777777', line: '#D3D8E1', icon: '#444444', stickyInk: '#333333', link: '#A8AFBB',
+  return { ...theme, dark: false, tones: boardTones(false), bg: '#F5F6F7', surface: '#FFFFFF', ink: '#333333',
+    muted: '#5D6575', line: '#D3D8E0', icon: '#454545', stickyInk: '#333333', link: '#A9B0BB',
+    shapeStroke: 'rgba(20, 25, 40, .45)', docHead: '#EEF0F7', accent: '#0080FF', pick: '#0080FF',
+    frame: 'rgba(255, 255, 255, .6)',
     previewColor: undefined, previewFill: undefined };
+}
+
+type SceneFor = (id: string, otherEnd?: string) => Scene;
+
+/** Only internal connectors belong to the slide. Board links retain their usual colours. */
+function slidePaint(s: Scene): SceneFor {
+  if (!s.theme.dark) return () => s;
+  const members = new Set<string>();
+  for (const it of s.items) {
+    if (it.slides?.length) for (const id of it.members ?? []) members.add(id);
+  }
+  if (!members.size) return () => s;
+  expandSlideMembers([members], s.items, s.links, s.get);
+  const paper = { ...s, theme: paperTheme(s.theme) };
+  return (id, otherEnd) => members.has(id) && (!otherEnd || members.has(otherEnd)) ? paper : s;
 }
 
 export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
@@ -2142,11 +2160,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
   }
   const now0 = performance.now(), lifted = s.live && s.lifted?.length ? new Set(s.lifted) : null;
   const titles = frameTitleVisible(cam.z) ? frameTitleLayers(s.items, s.editingId) : undefined;
-  const paper = new Set<string>();
-  if (theme.dark) for (const it of s.items) {
-    if (it.slides && it.color === SLIDE_WHITE) for (const id of it.members ?? []) paper.add(id);
-  }
-  const onPaper = paper.size ? { ...s, theme: paperTheme(theme) } : s;
+  const sceneFor = slidePaint(s);
   const titleMask = titles?.size && s.links.length ? new Path2D() : undefined;
   // Pen lines and connectors share crossings. Both use the final routes after
   // spreading elbows (mind branches intentionally keep their common stem).
@@ -2178,14 +2192,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       const b = boxOf(frame);
       if (!rectsIntersect({ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }, view)) continue;
       ctx.save();
-      turned(ctx, frame, () => drawFrameTitle(ctx, frame, s, titleMask));
+      turned(ctx, frame, () => drawFrameTitle(ctx, frame, sceneFor(frame.id), titleMask));
       ctx.restore();
     }
     if (i === s.items.length) break;
     const it = s.items[i];
     if (edges && !s.slideLayer?.id) {
       const branches = layers.get(i);
-      if (branches) drawBranches(ctx, s, branches, edges, changed, virtual, mixed);
+      if (branches) drawBranches(ctx, s, sceneFor, branches, edges, changed, virtual, mixed);
     }
     if (s.slideLayer && it.id !== s.slideLayer.id) continue;
     const b = hugsContents(it) ? sceneBounds(it, s) : boxOf(it), box = it.type === 'frame' ? { x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 } : b;
@@ -2205,15 +2219,15 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       if (holes) clipGaps(ctx, view, holes);
       if (glide) ctx.translate(glide.x, glide.y);
       // The instance title sits above its contents' board-aligned bounds, including turned copies.
-      const scene = paper.has(it.id) ? onPaper : s;
+      const scene = sceneFor(it.id);
       if (it.inst) drawItem(ctx, it, scene);
       else turned(ctx, it, () => drawItem(ctx, it, scene, it.type === 'frame'));
       if (glide || holes) ctx.restore();
     }
   }
-  if (lifted) drawLifted(ctx, s, lifted);
+  if (lifted) drawLifted(ctx, s, sceneFor, lifted);
   // («Таблица в документе»: one dragged over a sheet, over all, at 60%, not tilted.)
-  if (s.live && s.docDrop?.id) drawLifted(ctx, s, new Set([s.docDrop.id]), 0, 0.6);
+  if (s.live && s.docDrop?.id) drawLifted(ctx, s, sceneFor, new Set([s.docDrop.id]), 0, 0.6);
   // «Канбан»: where a card being dragged would go in, a blue line between the cards there (only between two).
   // («Таблица в документе»: where a table'd go in a sheet's text, so too, but a pixel thin, at half.)
   if (s.kanbanDrop?.y != null || s.docDrop) {
@@ -2257,7 +2271,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
       ctx.restore();
     }
   }
-  if (drawnLinks.length && !s.slideLayer?.id) drawLinks(ctx, { ...s, links: drawnLinks }, view, strokes, mixed, gaps, titleMask);
+  if (drawnLinks.length && !s.slideLayer?.id) drawLinks(ctx, { ...s, links: drawnLinks }, sceneFor, view, strokes, mixed, gaps, titleMask);
   // Every component's tick, right of it: an instance in its place, the component put away.
   for (const it of s.items) {
     // (Its title being typed in too: done with it there and then.)

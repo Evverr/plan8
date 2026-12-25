@@ -18,11 +18,11 @@ import { labOn } from './labs';
 import { layerRoot } from './sideViewport';
 
 export function ObjectIcon({ id, className }: { id: string; className?: string }) {
-  return id === 'chart-pie' || id === 'chart-radar' || id === 'thread' || id === 'developer-resources' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
+  return id === 'chart-pie' || id === 'chart-radar' || id === 'thread' || id === 'developer-resources' || id === 'screen-share' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
 }
 
 /** The objects there are ("Объекты"): their tool, icon and name. */
-export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел'], ['embed', 'developer-resources', 'Встраивание'], ['presentation', 'screen', 'Презентация'], ['mermaid', 'thread', 'Текстовая диаграмма'], ['opinion', 'quantity', 'Мнение']];
+export const OBJECTS: Array<[Tool, string, string]> = [['timeline', 'timeline', 'Таймлайн'], ['poll', 'like', 'Голосование'], ['kanban', 'kanban', 'Канбан'], ['calendar', 'calendar', 'Календарь'], ['header', 'headlines', 'Титул'], ['todo', 'complete-task-list', 'Список дел'], ['embed', 'developer-resources', 'Встраивание'], ['presentation', 'screen-share', 'Презентация'], ['mermaid', 'thread', 'Текстовая диаграмма'], ['opinion', 'quantity', 'Мнение']];
 export const availableObjects = () => OBJECTS.filter(([t]) => (t !== 'presentation' || labOn('presentation')) && (t !== 'embed' || labOn('embed')) && (t !== 'mermaid' || labOn('mermaid')) && (t !== 'opinion' || labOn('opinion')) && (t !== 'poll' || labOn('pollObject')) && (t !== 'kanban' || labOn('kanban')) && (t !== 'calendar' || labOn('calendar')) && (t !== 'header' || labOn('headerObject')) && (t !== 'todo' || labOn('todoList')));
 
 /**

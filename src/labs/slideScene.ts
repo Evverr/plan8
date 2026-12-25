@@ -1,16 +1,22 @@
 import type { Board } from '../model/board';
 import type { Item } from '../model/types';
-import { frameAppearance, SLIDE_WHITE } from '../model/frame';
+import { frameAppearance } from '../model/frame';
 import { drawSlide, paperTheme, readTheme, type Scene } from '../canvas/renderer';
 import { preparePictures } from '../canvas/pictures';
 import { prepareEmoji } from '../emoji/emoji';
 import { hiddenByLayers } from './layers';
 import { offPage } from './docObjects';
-import { slideGroups } from './presentation';
+import { activeSlide, slideGroups } from './presentation';
 
-export function slideTheme(deck: Item) {
-  const theme = readTheme();
-  return deck.color === SLIDE_WHITE ? paperTheme(theme) : theme;
+export function slideTheme() {
+  return paperTheme(readTheme());
+}
+
+/** DOM editors sit over the canvas and must use the same ink as the slide underneath. */
+export function slideEditorTheme(board: Board, id: string) {
+  for (const deck of board.list()) {
+    if (deck.slides?.length && slideGroups(board, deck).get(activeSlide(board, deck))?.has(id)) return slideTheme();
+  }
 }
 
 export function slideBackground(deck: Item, theme: Scene['theme']) {

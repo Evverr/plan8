@@ -1210,14 +1210,14 @@ export const checks = {
     })()`);
     for (const s of result) {
       const zoom = s.enabled === s.cmd;
-      expect(s.wheelZoom, 'wheel zoom').toBeNear(zoom ? 1.03 : 1, 1e-6);
+      expect(s.wheelZoom, 'wheel zoom').toBeNear(zoom ? 1.05 : 1, 1e-6);
       if (!zoom) expect(s.wheelPan, 'wheel pan').toBe(40);
       expect(s.pinch, 'pinch always zooms').toBeNear(1.25,1e-6);
       expect(s.anchor.x).toBeNear(350,1e-6);
       expect(s.anchor.y).toBeNear(260,1e-6);
-      expect(s.swipeZoom, 'only Cmd + swipe zooms').toBeNear(s.cmd ? 1.003 : 1,1e-6);
+      expect(s.swipeZoom, 'only Cmd + swipe zooms').toBeNear(s.cmd ? 1.005 : 1,1e-6);
       if (!s.cmd) expect(s.swipePan, 'two fingers pan without Cmd').toBe(10);
-      expect(s.smoothZoom, 'smooth mouse after a pinch follows the switch').toBeNear(zoom ? 1.0054 : 1,1e-6);
+      expect(s.smoothZoom, 'smooth mouse after a pinch follows the switch').toBeNear(zoom ? 1.009 : 1,1e-6);
       if (!zoom) expect(s.smoothPan, 'smooth mouse pan after a pinch').toBe(18);
     }
   },
@@ -1264,8 +1264,9 @@ export const checks = {
       e.canvas.dispatchEvent(wheel);
       return { step: e.cam.z - before, at: e.toScreen(point), prevented: wheel.defaultPrevented };
     `);
+    await put(p, 'e.cam.z = 2; e.camChanged();');
     const safari = await safariTurn(true);
-    expect(safari.step, 'Safari Cmd + wheel advances one notch').toBeNear(.03, 1e-6);
+    expect(safari.step, 'Safari Cmd + wheel at 200% adds ten points').toBeNear(.1, 1e-6);
     expect(safari.at.x, 'zoom keeps pointer x').toBeNear(600, 1e-6);
     expect(safari.at.y, 'zoom keeps pointer y').toBeNear(400, 1e-6);
     expect(safari.prevented, 'no page scroll').toBeTruthy();
@@ -1274,7 +1275,8 @@ export const checks = {
     expect((await turn(0)).z, 'kept after a reload').toBe(0);
     await p.ev(`(async () => (await import('/src/labs/wheelZoom.ts')).setZoomsWithKey(false))()`);
     expect((await turn(0)).z > 0, 'off: the wheel zooms').toBe(true);
-    expect((await safariTurn(false)).step, 'off: Safari wheel alone zooms').toBeNear(.03, 1e-6);
+    await put(p, 'e.cam.z = .5; e.camChanged();');
+    expect((await safariTurn(false)).step, 'off: Safari wheel at 50% adds five points').toBeNear(.05, 1e-6);
     expect((await safariTurn(false, -18)).step > 0, 'off: smooth Safari wheel zooms in').toBe(true);
     expect((await safariTurn(false, 65)).step < 0, 'off: accelerated Safari wheel zooms out').toBe(true);
     expect((await safariTurn(true)).step, 'off: Safari Cmd + wheel scrolls').toBe(0);

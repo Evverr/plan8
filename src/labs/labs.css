@@ -656,6 +656,25 @@ canvas.placing-comment { cursor: none !important; }
 .tf-menu.params-menu .params-group { padding: 0; }
 .tf-menu.params-menu .params-colors { flex-wrap: wrap; justify-content: flex-start; gap: var(--s7); }
 .tf-menu.params-menu .sw { flex: none; }
+/* Slide palettes fit in the same properties panel. Keep the custom picker at the far right. */
+.tf-menu.params-menu:has(.slide-colors) { width: round(calc(376px * var(--k)), 2px); }
+.params-colors.two-rows.slide-colors {
+  grid-template-columns: repeat(12, minmax(0, var(--e26)));
+  justify-content: space-between;
+  gap: var(--sw-row-gap) 0;
+}
+.slide-colors .sw.custom { grid-column: -2; }
+:root:is([data-theme="dark"], [data-dark-panels]) .slide-colors .sw.deep { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 25%); }
+/* Beside the paint targets and opacity slider the grid needs its own intrinsic width. */
+.palette-pop > .params-colors.slide-colors {
+  --sw-row-gap: var(--s6);
+  flex: none;
+  grid-template-columns: repeat(8, var(--e26));
+  column-gap: var(--s7);
+  padding: 0;
+  margin-inline: 0;
+}
+:root .palette-pop > .slide-colors .sw { margin: 0; }
 
 /* "Код": the block's language on its panel, the list rising over the panel as its other popups do
    (falling under it when the panel's opened down from over the block). */

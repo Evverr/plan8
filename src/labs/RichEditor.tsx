@@ -15,6 +15,7 @@ import { labOn } from './labs';
 import { localDocFragment } from './docLinks';
 import { linkInk } from '../model/boardColors';
 import { useDarkTheme } from './theme';
+import { slideEditorTheme } from './slideScene';
 import { openUrl } from './itemLink';
 import { placeMdTables } from './mdFull';
 
@@ -509,7 +510,7 @@ function arrangeFormulas(el: HTMLElement, doc: Item) {
 }
 
 /** Keep ink out of the editable DOM, including its clipboard and undo stack. */
-function paintEditingMarks(canvas: HTMLCanvasElement, doc: Item, page: number) {
+function paintEditingMarks(canvas: HTMLCanvasElement, doc: Item, page: number, theme = readTheme()) {
   const scale = Math.min(2, 4096 / Math.max(doc.w, doc.h));
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -518,14 +519,16 @@ function paintEditingMarks(canvas: HTMLCanvasElement, doc: Item, page: number) {
   ctx.setTransform(scale, 0, 0, scale, -doc.x * scale, -doc.y * scale);
   // The opaque backing of the text field moves here, underneath the ink.
   // It also hides the old position of a table while typing moves it.
-  const theme = readTheme(), area = textArea(doc);
+  const area = textArea(doc);
   ctx.fillStyle = theme.surface;
   ctx.fillRect(doc.x + area.x, doc.y + area.y, area.w, area.h);
   drawMarks(ctx, doc, theme, page);
 }
 
 export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
-  const dark = useDarkTheme();
+  const boardDark = useDarkTheme();
+  const paper = boardDark ? slideEditorTheme(editor.board, item.id) : undefined;
+  const dark = boardDark && !paper;
   const marks = useRef<HTMLCanvasElement>(null);
   const ref = useRef<HTMLDivElement>(null), done = useRef(false), plain = useRef(false), added = useRef<HTMLElement | null>(null), id = item.id, fs = item.fs ?? 16;
 
@@ -698,7 +701,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
         setLivePages(id, Math.max(1, ...lines.map((l) => l.page + 1)));
         if (marks.current && item.docMarks) {
           draft.docMarks = trackDocMarks(item.docMarks, item.text ?? '', draft.text);
-          paintEditingMarks(marks.current, draft, shownNow);
+          paintEditingMarks(marks.current, draft, shownNow, paper);
         }
         editor.requestRender();
       }, 120);
@@ -706,7 +709,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
     el.addEventListener('input', count);
     const inkChanges = marks.current ? new MutationObserver(count) : null;
     if (marks.current) {
-      paintEditingMarks(marks.current, item, page);
+      paintEditingMarks(marks.current, item, page, paper);
       inkChanges?.observe(el, { subtree: true, childList: true, attributes: true,
         attributeFilter: ['style', 'data-l', 'data-h', 'data-d', 'data-k'] });
       if (added.current) count();
@@ -847,6 +850,7 @@ export function RichEditor({ editor, item }: { editor: Editor; item: Item }) {
       style={{
         // (Room under its text a page tall: a last page half full scrolled to its first line at the top too.)
         ...{ '--text-link': linkInk(dark) },
+        ...(paper && { '--ink': paper.ink, '--surface': paper.surface }),
         left: p.x, top: p.y, width: wide ? item.w : area.w, height: area.h, paddingBottom: area.h,
         backgroundColor: item.docMarks?.length ? 'transparent' : undefined,
         paddingLeft: wide ? area.x : undefined, paddingRight: wide ? item.w - area.x - area.w : undefined, transform: `scale(${z})`,

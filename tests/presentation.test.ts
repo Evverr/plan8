@@ -9,8 +9,10 @@ import { chartExample } from '../src/labs/chartExample';
 import { placeSlides, type SlidePart } from '../src/labs/pptx';
 import { fixPptxChartRanges } from '../src/labs/pptxChartRanges';
 import { slideDuration, slideLayers, slideParagraphs } from '../src/labs/slideAnimation';
-import { frameAppearance, frameFillPatch } from '../src/model/frame';
-import { activePresentation, activeSlide, addSlide, moveSlide, presentationToPick, removeSlide, showSlide, slideGroups } from '../src/labs/presentation';
+import { frameAppearance, frameFillPatch, frameTitlePaint } from '../src/model/frame';
+import { CANVAS_PALETTE } from '../src/model/types';
+import { hasSlidePalette, SLIDE_COLORS, slideSwatch } from '../src/labs/slidePalette';
+import { activePresentation, activeSlide, addSlide, moveSlide, presentationToPick, removeSlide, showSlide, slideGroups, slideStripOpen, toggleSlideStrip } from '../src/labs/presentation';
 
 vi.hoisted(() => vi.stubGlobal('location', { search: '' }));
 afterAll(() => vi.unstubAllGlobals());
@@ -25,6 +27,42 @@ function setup() {
 }
 
 describe('presentation', () => {
+  it('offers literal white, black and both sets of slide colours without changing old swatches', () => {
+    expect(Object.keys(SLIDE_COLORS)).toEqual(['#FFFFFF', '#000000', ...CANVAS_PALETTE.map(c => c[1]), ...CANVAS_PALETTE.map(c => c[2])]);
+    expect(slideSwatch('blue', { blue: '#c6e4fe' })).toBe('#C6E4FE');
+    expect(slideSwatch('#aa55fe', {})).toBe('#AA55FE');
+    expect(slideSwatch('white', {})).toBe('#FFFFFF');
+    expect(slideSwatch('none', { none: 'transparent' })).toBe('none');
+    const frame = { ...setup().deck(), slides: undefined };
+    const exact = frameFillPatch(frame, '#000000', false, true);
+    expect(frameAppearance({ ...frame, ...exact }, false).fill).toBe('#000000');
+    expect(frameFillPatch(frame, '#000000').frameExactFill).toBeUndefined();
+  });
+  it('opens the strip locally for that deck only without folding it or changing the board', () => {
+    const { board, ed, id, deck } = setup();
+    const original = deck(), version = board.getVersion();
+    expect(slideStripOpen(board, id)).toBe(false);
+    toggleSlideStrip(ed, id);
+    expect(slideStripOpen(board, id)).toBe(true);
+    expect(slideStripOpen(board, 'other')).toBe(false);
+    expect(slideStripOpen(new Board(), id)).toBe(false);
+    expect(deck()).toEqual(original);
+    toggleSlideStrip(ed, id);
+    expect(slideStripOpen(board, id)).toBe(false);
+    expect(board.getVersion()).toBe(version);
+  });
+
+  it('keeps the light grey frame plaque for any slide background and outline', () => {
+    const slide = setup().deck();
+    for (const dark of [false, true]) {
+      const theme = { dark, line: '#CCCCCC', ink: '#333333' };
+      const grey = frameTitlePaint({ color: 'gray', sc: 'gray' }, theme);
+      for (const color of ['#FFFFFF', 'purple', 'none', '#2D64FF']) {
+        expect(frameTitlePaint({ ...slide, color, sc: 'red', frameContrast: true }, theme)).toEqual(grey);
+      }
+    }
+  });
+
   it('picks the deck only for its current members and their internal connectors', () => {
     const { board, ed, id, deck, rect } = setup();
     rect('a'); rect('b', 260);
@@ -52,11 +90,13 @@ describe('presentation', () => {
     for (const ids of [[id], ['a'], ['ab'], ['a', 'b', 'ab']]) {
       ed.setSelection(ids);
       expect(activePresentation(ed)?.id).toBe(id);
+      expect(hasSlidePalette(ed, ids)).toBe(!ids.includes(id));
       expect([...ed.selection]).toEqual(ids);
     }
     for (const ids of [[], ['overlay'], ['out'], ['a', 'overlay']]) {
       ed.setSelection(ids);
       expect(activePresentation(ed)).toBeUndefined();
+      expect(hasSlidePalette(ed, ids)).toBe(false);
     }
     addSlide(ed, id);
     ed.setSelection(['a']);
@@ -140,6 +180,21 @@ describe('presentation', () => {
       expect(frameAppearance(deck(), dark).fill).toBe('#FFFFFF');
       const blue = { ...deck(), ...frameFillPatch(deck(), 'blue') };
       expect(frameAppearance({ ...blue, ...frameFillPatch(blue, '#FFFFFF') }, dark).fill).toBe('#FFFFFF');
+    }
+  });
+
+  it('keeps both slide palette rows and custom fills exact regardless of theme or frame previews', () => {
+    const slide = setup().deck();
+    for (const dark of [false, true]) {
+      const fill = (key: string, strong = false) =>
+        frameAppearance({ ...slide, ...frameFillPatch(slide, key, strong) }, dark, dark ? '#112233' : undefined).fill;
+      for (const [key, light, strong] of CANVAS_PALETTE) {
+        expect(fill(key)).toBe(light);
+        expect(fill(key, true)).toBe(strong);
+      }
+      expect(fill('#2D64FF')).toBe('#2D64FF');
+      expect(fill('none')).toBeNull();
+      expect(frameAppearance({ color: 'blue' }, dark).fill).not.toBe(fill('blue'));
     }
   });
 
