@@ -12,6 +12,42 @@ const open = async p => {
 };
 
 export const checks = {
+  async 'Mermaid session loads the protected script in Plan and renders only in the sandbox'(p) {
+    // Model a protected asset: one expired session, then a successful same-origin request.
+    const failed = await p.ev(`(async () => {
+      const {readFlowchart} = await import('/src/labs/mermaidEngine.ts');
+      const original = window.fetch.bind(window);
+      window.mermaidRequests = 0;
+      window.fetch = async (input, options) => {
+        const request = new Request(input, options);
+        const url = new URL(request.url);
+        if (!url.pathname.includes('mermaid.min')) return original(input, options);
+        if (++window.mermaidRequests === 1 || url.origin !== location.origin || request.credentials === 'omit')
+          return new Response('', {status:401});
+        return original(request);
+      };
+      return readFlowchart('flowchart LR; A-->B').then(() => false, () => true);
+    })()`);
+    expect(failed, 'a refused request reports a load failure').toBe(true);
+    await open(p);
+    await p.click(await p.at('[data-template=flow]'));
+    await until(() => p.rect('.diagram-preview img'), 'flowchart preview after retry');
+    await p.click(await p.at('.diagram-more'));
+    await until(() => p.rect('[data-template=trends]'), 'audience trends template');
+    await p.ev("document.querySelector('[data-template=trends]').click()");
+    await until(() => p.ev(value + ".startsWith('xychart-beta') && !!document.querySelector('.diagram-preview img')"), 'chart preview');
+    const series = await p.ev(`(async () => {
+      const {readFlowchart} = await import('/src/labs/mermaidEngine.ts');
+      return (await readFlowchart(${value})).chartData.series.length;
+    })()`);
+    expect(series, 'chart conversion').toBe(3);
+    expect(await p.ev('window.mermaidRequests'), 'reuse library for conversion').toBe(2);
+    expect(await p.ev(`(() => {
+      const frame = document.querySelector('.diagram-engine');
+      return !window.mermaid && frame.sandbox.value === 'allow-scripts' && !frame.srcdoc.includes('mermaid.min');
+    })()`), 'no script request from the isolated frame or execution in Plan').toBe(true);
+  },
+
   async 'Mermaid picker protects edits and converts through the board menu'(p) {
     await open(p);
     expect(await p.ev("document.querySelectorAll('[data-template]').length"), 'shortcuts').toBe(4);

@@ -107,7 +107,7 @@ export async function motionPage(scene: Scene, deck: Item, fonts: SlideFonts, in
 }
 
 export async function writeSlideHtml(ed: Editor, deck: Item) {
-  const theme = slideTheme(deck), pages: string[] = [];
+  const theme = slideTheme(), pages: string[] = [];
   const fonts = new SlideFonts();
   const scenes = Array.from(visibleSlides(ed.board, deck).values(),
     ids => peekView(ed.board, deck.id, theme, 1920, 1080, 1, 0, 0, ids));

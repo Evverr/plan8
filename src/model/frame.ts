@@ -89,7 +89,9 @@ function lightFrameTitle(it: TitlePaint, dark: boolean) {
 
 /** Like mind nodes, choose ink before dimming a palette colour. Theme tokens
  * and tinted plaques already include their theme adjustment. */
-export function frameTitlePaint(it: TitlePaint, theme: { dark: boolean; line: string; ink: string; previewColor?: PreviewColor }) {
+export function frameTitlePaint(frame: TitlePaint & Pick<Item, 'slides'>, theme: { dark: boolean; line: string; ink: string; previewColor?: PreviewColor }) {
+  // The presentation label belongs to the board, independent of the slide artwork.
+  const it: TitlePaint = frame.slides?.length ? { color: 'gray', sc: 'gray' } : frame;
   const light = lightFrameTitle(it, theme.dark);
   const key = frameTitleKey(it);
   const themed = light?.background ?? (key === 'none' ? theme.line : key === 'ink' ? theme.ink : undefined);
@@ -119,9 +121,9 @@ export const frameStrokeKey = (it: FramePaint) => it.sc ?? it.color ?? 'gray';
 
 /** Older frames derive their outline from the fill. Keep its current appearance
  * when the user edits just the fill, including when removing it entirely. */
-export function frameFillPatch(it: FramePaint, color: string, contrast = false): Partial<Item> {
+export function frameFillPatch(it: FramePaint, color: string, contrast = false, exact = false): Partial<Item> {
   return {
-    color, frameContrast: contrast || undefined, frameExactFill: it.slides && color === SLIDE_WHITE ? true : undefined,
+    color, frameContrast: contrast || undefined, frameExactFill: (exact && color.startsWith('#')) || (it.slides && color === SLIDE_WHITE) || undefined,
     ...(it.sc === undefined && { sc: frameStrokeKey(it), so: frameStrokeOpacity(it) }),
   };
 }
@@ -131,14 +133,21 @@ export function frameStrokePatch(it: FramePaint, sc: string): Partial<Item> {
   return { sc, so: show ? 1 : frameStrokeOpacity(it) };
 }
 
+/** Fill indicators normally show the light row. A slide can use the strong swatch itself. */
+export function frameFillKey(it: Pick<Item, 'slides' | 'color' | 'frameContrast'>): string {
+  if (!it.slides?.length) return it.color ?? 'gray';
+  const color = it.color ?? SLIDE_WHITE;
+  return it.frameContrast ? STROKE_COLORS[color] || color : color;
+}
+
 /** Fill, outline and corner geometry shared by an ordinary frame's open and folded forms. `ink` is
  * left as a theme token for the renderer; `null` means that side is deliberately absent. */
 export function frameAppearance(it: FramePaint & Pick<Item, 'frameContrast' | 'frameExactFill' | 'rad'>, dark: boolean, previewFill?: string): { fill: string | null; stroke: string | null; opacity: number; radius: number } {
   const sc = frameStrokeKey(it);
   const opacity = frameStrokeOpacity(it);
+  const key = frameFillKey(it);
   return {
-    fill: it.color === 'none' ? null : previewFill
-      ?? (it.slides && it.color === SLIDE_WHITE ? SLIDE_WHITE : undefined)
+    fill: key === 'none' ? null : it.slides?.length ? (key.startsWith('#') ? key : FILLS[key] ?? SLIDE_WHITE) : previewFill
       ?? (dark && !it.frameContrast ? darkSwatch('frame', FILLS[it.color ?? 'gray'] ?? '') : undefined)
       ?? (!dark && it.frameExactFill && it.color?.startsWith('#') ? it.color : frameFillColor(it.color ?? 'gray', dark, it.frameContrast)),
     stroke: sc === 'none' ? null : sc === 'ink' ? 'ink' : frameStrokeColor(sc, dark),

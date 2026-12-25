@@ -19,6 +19,7 @@ import { DOT_GAP, DOT_R, readTheme } from '../canvas/renderer';
 import { boxOf, instanceBounds, type Rect } from '../canvas/geometry';
 import { DEFAULT_FONT, FONTS } from '../canvas/text';
 import { ColorRow } from '../labs/ContextMenu';
+import { hasSlidePalette } from '../labs/slidePalette';
 import { autoInk } from '../model/color';
 import { canAlignVertically, type TextPanelItem } from '../labs/multi';
 import { PanelIcon as Icon, type PanelIconName as IconName } from './PanelIcon';
@@ -182,7 +183,8 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
   const sort = useSortable('planx-order-text', ORDER, 'x');
   const locale = useLanguage();
   const labs = useLabs();
-  const dark = useDarkTheme();
+  const slide = hasSlidePalette(editor, editor.editingId ? [editor.editingId] : editor.selection);
+  const dark = useDarkTheme() && !slide;
   const el = sort.ref;
   const panelKey = `${item.id}|${session.key}`;
   const panelDrag = useTransientPanelDrag(el, panelKey, () => !customizeOn(), session);
@@ -390,7 +392,7 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
         sep: <div className="fsep line" />,
         // The text's colour and its highlight: the same row of colours and opacity as in «Параметры».
         color: <span className="sort-wrap"><Drop open={menu === 'color'} params menu={
-          <ColorRow editor={editor} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
+          <ColorRow editor={editor} slide={slide} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
             current={textColor.key ?? undefined} opacity={item.to ?? 1} mixedOpacity={mixed?.has('to')}
             onColor={(c) => stylePart('c', c) || set({ tc: c === 'ink' ? undefined : c }, true)} onOpacity={(v) => editor.setOpacity('text', v ?? 1)} />}>
           <Btn icon="color" label="Цвет текста" swatch={textColor.color} on={menu === 'color'} onClick={() => toggle('color')} />

@@ -1034,7 +1034,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
       {ask && (
         <div ref={askDialog} key={askAnchor ? 'anchored' : 'regular'} className={ask.messageLayout ? 'pop confirm message-pop' : 'pop confirm'} role="alertdialog" aria-label="Подтверждение"
           style={askAnchor ? { bottom: 'auto', maxWidth: 'calc(100vw - 16px)',
-            ...(ask.beside && { width: 376, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', whiteSpace: 'pre-line' }) } : ask.at ? {
+            ...(ask.beside && { width: ask.messageLayout ? 376 : undefined, maxHeight: 'calc(100vh - 16px)', overflowY: 'auto', whiteSpace: 'pre-line' }) } : ask.at ? {
           left: Math.min(Math.max(8, ask.at.x + 8), innerWidth - 302),
           top: Math.min(Math.max(8, ask.at.y + 12), innerHeight - 180),
         } : undefined}>

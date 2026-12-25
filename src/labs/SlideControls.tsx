@@ -16,7 +16,7 @@ import { slideTheme, visibleSlides } from './slideScene';
 import { paintSlidePaper, slidePlayback } from './slidePlayback';
 import { importPptx, exportPptx } from './pptx';
 import { pagesTurned } from './docPage';
-import { activePresentation, activeSlide, addSlide, canEditSlides, moveSlide, removeSlide, showSlide } from './presentation';
+import { activePresentation, activeSlide, addSlide, canEditSlides, moveSlide, removeSlide, showSlide, slideStripOpen } from './presentation';
 import { layerRoot } from './sideViewport';
 import './presentation.css';
 
@@ -39,7 +39,7 @@ function SlideCanvas({ editor, deck, members, step = 0, ready }: Pick<DeckProps,
       const width = Math.round((box?.width ?? canvas.clientWidth) * dpr);
       const height = Math.round((box?.height ?? canvas.clientHeight) * dpr);
       if (!width || !height) return;
-      const theme = slideTheme(deck);
+      const theme = slideTheme();
       const scene = peekView(editor.board, deck.id, theme, width / dpr, height / dpr, dpr, 0, 0, members);
       if (!scene) return;
       if (canvas.width !== width) canvas.width = width;
@@ -86,16 +86,8 @@ function Action({ icon, title, run, disabled }: {
   </button>;
 }
 
-function askDelete(editor: Editor, deck: Item, keys: string[]) {
-  if (!canEditSlides(editor, deck) || keys.length >= deck.slides!.length) return;
-  window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
-    text: tr(keys.length > 1 ? 'Удалить выбранные слайды со всеми объектами?' : 'Удалить слайд со всеми объектами?'),
-    action: tr('Удалить'), danger: true, ok: () => removeSlide(editor, deck.id, keys),
-  } }));
-}
-
-function SlideActions({ editor, deck, stripBottom, picked, duplicate, children }: Pick<DeckProps, 'editor' | 'deck'> & {
-  stripBottom: number; picked: string[]; duplicate: () => void; children: ReactNode;
+function SlideActions({ editor, deck, stripBottom, picked, duplicate, onDelete, onPlay, children }: Pick<DeckProps, 'editor' | 'deck'> & {
+  stripBottom: number; picked: string[]; duplicate: () => void; onDelete: () => void; onPlay: () => void; children: ReactNode;
 }) {
   const canEdit = canEditSlides(editor, deck);
   const picker = useRef<HTMLInputElement>(null);
@@ -147,7 +139,7 @@ function SlideActions({ editor, deck, stripBottom, picked, duplicate, children }
     editor.setSelection([deck.id], false);
     window.dispatchEvent(new CustomEvent('planx:item-params', { detail: trigger.current }));
   };
-  const label = tr(canEdit ? 'Меню презентации' : 'Экспорт');
+  const label = tr('Меню презентации');
   return <>
     <div className="slide-buttons slide-actions" aria-busy={busy}>
       {children}
@@ -160,13 +152,16 @@ function SlideActions({ editor, deck, stripBottom, picked, duplicate, children }
       }} />}
     </div>
     {open && <div ref={menu} className="board-menu plain slide-file-menu" role="menu" aria-label={label}>
+      <button className="menu-row" type="button" role="menuitem" onClick={onPlay}>
+        {tr('Включить презентацию')}
+      </button>
       {canEdit && <>
         <button className="menu-row" type="button" role="menuitem" onClick={settings}>
           {tr('Параметры презентации')}
         </button>
         <div className="menu-line" role="separator" />
         <button className="menu-row danger" type="button" role="menuitem" disabled={picked.length >= deck.slides!.length}
-          onClick={() => { setOpen(false); askDelete(editor, deck, picked); }}>
+          onClick={() => { setOpen(false); onDelete(); }}>
           {tr(picked.length > 1 ? 'Удалить слайды' : 'Удалить слайд')}
         </button>
         <button className="menu-row" type="button" role="menuitem"
@@ -275,7 +270,7 @@ function Deck({ editor, deck, selected }: DeckProps) {
       style={{ left: pos.x, top: pos.y, width: size, height: size }} onClick={start} />;
   return <>
     {play}
-    {selected && groups && <SlideStrip editor={editor} deck={deck} groups={groups} x={x} y={y} h={h}
+    {selected && groups && <SlideStrip editor={editor} deck={deck} groups={groups} x={x} y={y} h={h} onPlay={start}
       extra={stripExtra} onResize={setStripExtra} wantedColumns={stripColumns} onColumns={setStripColumns}>{pager}</SlideStrip>}
   </>;
 }
@@ -288,28 +283,37 @@ type SlideDrag = {
 const THUMB_WIDTH = 106, THUMB_GAP = 8;
 const STRIP_WIDTH = THUMB_WIDTH + 20, COLUMN_STEP = THUMB_WIDTH + THUMB_GAP;
 
-function StripEdge({ left, value, min, max, change }: {
-  left?: boolean; value: number; min: number; max: number; change: (value: number) => void;
+type StripAxis = { value: number; min: number; max: number; change: (value: number) => void };
+
+function StripEdge({ side, width, height }: {
+  side: 'left' | 'bottom' | 'top-left' | 'bottom-left'; width: StripAxis; height: StripAxis;
 }) {
-  const drag = useRef<{ origin: number; value: number }>();
-  const update = (next: number) => {
-    const clamped = Math.max(min, Math.min(max, next));
-    if (clamped !== value) change(clamped);
+  const drag = useRef<{ x: number; y: number; width: number; height: number }>();
+  const left = side === 'left', bottom = side === 'bottom';
+  const axis = left ? width : height;
+  const update = (axis: StripAxis, next: number) => {
+    const value = Math.max(axis.min, Math.min(axis.max, next));
+    if (value !== axis.value) axis.change(value);
   };
-  return <div className={left ? 'slide-strip-width' : 'slide-strip-resize'} role="separator" tabIndex={0}
-    aria-orientation={left ? 'vertical' : 'horizontal'} aria-label={tr(left ? 'Столбцы миниатюр' : 'Высота панели слайдов')}
-    aria-valuemin={Math.round(min)} aria-valuemax={Math.round(max)} aria-valuenow={Math.round(value)}
+  // The two focusable edges provide keyboard access to both axes.
+  const control = left || bottom ? {
+    className: left ? 'slide-strip-width' : 'slide-strip-resize', role: 'separator', tabIndex: 0,
+    'aria-orientation': left ? 'vertical' as const : 'horizontal' as const,
+    'aria-label': tr(left ? 'Столбцы миниатюр' : 'Высота панели слайдов'),
+    'aria-valuemin': Math.round(axis.min), 'aria-valuemax': Math.round(axis.max), 'aria-valuenow': Math.round(axis.value),
+  } : { className: 'slide-strip-corner ' + side, 'aria-hidden': true };
+  return <div {...control}
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { origin: left ? e.clientX : e.clientY, value };
+      drag.current = { x: e.clientX, y: e.clientY, width: width.value, height: height.value };
     }}
     onPointerMove={e => {
       const start = drag.current;
       if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-      const delta = left ? Math.round((start.origin - e.clientX) / COLUMN_STEP) : 2 * (e.clientY - start.origin);
-      update(start.value + delta);
+      if (!bottom) update(width, start.width + Math.round((start.x - e.clientX) / COLUMN_STEP));
+      if (!left) update(height, start.height + (side === 'top-left' ? -2 : 2) * (e.clientY - start.y));
     }}
     onLostPointerCapture={() => { drag.current = undefined; }}
     onKeyDown={e => {
@@ -317,12 +321,12 @@ function StripEdge({ left, value, min, max, change }: {
       if (e.key !== more && e.key !== less) return;
       e.preventDefault();
       e.stopPropagation();
-      update(value + (e.key === more ? 1 : -1) * (left ? 1 : 2));
+      update(axis, axis.value + (e.key === more ? 1 : -1) * (left ? 1 : 2));
     }} />;
 }
 
-function SlideStrip({ editor, deck, groups, x, y, h, extra, onResize, wantedColumns, onColumns, children }: Pick<DeckProps, 'editor' | 'deck'> & {
-  groups: Map<string, Set<string>>; x: number; y: number; h: number; children: ReactNode;
+function SlideStrip({ editor, deck, groups, x, y, h, extra, onResize, wantedColumns, onColumns, onPlay, children }: Pick<DeckProps, 'editor' | 'deck'> & {
+  groups: Map<string, Set<string>>; x: number; y: number; h: number; onPlay: () => void; children: ReactNode;
   extra: number; onResize: (extra: number) => void;
   wantedColumns: number; onColumns: (count: number) => void;
 }) {
@@ -338,6 +342,14 @@ function SlideStrip({ editor, deck, groups, x, y, h, extra, onResize, wantedColu
   // The slide on the canvas is not a keyboard selection until its preview is picked.
   const picked = keys ? slides.filter(id => keys.has(id)) : [];
   const actionIds = keys ? picked : [key];
+  const askDelete = (ids: string[]) => {
+    if (!canEdit || ids.length >= slides.length || !strip.current) return;
+    window.dispatchEvent(new CustomEvent('planx:confirm', { detail: {
+      anchor: strip.current.getBoundingClientRect(), beside: true,
+      text: tr(ids.length > 1 ? 'Удалить выбранные слайды со всеми объектами?' : 'Удалить слайд со всеми объектами?'),
+      action: tr('Удалить'), danger: true, ok: () => removeSlide(editor, deck.id, ids),
+    } }));
+  };
   const start = drag.current?.shift ? slides.indexOf(drag.current.key) : -1;
   const marked = new Set(start >= 0 && over !== null
     ? slides.slice(Math.min(start, over), Math.max(start, over) + 1) : picked);
@@ -425,94 +437,100 @@ function SlideStrip({ editor, deck, groups, x, y, h, extra, onResize, wantedColu
       data-menu-side={stripRight + 274 <= innerWidth ? 'right' : stripLeft > 266 ? 'left' : 'inside'}>
       <div className={compact ? 'slide-tray compact' : 'slide-tray'}>
         <div className="slide-list" ref={list} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, ${THUMB_WIDTH}px))`, gap: THUMB_GAP }}>
-          {slides.map((id, i) => <button type="button" key={id} aria-label={tr('Слайд') + ' ' + (i + 1)}
-            aria-current={key === id} aria-pressed={marked.has(id)}
-            onKeyDown={e => {
-              const mod = e.metaKey || e.ctrlKey;
-              if (e.key === 'Backspace' || e.key === 'Delete') {
+          {slides.map((id, i) => <div className="slide-cell" key={id}>
+            <button type="button" className="slide-preview" aria-label={tr('Слайд') + ' ' + (i + 1)}
+              aria-current={key === id} aria-pressed={marked.has(id)}
+              onKeyDown={e => {
+                const mod = e.metaKey || e.ctrlKey;
+                if (e.key === 'Backspace' || e.key === 'Delete') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!e.repeat && !drag.current) askDelete(marked.has(id) ? picked : [id]);
+                  return;
+                }
+                const copyKey = mod && !e.altKey && e.code === 'KeyD';
+                const arrow = !mod && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
+                if (e.shiftKey || (!copyKey && !arrow)) return;
                 e.preventDefault();
                 e.stopPropagation();
-                if (!e.repeat && !drag.current) askDelete(editor, deck, marked.has(id) ? picked : [id]);
-                return;
-              }
-              const copyKey = mod && !e.altKey && e.code === 'KeyD';
-              const arrow = !mod && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown');
-              if (e.shiftKey || (!copyKey && !arrow)) return;
-              e.preventDefault();
-              e.stopPropagation();
-              if (!canEdit || e.repeat || drag.current) return;
-              const ids = marked.has(id) ? picked : [id];
-              duplicate(ids, e.key === 'ArrowUp' ? slides.indexOf(ids[0]) : undefined);
-            }}
-            onPointerDown={e => {
-              skipClick.current = false;
-              if (e.button || !canEdit) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              drag.current = { key: id, ids: marked.has(id) ? picked : [id],
-                x: e.clientX, y: e.clientY, dx: e.clientX - rect.left, dy: e.clientY - rect.top,
-                copy: e.altKey, shift: e.shiftKey && !e.altKey };
-              e.currentTarget.focus({ preventScroll: true });
-              e.currentTarget.setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={e => {
-              const d = drag.current;
-              if (!d || d.key !== id) return;
-              const grid = columns > 1;
-              if (d.target === undefined && Math.abs(e.clientY - d.y) < 5 && (!grid || Math.abs(e.clientX - d.x) < 5)) return;
-              const el = compact ? list.current!.parentElement! : list.current!, box = el.getBoundingClientRect();
-              if (e.clientY < box.top + 12) el.scrollTop -= 12;
-              if (e.clientY > box.bottom - 12) el.scrollTop += 12;
-              d.target = dropIndex(e.clientX, e.clientY);
-              if (d.shift) {
-                setOver(d.target);
-                return;
-              }
-              const rect = list.current!.children[d.target].getBoundingClientRect();
-              const distance = grid ? e.clientX - rect.left - rect.width / 2 : e.clientY - rect.top - rect.height / 2;
-              const after = grid && e.clientY > rect.bottom + THUMB_GAP / 2 ||
-                (Math.abs(distance) < 1 ? (grid ? d.target > i : e.clientY > d.y) : distance > 0);
-              d.insert = d.target + (after ? 1 : 0);
-              d.duplicate = d.copy || e.altKey;
-              const offset = (after ? THUMB_GAP / 2 : -THUMB_GAP / 2) - 1;
-              const top = Math.max(box.top, rect.top);
-              const line = grid ? {
-                left: Math.min(box.left + el.clientWidth - 2, (after ? rect.right : rect.left) + offset),
-                top, width: 2, height: Math.max(0, Math.min(box.bottom, rect.bottom) - top),
-              } : {
-                left: rect.left, width: rect.width,
-                top: Math.max(box.top, Math.min(box.bottom - 2, (after ? rect.bottom : rect.top) + offset)),
-              };
-              setGhost({ id, count: d.ids.length, left: e.clientX - d.dx, top: e.clientY - d.dy, width: rect.width, height: rect.height,
-                line });
-            }}
-            onPointerUp={() => {
-              const d = drag.current;
-              cancelDrag();
-              if (d?.target === undefined || d.key !== id) return;
-              skipClick.current = true;
-              if (d.shift) return pick(id, slides[d.target]);
-              if (d.insert === undefined) return;
-              if (d.duplicate) return duplicate(d.ids, d.insert);
-              const moving = new Set(d.ids);
-              const to = slides.slice(0, d.insert).filter(k => !moving.has(k)).length;
-              if (d.ids.length === 1) setRange({ anchor: id, end: id, ids: d.ids });
-              moveSlide(editor, deck.id, d.ids, to);
-            }}
-            onPointerCancel={cancelDrag}
-            onClick={e => {
-              // Pointer capture also clicks the source after a drop.
-              if (e.detail && skipClick.current) return;
-              pick(e.shiftKey && canEdit ? range?.anchor ?? key : id, id);
-            }}>
-            <SlideCanvas editor={editor} deck={deck} members={groups.get(id)!} />
-            <span>{i + 1}</span>
-          </button>)}
+                if (!canEdit || e.repeat || drag.current) return;
+                const ids = marked.has(id) ? picked : [id];
+                duplicate(ids, e.key === 'ArrowUp' ? slides.indexOf(ids[0]) : undefined);
+              }}
+              onPointerDown={e => {
+                skipClick.current = false;
+                if (e.button || !canEdit) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                drag.current = { key: id, ids: marked.has(id) ? picked : [id],
+                  x: e.clientX, y: e.clientY, dx: e.clientX - rect.left, dy: e.clientY - rect.top,
+                  copy: e.altKey, shift: e.shiftKey && !e.altKey };
+                e.currentTarget.focus({ preventScroll: true });
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={e => {
+                const d = drag.current;
+                if (!d || d.key !== id) return;
+                const grid = columns > 1;
+                if (d.target === undefined && Math.abs(e.clientY - d.y) < 5 && (!grid || Math.abs(e.clientX - d.x) < 5)) return;
+                const el = compact ? list.current!.parentElement! : list.current!, box = el.getBoundingClientRect();
+                if (e.clientY < box.top + 12) el.scrollTop -= 12;
+                if (e.clientY > box.bottom - 12) el.scrollTop += 12;
+                d.target = dropIndex(e.clientX, e.clientY);
+                if (d.shift) {
+                  setOver(d.target);
+                  return;
+                }
+                const rect = list.current!.children[d.target].getBoundingClientRect();
+                const distance = grid ? e.clientX - rect.left - rect.width / 2 : e.clientY - rect.top - rect.height / 2;
+                const after = grid && e.clientY > rect.bottom + THUMB_GAP / 2 ||
+                  (Math.abs(distance) < 1 ? (grid ? d.target > i : e.clientY > d.y) : distance > 0);
+                d.insert = d.target + (after ? 1 : 0);
+                d.duplicate = d.copy || e.altKey;
+                const offset = (after ? THUMB_GAP / 2 : -THUMB_GAP / 2) - 1;
+                const top = Math.max(box.top, rect.top);
+                const line = grid ? {
+                  left: Math.min(box.left + el.clientWidth - 2, (after ? rect.right : rect.left) + offset),
+                  top, width: 2, height: Math.max(0, Math.min(box.bottom, rect.bottom) - top),
+                } : {
+                  left: rect.left, width: rect.width,
+                  top: Math.max(box.top, Math.min(box.bottom - 2, (after ? rect.bottom : rect.top) + offset)),
+                };
+                setGhost({ id, count: d.ids.length, left: e.clientX - d.dx, top: e.clientY - d.dy, width: rect.width, height: rect.height,
+                  line });
+              }}
+              onPointerUp={() => {
+                const d = drag.current;
+                cancelDrag();
+                if (d?.target === undefined || d.key !== id) return;
+                skipClick.current = true;
+                if (d.shift) return pick(id, slides[d.target]);
+                if (d.insert === undefined) return;
+                if (d.duplicate) return duplicate(d.ids, d.insert);
+                const moving = new Set(d.ids);
+                const to = slides.slice(0, d.insert).filter(k => !moving.has(k)).length;
+                if (d.ids.length === 1) setRange({ anchor: id, end: id, ids: d.ids });
+                moveSlide(editor, deck.id, d.ids, to);
+              }}
+              onPointerCancel={cancelDrag}
+              onClick={e => {
+                // Pointer capture also clicks the source after a drop.
+                if (e.detail && skipClick.current) return;
+                pick(e.shiftKey && canEdit ? range?.anchor ?? key : id, id);
+              }}>
+              <SlideCanvas editor={editor} deck={deck} members={groups.get(id)!} />
+              <span>{i + 1}</span>
+            </button>
+            {canEdit && <button type="button" className="slide-add" title={tr('Добавить слайд')} aria-label={tr('Добавить слайд')}
+              onClick={() => addSlide(editor, deck.id, { after: id })} />}
+          </div>)}
         </div>
-        <SlideActions editor={editor} deck={deck} stripBottom={stripTop + stripHeight}
-          picked={actionIds} duplicate={() => duplicate(actionIds)}>{children}</SlideActions>
+        <SlideActions editor={editor} deck={deck} stripBottom={stripTop + stripHeight} onPlay={onPlay}
+          picked={actionIds} duplicate={() => duplicate(actionIds)} onDelete={() => askDelete(actionIds)}>{children}</SlideActions>
       </div>
-      <StripEdge value={stripHeight} min={minHeight} max={maxHeight} change={value => onResize(value - minHeight)} />
-      <StripEdge left value={columns} min={1} max={maxColumns} change={onColumns} />
+      {(['bottom', 'left', 'top-left', 'bottom-left'] as const).map(side =>
+        <StripEdge key={side} side={side}
+          height={{ value: stripHeight, min: minHeight, max: maxHeight, change: value => onResize(value - minHeight) }}
+          width={{ value: columns, min: 1, max: maxColumns, change: onColumns }} />)}
     </div>
     {ghost && groups.has(ghost.id) && <>
       <div className="slide-drag-ghost" aria-hidden="true"
@@ -533,5 +551,5 @@ export function SlideControls({ editor }: { editor: Editor }) {
   const holdingDeck = active && editor.selection.has(active.id) &&
     (editor.picking || (editor.gesture?.type === 'drag' && editor.gesture.moved));
   return createPortal(decks.map(deck => <Deck key={deck.id} editor={editor} deck={deck}
-    selected={active === deck && !holdingDeck} />), layerRoot());
+    selected={active === deck && !holdingDeck && slideStripOpen(editor.board, deck.id)} />), layerRoot());
 }

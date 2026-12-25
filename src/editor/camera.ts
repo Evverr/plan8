@@ -12,8 +12,8 @@ export const FLOOR_Z = 0.04;
  *  that) as far as it does, down to FLOOR_Z. */
 export const minZoomFor = (b: Rect | null, W: number, H: number): number =>
   !b ? MIN_Z : clamp(Math.min((W * 0.9) / Math.max(1, b.w), (H * 0.9) / Math.max(1, b.h)), FLOOR_Z, MIN_Z);
-/** Zoom change per mouse wheel notch: three percentage points. */
-const WHEEL_STEP = 0.03;
+/** Five percentage points up to 100%, then 5% of the current zoom. */
+const WHEEL_STEP = 0.05;
 
 /** Both touch modes keep panning around the pinch midpoint when zoom is locked. */
 export function pinchZoom(ed: Editor, requested: number): number {
@@ -132,14 +132,16 @@ export function wheelMove(e: WheelEvent, cam: Camera, zoomByKey = false): { pan:
     if (!webkitVertical && !wheelTick && !cmdZoom) return { pan: [e.deltaX, e.deltaY] };
   }
   // Mouse wheels can send small or accelerated deltas that aren't multiples of 120.
-  // Keep the original fixed notch step and proportional smooth scrolling.
+  // Count a full notch once, keeping smaller smooth movements fractional.
   const notch = e.deltaMode !== 0 || wheelTick
     || (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50);
   if (e.shiftKey) return { pan: [e.deltaX || e.deltaY, 0] };
   if (e.ctrlKey && (!zoomByKey || !notch)) return { zoom: Math.exp(-e.deltaY * 0.004) };
   if (zoomByKey ? !e.metaKey && !e.ctrlKey : e.metaKey) return { pan: [e.deltaX, e.deltaY] };
-  const step = (notch ? Math.sign(e.deltaY) : e.deltaY / 100) * WHEEL_STEP;
-  return { zoom: (cam.z - step) / cam.z };
+  const step = (notch ? 1 : Math.abs(e.deltaY) / 100) * WHEEL_STEP;
+  if (e.deltaY < 0) return { zoom: (cam.z + step * Math.max(1, cam.z)) / cam.z };
+  // Undo the same step even when it crossed 100% (e.g. 98% → 103% → 98%).
+  return { zoom: cam.z > 1 + step ? 1 / (1 + step) : (cam.z - step) / cam.z };
 }
 
 /** The camera that shows `r` in the middle of the screen, at most `fill` of it across, zoomed in no

@@ -18,6 +18,7 @@ import { labOn } from '../labs/labs';
 import { contrastInk, textContrastOn } from '../labs/textContrast';
 import { readTheme } from '../canvas/renderer';
 import { useDarkTheme } from '../labs/theme';
+import { slideEditorTheme } from '../labs/slideScene';
 import { linkInk } from '../model/boardColors';
 import { CODE_BOTTOM, CODE_FS, CODE_LEFT, CODE_LINE, CODE_PAD, CODE_TOP, codeScroll, setLiveCode, setLiveScroll } from '../labs/codeBlock';
 
@@ -50,7 +51,9 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   // Keep the same editing surface after the last style is removed, until editing finishes.
   const [started, setStarted] = useState(false);
   const inline = plainText && (started || !!item.rs?.length);
-  const dark = useDarkTheme();
+  const boardDark = useDarkTheme();
+  const paper = boardDark ? slideEditorTheme(editor.board, item.id) : undefined;
+  const dark = boardDark && !paper;
   const textColor = item.url && item.tc === 'blue'
     ? linkInk(dark)
     : item.tc && (item.tc.startsWith('#') ? item.tc : TEXT_COLORS[item.tc]);
@@ -139,7 +142,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   const named = isFrame && !folded && (item.inst || item.comp) ? instanceBounds(item, editor.board.list()) : null;
   const plainFrame = isFrame && !folded && !named;
   const titleBox = plainFrame ? frameTitleBox(item, frameTextWidth(item.text ?? ''), z) : null;
-  const titlePaint = plainFrame ? frameTitlePaint(item, readTheme()) : null;
+  const titlePaint = plainFrame ? frameTitlePaint(item, paper ?? readTheme()) : null;
   const titleScale = plainFrame ? frameTitleScale(z) : 1, titlePad = FRAME_TITLE_PAD * titleScale;
   // A task: its title, description or a subtask, where the card has it (see canvas/task.ts).
   // A header («Титул в объектах», src/labs): its title or its description, so too.
@@ -198,6 +201,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
 
   const typography = fontOf(item);
   const style: React.CSSProperties = {
+    ...(paper && { '--ink': paper.ink, '--sticky-ink': paper.stickyInk, '--muted': paper.muted }),
     left: p.x, top: p.y, width,
     height: item.type === 'text' ? item.h : plainFrame ? titleBox?.h : isFrame ? FRAME_TITLE_H : undefined,
     // Only the active text editor reveals the content beyond a fixed-height box.

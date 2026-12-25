@@ -1,7 +1,7 @@
 import type { Board } from '../model/board';
 import { type Item, type Link, uid } from '../model/types';
 import { SLIDE_WHITE } from '../model/frame';
-import { mindJoints } from '../model/mindLinks';
+import { expandSlideMembers } from './slideMembers';
 import type { Editor } from '../editor/editor';
 import { copiesOf } from '../editor/copies';
 import { interfaceText as tr } from '../i18n/english';
@@ -15,7 +15,24 @@ export function presentationFrame(key: string) {
 }
 
 // Slide order and each item's slide key travel with the board. Navigation never writes to Yjs.
-const views = new WeakMap<Board, { keys: Map<string, string>; version: number }>();
+const views = new WeakMap<Board, { keys: Map<string, string>; strips: Set<string>; version: number }>();
+function viewOf(board: Board) {
+  let view = views.get(board);
+  if (!view) {
+    view = { keys: new Map(), strips: new Set(), version: 0 };
+    views.set(board, view);
+  }
+  return view;
+}
+
+export const slideStripOpen = (board: Board, id: string) => views.get(board)?.strips.has(id) ?? false;
+
+export function toggleSlideStrip(ed: Editor, id: string) {
+  const strips = viewOf(ed.board).strips;
+  if (!strips.delete(id)) strips.add(id);
+  ed.emit();
+}
+
 export const presentationVersion = (board: Board) => views.get(board)?.version ?? 0;
 export function activeSlide(board: Board, deck: Item): string {
   const key = views.get(board)?.keys.get(deck.id);
@@ -26,10 +43,9 @@ export function showSlide(ed: Editor, id: string, key: string) {
   const deck = ed.board.get(id);
   if (!deck?.slides?.includes(key)) return;
   ed.stopEditing();
-  const view = views.get(ed.board) ?? { keys: new Map<string, string>(), version: 0 };
+  const view = viewOf(ed.board);
   view.keys.set(id, key);
   view.version++;
-  views.set(ed.board, view);
   ed.setSelection([id]);
 }
 
@@ -48,27 +64,13 @@ function collectGroups(board: Board, deck: Item) {
   const groups = new Map<string, Set<string>>();
   for (const key of deck.slides ?? []) groups.set(key, new Set());
   if (!deck.slides?.length || !deck.members?.length) return groups;
-  const children = new Map<string, string[]>();
-  for (const it of board.list()) {
-    const parent = it.host || it.parent || it.tie || it.inDoc || it.calendarOwner;
-    if (!parent) continue;
-    if (!children.has(parent)) children.set(parent, []);
-    children.get(parent)!.push(it.id);
-  }
   for (const id of deck.members) {
     const it = board.get(id);
     if (!it || id === deck.id) continue;
     const key = it.slideId && groups.has(it.slideId) ? it.slideId : deck.slides[0];
     groups.get(key)!.add(id);
   }
-  for (const group of groups.values()) {
-    // Set iteration includes newly discovered descendants and tolerates cyclic legacy data.
-    for (const id of group) {
-      for (const child of board.get(id)?.members ?? []) if (child !== deck.id) group.add(child);
-      for (const child of children.get(id) ?? []) if (child !== deck.id) group.add(child);
-    }
-    for (const joint of mindJoints(board.linkList(), group)) group.add(joint);
-  }
+  expandSlideMembers(groups.values(), board.list(), board.linkList(), id => board.get(id), deck.id);
   return groups;
 }
 
@@ -140,19 +142,22 @@ function keepFirstSlide(board: Board, deck: Item, slides: string[]) {
   }
 }
 
-export function addSlide(ed: Editor, id: string, duplicate: boolean | { source: SlideSelection; at: number } = false) {
+export function addSlide(ed: Editor, id: string, options: boolean | { source: SlideSelection; at: number } | { after: string } = false) {
   ed.stopEditing();
   const board = ed.board, deck = board.get(id);
   if (!deck?.slides || !canEditSlides(ed, deck)) return;
   const slides = [...deck.slides], active = activeSlide(board, deck);
-  const sources = typeof duplicate === 'object' ? orderedSlides(slides, duplicate.source) : [active];
-  const at = typeof duplicate === 'object' ? duplicate.at : slides.indexOf(active) + 1;
+  const copy = typeof options === 'object' && 'source' in options ? options : undefined;
+  const after = typeof options === 'object' && 'after' in options ? options.after : active;
+  const sources = copy ? orderedSlides(slides, copy.source) : [after];
+  const at = copy ? copy.at : slides.indexOf(after) + 1;
+  if (!copy && !at) return; // The hovered slide may have been removed remotely.
   if (!sources.length || at < 0 || at > slides.length) return;
   const inserted = sources.map(() => uid());
   slides.splice(at, 0, ...inserted);
   board.transact(() => {
     keepFirstSlide(board, deck, slides);
-    if (!duplicate) { board.update(id, { slides }); return; }
+    if (!copy && options !== true) { board.update(id, { slides }); return; }
     // One ID map for the entire range keeps links, nested objects and chart
     // references attached to their copies, including across slides.
     const groups = slideGroups(board, deck);

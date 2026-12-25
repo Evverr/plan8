@@ -6,7 +6,6 @@ import type { Editor } from '../editor/editor';
 import { peekView } from '../editor/frames';
 import { cellStyle, cellText, colsOf, rowsOf } from '../model/table';
 import { alignOf, FILLS, STROKE_COLORS, TEXT_COLORS, textInsets, type Item } from '../model/types';
-import { lightTheme } from './exportPng';
 import { fixPptxChartRanges } from './pptxChartRanges';
 import { chartSize, seriesColors } from './drawTableChart';
 import { chartsAsImages } from './presentation';
@@ -132,7 +131,7 @@ export async function writePptx(ed: Editor, deck: Item): Promise<Blob> {
   ppt.theme = { headFontFace: EXPORT_FONT, bodyFontFace: EXPORT_FONT };
   ppt.title = deck.text || 'Plan';
   ppt.author = 'Plan';
-  const theme = deck.pptxSlidesAsImages ? slideTheme(deck) : lightTheme(), groups = visibleSlides(ed.board, deck);
+  const theme = slideTheme(), groups = visibleSlides(ed.board, deck);
   const background = slideBackground(deck, theme);
   const scenes = Array.from(groups.values(), ids => peekView(ed.board, deck.id, theme, 1600, 900, 1, 0, 0, ids));
   let hasCharts = false;

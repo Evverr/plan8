@@ -1,7 +1,15 @@
-// Runs only inside the sandbox. Source is received as data, never interpolated into HTML.
-window.addEventListener('message', event => {
-  if (event.source !== parent || !event.ports[0]) return;
+// Only the parent supplies the bundled library, once. Diagram text arrives
+// separately on the private port and is never interpolated into HTML.
+const mermaidNonce = document.currentScript.nonce;
+window.addEventListener('message', function connect(event) {
+  if (event.source !== parent || event.data?.type !== 'connect' || !event.ports[0]) return;
+  window.removeEventListener('message', connect);
   const port = event.ports[0];
+  const script = document.createElement('script');
+  script.nonce = mermaidNonce;
+  script.textContent = event.data.script;
+  document.body.appendChild(script);
+  script.remove();
   let last = 0;
   port.onmessage = async ({ data: { code, id, convert } }) => {
     last = id;

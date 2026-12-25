@@ -18,7 +18,7 @@ import { penWidth, restyleLine, withLineStyle, withPenWidth } from '../labs/path
 import { chooseTip, hasTip, inkEndPatch, inkLineEnds, linkHeads, tipPercent, tipTypes, type LineEnds, type TipSide } from './lineTips';
 import { WidthSlider } from '../ui/PenWidth';
 import { firstInstance } from '../model/components';
-import { FRAME_RADIUS, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
+import { FRAME_RADIUS, frameFillKey, frameFillPatch, frameStrokeKey, frameStrokeOpacity, frameStrokePatch } from '../model/frame';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Editor } from '../editor/editor';
 import { downloadCsv } from './exportCsv';
@@ -34,9 +34,9 @@ import { PanelIcon, type PanelIconName } from '../ui/PanelIcon';
 import { MIND_FILLS, alignMindLeft, mindLeftEdge, fillOpacity, displayedMindFill, mindWays } from '../model/mind';
 import { standaloneText, textContrastOn, textPalette } from './textContrast';
 import { useDarkTheme } from './theme';
-import { swatchStyle, textSwatch } from '../ui/ColorChoices';
+import { textSwatch } from '../ui/ColorChoices';
 import { todoSwatches, LIGHT_SWATCHES, paddingLimit, textInsets } from '../model/types';
-import { ColorPicker } from '../ui/ColorPicker';
+import { ColorSwatches, type SwatchProps } from '../ui/ColorSwatches';
 import { useFloatingPicker } from '../ui/useFloatingPicker';
 import { BoardVisibilityRows } from '../ui/BoardMenu';
 import { Switch } from '../ui/Switch';
@@ -53,6 +53,7 @@ import { requestWebObject } from './embed';
 import { canConvertFlowchart, convertFlowchart } from './flowchart';
 import { isLocked, labOn } from './labs';
 import { chartsAsImages } from './presentation';
+import { hasSlidePalette } from './slidePalette';
 import { chartColumns, chartKinds, initialColumns } from './tableChart';
 import { chartWarning } from './drawTableChart';
 import { TableChartDialog } from './TableChartDialog';
@@ -594,7 +595,7 @@ export function LinkParams({ editor, ids, index }: { editor: Editor; ids: string
   return (
     <div className="params-list">
       <div className="params-title">{links.length > 1 ? `Линии: ${links.length}` : 'Линия'}{index && ` ${index}`}</div>
-      <ColorRow editor={editor} label="Цвет" colors={Object.fromEntries(STRONG_SWATCHES)}
+      <ColorRow editor={editor} slide={hasSlidePalette(editor, ids)} label="Цвет" colors={Object.fromEntries(STRONG_SWATCHES)}
         current={sharedValue(links, k => k.color === 'ink' ? 'graphite' : k.color ?? 'gray')} opacity={l.lo ?? 1}
         mixedOpacity={links.some(k => (k.lo ?? 1) !== (l.lo ?? 1))}
         onColor={c => edit(k => editor.board.updateLink(k.id, { color: c === 'gray' && !k.mind ? undefined : c }))} onOpacity={(v) => set({ lo: v })} />
@@ -979,26 +980,15 @@ function ParamsFontSize({ size: rawSize, onChange }: { size?: number; onChange: 
 }
 
 /** A colour row: the colours to pick from (the one now marked), any colour, and how see-through. */
-export function ColorRow({ editor, label, colors, current, none, twoRows, penWidth, opacity, mixedOpacity, onColor, onOpacity }: {
-  editor: Editor; label: string; colors: Record<string, string>; current: string | undefined; none?: boolean;
-  twoRows?: boolean; penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onColor: (c: string) => void; onOpacity: (v: number | undefined) => void;
+export function ColorRow({ penWidth, opacity, mixedOpacity, onOpacity, ...swatches }: SwatchProps & {
+  penWidth?: React.ReactNode; opacity: number; mixedOpacity?: boolean; onOpacity: (v: number | undefined) => void;
 }) {
-  const { picking, setPicking, anchor: swatch, box, spot } = useFloatingPicker();
-  const custom = current?.startsWith('#') && !colors[current] ? current : null, pct = Math.round(opacity * 100);
+  const { editor, label } = swatches;
+  const pct = Math.round(opacity * 100);
   return (
     <div className="params-group">
       <div className="params-label">{label}</div>
-      <div className={`params-colors ${twoRows ? 'two-rows' : ''}`}>
-        {Object.entries(colors).map(([k, v]) => (
-          <button key={k} className={`sw ${k === 'none' ? 'none' : ''} ${current === k ? 'on' : ''}`} style={swatchStyle(v || 'var(--ink)')}
-            aria-label={colors === textPalette && k === 'ink' ? interfaceText('Цвет текста: авто')
-              : colors === textPalette && k === '#FFFFFF' ? interfaceText('Цвет текста: белый') : `${label}: ${k}`} onClick={() => onColor(k)} />
-        ))}
-        {none && <button className={`sw none ${current === 'none' ? 'on' : ''}`} aria-label={`${label}: нет`} onClick={() => onColor('none')} />}
-        <button ref={swatch} className={`sw custom ${custom || picking ? 'on' : ''}`} style={custom ? swatchStyle(custom) : undefined} aria-label={`${label}: свой цвет`}
-          onClick={() => setPicking(!picking)} />
-      </div>
-      {picking && <ColorPicker value={custom ?? (current && colors[current]?.startsWith('#') ? colors[current] : STRONG_COLORS.graphite)} onChange={onColor} onStart={() => editor.beginChange()} onEnd={() => editor.endChange()} at={spot} box={box} />}
+      <ColorSwatches {...swatches} />
       <div className={penWidth ? "pen-controls" : undefined}>
         <div className="params-opacity">
           {penWidth && <span>Прозрачность</span>}
@@ -1045,6 +1035,7 @@ const tableColors = [
 ] as const;
 
 function TableColors({ editor, targets, cells, apply }: { editor: Editor; targets: Item[]; cells: number[]; apply: Apply }) {
+  const slide = hasSlidePalette(editor, targets.map(t => t.id));
   const locked = (it: Item) => isLocked(it) || !!(it.host && isLocked(editor.board.get(it.host)));
   return <fieldset className="table-colors" disabled={targets.some(locked)}>
     {tableColors.map(([axis, label, colors]) => {
@@ -1056,7 +1047,7 @@ function TableColors({ editor, targets, cells, apply }: { editor: Editor; target
           : { bgo: value.opacity === 1 ? undefined : value.opacity }) : withGridStyle(it, cells, axis, value);
         editor.board.update(it.id, patch);
       });
-      return <ColorRow key={axis} editor={editor} label={interfaceText(label)} colors={colors} none
+      return <ColorRow key={axis} editor={editor} slide={slide} label={interfaceText(label)} colors={colors} none
         current={color === 'ink' ? 'graphite' : color} opacity={opacity ?? 1} mixedOpacity={opacity === undefined}
         onColor={color => change(faintInk ? { color, opacity: 1 } : { color })} onOpacity={value => change({ opacity: value ?? 1 })} />;
     })}
@@ -1315,7 +1306,8 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
   const same = <T,>(read: (item: Item) => T) => sharedValue(targets, read);
   const ordinary = targets.every(t => standaloneText(t, get));
   const dark = useDarkTheme();
-  const adaptive = textContrastOn(dark) && ordinary;
+  const slide = hasSlidePalette(editor, targets.map(t => t.id));
+  const adaptive = !slide && textContrastOn(dark) && ordinary;
   const canFill = keys.has('fill') || keys.has('iconFill'), texted = keys.has('text');
   const corners = keys.has('corners') || keys.has('rays') ? cornerCount(it) : undefined;
   const geometry = geometryControl(it);
@@ -1331,7 +1323,7 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
   const fills = todo ? { ...Object.fromEntries(todoSwatches(LIGHT_SWATCHES)), none: 'transparent' } : cardShape ? Object.fromEntries(CARD_SWATCHES)
     : sticky ? Object.fromEntries(STICKY_SWATCHES) : it.hd ? ICON_COLORS : mind ? Object.fromEntries(MIND_FILLS)
     : targets.some(t => t.type === 'sticky') ? Object.fromEntries(LIGHT_SWATCHES) : FILLS;
-  const fill = same(t => t.type === 'mind' ? displayedMindFill(t, get) : t.hd ? (t.color === 'ink' ? 'graphite' : t.color ?? 'blue') : t.color ?? (t.type === 'frame' ? 'gray' : undefined));
+  const fill = same(t => t.type === 'mind' ? displayedMindFill(t, get) : t.hd ? (t.color === 'ink' ? 'graphite' : t.color ?? 'blue') : t.type === 'frame' ? frameFillKey(t) : t.color);
   const stroke = same(t => strokeKey(t) === 'ink' ? 'graphite' : strokeKey(t));
   const own = keys.has('color') ? targets.every(t => t.type === 'ink') ? INK_COLORS : ICON_COLORS : null;
   const italic = targets.every(t => t.fi), underline = targets.every(t => t.fu), strike = targets.every(t => t.fx);
@@ -1377,14 +1369,14 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
   return (
     <>
       {root && <MindTabs tab={tab} setTab={setTab} />}
-      {canFill && <ColorRow editor={editor} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={mind} current={fill}
+      {canFill && <ColorRow editor={editor} slide={slide} label={it.hd ? 'Цвет иконки' : 'Заливка'} colors={fills} none={mind} current={fill}
         opacity={fillOpacity(it)} mixedOpacity={same(fillOpacity) === undefined}
         onColor={c => apply(t => {
-          if (isOrdinaryFrame(t)) editor.updateAppearance(t, frameFillPatch(t, c));
+          if (isOrdinaryFrame(t)) editor.updateAppearance(t, frameFillPatch(t, c, false, slide));
           else editor.setItemFill(t, c);
         })}
         onOpacity={v => set(t => ({ fo: v ?? (t.type === 'mind' || t.type === 'frame' ? 1 : undefined) }))} />}
-      {keys.has('stroke') && <ColorRow editor={editor} label="Обводка" colors={todo ? Object.fromEntries(todoSwatches(STRONG_SWATCHES)) : STRONG_COLORS} none
+      {keys.has('stroke') && <ColorRow editor={editor} slide={slide} label="Обводка" colors={todo ? Object.fromEntries(todoSwatches(STRONG_SWATCHES)) : STRONG_COLORS} none
         current={stroke} opacity={strokeOpacity(it)} mixedOpacity={same(strokeOpacity) === undefined}
         onColor={c => set(t => {
           if (isOrdinaryFrame(t)) return frameStrokePatch(t, c);
@@ -1396,7 +1388,7 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
         penWidth={keys.has('strokeWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={strokeWidth(it)}
           mixed={same(strokeWidth) === undefined}
           change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: t.type === 'image' ? 'graphite' : undefined, so: undefined }) }))} />} />}
-      {own && <ColorRow editor={editor} label="Цвет" colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
+      {own && <ColorRow editor={editor} slide={slide} label="Цвет" colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
         opacity={it.fo ?? 1} mixedOpacity={same(t => t.fo ?? 1) === undefined} twoRows={own === INK_COLORS}
         penWidth={keys.has('ink') && <WidthSlider editor={editor} value={penWidth(it)} label="Толщина линии, px"
           change={width => set(t => withPenWidth(t, width))} />}
@@ -1454,7 +1446,7 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
           </div>
         </div>
       )}
-      {texted && <ColorRow editor={editor} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
+      {texted && <ColorRow editor={editor} slide={slide} label="Цвет текста" colors={adaptive ? textPalette : Object.fromEntries(STRONG_SWATCHES)}
         current={same(t => adaptive && (!t.tc || t.tc === 'ink') ? 'ink' : textSwatch(t.tc ?? 'ink').key ?? undefined)}
         opacity={it.to ?? 1} mixedOpacity={same(t => t.to ?? 1) === undefined}
         onColor={(c) => set({ tc: c === 'ink' ? undefined : c })} onOpacity={(v) => set({ to: v })} />}

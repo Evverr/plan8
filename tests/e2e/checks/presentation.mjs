@@ -1,7 +1,194 @@
 import JSZip from 'jszip';
-import { expect, until } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
+
+const showStrip = '.bar.panel:not(.gone) [aria-label="Показать панель слайдов"]';
+const hideStrip = '.bar.panel:not(.gone) [aria-label="Скрыть панель слайдов"]';
+
+async function openStrip(p) {
+  await until(()=>p.rect(showStrip),'show slide panel button',3200);
+  await p.click(await p.at(showStrip));
+  await until(()=>p.rect('.slide-strip:not(.gone)'),'open slide panel',3200);
+  await p.ev("Promise.all(document.querySelector('.slide-strip:not(.gone)').getAnimations().map(a=>a.finished)).then(()=>true)");
+}
+
+async function expectDeleteBesideStrip(p) {
+  const dialog = '.confirm:not(.gone)';
+  await until(() => p.rect(dialog + ' .primary.danger'), 'confirm slide deletion');
+  await p.ev("Promise.all(document.querySelector('.confirm:not(.gone)').getAnimations().map(a=>a.finished)).then(()=>true)");
+  const strip = await p.rect('.slide-strip:not(.gone)'), box = await p.rect(dialog);
+  expect(box.l - strip.r, 'gap beside slide panel').toBeNear(8, 1);
+  expect(box.t + box.b, 'centred on slide panel').toBeNear(strip.t + strip.b, 2);
+}
 
 export const checks = {
+  async 'slide panel toggle and both diagonal corners keep the deck in place'(p) {
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor;
+      e.cam={x:0,y:0,z:1}; e.camChanged(); e.addPresentation({x:840,y:400});
+      window.deckId=[...e.selection][0];
+    })()`);
+    const data=()=>p.ev("JSON.stringify(planx.board.get(deckId))");
+    const original=await data(), strip='.slide-strip:not(.gone)';
+    await until(()=>p.rect(showStrip),'toggle');
+    expect(await p.rect(strip),'initially hidden').toBeFalsy();
+    await openStrip(p);
+    const start=await p.rect(strip);
+    const pull=async(side,dx,dy,cursor)=>{
+      const target=strip+' .slide-strip-corner.'+side+'-left';
+      const [x,y]=await p.at(target);
+      expect(await p.ev(`getComputedStyle(document.elementFromPoint(${x},${y})).cursor`),side+' cursor').toBe(cursor);
+      await p.drag([x,y],[x+dx,y+dy]);
+      const box=await p.rect(strip);
+      expect(box.r,'fixed right edge').toBe(start.r);
+      expect(box.b+box.t,'fixed vertical centre').toBeNear(start.t+start.b);
+      return box;
+    };
+    const larger=await pull('top',-114,-30,'nwse-resize');
+    expect(larger.w,'extra column').toBe(start.w+114);
+    expect(larger.h,'growth at both ends').toBeNear(start.h+60);
+    const smaller=await pull('bottom',114,-60,'nesw-resize');
+    expect(smaller.w,'back to one column').toBe(start.w);
+    expect(smaller.h,'height limited by slide').toBe(start.h);
+    await p.click(await p.at(hideStrip));
+    await until(async()=>!await p.rect(strip),'panel hidden');
+    expect(await p.rect(showStrip+':not(.on)'),'toggle returns to normal').toBeTruthy();
+    expect(await data(),'deck unchanged').toBe(original);
+    await p.click(await p.at('.slide-title-play'));
+    await until(()=>p.rect('.slide-stage canvas'),'play without opening the strip');
+  },
+  async 'slide palette keeps literal text, shape and connector colours in either theme'(p) {
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=e.board;
+      e.cam={x:0,y:0,z:1}; e.camChanged();
+      e.addPresentation({x:600,y:400});
+      const deck=[...e.selection][0];
+      b.add(e.newItem('text',350,235,{id:'title',text:'Презентация',w:390,h:64,fs:36,tc:'blue'}));
+      for(const [id,x] of [['left',350],['right',720],['outside',1030]])
+        b.add(e.newItem('rect',x,410,{id,w:140,h:100,color:'green',sc:'none'}));
+      b.update(deck,{color:'#000000',members:['title','left','right']});
+      b.addLink({id:'arrow',from:'left',to:'right',style:'straight',lw:6});
+      e.setSelection(['title']); e.startEditing('title',null,'end');
+    })()`);
+    const click=async q=>p.click(await p.at(q));
+    const choose=label=>click('.slide-colors [aria-label="'+label+'"]');
+    await until(()=>p.rect('.tfmt [aria-label="Цвет текста"]'),'formatting text');
+    await sleep(250);
+    await click('.tfmt [aria-label="Цвет текста"]');
+    const palette=()=>p.ev(`[...document.querySelectorAll('.tfmt .slide-colors .sw')].map(b=>b.style.backgroundColor).join('|')`);
+    const light=await palette();
+    expect(light.split('|').length,'22 colours and a custom picker').toBe(23);
+    await choose('Цвет текста: Белый');
+    expect(await p.ev("planx.board.get('title').tc"),'white text').toBe('#FFFFFF');
+    await p.ev("import('/src/labs/theme.ts').then(m=>m.setDarkTheme(true))");
+    await sleep(250);
+    expect(await palette(),'same colours in dark mode').toBe(light);
+    expect(await p.ev("planx.board.get('title').tc"),'still white').toBe('#FFFFFF');
+    await p.escape();
+    await p.escape();
+    const select=async id=>{
+      await p.ev(`planx.editor.setSelection(['${id}'])`);
+      await sleep(300);
+    };
+    await select('left');
+    const button='.bar.panel:not(.gone) [aria-label="Цвет"]';
+    await click(button);
+    const grid=await p.ev(`(()=>{
+      const chips=[...document.querySelectorAll('.palette-pop > .slide-colors .sw')];
+      const boxes=chips.map(chip=>chip.getBoundingClientRect());
+      return [chips.length,new Set(boxes.map(b=>b.top)).size,
+        boxes.every((b,i)=>chips[i]===document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)
+          && (!i || b.top!==boxes[i-1].top || b.left>boxes[i-1].right))].join();
+    })()`);
+    expect(grid,'three rows, each swatch separately clickable beside the opacity slider').toBe('24,3,true');
+    await choose('Заливка: #55ACFB');
+    await click('.palette-pop [aria-label="Обводка"]');
+    await choose('Обводка: Белый');
+    expect(await p.ev("planx.board.get('left').color+' '+planx.board.get('left').sc"),'exact fill and outline').toBe('#55ACFB #FFFFFF');
+    await click(button);
+    await p.itemMenu('Параметры');
+    await choose('Заливка: Чёрный');
+    expect(await p.ev("planx.board.get('left').color"),'black via properties').toBe('#000000');
+    await p.escape();
+    await select('arrow');
+    await click('.bar.panel [aria-label="Цвет и стрелки линий"]');
+    await choose('Цвет: Белый');
+    expect(await p.ev("planx.board.getLink('arrow').color"),'white connector').toBe('#FFFFFF');
+    await select('outside');
+    await click(button);
+    expect(await p.rect('.palette-pop .slide-colors'),'ordinary canvas palette outside').toBe(null);
+    expect(await p.rect('.palette-pop .ink-palette-row'),'standard shape colours').toBeTruthy();
+  },
+  async 'exact slide colours on the board, thumbnail, stage and in exports'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async()=>{
+      (await import('/src/labs/theme.ts')).setDarkTheme(false);
+      const e=planx.editor,b=e.board;
+      e.cam={x:0,y:0,z:1};e.camChanged();
+      e.addPresentation({x:600,y:400});
+      window.deckId=[...e.selection][0];
+      const add=(kind,id,x,y,props)=>b.add(e.newItem(kind,x,y,{id,w:160,h:100,sc:'none',...props}));
+      add('text','title',300,240,{text:'Проект',fs:40,w:350,h:64});
+      add('rect','first',300,350,{color:'green'});
+      add('frame','inside',690,325,{w:220,h:150,color:'none',members:['last']});
+      add('rect','last',720,350,{color:'yellow'});
+      add('rect','outside',1050,350,{color:'green',w:100});
+      b.update(deckId,{members:['title','first','inside']});
+      b.addLink({id:'arrow',from:'first',to:'last',style:'straight',color:'red',lw:8});
+      e.setSelection([deckId]);
+      await document.fonts.ready;
+      window.slidePixel=(selector,x,y)=>{
+        const c=selector?document.querySelector(selector):e.canvas;
+        if(!c?.width) return '';
+        const px=selector?(x-200)*c.width/800:x*c.width/innerWidth;
+        const py=selector?(y-175)*c.height/450:y*c.height/innerHeight;
+        return c.getContext('2d').getImageData(px,py,1,1).data.slice(0,3).join();
+      };
+    })()`);
+    await openStrip(p);
+    await until(()=>p.rect('.slide-list canvas'),'thumbnail');
+    const palette='.bar.panel [aria-label="Цвет"]';
+    await p.click(await p.at(palette));
+    const checkBackground=async rgb=>{
+      await until(()=>p.ev(`slidePixel('',930,220)==='${rgb}' && slidePixel('.slide-list canvas',930,220)==='${rgb}'`),'exact board and thumbnail '+rgb,3500);
+    };
+    await p.click(await p.at('.palette-pop [aria-label="Светлый фрейм green"]'));
+    await checkBackground('214,245,215');
+    await p.click(await p.at('.palette-pop [aria-label="Контрастный фрейм blue"]'));
+    await checkBackground('85,172,251');
+    expect(await p.ev("document.querySelector('.palette-pop .paint-fill').style.backgroundColor"),'fill indicator').toBe('rgb(85, 172, 251)');
+    await p.click(await p.at(palette));
+    const colours=selector=>p.ev(`[380,580,800].map(x=>slidePixel('${selector}',x,400)).join('|')`);
+    const expected='214,245,215|224,87,46|255,238,195';
+    expect(await colours(''),'two shapes and their connector').toBe(expected);
+    const outside=await p.ev("slidePixel('',1100,400)");
+    await p.ev("import('/src/labs/theme.ts').then(m=>m.setDarkTheme(true))");
+    await until(async()=>await p.ev("slidePixel('',1100,400)")!==outside,'outside shape changes with the board',3500);
+    await checkBackground('85,172,251');
+    expect(await colours(''),'slide artwork in dark mode').toBe(expected);
+    await p.click(await p.at('.slide-title-play'));
+    const stage='.slide-stage > canvas';
+    await until(()=>p.ev(`slidePixel('${stage}',930,220)==='85,172,251'`),'stage background',3500);
+    expect(await colours(stage),'playing the slide').toBe(expected);
+    await p.key('Escape','Escape',27);
+    const files=await p.ev(`(async()=>{
+      const {writeSlideHtml}=await import('/src/labs/slideHtml.ts');
+      const {writePptx}=await import('/src/labs/pptxExport.ts');
+      const e=planx.editor,deck=e.board.get(deckId);
+      const html=await (await writeSlideHtml(e,deck)).text();
+      const page=new DOMParser().parseFromString(html,'text/html').querySelector('.motion-page');
+      const pptx=await writePptx(e,deck), reader=new FileReader();
+      return new Promise(resolve=>{
+        reader.onload=()=>resolve([page.style.backgroundColor,reader.result.split(',')[1]]);
+        reader.readAsDataURL(pptx);
+      });
+    })()`);
+    expect(files[0],'HTML background').toBe('rgb(85, 172, 251)');
+    const zip=await JSZip.loadAsync(files[1],{base64:true});
+    const xml=await zip.file('ppt/slides/slide1.xml').async('string');
+    expect(xml.match(/<p:bg>.*?<\/p:bg>/s)?.[0].includes('55ACFB'),'PPTX background').toBe(true);
+  },
   async 'pick a presentation before its contents, then switch freely within the slide'(p) {
     await p.waitForPanels();
     await p.ev(`(()=>{
@@ -20,6 +207,7 @@ export const checks = {
     const heading=[390,301],block=[770,460];
     await p.click(heading);
     expect(await picked(),'first click on text').toBe(deck);
+    await openStrip(p);
     await until(()=>p.rect('.slide-strip'),'slide controls');
     await p.click(heading);
     expect(await picked(),'next click on text').toBe('heading');
@@ -56,6 +244,28 @@ export const checks = {
     await p.click(await p.at('.slide-title-play'));
     await until(()=>p.rect('.slide-stage canvas'),'play from the title');
   },
+  async 'slide menu: start the current slide just like the title play button'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async()=>{
+      const e=planx.editor, {addSlide}=await import('/src/labs/presentation.ts');
+      e.cam={x:0,y:0,z:1}; e.camChanged();
+      e.addPresentation({x:680,y:400});
+      addSlide(e,[...e.selection][0]);
+    })()`);
+    await openStrip(p);
+    const first='.slide-file-menu button:first-child';
+    await p.click(await p.at('.slide-actions [aria-haspopup="menu"]'));
+    await until(()=>p.rect(first),'first menu action');
+    expect(await p.ev(`document.querySelector('${first}').innerText`)).toBe('Включить презентацию');
+    for (const trigger of [first,'.slide-title-play']) {
+      await p.click(await p.at(trigger));
+      await until(()=>p.rect('.slide-stage canvas'),'playing the slide');
+      expect(await p.ev("document.querySelector('.slide-stage .slide-buttons span').innerText"),'current slide').toBe('2 / 2');
+      await p.key('Escape','Escape',27);
+      await until(()=>p.rect('.slide-strip:not(.gone)'),'return to slide previews');
+      expect(await p.rect('.slide-strip:not(.gone) .slide-file-menu'),'menu closed on return').toBeFalsy();
+    }
+  },
   async 'slide focus: keep the frame and controls while dragging and open its settings from the slide menu'(p) {
     await p.waitForPanels();
     await p.ev(`(()=>{
@@ -66,6 +276,7 @@ export const checks = {
       e.addItem(e.newItem('rect',450,310,{id:'piece',w:140,h:90,color:'blue'}));
       e.setSelection([deckId]);
     })()`);
+    await openStrip(p);
     await until(()=>p.rect('.slide-strip'),'slide strip');
     await p.ev("window.panels=[document.querySelector('.slide-strip'),document.querySelector('.slide-actions')];void 0");
     const controls=()=>p.ev('panels.every(el=>el?.isConnected && el.offsetHeight>0)');
@@ -91,11 +302,10 @@ export const checks = {
     expect(await controls(),'same panels after release').toBe(true);
     expect(await outlined(),'outline after release').toBe(true);
     await p.click(await p.at('.slide-actions [aria-haspopup="menu"]'));
-    const menu='.slide-file-menu';
     expect(await p.ev("Array.from(document.querySelector('.slide-file-menu').children,b=>b.innerText||b.role).join('|')"))
-      .toBe('Параметры презентации|separator|Удалить слайд|Добавить слайд|Дублировать слайд|separator|Импорт|Экспорт');
+      .toBe('Включить презентацию|Параметры презентации|separator|Удалить слайд|Добавить слайд|Дублировать слайд|separator|Импорт|Экспорт');
     expect(await p.ev("document.querySelector('.slide-file-menu .danger').disabled"),'cannot delete the only slide').toBe(true);
-    await p.click(await p.at(menu+' button:first-child'));
+    await p.click(await p.row('Параметры презентации'));
     await until(()=>p.rect('.params-pop .slide-settings select'),'presentation settings from a selected child');
     await p.click(await p.at('.params-pop .pptx-slides-toggle'));
     expect(await p.ev("!!planx.board.get(deckId).pptxSlidesAsImages && !planx.board.get('piece').pptxSlidesAsImages"),'apply to deck only').toBe(true);
@@ -201,7 +411,7 @@ export const checks = {
       ref.style.display='none';
       c.after(ref);
       const ctx=ref.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-      drawSlide(ctx,peekView(e.board,deck.id,slideTheme(deck),c.width/devicePixelRatio,c.height/devicePixelRatio,devicePixelRatio,0,0,ids));
+      drawSlide(ctx,peekView(e.board,deck.id,slideTheme(),c.width/devicePixelRatio,c.height/devicePixelRatio,devicePixelRatio,0,0,ids));
       const x=Math.floor(c.width*.06), y=Math.floor(c.height*.1);
       const pixels=canvas=>canvas.getContext('2d').getImageData(x,y,Math.ceil(c.width*.48),Math.ceil(c.height*.52)).data;
       const a=pixels(ref),b=pixels(c);ref.remove();
@@ -233,7 +443,7 @@ export const checks = {
       e.addItem(e.newItem('text',380,220,{w:170,h:110,text:'List item that wraps\\nNext item',ls:'bullet',fs:18}));
       e.addItem(e.newItem('rect',50,40,{w:270,h:140,text:'Header\\nAnother line',color:'blue',fs:20}));
       const deck=e.board.get(id);
-      const scene=peekView(e.board,id,slideTheme(deck),800,450,1,0,0,visibleSlides(e.board,deck).get(deck.slides[0]));
+      const scene=peekView(e.board,id,slideTheme(),800,450,1,0,0,visibleSlides(e.board,deck).get(deck.slides[0]));
       const fonts = new SlideFonts();
       const auto=await motionPage(scene,{...deck,slidePlayback:'auto'},fonts,0);
       const together=await motionPage(scene,{...deck,slidePlayback:'together',slideEffect:'fade'},fonts,1);
@@ -306,6 +516,7 @@ export const checks = {
     await until(async () => (await pixels())[1] === 0, 'one step back');
     expect((await pixels())[0] > first * 1.15, 'both paragraphs still visible').toBe(true);
     await p.key('Escape','Escape',27);
+    await openStrip(p);
     await until(() => p.rect('.slide-actions [aria-haspopup="menu"]'), 'presentation file menu');
     const result = await p.ev(`(async () => {
       const {writeSlideHtml}=await import('/src/labs/slideHtml.ts');
@@ -340,6 +551,7 @@ export const checks = {
       window.deckId=[...e.selection][0];
       for(let i=1;i<6;i++) addSlide(e,deckId);
     })()`);
+    await openStrip(p);
     const strip='.slide-strip', grip='.slide-strip-resize';
     const overflows=()=>p.ev("(()=>{const list=document.querySelector('.slide-list');return list.scrollHeight>list.clientHeight})()");
     await until(()=>p.rect(grip),'resize edge');
@@ -389,8 +601,9 @@ export const checks = {
       for(let i=1;i<13;i++) addSlide(e,id);
       window.order=()=>e.board.get(id).slides;
     })()`);
+    await openStrip(p);
     const strip='.slide-strip', grip='.slide-strip-width';
-    const item=n=>'.slide-list button:nth-child('+n+')';
+    const item=n=>'.slide-cell:nth-child('+n+') .slide-preview';
     await until(()=>p.rect(grip),'left resize edge');
     await p.ev("Promise.all(document.querySelector('.slide-strip').getAnimations().map(a=>a.finished)).then(()=>true)");
     const layout=()=>p.ev(`(()=>{
@@ -447,6 +660,7 @@ export const checks = {
       const e=planx.editor;
       e.cam={x:0,y:0,z:1};e.camChanged();e.addPresentation({x:innerWidth+360,y:400});
     })()`);
+    await openStrip(p);
     const grip='.slide-strip-width';
     await until(()=>p.rect(grip),'edge beside the slide');
     const start=await p.at(grip);
@@ -457,7 +671,7 @@ export const checks = {
     const menu=await p.rect('.slide-file-menu');
     expect(menu.l>=0 && menu.r<=width,'menu fits the viewport').toBe(true);
     await p.click(await p.row('Добавить слайд'));
-    await until(()=>p.rect('.slide-list button:nth-child(2)'),'menu action at full width',2500);
+    await until(()=>p.rect('.slide-cell:nth-child(2) .slide-preview'),'menu action at full width',2500);
   },
   async 'strip: wheel zooms over short lists, scrolls overflowing previews and always zooms with Cmd'(p) {
     await p.waitForPanels();
@@ -467,6 +681,7 @@ export const checks = {
       window.deckId=[...e.selection][0];
       window.zoomKeys=await import('/src/labs/wheelZoom.ts');
     })()`);
+    await openStrip(p);
     await until(()=>p.rect('.slide-strip'),'slide previews');
     const turn=async (selector,modifiers,deltaY=-100)=>{
       const [x,y]=await p.at(selector);
@@ -478,7 +693,7 @@ export const checks = {
       await until(()=>p.ev('planx.editor.cam.z > '+z),'zoom over '+selector+' with modifiers '+modifiers,2000);
     };
     await p.ev('zoomKeys.setZoomsWithKey(false)');
-    await zoom('.slide-list button',0);
+    await zoom('.slide-list .slide-preview',0);
     await zoom('.slide-list',4);
     await p.ev(`(async()=>{
       const {addSlide}=await import('/src/labs/presentation.ts');
@@ -499,6 +714,37 @@ export const checks = {
     await until(()=>p.rect('.slide-tray.compact'),'short strip at low zoom');
     await zoom('.slide-tray.compact',4);
   },
+  async 'strip: hover plus inserts a blank slide after the pointed preview'(p) {
+    await p.waitForPanels();
+    await p.ev(`(async()=>{
+      const e=planx.editor, {addSlide}=await import('/src/labs/presentation.ts');
+      e.cam={x:0,y:0,z:1};e.camChanged();e.addPresentation({x:720,y:400});
+      const id=[...e.selection][0];
+      e.addItem(e.newItem('rect',520,300,{w:180,h:70,color:'blue',text:'Plan'}));
+      addSlide(e,id);
+      window.order=()=>e.board.get(id).slides;
+    })()`);
+    const icon=selector=>p.ev('getComputedStyle(document.querySelector('+JSON.stringify(selector+' .pi')+')).maskImage');
+    await until(()=>p.rect(showStrip),'closed panel');
+    const closed=await icon(showStrip);
+    await openStrip(p);
+    expect(await icon(hideStrip+'.on'),'same icon when open').toBe(closed);
+    const first='.slide-cell:first-child', plus=first+' .slide-add';
+    const original=await p.ev('order()');
+    const opacity=()=>p.ev('getComputedStyle(document.querySelector('+JSON.stringify(plus)+')).opacity');
+    expect(await opacity(),'plus hidden at rest').toBe('0');
+    await p.mouse('mouseMoved',...await p.at(first));
+    await until(async()=>await opacity()==='1','hover plus');
+    expect(await p.rect('.slide-cell:nth-child(2) [aria-current=true]'),'hover keeps active slide').toBeTruthy();
+    await p.click(await p.at(plus));
+    await until(()=>p.ev('order().length===3'),'one new slide');
+    const inserted=await p.ev('order()');
+    expect(inserted[0],'first unchanged').toBe(original[0]);
+    expect(inserted[2],'last unchanged').toBe(original[1]);
+    expect(await p.rect('.slide-cell:nth-child(2) [aria-current=true]'),'inserted slide active').toBeTruthy();
+    expect(await p.ev("planx.editor.shown().some(i=>i.text==='Plan')"),'slide is blank').toBe(false);
+    expect(await p.rect('.slide-drag-ghost'),'no drag').toBeFalsy();
+  },
   async 'strip: copy just the focused slide with Cmd+D, Alt arrows and Alt drag'(p) {
     await p.waitForPanels();
     await p.ev(`(()=>{
@@ -506,9 +752,11 @@ export const checks = {
       e.cam={x:0,y:0,z:1};e.camChanged();e.addPresentation({x:720,y:400});
       window.deckId=[...e.selection][0];
       e.addItem(e.newItem('rect',520,300,{w:180,h:70,color:'blue',text:'Plan'}));
+      e.setSelection([deckId]);
       window.order=()=>e.board.get(deckId).slides;
     })()`);
-    const slide=n=>'.slide-list button:nth-child('+n+')';
+    await openStrip(p);
+    const slide=n=>'.slide-cell:nth-child('+n+') .slide-preview';
     const current=n=>until(()=>p.rect(slide(n)+'[aria-current=true]'),'active copy '+n);
     await current(1);
     expect(await p.rect('.slide-list [aria-pressed=true]'),'current slide initially has no selection ring').toBeFalsy();
@@ -553,8 +801,9 @@ export const checks = {
       for(let i=1;i<5;i++) addSlide(e,id);
       window.order=()=>e.board.get(id).slides;
     })()`);
-    const slide=i=>'.slide-list button:nth-child('+i+')';
-    const selected=indices=>until(()=>p.ev(`Array.from(document.querySelectorAll('.slide-list button'),
+    await openStrip(p);
+    const slide=i=>'.slide-cell:nth-child('+i+') .slide-preview';
+    const selected=indices=>until(()=>p.ev(`Array.from(document.querySelectorAll('.slide-list .slide-preview'),
       (b,i)=>b.getAttribute('aria-pressed')==='true'?i+1:0).filter(Boolean).join()==='${indices}'`),'selected slides '+indices);
     await until(()=>p.rect(slide(5)),'five previews');
     const [a,b,c,d,e]=await p.ev('order()');
@@ -568,7 +817,7 @@ export const checks = {
     await p.mouse('mouseMoved',x+10,y+12);
     await until(()=>p.rect('.slide-drag-ghost canvas'),'move preview without Alt');
     expect(await p.ev(`(()=>{
-      const css=getComputedStyle(document.querySelector('.slide-list button:focus'));
+      const css=getComputedStyle(document.querySelector('.slide-list .slide-preview:focus'));
       return css.outlineStyle==='none'||parseFloat(css.outlineOffset)+parseFloat(css.outlineWidth)<=-1;
     })()`),'focus ring stays inside the thumbnail during a drag').toBe(true);
     expect(await p.ev("document.querySelector('.slide-drag-ghost span').innerText")).toBe('2');
@@ -605,8 +854,9 @@ export const checks = {
       for(let i=1;i<6;i++) addSlide(e,deckId);
       window.originalSlides=e.board.get(deckId).slides;
     })()`);
-    const slide=i=>'.slide-list button:nth-child('+i+')';
-    const count=()=>p.ev("document.querySelectorAll('.slide-list button[aria-pressed=true]').length");
+    await openStrip(p);
+    const slide=i=>'.slide-cell:nth-child('+i+') .slide-preview';
+    const count=()=>p.ev("document.querySelectorAll('.slide-list .slide-preview[aria-pressed=true]').length");
     await until(()=>p.rect(slide(6)),'six previews');
     await p.click(await p.at(slide(2)));
     const point=await p.at(slide(4));
@@ -614,12 +864,13 @@ export const checks = {
     await p.mouse('mouseReleased',...point,8);
     await until(async()=>await count()===3,'shift range');
     await p.key('Backspace','Backspace',8);
-    await until(()=>p.rect('.confirm .primary'),'confirm multiple slides');
+    await expectDeleteBesideStrip(p);
     expect(await p.ev("document.querySelector('.confirm p').innerText.includes('выбранные слайды')")).toBe(true);
     await p.escape();
     expect(await count(),'cancel keeps selected range').toBe(3);
     await p.click(await p.at('.slide-actions [aria-haspopup]'));
     await p.click(await p.row('Удалить слайды'));
+    await expectDeleteBesideStrip(p);
     await p.click(await p.at('.confirm .primary'));
     expect(await p.ev("planx.board.get(deckId).slides.join()===originalSlides.filter((_,i)=>i===0||i>=4).join()"),'only the picked slides are removed').toBe(true);
     await p.drag(await p.at(slide(2)),await p.at(slide(1)),{modifiers:8});
@@ -653,6 +904,7 @@ export const checks = {
         }
       },true);
     })()`);
+    await openStrip(p);
     await until(()=>p.rect(menuButton),'slide menu button');
     expect(await p.rect('.pop.slide-buttons'),'no separate bottom panel').toBeFalsy();
     expect(await p.ev("Array.from(document.querySelectorAll('.slide-strip .slide-actions button'),b=>b.title).join('|')"))
@@ -683,7 +935,7 @@ export const checks = {
         return Math.abs(strip.height-450*${scale})<1 && Math.abs(strip.top-(400-225*${scale}))<1 &&
           list.scrollHeight>list.clientHeight && active.bottom<=box.bottom+1;
       })()`),'aligned strip and visible last slide at '+scale,3000);
-      if(scale===1) await click('.slide-list button[aria-current=true]');
+      if(scale===1) await click('.slide-list .slide-preview[aria-current=true]');
       expect(await p.ev(`(()=>{
         const list=document.querySelector('.slide-list'), thumb=list.querySelector('[aria-current=true]');
         const right=list.getBoundingClientRect().right, edge=list.closest('.slide-strip').getBoundingClientRect().right;
@@ -721,7 +973,8 @@ export const checks = {
     await p.click(await p.at('.tools [data-key="objects"]'));
     await p.click(await p.row('Презентация'));
     await p.click([600, 400]);
-    const slide = i => '.slide-list button:nth-child(' + i + ')';
+    await openStrip(p);
+    const slide = i => '.slide-cell:nth-child(' + i + ') .slide-preview';
     const button = name => 'button[aria-label="' + name + '"]';
     const click = async selector => p.click(await p.at(selector));
     const action = async name => {
@@ -768,9 +1021,9 @@ export const checks = {
     await p.key('Escape', 'Escape', 27);
     await active(2);
     await action('Удалить слайд');
-    await until(() => p.rect('.confirm .primary'), 'confirm slide deletion');
+    await expectDeleteBesideStrip(p);
     await click('.confirm .primary');
-    await until(async () => (await p.ev("document.querySelectorAll('.slide-list button').length")) === 2, 'one slide deleted');
+    await until(async () => (await p.ev("document.querySelectorAll('.slide-list .slide-preview').length")) === 2, 'one slide deleted');
   },
   async 'PPTX preserves slides, editable content, chart values and graphics on round trip'(p) {
     await p.waitForPanels();
@@ -792,6 +1045,8 @@ export const checks = {
       e.addItem({...table,x:10,y:100});
       e.addItem({...chart,x:385,y:90});
       e.board.update(id,{pptxChartsAsImages:false});
+      e.setSelection([id]);
+      (await import('/src/labs/presentation.ts')).toggleSlideStrip(e,id);
       const data = await writePptx(e, e.board.get(id));
       const {pages} = await readPptx(data);
       const t = pages[1].find(i=>i.type==='table'), c = pages[1].find(i=>i.type==='chart');
@@ -804,7 +1059,7 @@ export const checks = {
         JSON.stringify(t?.cells)===JSON.stringify(table.cells),JSON.stringify(c?.chart.series[0].values)===JSON.stringify(chart.chart.series[0].values)];
     })().catch(e=>e.message)`);
     expect(JSON.stringify(result),'two slides with editable shapes and a table, picture and chart').toBe('[2,2,"Plan & Co",true,true,true]');
-    await until(async () => (await p.ev("document.querySelectorAll('.slide-list button').length")) === 4, 'slides inserted');
+    await until(async () => (await p.ev("document.querySelectorAll('.slide-list .slide-preview').length")) === 4, 'slides inserted');
   },
   async 'PPTX keeps each chart as a picture by default and supports editable charts on request'(p) {
     await p.waitForPanels();

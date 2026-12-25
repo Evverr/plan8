@@ -14,17 +14,17 @@ export type PanelIconName = DiagramShape
   | 'tip-arrow' | 'tip-dot' | 'tip-ring' | 'tip-bar' | 'tip-triangle' | 'tapered-arrow'
   | 'topic' | 'function' | 'constraints' | 'group' | 'ungroup' | 'collection'
   | 'undo' | 'redo' | 'search' | 'comment' | 'message' | 'text-off' | 'arrow-left' | 'arrow-right' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'marker'
-  | 'align' | 'list' | 'columns' | 'image' | 'link' | 'clear' | 'paint' | 'sup' | 'sub' | 'up' | 'drop'
+  | 'align' | 'list' | 'columns' | 'columns-sidebar-pending-left' | 'image' | 'link' | 'clear' | 'paint' | 'sup' | 'sub' | 'up' | 'drop'
   | 'cursor' | 'design' | 'headset' | 'note-comment' | 'note-comment-solid' | 'ai-two-stars' | 'ai-two-stars-solid' | 'landscape-solid' | 'star-solid' | 'hand' | 'sticker' | 'text' | 'landscape' | 'circle-check' | 'maximize' | 'smile' | 'chevron-left'
-  | 'moon' | 'sun' | 'zoom-in' | 'zoom-out' | 'screen' | 'question-l' | 'undo-on' | 'redo-on'
+  | 'moon' | 'sun' | 'zoom-in' | 'zoom-out' | 'screen' | 'screen-share' | 'question-l' | 'undo-on' | 'redo-on'
   | 'to-front' | 'to-back' | 'duplicate' | 'trashcan' | 'location' | 'circle-cross' | 'messenger' | 'crop' | 'pen' | 'highlighter' | 'eraser'
   | 'align-left' | 'align-center' | 'align-right' | 'bulleted-list' | 'numbered-list' | 'question' | 'ellipse' | 'frame' | 'microphone' | 'shape-line' | 'shape-cloud' | 'shape-cylinder' | 'triangle' | 'rhombus' | 'pentagon' | 'star' | 'plus' | 'cross' | 'plus-s' | 'minus-s' | 'branch' | 'more' | 'palette' | 'node-pool' | 'more-vertical' | 'chevron-down' | 'burger'
   | 'download' | 'file' | 'file-with-check-2' | 'apps' | 'borders' | 'hexagon' | 'long-hexagon' | 'parallelogram' | 'trapezoid' | 'arrow' | 'shape-cross' | 'settings' | 'component' | 'component-off' | 'line-straight' | 'line-elbow' | 'line-curve' | 'line-arc' | 'lightning-plus' | 'stress' | 'crm-required-consent' | 'phone-up' | 'phone-down' | 'microphone-off' | 'timer' | 'magic-wand' | 'meeting-point' | 'keyboard' | 'lock-l' | 'unlock-l' | 'like' | 'heart' | 'timeline' | 'package' | 'pen-nib' | 'cloud-download' | 'path' | 'align-items-left' | 'align-items-center' | 'align-items-right' | 'align-items-top' | 'align-items-middle' | 'align-items-bottom' | 'layers' | 'clock' | 'receipt' | 'book-open' | 'code' | 'collapse-m' | 'expand-m' | 'margins' | 'check-m' | 'flag'
   | 'sticker-solid' | 'circle-check-solid' | 'columns-solid' | 'package-solid' | 'pen-nib-solid' | 'image-solid' | 'smile-solid' | 'path-solid' | 'branch-solid' | 'comment-solid';
 
 /** These come from the board icon set (assets/icons), drawn on a 24 grid; they're shown at 30 like the rest. */
-const GRID24 = new Set<PanelIconName>([...diagramTools, 'list', 'moon', 'sun', 'zoom-in', 'zoom-out', 'screen', 'question-l', 'undo-on', 'redo-on',
-  'home', 'person', 'activity', 'thread', 'developer-resources', 'tapered-arrow',
+const GRID24 = new Set<PanelIconName>([...diagramTools, 'list', 'moon', 'sun', 'zoom-in', 'zoom-out', 'screen', 'screen-share', 'question-l', 'undo-on', 'redo-on',
+  'home', 'person', 'activity', 'thread', 'developer-resources', 'tapered-arrow', 'columns-sidebar-pending-left',
   'to-front', 'to-back', 'duplicate', 'trashcan', 'location', 'circle-cross', 'messenger', 'crop', 'pen', 'highlighter', 'eraser',
   'constraints', 'group', 'ungroup', 'collection', 'tip-arrow', 'tip-dot', 'tip-ring', 'tip-bar', 'tip-triangle',
   'bold', 'underline', 'link', 'align-left', 'align-center', 'align-right', 'bulleted-list', 'numbered-list', 'question', 'ellipse', 'frame', 'microphone', 'shape-line', 'shape-cloud', 'shape-cylinder', 'triangle', 'rhombus', 'pentagon', 'star', 'plus', 'cross', 'plus-s', 'minus-s', 'branch', 'more', 'palette', 'node-pool', 'more-vertical', 'chevron-down', 'burger',

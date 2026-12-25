@@ -34,7 +34,8 @@ export const checks = {
       if(error) throw new Error(error);
     };
     await send('Сделай презентацию про открытие кофейни',example);
-    const count=()=>p.ev("document.querySelectorAll('.slide-list button').length");
+    await p.ev("import('/src/labs/presentation.ts').then(m=>m.toggleSlideStrip(planx.editor,[...planx.editor.selection][0]))");
+    const count=()=>p.ev("document.querySelectorAll('.slide-list .slide-preview').length");
     await until(async()=>await count()===6,'six real slides',5000);
     const id=await p.ev('[...planx.editor.selection][0]');
     await send('Добавь три слайда по образцу первых двух, чередуй их',[
