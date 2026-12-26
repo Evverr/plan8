@@ -48,7 +48,7 @@ import { onCodeText } from '../labs/codeBlock';
 import { toggleHits } from '../model/selection';
 import { levelIn, withGroups } from '../labs/groups';
 import { eraseArea, eraseDocMarks, eraseDocInk, eraserStyle, eraseSmart } from '../labs/eraseArea';
-import { nibDrag, nibRelease } from '../labs/nib';
+import { cancelNib, nibDrag, nibRelease } from '../labs/nib';
 import type { InkStroke } from '../canvas/renderer';
 import { gridKind } from '../labs/boardGrid';
 import { headWings, matchesHead, recognizeLoop, recognizeStroke, snapSides, type SmartShape } from './smartDraw';
@@ -916,7 +916,8 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       return;
     }
     case 'nib':
-      nibRelease(ed);
+      if (ed.feedbackArrow && e.type === 'pointercancel') cancelNib(ed);
+      else nibRelease(ed);
       return;
     case 'pathNode':
       board.endGesture();
@@ -1424,6 +1425,7 @@ function finishSmartTurn(ed: Editor, id: string) {
 export function cancelGesture(ed: Editor): void {
   const g = ed.gesture;
   if (!g) return;
+  if (g.type === 'nib' && ed.feedbackArrow) cancelNib(ed);
   if (g.type === 'opinionDrag') ed.setCursor('default', true);
   if (g.type === 'todoDrag') {
     stopTodoPeek(g);

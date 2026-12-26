@@ -158,6 +158,43 @@ export const checks = {
     expect((await p.at(back))[1] <= lower[1], 'shift up when needed').toBe(true);
   },
 
+  async 'feedback arrow focuses each card at the tail and exits on Escape or tool change'(p) {
+    const choose = async () => {
+      await p.click(await openShapes(p));
+      const tool = '.draw-panel button[aria-label="Стрелка с отзывом"]';
+      await p.click(await p.at(tool));
+      expect(await p.ev(`document.querySelector('${tool}').ariaPressed`), 'feedback highlighted').toBe('true');
+    };
+    const draw = async (from, to, text) => {
+      await p.drag(from, to);
+      expect(await p.ev("!!planx.editor.editingId && document.activeElement.matches('.text-edit')"), 'typing immediately').toBe(true);
+      await p.cdp('Input.insertText', {text});
+    };
+    await choose();
+    await draw([610,230], [830,230], 'Первый');
+    await draw([530,510], [290,510], 'Второй');
+    await p.escape();
+    expect(await p.ev('planx.editor.tool'), 'Escape stops feedback').toBe('select');
+    const cards = await p.ev(`planx.board.list().filter(i=>i.objectLayout?.frame.cardTemplate).map(card=>{
+      const {text,shape,emoji}=planx.editor.cardParts(card);
+      return {text:text.text, x:shape.x, right:shape.x+shape.w, color:shape.color, opacity:shape.fo,
+        hidden:!!card.hideCardEmoji && !planx.editor.shown().some(i=>i.id===emoji?.id)};
+    })`);
+    expect(cards.length, 'two cards').toBe(2);
+    expect(cards.find(c=>c.text==='Первый')?.right, 'left of first tail').toBeNear(604,1);
+    expect(cards.find(c=>c.text==='Второй')?.x, 'right of second tail').toBeNear(536,1);
+    for (const card of cards) {
+      expect(card.color, 'white').toBe('#FFFFFF');
+      expect(card.opacity, 'fill only').toBe(.7);
+      expect(card.hidden, 'no icon').toBe(true);
+    }
+    expect(await p.ev("planx.board.list().filter(i=>i.shapeLine==='arrow' && i.fo===.9).length"), 'two tapered arrows').toBe(2);
+    await choose();
+    await draw([620,360], [870,360], 'Ещё');
+    await p.click(await p.at('.tools [data-key="sticky"] button'));
+    expect(await p.ev("planx.editor.tool==='sticky' && !planx.editor.feedbackArrow && !planx.editor.editingId"), 'switch tools').toBe(true);
+  },
+
   async 'tapered arrow uses two ends and scales with the distance between them'(p) {
     await p.click(await openShapes(p));
     const pen = await p.ev("JSON.stringify(planx.editor.penStyle('pen'))");

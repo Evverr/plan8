@@ -81,6 +81,7 @@ export function DrawPanel({ editor, tool, pens, backToShapes, onFinish }: { edit
   const eraser = useSyncExternalStore(subscribeEraser, eraserStyle);
   const erasing = tool === 'eraser' && labs.softEraser;
   const arrow = !!backToShapes && editor.lineFromShapes === 'arrow';
+  const feedback = arrow && editor.feedbackArrow;
   const popup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const box = popup.current;
@@ -124,10 +125,15 @@ export function DrawPanel({ editor, tool, pens, backToShapes, onFinish }: { edit
             onClick={() => { setEditing(false); if (arrow) editor.setTool('nib', 'shapes'); else backToShapes(); }}>
             <PanelIcon name="shape-line" />
           </button>
-          {labs.taperedArrow && <button className={arrow ? 'fb on' : 'fb'} title="Клиновидная стрелка"
-            aria-label="Клиновидная стрелка" aria-pressed={arrow}
+          {labs.taperedArrow && <button className={arrow && !feedback ? 'fb on' : 'fb'} title="Клиновидная стрелка"
+            aria-label="Клиновидная стрелка" aria-pressed={arrow && !feedback}
             onClick={() => { setEditing(false); editor.setTool('nib', 'shapeArrow'); }}>
             <PanelIcon name="tapered-arrow" />
+          </button>}
+          {labs.taperedArrow && labs.feedbackArrow && <button className={feedback ? 'fb on' : 'fb'} title="Стрелка с отзывом"
+            aria-label="Стрелка с отзывом" aria-pressed={feedback}
+            onClick={() => { setEditing(false); editor.setTool('nib', 'feedbackArrow'); }}>
+            <PanelIcon name="feedback-arrow" />
           </button>}
         </>
       ) : sort.render(Object.fromEntries(pens0.map(([t, icon, label]) => [t, (
