@@ -147,6 +147,8 @@
 
 /* "Объекты": the menu beside the rail, as the board menu looks. */
 .board-menu.objects-menu { position: fixed; z-index: 7; }
+/* The menu stays open while the user confirms removal from the list. */
+.objects-menu ~ .confirm[role="alertdialog"] { z-index: 8; }
 .objects-mine .menu-row > span:not(.menu-x) { flex: 1; margin-right: calc(var(--menu-label-gap) - var(--s11) - var(--s8)); }
 .objects-mine .menu-delete { margin-left: var(--s8); }
 .objects-mine .menu-take { display: grid; place-items: center; width: var(--e22, 22px); height: var(--e22, 22px); margin-left: var(--s8); border-radius: var(--s6); font-size: var(--panel-type-title); line-height: 1; color: var(--muted); }

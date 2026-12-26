@@ -768,7 +768,7 @@ export const checks = {
     await p.ev(`document.querySelector('${mapSetting}').scrollIntoView({block:'center'})`);
     await p.click(await p.at(mapSetting));
     expect(!!(await p.rect('[data-minimap-toggle]')), 'board map button hidden').toBe(false);
-    for (const id of ['mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'pageKeys', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo', 'boardPreview']) {
+    for (const id of ['mindLineStyle', 'mindRingDrag', 'mindRootPlus', 'pageKeys', 'docInk', 'tableCopy', 'textOverview', 'opinion', 'multiLink', 'inlineText', 'textContrast', 'panelUndo', 'boardPreview']) {
       expect(await p.ev(`document.querySelector('[data-setting="${id}"]').getAttribute('aria-checked')`), id + ' on by default').toBe('true');
     }
     expect(await p.ev(`import('/src/labs/labs.ts').then(({labOn}) =>
@@ -4806,7 +4806,10 @@ export const checks = {
     await sleep(150);
     await p.click(await p.at('.objects-mine .menu-x'));
     await sleep(150);
-    await p.click(await p.ev(`(() => { const r = [...document.querySelectorAll('.confirm .btn')].find((b) => b.textContent === 'Удалить').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    const remove = '.confirm[role="alertdialog"] .btn.primary';
+    const [x, y] = await p.at(remove);
+    expect(await p.ev(`document.elementFromPoint(${x}, ${y})?.closest('${remove}')?.textContent`), 'delete is above the objects menu').toBe('Удалить');
+    await p.click([x, y]);
     await sleep(150);
     expect(await p.ev(`(localStorage.getItem('planx-my-objects') ?? '[]') + ' ' + !!planx.board.get('${comp.id}').obj + ' ' + planx.board.list().filter((i) => i.inst === '@object' && i.objectLayout?.frame.id === '${comp.id}').length`), 'off the list, its instances there').toBe('[] true 3');
     await p.click(await p.at('.tools [data-key="objects"]'));

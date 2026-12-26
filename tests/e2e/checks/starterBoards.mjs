@@ -495,6 +495,8 @@ export const checks = {
     })`), 'home settings include every configurable switch exactly once').toBe(true);
     expect(await p.ev("document.querySelector('[data-setting=welcomeButton] b').textContent"), 'localized welcome switch').toBe('“Create a board” button');
     expect(await p.ev("document.querySelector('[data-setting=shelfColumns] b').textContent"), 'localized home columns switch').toBe('Column view on the home page');
+    expect(await p.ev("document.querySelector('[data-setting=docInk] b').textContent"), 'document drawing switch').toBe('Drawing in documents');
+    expect(await p.ev("document.querySelector('[data-setting=tableCopy] b').textContent"), 'table duplication switch').toBe('Duplicate rows and columns');
     await p.ev("document.querySelector('[data-action=add-starters]').scrollIntoView({block:'center'})");
     expect(await p.rect('[data-setting=starterLanguage]'), 'automatic translation has no switch').toBe(null);
     const other = await openTab('http://localhost:5199/?page=settings');
