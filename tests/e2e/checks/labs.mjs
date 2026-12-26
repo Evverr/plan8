@@ -7,7 +7,7 @@ const stickers = (p) => p.ev(`(() => { const e = planx.editor, b = planx.board, 
   const a = e.newItem('sticky', X, Y, { text: 'Купить молоко' }), c = e.newItem('sticky', X + 260, Y, { text: 'Позвонить Ёжику' });
   b.add(a); b.add(c); return { a: a.id, c: c.id }; })()`);
 const select = (p, id) => p.ev(`planx.editor.setSelection(['${id}'])`);
-const builtInObjects = 'Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Текстовая диаграмма | Графики | Мнение | Карточка';
+const builtInObjects = 'Таймлайн | Голосование | Канбан | Календарь | Титул | Список дел | Встраивание | Презентация | Текстовая диаграмма | Графики | Мнение | Карточка';
 
 // («Таблица в документе»: a sheet with a table dragged into it, after its first paragraph; and that table dragged out.)
 const docTableSetup = async (p, editing) => {
@@ -3622,7 +3622,7 @@ export const checks = {
   async '"Перестановка в таблице": a table dropped on the board has its pills out at once'(p) {
     await p.ev(`planx.editor.dropItem('table', { x: 500, y: 350 })`);
     await sleep(100);
-    expect(await p.ev(`(async () => { const t = planx.board.list().find((i) => i.type === 'table'); return (await import('/src/labs/tableMove.ts')).gripsOn(t.id); })()`), 'pills out').toBe(true);
+    expect(await p.ev(`(async () => { const t = planx.board.list().find((i) => i.type === 'table'); return (await import('/src/labs/tableGripState.ts')).gripsOn(t.id); })()`), 'pills out').toBe(true);
     // Its plus at the bottom, over the line down its middle: the plus lit, not the line.
     const t = await p.ev(`planx.board.list().find((i) => i.type === 'table')`);
     const c = await p.ev(`(() => { const s = planx.editor.toScreen({ x: ${t.x + t.w / 2}, y: ${t.y + t.h} }), r = planx.editor.canvas.getBoundingClientRect(); return [s.x + r.left, s.y + r.top - 14]; })()`);
@@ -3634,7 +3634,7 @@ export const checks = {
     await p.ev(`planx.editor.setTool('table')`);
     await p.click([800, 150]);
     await sleep(100);
-    expect(await p.ev(`(async () => { const s = planx.editor.selectedItems()[0]; return [s.type, (await import('/src/labs/tableMove.ts')).gripsOn(s.id), planx.editor.editingId].join(); })()`), 'made with the tool: pills out, no cell open').toBe('table,true,');
+    expect(await p.ev(`(async () => { const s = planx.editor.selectedItems()[0]; return [s.type, (await import('/src/labs/tableGripState.ts')).gripsOn(s.id), planx.editor.editingId].join(); })()`), 'made with the tool: pills out, no cell open').toBe('table,true,');
   },
 
   async '"Таблица помнит формат": the next empty cell goes on aligned as the last one was set'(p) {
@@ -3731,7 +3731,7 @@ export const checks = {
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
       b.add(e.newItem('table', 300, 300, { id: 't', w: 360, h: 120, cols: [120, 120, 120], rows: [40, 40, 40], cells: Array(9).fill('') })); e.setSelection([]); })()`);
     await sleep(300);
-    const on = () => p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`);
+    const on = () => p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`);
     // Which pills the pointer finds over each column's top and by each row.
     const pills = () => p.ev(`(async () => { const m = await import('/src/labs/tableMove.ts'), e = planx.editor;
       return [[360, 291], [480, 291], [600, 291], [291, 320], [291, 360], [291, 400]].map(([x, y]) => { const g = m.gripAt(e, { x, y }); return g ? g.axis + g.index : '-'; }).join(); })()`);
@@ -3784,9 +3784,9 @@ export const checks = {
       b.add(e.newItem('table', 300, 300, { id: 't', w: 360, h: 120, cols: [100, 120, 140], rows: [40, 40, 40], cells: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] })); e.setSelection(['t']); })()`);
     await sleep(300);
     // No pills till they're put out.
-    expect(await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`), 'no pills at first').toBe(false);
+    expect(await p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`), 'no pills at first').toBe(false);
     await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).toggleGrips(planx.editor))()`);
-    expect(await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`), 'put out').toBe(true);
+    expect(await p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`), 'put out').toBe(true);
     // The first column's pill, on the top edge over its middle, to the last column.
     await p.mouse('mouseMoved', 350, 300);
     await p.drag([350, 297], [640, 307]);
@@ -3809,13 +3809,13 @@ export const checks = {
     await sleep(50);
     await p.ev(`planx.editor.setSelection(['t'])`);
     await sleep(50);
-    expect(await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`), 'away once something else was picked').toBe(false);
+    expect(await p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`), 'away once something else was picked').toBe(false);
     // Taken and dragged, it only moves.
     await p.drag([500, 330], [520, 340]);
-    expect(await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`), 'not out by a drag').toBe(false);
+    expect(await p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`), 'not out by a drag').toBe(false);
     await p.ev(`planx.board.update('t', { x: 300, y: 300 })`);
     await p.click([500, 330]);
-    expect(await p.ev(`(async () => (await import('/src/labs/tableMove.ts')).gripsOn('t'))()`), 'out by a second click').toBe(true);
+    expect(await p.ev(`(async () => (await import('/src/labs/tableGripState.ts')).gripsOn('t'))()`), 'out by a second click').toBe(true);
     // Along the way it moves, just past the table's edge is enough; across, 44 isn't reached by 30.
     await p.drag([360, 293], [360, 260]);
     expect((await p.ev(`planx.board.get('t')`)).cols.length, '30 off its side: kept').toBe(3);
@@ -4650,6 +4650,8 @@ export const checks = {
   },
 
   async 'a task\'s description typed in has the text panel, its font, list and links; a link in it opens on a click'(p) {
+    // Keep all formatting actions on the rail rather than in its overflow menu.
+    await p.cdp('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
     await p.ev(`(() => { const e = planx.editor, b = planx.board; e.cam = { x: 0, y: 0, z: 1 }; e.camChanged();
       b.add(e.newItem('task', 200, 150, { id: 'tk', text: 'Задача', w: 494, h: 52, tv: 'full', keep: true, desc: 'Смотри документацию тут' }));
       e.setSelection(['tk']); e.startEditing('tk', 0, 'end'); })()`);

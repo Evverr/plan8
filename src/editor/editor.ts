@@ -64,7 +64,8 @@ import { heldInPlace, isLocked, labOn, myId, subscribeLabs } from '../labs/labs'
 import { penSize } from '../labs/penScale';
 import { grouped, ungrouped, withGroups } from '../labs/groups';
 import { keepMyObject, myObjects } from '../labs/myObjects';
-import { finishNib, nibPoints } from '../labs/nib';
+import { cancelNib, finishNib, nibPoints } from '../labs/nib';
+import { addFeedbackArrow } from '../labs/feedbackArrow';
 import { moveNode, nodeEditing, shapedBy } from '../labs/paths';
 import { hiddenByLayers, layersVersion, newItemLayer } from '../labs/layers';
 import { clearDocLines, pagesTurned, setDocObjects } from '../labs/docPage';
@@ -178,6 +179,7 @@ export class Editor {
   zoomLocked = false;
   tool: Tool = 'select';
   lineFromShapes: boolean | 'arrow' = false;
+  feedbackArrow = false;
   hotShapeLine?: string;
   hotShapeGrip?: string;
   private beforeEraser: Tool = 'pen';
@@ -1650,7 +1652,7 @@ export class Editor {
     this.setTool(this.tool === 'eraser' ? this.beforeEraser : 'eraser');
   }
 
-  setTool(tool: Tool, source?: 'shapes' | 'shapeArrow'): void {
+  setTool(tool: Tool, source?: 'shapes' | 'shapeArrow' | 'feedbackArrow'): void {
     if (tool !== 'pen' && tool !== 'marker' && tool !== 'eraser') this.docDrawingId = undefined;
     if (this.gesture?.type === 'opinionDrag' || this.gesture?.type === 'todoDrag' || (tool !== 'lasso' && this.gesture?.type === 'lasso')) cancelGesture(this);
     this.hotSmartRotate = undefined;
@@ -1658,8 +1660,12 @@ export class Editor {
     this.pickForLink = null;
     this.touch.clear();
     // A figure being drawn with "Перо" is done as a line, another tool taken.
-    const shapeLine = tool === 'nib' && (source === 'shapeArrow' ? 'arrow' : source === 'shapes');
-    if ((tool !== 'nib' || shapeLine !== this.lineFromShapes) && nibPoints()) finishNib(this, false, false);
+    const feedback = tool === 'nib' && source === 'feedbackArrow' && labOn('feedbackArrow') && labOn('taperedArrow');
+    const shapeLine = tool === 'nib' && (source === 'shapeArrow' || feedback ? 'arrow' : source === 'shapes');
+    if (this.feedbackArrow && !feedback) this.stopEditing();
+    if (nibPoints() && this.feedbackArrow !== feedback) cancelNib(this);
+    else if ((tool !== 'nib' || shapeLine !== this.lineFromShapes) && nibPoints()) finishNib(this, false, false);
+    this.feedbackArrow = feedback;
     this.lineFromShapes = shapeLine;
     // «Фрейм вокруг выделенного» (src/labs): the frame tool (its button, F) with something picked, a frame
     // round that at once, it in it.
@@ -1690,6 +1696,10 @@ export class Editor {
     if (style.op === 0) return;
     const line = this.newItem('ink', 0, 0, { color: style.color, fo: style.op, sharp: arrow ? undefined : true, smartInk: false, shapeLine: shapeLine || undefined,
       ...shapedBy({ type: 'ink', w: 1, iw: 1, sw: arrow ? 0 : style.size / this.cam.z, shapeLine }, nodes) });
+    if (arrow && this.feedbackArrow && nodes.length === 2) {
+      addFeedbackArrow(this, line, nodes[0].p, nodes[1].p);
+      return;
+    }
     this.addItem(line);
     if (select) {
       this.setTool('select');
@@ -2034,14 +2044,17 @@ export class Editor {
   }
 
   /** Built-in object. Its layout belongs to the card and never enters the document library. */
-  addCard(at?: Point): void {
-    const point = at ?? { x: this.width / 2, y: this.height / 2 };
-    const center = this.toWorld(point.x, point.y);
-    const objectLayout = cardLayout(), {frame} = objectLayout, {w,h} = frame;
-    const card = this.newItem('frame', Math.round(center.x - w / 2), Math.round(center.y - h / 2), {
+  newCard(center: Point, objectLayout = cardLayout()): Item {
+    const {frame} = objectLayout, {w,h} = frame;
+    return this.newItem('frame', Math.round(center.x - w / 2), Math.round(center.y - h / 2), {
       w, h, inst: '@object', text: frame.text, members: [], born: Date.now(),
       objectLayout, manualCardEmoji: false,
     });
+  }
+
+  addCard(at?: Point): void {
+    const point = at ?? { x: this.width / 2, y: this.height / 2 };
+    const card = this.newCard(this.toWorld(point.x, point.y));
     this.board.add(card);
     fitNewItem(this, card);
     this.setTool('select');

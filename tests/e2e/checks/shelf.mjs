@@ -1035,7 +1035,14 @@ export const checks = {
   async 'the initial loading screen fades in two stages over 800 ms'(p) {
     await p.ev('window.__oldDocument = true');
     await p.cdp('Page.reload');
-    await until(() => p.ev("!window.__oldDocument && !!document.querySelector('dialog.boot')?.getAnimations().length"), 'initial fade');
+    // Pause in the same browser turn that found the fade, before the dialog can close.
+    await until(() => p.ev(`(() => {
+      if (window.__oldDocument) return false;
+      const fade = document.querySelector('dialog.boot')?.getAnimations()[0];
+      if (!fade) return false;
+      fade.pause();
+      return true;
+    })()`), 'initial fade');
     const state = await p.ev(`(() => {
       const boot = document.querySelector('dialog.boot');
       const bar = boot.querySelector('i');
@@ -1372,7 +1379,8 @@ export const checks = {
 
   async 'only the home shelf stops at five folders'(p) {
     await p.click(await p.at('.topbar .logo'));
-    await sleep(600);
+    await until(() => p.rect('.shelf-sort-trigger'), 'shelf ready');
+    await until(() => p.ev("!!localStorage.getItem('planx-templates')"), 'starter folders installed');
     const count = () => p.ev("document.querySelectorAll('.shelf a.book-cover').length");
     const create = async () => {
       await p.ev("document.querySelector('.folder-placeholder button').click()");

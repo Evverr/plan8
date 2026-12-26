@@ -105,10 +105,23 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   if (objecting) lastObject.current = tool;
   // Keep the choices available until this user places an item or link.
   const [variants, setVariants] = useState<string | null>(null);
-  useEscape(!!variants, () => setVariants(null));
+  useEscape(!!variants || editor.feedbackArrow, () => {
+    setVariants(null);
+    if (editor.feedbackArrow) {
+      editor.setTool('select');
+      editor.setSelection([]);
+    }
+  });
+  useEffect(() => {
+    if (editor.feedbackArrow && (!labs.taperedArrow || !labs.feedbackArrow)) {
+      editor.setTool('select');
+      setVariants(null);
+    }
+  }, [editor, labs.taperedArrow, labs.feedbackArrow]);
   useEffect(() => {
     if (!variants) return;
     const off = editor.board.onLocalInsert(() => {
+      if (variants === 'oval' && editor.feedbackArrow) return;
       // A drawing in a document is still in progress after the first stroke.
       if (variants !== 'draw' || !editor.docDrawingId) setVariants(null);
     });

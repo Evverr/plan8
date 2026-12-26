@@ -11,7 +11,7 @@ const ICON_URLS = import.meta.glob<string>('./panel-icons/*.svg', { eager: true,
 
 export type PanelIconName = DiagramShape
   | 'home' | 'person' | 'activity' | 'chart-pie' | 'chart-radar' | 'thread' | 'developer-resources'
-  | 'tip-arrow' | 'tip-dot' | 'tip-ring' | 'tip-bar' | 'tip-triangle' | 'tapered-arrow'
+  | 'tip-arrow' | 'tip-dot' | 'tip-ring' | 'tip-bar' | 'tip-triangle' | 'tapered-arrow' | 'feedback-arrow'
   | 'topic' | 'function' | 'constraints' | 'group' | 'ungroup' | 'collection'
   | 'undo' | 'redo' | 'search' | 'comment' | 'message' | 'text-off' | 'arrow-left' | 'arrow-right' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'marker'
   | 'align' | 'list' | 'columns' | 'columns-sidebar-pending-left' | 'image' | 'link' | 'clear' | 'paint' | 'sup' | 'sub' | 'up' | 'drop'
@@ -24,7 +24,7 @@ export type PanelIconName = DiagramShape
 
 /** These come from the board icon set (assets/icons), drawn on a 24 grid; they're shown at 30 like the rest. */
 const GRID24 = new Set<PanelIconName>([...diagramTools, 'list', 'moon', 'sun', 'zoom-in', 'zoom-out', 'screen', 'screen-share', 'question-l', 'undo-on', 'redo-on',
-  'home', 'person', 'activity', 'thread', 'developer-resources', 'tapered-arrow', 'columns-sidebar-pending-left',
+  'home', 'person', 'activity', 'thread', 'developer-resources', 'tapered-arrow', 'feedback-arrow', 'columns-sidebar-pending-left',
   'to-front', 'to-back', 'duplicate', 'trashcan', 'location', 'circle-cross', 'messenger', 'crop', 'pen', 'highlighter', 'eraser',
   'constraints', 'group', 'ungroup', 'collection', 'tip-arrow', 'tip-dot', 'tip-ring', 'tip-bar', 'tip-triangle',
   'bold', 'underline', 'link', 'align-left', 'align-center', 'align-right', 'bulleted-list', 'numbered-list', 'question', 'ellipse', 'frame', 'microphone', 'shape-line', 'shape-cloud', 'shape-cylinder', 'triangle', 'rhombus', 'pentagon', 'star', 'plus', 'cross', 'plus-s', 'minus-s', 'branch', 'more', 'palette', 'node-pool', 'more-vertical', 'chevron-down', 'burger',

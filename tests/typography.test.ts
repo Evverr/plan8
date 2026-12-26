@@ -41,5 +41,5 @@ it('ships Shantell Sans in the stylesheet without separate font requests', () =>
 });
 
 it('offers the shared size presets through 128 px in both text menus', () => {
-  expect(FONT_SIZES).toEqual([10, 12, 13, 14, 16, 18, 20, 24, 36, 48, 64, 128]);
+  expect(FONT_SIZES).toEqual([10, 12, 13, 14, 16, 18, 20, 24, 36, 48, 64, 96, 128]);
 });

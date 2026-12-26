@@ -1240,6 +1240,8 @@ const DICT: Record<string, string> = {
   'Страницы': 'Pages',
   'Стрелка-фигура': 'Arrow shape',
   'Клиновидная стрелка': 'Tapered arrow',
+  'Стрелка с отзывом': 'Feedback arrow',
+  'В «Фигурах» выберите «Линия», затем «Стрелка с отзывом». Протяните стрелку к объекту и введите текст в карточке у хвоста. Для следующего отзыва нарисуйте ещё одну стрелку. Для выхода нажмите Esc или выберите другой инструмент.': 'In Shapes, choose Line, then Feedback arrow. Drag towards an object and type in the card at the tail. Draw another arrow to leave more feedback. Press Esc or choose another tool to exit.',
   'В «Фигурах» выберите «Линия», затем стрелку на соседней панели. Укажите начало и конец. Тяните за конец с ⌘ или Ctrl, чтобы менять длину хвоста, сохраняя размер наконечника. Shift фиксирует угол с шагом 45°.': 'In Shapes, choose Line and then the arrow on the adjacent toolbar. Set the start and end points. Hold ⌘ or Ctrl while dragging an end to change the tail length and keep the arrowhead size. Shift snaps to 45° increments.',
   'Сюда': 'Here',
   'Таблица': 'Table',
