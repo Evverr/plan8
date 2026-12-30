@@ -10,7 +10,10 @@ import { holds } from './tidyMind';
  * (it would lie over them). (Several laid out so, it stays over them, its menu open where it was.)
  */
 export function panelPlace(ed: Editor, items: Item[]): 'over' | 'bottom' {
-  return !items.length || holds(ed) ? 'bottom' : 'over';
+  if (!items.length || holds(ed)) return 'bottom';
+  // Leave neighbouring callouts reachable, including the ones just above the selected card.
+  if (items.length === 1 && ed.feedbackView().anchors.has(items[0].id)) return 'bottom';
+  return 'over';
 }
 
 /** Where the selection panel goes (see panelPlace), worked out as something is picked (or the handles

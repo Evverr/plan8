@@ -18,7 +18,7 @@ import { labOn } from './labs';
 import { layerRoot } from './sideViewport';
 
 export function ObjectIcon({ id, className }: { id: string; className?: string }) {
-  return id === 'chart-pie' || id === 'chart-radar' || id === 'thread' || id === 'developer-resources' || id === 'screen-share' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
+  return id === 'chart-pie' || id === 'chart-radar' || id === 'chart-funnel' || id === 'thread' || id === 'developer-resources' || id === 'screen-share' ? <PanelIcon name={id} className={className} /> : <Glyph id={id} className={className} />;
 }
 
 /** The objects there are ("Объекты"): their tool, icon and name. */

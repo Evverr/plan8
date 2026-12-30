@@ -8,8 +8,8 @@ import { navigate } from '../route';
 import { readText, writeText } from '../storage';
 import { currentLocale, setLocale } from '../i18n/english';
 import menuIcon from './assets/menu.svg';
-import planLogo from './assets/plan-logo.svg';
-import planLogoDark from './assets/plan-logo-dark.svg';
+import planLogo from './assets/plan-logo-3.svg';
+import planLogoDark from './assets/plan-logo-3-dark.svg';
 import planLogoOutline from './assets/plan-logo-outline.svg';
 
 const OUTLINE_KEY = 'planx-shelf-logo-outline';

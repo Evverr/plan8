@@ -33,7 +33,10 @@ import { rotateCursor } from './cursors';
 import { MIND_TOPIC, type PenTool } from './tools';
 import { clickTypes, isStraightShapeLine, onMindText, textExpansionAt, updateCursor } from './hover';
 import type { Editor } from './editor';
-import { isLocked, labOn } from '../labs/labs';
+import { offlineApp } from '../offline';
+import { type NativePen, nativePenPoints, releaseNativePen, samePenView } from '../labs/nativePen';
+import { appendStylusPoint } from './stylusInk';
+import { heldInPlace, isLocked, labOn } from '../labs/labs';
 import { moveInkSpace, finishInkSpace, type InkSpace } from '../labs/docInkSpace';
 import { appendDocInk, resumeDrawingAt } from '../labs/docInk';
 import { dropDocObjects, fitFormula, roomFor } from '../labs/docObjects';
@@ -48,6 +51,7 @@ import { onCodeText } from '../labs/codeBlock';
 import { toggleHits } from '../model/selection';
 import { levelIn, withGroups } from '../labs/groups';
 import { eraseArea, eraseDocMarks, eraseDocInk, eraserStyle, eraseSmart } from '../labs/eraseArea';
+import { moveFeedback, placeFeedback, tapFeedbackCard, type FeedbackDrag } from '../labs/feedbackArrow';
 import { cancelNib, nibDrag, nibRelease } from '../labs/nib';
 import type { InkStroke } from '../canvas/renderer';
 import { gridKind } from '../labs/boardGrid';
@@ -67,6 +71,7 @@ export type Gesture =
       ring?: { id: string; way: Way; key: string; fold: boolean } }
   | { type: 'pinch'; d0: number; z0: number; anchor: Point }
   | { type: 'drag'; smartClick?: Point; headTrace?: Point[]; start: Point; orig: Map<string, Point>; moved: boolean; id: string; dbl: boolean; fresh?: boolean; was?: string[]; sub?: number; subTo?: number; pulled?: boolean; guides?: Guide[]; cell?: boolean; pickChild?: boolean; again?: boolean; vias?: Map<string, Point[]>; url?: string; tap?: Point; mindTo?: string | null; mindWay?: Way; ringFold?: Way; torn?: string;
+      switchCard?: boolean;
       /** A link inside a component owns a click. Only a drag selects the object under it. */
       linkSource?: string;
       columns?: boolean;
@@ -103,11 +108,14 @@ export type Gesture =
   | { type: 'marquee'; start: Point; base: Set<string>; basePins?: Set<string>; rect: Rect | null; zoom?: boolean; preview?: boolean; transitionStart?: number;
       component?: string; within?: ReadonlySet<string>; lockOnClick?: string }
   | InkSpace
-  | { type: 'draw'; tool: PenTool; highlightDoc?: string; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; pts: Point[]; end?: Point; line?: Point[] }
+  | { type: 'draw'; tool: PenTool; highlightDoc?: string; smart?: boolean; head?: boolean; shaft?: string; filtered?: Point; previousSample?: Point; native?: NativePen; pts: Point[]; end?: Point; line?: Point[] }
   | { type: 'erase'; last: Point; pendingTouch?: boolean }
   // "Перо" (src/labs): a corner being pressed (its handles dragged out); a node of a path being changed.
+  | FeedbackDrag
   | { type: 'nib' }
-  | { type: 'pathNode'; smartClick?: Point; id: string; index: number; part: 'p' | 'i' | 'o' | 'bend' | 'edge'; start: Point; nodes: PathNode[]; original?: Item; guides?: Guide[] };
+  | { type: 'pathNode'; smartClick?: Point; id: string; index: number; part: 'p' | 'i' | 'o' | 'bend' | 'edge'; start: Point; nodes: PathNode[]; original?: Item; guides?: Guide[];
+      /** Last endpoint reached while scaling the whole arrow, in board coordinates. */
+      lastScaledEnd?: Point };
 
 /** How near (in screen pixels) an edge or middle has to come to another's to line up with it. */
 const GUIDE_SNAP = 6;
@@ -255,6 +263,9 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
     g.smartClick = undefined;
   }
   switch (g.type) {
+    case 'feedback':
+      moveFeedback(ed, g, w);
+      return;
     case 'nib':
       nibDrag(ed, w, sp);
       return;
@@ -300,6 +311,21 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       }
       if (!g.moved) {
         if (Math.hypot(dx, dy) * ed.cam.z < (g.ringFold ? ed.touch.dragThreshold : 3)) return;
+        // Defer until the drag threshold so ordinary clicks and double-clicks still edit cards.
+        const single = ed.selection.size === 1 && !e.altKey;
+        const line = single && ed.feedbackView().cards.get(g.id);
+        const feedbackCard = line && board.get(g.id);
+        if (line && feedbackCard) {
+          if (heldInPlace(line, board.list())) return;
+          const drag: FeedbackDrag = { type: 'feedback', start: g.start, card: feedbackCard, line, moved: false, part: 'card', switchCard: g.switchCard };
+          ed.gesture = drag;
+          moveFeedback(ed, drag, w);
+          return;
+        }
+        if (single && board.get(g.id)?.feedbackCard) {
+          ed.lastTap = { id: '', t: 0 };
+          ed.setNudged(true);
+        }
         if (g.linkSource) {
           if (!ed.selection.has(g.id)) {
             g.fresh = true;
@@ -419,7 +445,9 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       // An instance stretches what's in it (see stretched in model/components.ts), from its contents' corner.
       if (it.inst && g.box) {
         const g0 = g.orig.grow ?? { w: 0, h: 0 }, b = g.box;
-        const dx = w.x - g.start.x, dy = (g.only === 'tr' ? -1 : 1) * (w.y - g.start.y);
+        const line = ed.feedbackView().cards.get(g.id);
+        const z = line ? ed.feedbackView().zoom : 1;
+        const dx = (w.x - g.start.x) * z, dy = (g.only === 'tr' ? -1 : 1) * (w.y - g.start.y) * z;
         let nw = g.only === 'h' ? b.w : Math.max(20, Math.round(b.w + dx));
         let nh = g.only === 'w' ? b.h : Math.max(20, Math.round(b.h + dy));
         // Scale the visible bounds at pointer-down, including any previous stretch.
@@ -439,6 +467,11 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
             grow.w = g0.w + k * b.w;
             grow.h = g0.h + k * b.h;
           }
+        }
+        if (line) {
+          placeFeedback(ed, line, g.orig, { x: g.orig.x, y: g.orig.y + (g.only === 'tr' ? g0.h - grow.h : 0) },
+            ed.feedbackView().anchors.get(line.id)!, grow);
+          return;
         }
         board.update(g.id, { grow: grow.w || grow.h ? grow : undefined,
           ...(g.only === 'tr' ? { y: g.orig.y + g0.h - grow.h } : {}) });
@@ -692,7 +725,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       return;
     }
     case 'lineCorner':
-      moveLineCorner(ed, g, w);
+      moveLineCorner(ed, g, w, e.metaKey || e.ctrlKey);
       ed.requestRender();
       return;
     case 'linkStretch': {
@@ -735,16 +768,27 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
       moveInkSpace(ed, g, w);
       return;
     case 'draw': {
+      if (g.native && (e.shiftKey || !samePenView(g.native, ed))) {
+        releaseNativePen(g.native);
+        g.native = undefined;
+      }
       g.line = !g.smart && e.shiftKey ? inkLine(g.pts[0], w) : undefined;
       // Keep the old half-step at 50%. Even at maximum, the pen must
       // advance. Accumulate small filtered steps before sampling the path.
-      const amount = g.smart ? 0 : (ed.penStyle(g.tool).smoothing ?? 50) / 100;
+      const style = g.smart ? undefined : ed.penStyle(g.tool);
+      const amount = g.smart ? 0 : (style?.smoothing ?? 50) / 100;
       const follow = amount <= .5 ? 1 - amount : .5 - (amount - .5) * .8;
       const events = e.getCoalescedEvents?.();
+      const stylus = offlineApp && e.pointerType === 'pen' && g.tool === 'pen' && !g.smart;
       for (const ev of events?.length ? events : [e]) {
-        const l = ed.local(ev), raw = ed.toWorld(l.x, l.y), last = g.pts[g.pts.length - 1];
+        // All samples share the canvas origin already measured for this pointermove.
+        const raw = ev === e ? w : ed.toWorld(sp.x + (ev.clientX - e.clientX), sp.y + (ev.clientY - e.clientY));
+        const last = g.pts[g.pts.length - 1];
+        if (stylus && (!Number.isFinite(raw.x) || !Number.isFinite(raw.y) ||
+            (ev.clientX === 0 && ev.clientY === 0 && Math.hypot(raw.x - last.x, raw.y - last.y) * ed.cam.z > 12))) continue;
         if (!g.smart && amount === 0) {
-          if (raw.x !== last.x || raw.y !== last.y) g.pts.push(raw);
+          if (stylus) g.previousSample = appendStylusPoint(g.pts, g.previousSample, raw, ed.cam.z);
+          else if (raw.x !== last.x || raw.y !== last.y) g.pts.push(raw);
           continue;
         }
         const prev = g.filtered ?? last;
@@ -753,7 +797,7 @@ export function moveGesture(ed: Editor, g: Gesture, e: PointerEvent, sp: Point, 
         g.end = raw;
         if (Math.hypot(p.x - last.x, p.y - last.y) * ed.cam.z >= 1.5) g.pts.push(p);
       }
-      ed.requestInkRender();
+      if (!g.native) ed.requestInkRender(stylus && !g.line && amount === 0 && (style?.op ?? 1) === 1);
       return;
     }
     case 'erase':
@@ -915,6 +959,14 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       updateCursor(ed, w, e.altKey);
       return;
     }
+    case 'feedback':
+      if (g.moved) {
+        ed.settle([g.card.id, g.line.id]);
+        board.endGesture();
+        if (g.switchCard && e.type === 'pointerup' && ed.selection.has(g.card.id)) ed.setNudged(false);
+      } else tapFeedbackCard(ed, g, e);
+      ed.requestRender();
+      return;
     case 'nib':
       if (ed.feedbackArrow && e.type === 'pointercancel') cancelNib(ed);
       else nibRelease(ed);
@@ -969,7 +1021,7 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         const it = board.get(g.id);
         if (it && !isLocked(it) && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
           const card = ed.cardParts(it);
-          if (card?.emoji && pointInRect(g.start, boxOf(card.emoji))) {
+          if (card?.emoji && !ed.isFeedbackEmoji(card.emoji) && pointInRect(g.start, boxOf(card.emoji))) {
             openSwap(card.emoji.id);
             return;
           }
@@ -1379,17 +1431,27 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
       ed.requestRender();
       return;
     case 'draw': {
+      const handoff = g.native && e.type === 'pointerup' && !e.shiftKey && samePenView(g.native, ed)
+        ? g.native : undefined;
+      if (g.native && !handoff) releaseNativePen(g.native);
+      const nativePoints = handoff && nativePenPoints(handoff, ed);
       if (g.smart && e.type === 'pointercancel') { finishSmartLine(ed); return; }
       if (!g.smart && e.shiftKey && e.type === 'pointerup') {
         const p = ed.local(e);
         addInk(ed, g.tool, inkLine(g.pts[0], ed.toWorld(p.x, p.y)));
         return;
       }
-      if (!g.smart && !g.end && e.type === 'pointerup' && ed.penStyle(g.tool).smoothing === 0) {
+      if (!nativePoints && !g.smart && !g.end && e.type === 'pointerup' && ed.penStyle(g.tool).smoothing === 0) {
         const p = ed.local(e), end = ed.toWorld(p.x, p.y), last = g.pts[g.pts.length - 1];
-        if (end.x !== last.x || end.y !== last.y) g.pts.push(end);
+        if (offlineApp && e.pointerType === 'pen' && g.tool === 'pen') {
+          // A lift can report a different location (even the viewport origin). Don't
+          // let that extra point change the bounds of the entire document drawing.
+          const jump = Math.hypot(end.x - last.x, end.y - last.y) * ed.cam.z;
+          if (jump <= 12 || (g.pts.length === 1 && (e.clientX !== 0 || e.clientY !== 0)))
+            appendStylusPoint(g.pts, g.previousSample, end, ed.cam.z);
+        } else if (end.x !== last.x || end.y !== last.y) g.pts.push(end);
       }
-      const points = g.end ? [...g.pts, g.end] : g.pts;
+      const points = nativePoints ?? (g.end ? [...g.pts, g.end] : g.pts);
       if (g.smart) {
         const end = ed.local(e);
         const raw = [...g.pts, ed.toWorld(end.x, end.y)];
@@ -1397,6 +1459,11 @@ export function endGesture(ed: Editor, g: Gesture, e: PointerEvent): void {
         if (addSmartStroke(ed, raw, g.shaft)) return;
       }
       addInk(ed, g.tool, points, g.smart);
+      if (handoff) {
+        // Keep the preview until the board also paints a fallback WebView stroke.
+        ed.requestRender();
+        releaseNativePen(handoff, true);
+      }
       return;
     }
     case 'erase':
@@ -1425,6 +1492,7 @@ function finishSmartTurn(ed: Editor, id: string) {
 export function cancelGesture(ed: Editor): void {
   const g = ed.gesture;
   if (!g) return;
+  if (g.type === 'feedback' && g.moved) ed.board.endGesture();
   if (g.type === 'nib' && ed.feedbackArrow) cancelNib(ed);
   if (g.type === 'opinionDrag') ed.setCursor('default', true);
   if (g.type === 'todoDrag') {
@@ -1432,6 +1500,7 @@ export function cancelGesture(ed: Editor): void {
     if (ed.canvas) ed.canvas.style.cursor = '';
   }
   if (g.type === 'rotate' && g.smart) finishSmartTurn(ed, g.id);
+  if (g.type === 'draw' && g.native) releaseNativePen(g.native);
   if (g.type === 'draw' && g.head) finishSmartLine(ed);
   if (g.type === 'create') { ed.board.remove([g.id]); ed.board.endGesture(); }
   if ((g.type === 'drag' && g.moved) || g.type === 'resize' || g.type === 'rotate' || g.type === 'erase' || g.type === 'tableLine' || g.type === 'linkNode' || g.type === 'linkStretch' || g.type === 'lineCorner' || g.type === 'pathNode') ed.board.endGesture();

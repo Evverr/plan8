@@ -87,6 +87,12 @@ it('stretches only the shaft with Command, combines with Shift and retains the n
   moveNode(ed, g, { x: 200, y: 0 });
   expect(current().h).toBeCloseTo(2 * first.h, 3);
   moveNode(ed, g, { x: 200, y: 0 }, { metaKey: true });
+  expect(current().h).toBeCloseTo(2 * first.h, 3);
+  moveNode(ed, g, { x: 300, y: 0 }, { metaKey: true });
+  expect(current().h).toBeCloseTo(2 * first.h, 3);
+  // Release and press again at the original length, then stretch the shaft for undo/redo.
+  moveNode(ed, g, q);
+  moveNode(ed, g, { x: 200, y: 0 }, { metaKey: true });
   board.endGesture();
   board.undo();
   expect(inkPoints(current())).toEqual(original);
@@ -109,7 +115,8 @@ it('keeps empty corners free after picking a straight shape line or a tapered ar
     for (const rot of [0, 15, 41]) {
       const it: Item = { x: 0, y: 0, h: 1, ...shape, ...shapedBy(shape, ends), rot };
       for (const z of [.5, 1, 2]) {
-        const ed = { tool: 'select', cam: { z }, selectedItems: () => [it], shown: () => [it], reach: (px: number) => px / z } as Editor;
+        const ed = { tool: 'select', cam: { z }, selectedItems: () => [it], shown: () => [it],
+          viewItem: (id: string) => id === it.id ? it : undefined, reach: (px: number) => px / z } as Editor;
         const pick = (x: number, y: number) => pickedUnder(ed, fromLocal(it, { x, y }));
         expect(pick(50, 90)).toBeNull();
         expect(pick(260, 240)).toBeNull();

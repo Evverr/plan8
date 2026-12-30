@@ -74,7 +74,7 @@ import { boardUrl, nameOf, readShelf, syncShelfTitle } from './shelf/boards';
 import { currentLocale, subscribeLocale } from './i18n/english';
 import { useShelfTracking } from './shelf/track';
 import { showStarter } from './labs/starterContent';
-import { hasWelcomePair, welcomeButtonPosition } from './labs/actionDemo/welcome';
+import { welcomeButtonPosition } from './labs/actionDemo/welcome';
 import { PanelUndo, usePanelSteps } from './labs/panelUndo';
 import { panelDragHandoff, syncPanelDragSession, type PanelDragSession } from './ui/transientPanelDrag';
 import { PANEL_ORDER_DEFAULTS } from './ui/panels/catalog';
@@ -521,17 +521,6 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
   useEffect(() => { if (!canPreview) setPreviewOpen(false); }, [canPreview]);
   const boardAction = restricted('create', policy) ? null : boardId === ACTION_DEMO_ID && labOn('boardActionDemo')
     ? 'demo' : labs.welcomeButton && welcomeButtonPosition(board);
-  // Hide the pair before the first canvas paint, even while the button module is still loading.
-  const welcomePair = !!boardAction && boardAction !== 'demo' && hasWelcomePair(board);
-  useLayoutEffect(() => {
-    if (!welcomePair) return;
-    editor.welcomeOpacity = 0;
-    editor.requestRender();
-    return () => {
-      editor.welcomeOpacity = 1;
-      editor.requestRender();
-    };
-  }, [editor, welcomePair]);
   useEffect(() => showStarter(board, boardId), [board, boardId, locale]);
   panelDragSession.current.remember = usePanelSteps(labs.panelUndo ? editor : null, panelDragSession.current.key);
   const zoomHold = useZoomLock(editor, labs.zoomLock);
@@ -814,7 +803,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
         <Suspense fallback={null}><BoardColorsPop editor={editor} locale={locale} onClose={() => setPreviewOpen(false)} /></Suspense>
       )}
       {boardAction && (
-        <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} showPair={welcomePair} /></Suspense>
+        <Suspense fallback={null}><BoardAction editor={editor} conn={conn} zoom={ui.cam.z} at={boardAction} openedAt={openedAt} /></Suspense>
       )}
       <canvas ref={inkPreview} className="ink-preview" width={0} height={0} aria-hidden="true" />
 

@@ -37,7 +37,7 @@ function addNative(page: Page, it: Item, deck: Item) {
     bold: (item.fw ?? 400) >= 600, italic: !!item.fi, color: hex(item.tc, TEXT_COLORS),
     align: alignOf(item), valign: item.va ?? 'middle' as const,
   });
-  if (it.type === 'chart' && it.chart?.series.length && !it.chart.unavailable && !it.rot &&
+  if (it.type === 'chart' && it.chart?.series.length && it.chart.kind !== 'funnel' && !it.chart.unavailable && !it.rot &&
       it.chart.series.every(s => s.values.every(n => n != null))) {
     const { kind, series, labels } = it.chart;
     const type = kind === 'pie' ? 'doughnut' : kind;
@@ -151,7 +151,7 @@ export async function writePptx(ed: Editor, deck: Item): Promise<Blob> {
         addArtwork(page, scene, pending, []);
         pending = [];
       }
-      if (item.type === 'chart' && chartsAsImages(deck)) addChartPicture(page, scene, item);
+      if (item.type === 'chart' && (chartsAsImages(deck) || item.chart?.kind === 'funnel')) addChartPicture(page, scene, item);
       else if (!addNative(page, item, deck)) pending.push(item);
       else if (item.type === 'chart') hasCharts = true;
     }

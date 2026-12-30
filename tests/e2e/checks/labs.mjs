@@ -3998,10 +3998,20 @@ export const checks = {
     expect(await p.ev(`planx.board.get('${ids.c}').rx`), 'taken off').toBe(undefined);
   },
 
-  async 'Ctrl+F finds a sticker by its text and goes to it'(p) {
+  async 'only the magnifying glass opens board search and finds a sticker'(p) {
     const ids = await stickers(p);
     await p.ev(`planx.editor.cam = { x: 3000, y: 3000, z: 1 }; planx.editor.camChanged()`);
-    await p.key('f', 'KeyF', 70, 2);
+    for (const modifier of [4, 2]) {
+      await p.key('f', 'KeyF', 70, modifier);
+      expect(await p.ev("!!document.querySelector('.search-pop')"), 'no Plan popup from shortcut').toBe(false);
+    }
+    const magnifier = '.labs-rail button[aria-label="Поиск по доске"]';
+    await p.click(await p.at(magnifier));
+    expect(await p.ev(`(() => {
+      const field = document.querySelector('.search-pop').getBoundingClientRect();
+      const icon = document.querySelector('${magnifier}').getBoundingClientRect();
+      return Math.min(Math.abs(field.right-icon.left), Math.abs(field.left-icon.right)) < 40;
+    })()`), 'popup adjacent to magnifier').toBe(true);
     expect(await p.ev(`document.activeElement?.id`), 'the field takes the keys').toBe('labs-search');
     expect(await p.ev('document.activeElement.autocomplete'), 'board search opts out of browser history suggestions').toBe('off');
     await p.cdp('Input.insertText', { text: 'еж' });
@@ -4097,7 +4107,7 @@ export const checks = {
     expect((await p.rect('.labs-rail')).r, 'at the right edge').toBe(1200);
     const keys = () => p.ev(`[...document.querySelectorAll('.labs-rail > [data-key]')].map((e) => { const r = e.getBoundingClientRect(); return [e.dataset.key, Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; })`);
     const k0 = await keys();
-    expect(k0.map((k) => k[0]).join(), 'in order').toBe('search,layers,history,timer,discussion,call,links,codeBlock');
+    expect(k0.map((k) => k[0]).join(), 'in order').toBe('search,layers,history,timer,discussion,call,links,codeBlock,feedbackArrow');
     // Brought to the fourth one's middle, it passes the two before that, as on the tool rail.
     await carry(p, k0[0].slice(1), [k0[3].slice(1)]);
     const k1 = (await keys()).map((k) => k[0]);

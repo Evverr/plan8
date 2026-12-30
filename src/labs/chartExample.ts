@@ -8,6 +8,12 @@ import { labOn } from './labs';
 import { chartColumns, makeChart, type ChartKind } from './tableChart';
 
 function sampleRows(kind: ChartKind, english: boolean) {
+  if (kind === 'funnel') {
+    const stages = english ? ['Stage', 'Visitors', 'Leads', 'Meetings', 'Offers', 'Deals']
+      : ['Этап', 'Посетители', 'Заявки', 'Встречи', 'Предложения', 'Сделки'];
+    const values = [english ? 'Customers' : 'Клиенты', '800', '560', '360', '210', '120'];
+    return stages.map((label, i) => [label, values[i]]);
+  }
   if (kind === 'radar') {
     const values = [[85, 40], [75, 55], [40, 90], [50, 80], [95, 45]];
     return [

@@ -146,7 +146,7 @@ function grips(it: Item): Grip[] {
 }
 
 export function hasGrips(it?: Item): it is Item {
-  if (!it || it.host || it.inst || isLocked(it)) return false;
+  if (!it || it.host || it.inst || it.feedbackCard || isLocked(it)) return false;
   if (it.type === 'ink') return !!it.sharp || it.shapeLine === 'arrow';
   return !!it.smartShape && (it.type === 'ellipse' || (it.type === 'polygon' && !!it.vx));
 }
@@ -332,8 +332,10 @@ export function moveNode(ed: Editor, g: Extract<Gesture, { type: 'pathNode' }>, 
       const raw = fromLocal(original, add(was.p));
       const end = original.shapeLine === 'arrow' && keys.shiftKey ? lockLineAngle(anchor, raw) : snapLineEnd(anchor, raw, ed.cam.z);
       if (original.shapeLine === 'arrow') {
-        const drag = keys.metaKey || keys.ctrlKey
-          ? stretchArrowTail(anchor, fromLocal(original, was.p), end, original.arrowScale)
+        const keepHead = keys.metaKey || keys.ctrlKey;
+        if (!keepHead) g.lastScaledEnd = end;
+        const drag = keepHead
+          ? stretchArrowTail(anchor, g.lastScaledEnd ?? fromLocal(original, was.p), end, original.arrowScale)
           : { end, scale: original.arrowScale };
         const p = toLocal(original, drag.end);
         nodes[g.index] = { p, i: p, o: p };
@@ -408,7 +410,14 @@ export function drawNodes(ctx: CanvasRenderingContext2D, ed: Editor, nodes: Path
 
 /** The nodes of the path being changed, while it's still the one picked. */
 export function drawEditedPath(ctx: CanvasRenderingContext2D, ed: Editor): void {
-  const it = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
+  const tip = ed.hotFeedback && ed.feedbackView().anchors.get(ed.hotFeedback);
+  if (tip) {
+    ctx.save();
+    ctx.globalAlpha = .8;
+    drawResizeHandle(ctx, ed.canvasTheme, ed.toScreen(tip), ed.byFinger);
+    ctx.restore();
+  }
+  const it = ed.selection.size === 1 ? ed.viewItem([...ed.selection][0]) : undefined;
   if (editablePath(it) && editing === it.id) return drawNodes(ctx, ed, nodesOf(it));
   editing = null;
   if (hasGrips(it) && (ed.tool === 'smart' || (it.shapeLine && ed.tool === 'select'))) drawPenGrips(ctx, ed, it);

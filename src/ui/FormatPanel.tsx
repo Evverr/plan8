@@ -203,9 +203,9 @@ export function TextPanel({ editor, item, leaving, after, dock, session, onBack 
       return;
     }
     // Format the inner text while keeping both panels anchored to the whole card.
-    const host = item.host ? editor.board.get(item.host) : undefined;
+    const host = item.host ? editor.viewItem(item.host) : undefined;
     const anchor = host && editor.cardParts(host)?.text.id === item.id
-      ? instanceBounds(host, editor.board.list()) : boxOf(item);
+      ? instanceBounds(host, editor.shown()) : boxOf(item);
     placeOver(editor, box, anchor);
   });
   // Typing and the T button change the panel's contents, not its temporary screen place.

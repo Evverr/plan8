@@ -139,12 +139,11 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
 
   useEffect(() => { editor.canvas?.classList.toggle('laser', laserOn && labs.laser); }, [editor, laserOn, labs.laser]);
 
-  // Keys: Ctrl+F looks for text, ? opens the cheat sheet, K takes the laser.
+  // K toggles the laser outside text fields.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF' && labOn('search')) { e.preventDefault(); setPopAnchor(null); setPop('search'); return; }
       if (typing) return;
       if (e.code === 'KeyK' && !e.ctrlKey && !e.metaKey && !e.altKey && labOn('laser')) { setLaserOn((v) => !v); return; }
     };
@@ -411,8 +410,8 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
   };
   const summon = () => setToast(presence.summon() ? 'Все участники перенесены к вам' : 'На доске пока никого нет. Откройте ссылку на доску во втором окне');
   const phone = useCallButton(conn);
-  const all: Record<'call' | 'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock', RailButton> = {
-    search: { icon: 'search', title: 'Поиск по доске (Ctrl+F)', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
+  const all: Record<'call' | 'search' | 'layers' | 'history' | 'timer' | 'laser' | 'follow' | 'links' | 'discussion' | 'codeBlock' | 'feedbackArrow', RailButton> = {
+    search: { icon: 'search', title: 'Поиск по доске', on: pop === 'search', onClick: (anchor) => toggle('search', anchor) },
     layers: { icon: 'layers', title: 'Слои', on: pop === 'layers', onClick: (anchor) => toggle('layers', anchor) },
     history: { icon: 'receipt', title: 'История', on: pop === 'history', onClick: (anchor) => toggle('history', anchor) },
     timer: { icon: 'timer', title: 'Общий таймер', on: pop === 'timer', onClick: (anchor) => toggle('timer', anchor) },
@@ -433,10 +432,16 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       } }));
     } },
     discussion: { icon: 'messenger', title: 'Обсуждение', on: pop === 'discussion', onClick: (anchor) => toggle('discussion', anchor) },
+    feedbackArrow: { icon: 'feedback-arrow', title: 'Выноска', on: editor.feedbackArrow, onClick: () => {
+      setPop(null);
+      if (editor.feedbackArrow) editor.setTool('select');
+      else editor.setTool('nib', 'feedbackArrow');
+    } },
     // (A click takes its tool, a click on the board puts one there; dragged off the rail, one where it's let go.)
     codeBlock: { icon: 'code', title: 'Код', on: tool === 'code', onClick: () => editor.setTool(tool === 'code' ? 'select' : 'code'), drop: (at) => addCode(editor, at), preview: <ToolPreview editor={editor} tool="code" zoom={editor.cam.z} /> },
   };
   const available = (id: string) => {
+    if (id === 'feedbackArrow') return labs.feedbackArrow && labs.taperedArrow;
     if (offlineApp && ['history', 'call', 'follow'].includes(id)) return false;
     return id === 'links' ? labs.linkTool : labs[id as keyof typeof labs];
   };
@@ -448,7 +453,7 @@ export function Labs({ editor, conn, docked, tool, onAI }: { onAI?: () => void; 
       icon: button.icon,
       title: button.title,
       active: button.on,
-      solid: id === 'call' ? phone.on : id === 'links' && dots,
+      solid: id === 'call' ? phone.on : (id === 'links' || id === 'feedbackArrow') && button.on,
       count: id === 'call' ? phone.count : undefined,
       disabled: !available(id),
       onClick: button.onClick,
@@ -582,12 +587,6 @@ function SearchPop({ editor, anchor, onClose }: { onClose: () => void; editor: E
     const placement = railPopupPlacement(anchor, innerWidth);
     setAt({ top, left: placement.left, right: placement.right });
   }, [anchor, q, found.length]);
-  // Ctrl+F again picks what's typed, to type something new.
-  useEffect(() => {
-    const again = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') input.current?.select(); };
-    window.addEventListener('keydown', again);
-    return () => window.removeEventListener('keydown', again);
-  }, []);
   const go = (f: Found, i: number) => {
     setActive(i);
     const it = editor.board.get(f.id);

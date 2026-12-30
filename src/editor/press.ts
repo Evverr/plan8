@@ -26,6 +26,7 @@ import { smartTarget, anyDotAt, dotAt, inFirstHalf, linkHandleAt, foldBadgeAt, f
 import { grabbableLine } from './tables';
 import { beginInkSpace } from '../labs/docInkSpace';
 import { inkDocument } from '../labs/docInk';
+import { beginNativePen } from '../labs/nativePen';
 import { beginSmartHead, finishSmartLine, cancelGesture, eraseAlong } from './gestures';
 import { isPoly } from './tools';
 import type { Editor } from './editor';
@@ -36,6 +37,7 @@ import { isLocked, labOn } from '../labs/labs';
 import { under } from '../labs/clickThrough';
 import { zoomBoxHeld } from '../labs/zoomBox';
 import { lineCornerAt } from '../labs/lineCornerHandles';
+import { pressFeedback } from '../labs/feedbackArrow';
 import { nibPress } from '../labs/nib';
 import { nodeEditing, penGripAt, pressPenGrip, pressNode } from '../labs/paths';
 import { componentLinkAt, linkPartAt, openLink } from '../labs/textLink';
@@ -43,8 +45,9 @@ import { pickLineObject } from '../labs/linkJoint';
 import { commentTarget, startComment } from '../labs/comments';
 
 function startTransform(ed: Editor, e: PointerEvent, w: { x: number; y: number }, single: Item | null | undefined, items: Item[]) {
+  if (!ed.hasSelectionHandles(single)) return false;
   const board = ed.board;
-  if (single && !isLocked(single) && onRotate(ed, single, w)) {
+  if (onRotate(ed, single, w)) {
     board.beginGesture();
     const c = center(single);
     // A frame turns with everything it holds, which keeps a list from then on.
@@ -58,11 +61,11 @@ function startTransform(ed: Editor, e: PointerEvent, w: { x: number; y: number }
     return true;
   }
   // A side stretches it one way only (see sideAt).
-  const side = single && !isLocked(single) ? sideAt(ed, single, w) : null;
-  const topLeft = single && !isLocked(single) && !side && onTopLeft(ed, single, w);
-  const bottomLeft = single && !isLocked(single) && !side && !topLeft && onBottomLeft(ed, single, w);
-  const topRight = single && !isLocked(single) && onTopRight(ed, single, w);
-  if (single && !isLocked(single) && !ed.linesOnly(single) && (side || topLeft || bottomLeft || topRight || onHandle(ed, single, w))) {
+  const side = sideAt(ed, single, w);
+  const topLeft = !side && onTopLeft(ed, single, w);
+  const bottomLeft = !side && !topLeft && onBottomLeft(ed, single, w);
+  const topRight = onTopRight(ed, single, w);
+  if (!ed.linesOnly(single) && (side || topLeft || bottomLeft || topRight || onHandle(ed, single, w))) {
     board.beginGesture();
     // A component stretched by hand gets room of its own, its frame first as it's seen: round what it holds.
     if (single.comp && !single.air) ed.reframeComponent(single.id, instanceBounds(single, items), true);
@@ -72,7 +75,7 @@ function startTransform(ed: Editor, e: PointerEvent, w: { x: number; y: number }
       ? (single.members ?? []).map((m) => board.get(m)).filter((i): i is Item => !!i).map((i) => ({ ...i })) : undefined;
     // A folded frame is a fixed-height bar: its corner changes only its width, like a closed task.
     const only = side ?? (topLeft ? 'tl' : bottomLeft ? 'bl' : single.type === 'frame' && single.fold ? 'w' : topRight ? 'tr' : undefined);
-    ed.gesture = { type: 'resize', id: single.id, start: w, orig: { ...orig }, box: single.inst ? instanceBounds(single, items) : undefined, only, scale };
+    ed.gesture = { type: 'resize', id: single.id, start: w, orig: { ...orig }, box: single.inst ? instanceBounds(orig, items) : undefined, only, scale };
     ed.setMoving(true);
     return true;
   }
@@ -155,11 +158,12 @@ export function selectByFinger(ed: Editor, w: { x: number; y: number }): void {
   finishSmartLine(ed);
   ed.stopEditing();
   const hit = pickedUnder(ed, w) ?? hitItem(ed.shown(), w, ed.cam.z);
+  const feedback = hit && ed.feedbackView().anchors.has(hit.host ?? hit.id);
   const link = ed.linkAt(w, hit);
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   const host = hit?.host && picked?.id !== hit.host && picked?.host !== hit.host ? hit.host : undefined;
   const next = ed.tool === 'smart' && picked ? under(ed, picked.id, w) : null;
-  const id = presentationToPick(ed, hit, link)?.id ?? next?.id ?? link?.id ?? host ?? hit?.id;
+  const id = (feedback ? undefined : presentationToPick(ed, hit, link)?.id) ?? next?.id ?? link?.id ?? host ?? hit?.id;
   ed.setSelection(id ? [id] : []);
   ed.requestRender();
 }
@@ -178,11 +182,13 @@ export function press(ed: Editor, e: PointerEvent): void {
   ed.linesWarm = null;
   // (Typing in a table's cell, one of its lines taken too: done with the typing, its lines alone moved then,
   // see Editor.linesOnly.)
+  if (!zoomBoxHeld() && pressFeedback(ed, e)) return;
   const wasEditing = ed.editingId;
   const previous = wasEditing ? board.get(wasEditing) : undefined;
   const beforeTodo = previous?.todo ? todoView(ed, previous) : undefined;
   ed.stopEditing();
-  // (Moved by the arrow keys till now: a press, and it's as picked again, see Editor.nudged.)
+  // The first click after dragging a callout restores its panel instead of picking through it.
+  const wasNudged = ed.nudged;
   ed.setNudged(false);
   // Same as in newItem: once someone works on the board, leave the camera to them.
   ed.needsFit = false;
@@ -220,8 +226,9 @@ export function press(ed: Editor, e: PointerEvent): void {
     ed.requestRender();
     return;
   }
-  const title = ctx && frameTitleAt(ctx, ed.shown(), w, ed.cam.z);
   let hit = (e.button === 0 && !e.shiftKey ? pickedUnder(ed, w) : null) ?? hitItem(ed.shown(), w, ed.cam.z);
+  const feedback = hit && ed.feedbackView().anchors.has(hit.host ?? hit.id);
+  const title = ctx && !feedback ? frameTitleAt(ctx, ed.shown(), w, ed.cam.z) : null;
   const link = ed.linkAt(w, hit);
   if (link) hit = null;
   // Inside the frame the plaque can overlap content and resize handles. Keep
@@ -230,7 +237,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     && (onRotate(ed, title, w) || onTopRight(ed, title, w));
   // An initial press on slide content grabs the whole presentation like its
   // title, before hyperlinks, table cells or other child controls can act.
-  const deck = ctx && presentationToPick(ed, title ?? hit, title ? null : link);
+  const deck = ctx && !feedback && presentationToPick(ed, title ?? hit, title ? null : link);
   const frame = deck ?? title;
   if (frame && !isLocked(frame) && !titleCorner && !ed.pickForLink && !e.altKey && !e.metaKey && !e.ctrlKey) {
     ed.offComponent = ed.compHere && offComponent(ed, w, frame) ? { ...sp, id: ed.compHere } : null;
@@ -242,7 +249,8 @@ export function press(ed: Editor, e: PointerEvent): void {
     ed.gesture = { type: 'drag', start: w, orig: ed.dragSet(items), moved: false, id: frame.id, dbl, frameTitle: dbl, fresh, was };
     return;
   }
-  const picked = ed.selection.size === 1 ? board.get([...ed.selection][0]) : undefined;
+  const selected = ed.selection.size === 1 ? ed.viewItem([...ed.selection][0]) : undefined;
+  const picked = ed.hasSelectionHandles(selected) ? selected : undefined;
   if (e.button === 0 && ed.pickForLink && pickLineObject(ed, hit)) return;
   // Resolve the visible control once, before the background or an existing line can take the press.
   const selecting = ed.tool === 'select' && e.button === 0 && !ed.spaceDown && !zoomBoxHeld();
@@ -306,7 +314,7 @@ export function press(ed: Editor, e: PointerEvent): void {
   // Alt the whole instance, to drag a copy of it.
   // A card stays selected as a whole. Double-click targets are resolved on release.
   if (hit?.host) {
-    const card = board.get(hit.host);
+    const card = ed.viewItem(hit.host);
     if (card && ed.cardParts(card)) hit = card;
   }
   const siblings = insideInstance(hit?.host, ed.selection, id => board.get(id));
@@ -487,12 +495,13 @@ export function press(ed: Editor, e: PointerEvent): void {
       const space = beginInkSpace(ed, hit, w);
       if (space) { ed.gesture = space; ed.requestRender(); return; }
       const highlightDoc = ed.tool === 'marker' ? inkDocument(ed, hit)?.id : undefined;
-      ed.gesture = { type: 'draw', tool: ed.tool === 'smart' ? 'pen' : ed.tool, smart: ed.tool === 'smart', shaft, pts: [w], highlightDoc };
+      ed.gesture = { type: 'draw', tool: ed.tool === 'smart' ? 'pen' : ed.tool, smart: ed.tool === 'smart', shaft, pts: [w], highlightDoc, native: beginNativePen(ed, e) };
       ed.requestInkRender();
       return;
     }
     // "Перо" (src/labs): a corner where clicked.
     case 'nib':
+      if (ed.feedbackArrow) ed.discardEmptyFeedback(wasEditing);
       nibPress(ed, w, sp, e.shiftKey);
       return;
     case 'eraser':
@@ -706,13 +715,17 @@ export function press(ed: Editor, e: PointerEvent): void {
     const pageDouble = hit.type === 'page' && ed.lastTap.id === hit.id && !e.shiftKey ? ed.lastTap.t : undefined;
     ed.lastTap = pickChild ? { id: '', t: 0 } : { id: hit.id, t: now, entering, at: tapPoint, pointer: e.pointerType };
     // A slow click on the one item picked: let go without dragging, it may pick what's under it.
-    const again = !parent && !dbl && !entering && !e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.id);
+    const again = !parent && !dbl && !entering && !e.shiftKey && ed.selection.size === 1 && ed.selection.has(hit.id)
+      && !(wasNudged && ed.feedbackView().anchors.has(hit.id));
     // Only a sheet already selected takes margin clicks; a drag still moves it normally.
     const pageMargin = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && wasEditing !== hit.id ? marginSide(ed, hit, w) : 0;
     // A click on a cell of the table already selected picks that cell (on letting go, if not dragged).
     const cell = hit.type === 'table' && ed.selection.size === 1 && ed.selection.has(hit.id);
     // (Picked by this press: its frame shows once it's let go without being dragged, see Scene.dragging.)
     const fresh = !e.shiftKey && !ed.selection.has(hit.id), was = fresh ? [...ed.selection] : undefined;
+    // A visible selection transfers between callout cards, even if the press becomes a drag.
+    const switchCard = !wasNudged && !wasEditing && was?.length === 1
+      && ed.feedbackView().cards.has(was[0]) && ed.feedbackView().cards.has(hit.id);
     if (cell && !(siblings && e.shiftKey)) { /* keeps the table selected */ }
     else if (e.shiftKey) {
       const next = new Set(ed.selection);
@@ -730,7 +743,7 @@ export function press(ed: Editor, e: PointerEvent): void {
     // document goes (the table in its place in it); only picked first, it's taken out of it.
     const doc = fresh && (hit.type === 'table' || hit.type === 'formula') && hit.inDoc && labOn('docTable') ? ed.board.get(hit.inDoc) : undefined;
     const orig = doc && !isLocked(doc) ? ed.dragSet(items, new Set([doc.id])) : ed.dragSet(items);
-    ed.gesture = { type: 'drag', start: w, orig, moved: false, id: hit.id, dbl, parentPress: parent && same, pickChild, cell, again, url, tap, sub, fresh, was, pageMargin, pageDouble, ...(doc && orig.has(doc.id) && { whole: true }) };
+    ed.gesture = { type: 'drag', start: w, orig, moved: false, id: hit.id, dbl, parentPress: parent && same, pickChild, cell, again, url, tap, sub, fresh, was, switchCard, pageMargin, pageDouble, ...(doc && orig.has(doc.id) && { whole: true }) };
     if (insideComponent && ed.byFinger) holdForMarquee();
     return;
   }

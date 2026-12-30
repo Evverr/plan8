@@ -47,6 +47,7 @@ export const checks = {
     await open();
     expect(await p.ev('document.querySelector(".chart-kind .on").textContent'), 'selected type').toBe('Столбчатый');
     await choose('pie');
+    await choose('funnel');
     await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[5]='85'; b.update('sales',{cells})})()`);
     await choose('line');
     expect(await p.ev(chart + '.chart.series[1].values[0]'), 'second series stays live').toBe(85);
@@ -56,6 +57,7 @@ export const checks = {
     await p.ev(`(() => {const b=planx.board,cells=[...b.get('sales').cells]; cells[4]='-10'; b.update('sales',{cells})})()`);
     await until(() => p.ev(`document.querySelector('.chart-kind [value="pie"]').disabled`), 'invalid pie disabled');
     expect(await p.ev(`document.querySelector('.chart-kind [value="radar"]').disabled`), 'negative radar disabled').toBe(true);
+    expect(await p.ev(`document.querySelector('.chart-kind [value="funnel"]').disabled`), 'negative funnel disabled').toBe(true);
     await p.escape();
     await sleep(210);
     await p.ev('planx.board.remove(["sales"])');
@@ -68,7 +70,7 @@ export const checks = {
 
   async 'Objects places an editable chart and a connected table by click or drag in one undo step'(p) {
     await p.waitForPanels();
-    for (const [kind, label] of [['bar','Столбчатый'], ['line','Линейный'], ['radar','Лепестковый'], ['pie','Pie chart']]) {
+    for (const [kind, label] of [['bar','Столбчатый'], ['line','Линейный'], ['radar','Лепестковый'], ['funnel','Воронка'], ['pie','Pie chart']]) {
       const en = kind === 'pie';
       if (en) await p.ev("import('/src/i18n/english.ts').then(m=>m.setLocale('en'))");
       await p.click(await p.at('.tools [data-key="objects"]'));
@@ -85,7 +87,7 @@ export const checks = {
       expect(await p.ev('planx.board.list().length'), 'only chart and table').toBe(2);
       expect(graph.chart.source, 'live source').toBe(source.id);
       expect(graph.chart.kind, 'kind').toBe(kind);
-      expect(source.cells[1], 'localized numbers column').toBe(kind === 'radar' ? 'Ряд 1' : en ? 'Orders' : 'Заказы');
+      expect(source.cells[1], 'localized numbers column').toBe(kind === 'radar' ? 'Ряд 1' : kind === 'funnel' ? 'Клиенты' : en ? 'Orders' : 'Заказы');
       if (kind === 'radar') expect(graph.chart.series.length, 'two example polygons').toBe(2);
       expect(links.length, 'one line').toBe(1);
       expect([links[0].from,links[0].to].join(), 'connected ends').toBe([source.id,graph.id].join());
@@ -154,6 +156,8 @@ export const checks = {
     await table(p);
     expect(await p.ev(chart + '?.id ?? null'), 'no object during preview').toBe(null);
     const types = '.table-chart .labs-seg button';
+    await p.click(await p.at(types + '[value="funnel"]'));
+    expect(await p.ev('document.querySelectorAll(".chart-columns :checked").length'), 'funnel uses one series').toBe(1);
     await p.click(await p.at(types + ':nth-child(3)'));
     await p.click(await p.at('.chart-columns label:nth-child(2)'));
     expect(await p.ev('document.querySelectorAll(".chart-columns :checked").length'), 'pie has one series').toBe(1);

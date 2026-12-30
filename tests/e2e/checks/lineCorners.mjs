@@ -1,4 +1,4 @@
-import { expect, sleep } from '../lib.mjs';
+import { expect, sleep, until } from '../lib.mjs';
 
 export const checks = {
   async 'individual bend controls, Command style and undo keep the connector route'(p) {
@@ -25,9 +25,32 @@ export const checks = {
     expect(l.elbowCorners,'no individual overrides').toBe(undefined);
     await p.ev('planx.board.undo()');
     expect((await current()).elbowCorners?.join(),'a single undo restores both individual corners').toBe('70,0');
+    await p.mouse('mouseMoved',480,290);
+    await p.mouse('mousePressed',480,290);
+    await p.mouse('mouseMoved',500,270);
+    expect((await current()).elbowCorners?.join(),'initially local').toBe('50,0');
+    const command = down => p.cdp('Input.dispatchKeyEvent', {
+      type:down ? 'keyDown' : 'keyUp', key:'Meta', code:'MetaLeft', modifiers:down ? 4 : 0
+    });
+    await command(true);
+    expect((await current()).elbowRadius,'Command applies the current radius without another move').toBe(50);
+    expect((await current()).elbowCorners,'no local overrides while held').toBe(undefined);
+    await p.mouse('mouseMoved',490,280,4);
+    await command(false);
+    expect((await current()).elbowCorners?.join(),'release restores the other bend').toBe('60,0');
+    expect((await current()).elbowRadius,'release restores the original style').toBe(undefined);
+    await command(true);
+    await p.mouse('mouseReleased',490,280,4);
+    await command(false);
+    expect((await current()).elbowRadius,'drop with Command keeps common radius').toBe(60);
+    await p.ev('planx.board.undo()');
+    expect((await current()).elbowCorners?.join(),'modifier changes share one undo').toBe('70,0');
+    const grabbing = () => p.ev("planx.editor.canvas.style.cursor === 'grab'");
+    await p.mouse('mouseMoved',480,290);
+    await until(grabbing, 'enabled corner control');
     await p.ev("import('/src/labs/labs.ts').then(m=>m.setLab('lineCorners', false))");
     await p.mouse('mouseMoved',480,290);
-    expect(await p.ev("planx.editor.canvas.style.cursor === 'grab'"),'disabled control').toBe(false);
+    await until(async () => !(await grabbing()), 'disabled corner control');
   },
 
   async 'the shape tool elbow has two independent controls and keeps its endpoints'(p) {
@@ -46,5 +69,15 @@ export const checks = {
     expect(it.pts.join(),'same ends').toBe('0,0,600,300');
     await p.drag([540,210],[510,240],{modifiers:2});
     expect(await p.ev("planx.board.get('shape').elbowRadius"),'Ctrl changes both bends').toBe(40);
+    await p.mouse('mouseMoved',510,240);
+    await p.mouse('mousePressed',510,240);
+    await p.mouse('mouseMoved',490,260);
+    await p.mouse('mouseMoved',480,270,2);
+    expect(await p.ev("planx.board.get('shape').elbowRadius"),'Ctrl during drag changes both bends').toBe(70);
+    await p.mouse('mouseMoved',475,275);
+    await p.mouse('mouseReleased',475,275);
+    const restored = await p.ev("planx.board.get('shape')");
+    expect(restored.elbowRadius,'previous common radius').toBe(40);
+    expect(restored.elbowCorners?.join(),'only the dragged corner changes').toBe('75');
   },
 };

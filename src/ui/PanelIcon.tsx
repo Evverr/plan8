@@ -10,7 +10,7 @@ import noteComment from '../../assets/icons/note-comment.svg?url';
 const ICON_URLS = import.meta.glob<string>('./panel-icons/*.svg', { eager: true, query: '?url', import: 'default' });
 
 export type PanelIconName = DiagramShape
-  | 'home' | 'person' | 'activity' | 'chart-pie' | 'chart-radar' | 'thread' | 'developer-resources'
+  | 'home' | 'person' | 'activity' | 'chart-pie' | 'chart-radar' | 'chart-funnel' | 'thread' | 'developer-resources'
   | 'tip-arrow' | 'tip-dot' | 'tip-ring' | 'tip-bar' | 'tip-triangle' | 'tapered-arrow' | 'feedback-arrow'
   | 'topic' | 'function' | 'constraints' | 'group' | 'ungroup' | 'collection'
   | 'undo' | 'redo' | 'search' | 'comment' | 'message' | 'text-off' | 'arrow-left' | 'arrow-right' | 'bold' | 'italic' | 'underline' | 'strike' | 'color' | 'marker'

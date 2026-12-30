@@ -112,7 +112,7 @@ describe('table chart data', () => {
     b.doc.destroy();
   });
 
-  it.each(['bar', 'line', 'pie', 'radar'] as const)('draws the three month labels on a %s chart', kind => {
+  it.each(['bar', 'line', 'pie', 'radar', 'funnel'] as const)('draws the three month labels on a %s chart', kind => {
     const months = ['Январь', 'Февраль', 'Март'];
     const horizontal = { ...table, rows: [40, 40], cells: [...months, '10', '20', '30'] };
     const picked = initialColumns(chartColumns(horizontal))!;
@@ -212,6 +212,41 @@ describe('table chart data', () => {
     for (const cell of ['12 34', '12/01', '2px', '1.2.3', '--2', 'NaN', '']) expect(chartNumber(cell)).toBeUndefined();
   });
 
+  it('draws funnel stages to scale in source order, including increases and zero', () => {
+    const data = makeChart(table, 'funnel', category, [sales])!;
+    data.series[0].values = [50, 100, 0];
+    const corners: number[][] = [], labels: string[] = [];
+    const ctx = new Proxy({
+      measureText: (s: string) => ({ width: s.length * 7 }),
+      fillText: (s: string) => labels.push(s),
+      arcTo: (...args: number[]) => corners.push(args),
+    }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
+    drawTableChart(ctx, item, data, { surface: 'white', ink: 'black', muted: 'gray', line: 'silver' });
+    expect(labels.map(s => s.replace(/\s/g, ''))).toEqual([
+      'Продажи', 'Январь', '50', '100%', 'Февраль', '100', '200%', 'Март', '0', '0%',
+    ]);
+    expect(corners).toHaveLength(7); // One trapezoid and one triangle tapering to zero.
+    expect(corners.every(c => c[4] === 4)).toBe(true);
+    expect(corners[1][0] - corners[0][0]).toBeCloseTo((corners[5][0] - corners[4][0]) / 2);
+
+    labels.length = corners.length = 0;
+    data.series[0].values = [0, 60, 30];
+    drawTableChart(ctx, item, data, { surface: 'white', ink: 'black', muted: 'gray', line: 'silver' });
+    expect(labels).toEqual(['Продажи', 'Январь', '0', '—', 'Февраль', '60', '—', 'Март', '30', '—']);
+    expect(corners).toHaveLength(8);
+    const top = corners[5][0] - corners[4][0], bottom = corners[6][0] - corners[7][0];
+    expect(bottom).toBeLessThan(top);
+    expect(bottom).toBeGreaterThan(top / 2);
+  });
+
+  it.each([['-1'], [''], ['0']])('preserves the last valid funnel when a stage becomes "%s"', value => {
+    const data = makeChart(table, 'funnel', category, [sales])!;
+    const invalid = { ...table, cells: table.cells!.map((s, i) => i > 2 && i % 3 === 1 ? i === 4 ? value : '0' : s) };
+    expect(resolveChart(invalid, data)).toBeUndefined();
+    expect(chartWarning(makeChart(invalid, 'funnel', category, [chartColumns(invalid)[1]])!)).toBeTruthy();
+    expect(resolveChart(table, data)?.series).toEqual(data.series);
+  });
+
   it('checks pie values and preserves the total for a long legend', () => {
     expect(pieAllowed([0, null])).toBe(false);
     expect(pieAllowed([10, -1])).toBe(false);
@@ -281,6 +316,9 @@ describe('charts in the Objects menu', () => {
           ? ['', 'Ряд 1', 'Ряд 2'] : ['', 'Series 1', 'Series 2']);
         expect(graph.chart?.series).toHaveLength(2);
         expect(graph.chart?.labels).toHaveLength(5);
+      } else if (kind === 'funnel') {
+        expect(source.cells?.slice(0, 2)).toEqual(locale === 'ru' ? ['Этап', 'Клиенты'] : ['Stage', 'Customers']);
+        expect(graph.chart?.series[0].values).toEqual([800, 560, 360, 210, 120]);
       } else expect(source.cells?.[1]).toBe(locale === 'ru' ? 'Заказы' : 'Orders');
       expect(graph.chart).toMatchObject({ kind, source: source.id });
       expect(line).toMatchObject({from: source.id, to: graph.id, fromSide: 'right', toSide: 'left', style: 'elbow'});
@@ -346,9 +384,9 @@ describe('live chart columns', () => {
     b.doc.destroy();
   });
 
-  it('keeps the pie on its chosen series', () => {
+  it.each(['pie', 'funnel'] as const)('keeps the %s on its chosen series', kind => {
     const [captions, a] = chartColumns(source);
-    const single = makeChart(source, 'pie', captions, [a])!;
+    const single = makeChart(source, kind, captions, [a])!;
     expect(resolveChart(wider, { ...single, followColumns: true })?.series).toEqual(single.series);
   });
 

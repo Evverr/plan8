@@ -7,10 +7,11 @@ import { installStarters, localizeStarters, starterView } from '../src/labs/star
 import { embeddedLesson, installedGuide, resolveWelcome } from '../src/labs/welcomeRoute';
 import { nextBoardTitle, welcomeButtonPosition } from '../src/labs/actionDemo/welcome';
 import { DOODLES, doodle, doodlePicture } from '../src/canvas/doodles';
-import { FOLDER_PALETTE, newEntry, readFolders, readShelf, writeFolders, writeShelf, type BoardEntry } from '../src/shelf/boards';
+import { FOLDER_PALETTE, newEntry, readFolders, readShelf, readThumb, writeFolders, writeShelf, writeThumb, type BoardEntry } from '../src/shelf/boards';
 import { addTemplates, type Template } from '../src/shelf/templates';
 import previousRu from '../src/shelf/starter/previous-ru.json';
 import previousEn from '../src/shelf/starter/previous-en.json';
+import previousWelcomeLogo from '../src/shelf/starter/previous-welcome-logo.json';
 
 let lang: 'ru' | 'en';
 vi.mock('../src/i18n/english', async original => ({
@@ -70,8 +71,8 @@ function checkWelcome(entries: BoardEntry[]) {
     expect(items.some(i => i.id === 'welcome8')).toBe(false);
     expect(board.get('welcome16')).toMatchObject({ fs: 36, y: 71 });
     expect(board.get('welcome3')).toMatchObject({ w: 127, h: 34 });
-    expect(board.get('p1lyc088677l')).toMatchObject({ doodle: 'p-03-red-hair', x: 848, y: 614, w: 108, h: 108 });
-    expect(board.get('quovw8v99n0g')).toMatchObject({ text: lang === 'ru' ? 'Поехали!' : 'Let’s go!', x: 871, y: 725 });
+    expect(board.get('p1lyc088677l')).toBeUndefined();
+    expect(board.get('quovw8v99n0g')).toBeUndefined();
     expect(board.get('welcome2')).toMatchObject({ fs: 16, lh: 1.3, to: 0.79 });
     expect(board.get('welcome2')?.text?.split('\n')).toHaveLength(3);
     expect(board.get('welcome2')?.text).not.toMatch(/[.!]$/);
@@ -168,6 +169,62 @@ describe('bundled web boards', () => {
     } finally { board.doc.destroy(); }
   });
 
+  it.each(['ru', 'en'] as const)('shows the new %s welcome logo without overwriting custom artwork or layout', language => {
+    lang = language;
+    installStarters(500);
+    const t = copy(readShelf()![0]);
+    const logo = t.items.find(i => i.id === 'welcome3')!;
+    expect(logo.src).toMatch(/^data:image\/webp;base64,/);
+    expect(logo.src).not.toBe(previousWelcomeLogo.src);
+    const board = new Board();
+    try {
+      board.replaceAll(t.items, t.links, t.title);
+      board.update(logo.id, { src: previousWelcomeLogo.src, x: 120, w: 180 });
+      const saved = board.getDataVersion();
+      board.setPresentation(starterView(new Set(board.items.keys()), language));
+      expect(board.get(logo.id)).toMatchObject({ src: logo.src, x: 120, w: 180 });
+      expect(board.getDataVersion()).toBe(saved);
+      board.update(logo.id, { src: 'data:image/png;base64,AAAA' });
+      expect(board.get(logo.id)?.src).toBe('data:image/png;base64,AAAA');
+    } finally { board.doc.destroy(); }
+  });
+
+  it.each(['ru', 'en'] as const)('retires the %s welcome pair from pending copies and old previews without rewriting live boards', async language => {
+    lang = language;
+    installStarters(500);
+    const [welcome, basics] = readShelf()!;
+    const old = copy(welcome);
+    const portrait = 'p1lyc088677l', caption = 'quovw8v99n0g';
+    old.items.push(
+      { id: portrait, type: 'image', doodle: 'p-03-red-hair', x: 848, y: 614, w: 108, h: 108, z: 191 },
+      { id: caption, type: 'text', text: language === 'ru' ? 'Поехали!' : 'Let’s go!', x: 871, y: 725, w: 64, h: 18, z: 190 },
+    );
+    storage.set(key(welcome), JSON.stringify(old));
+    storage.set('planx-templates', '12-' + language);
+    for (const dark of [true, false]) writeThumb(welcome.id, 'old', { dark, alternate: true });
+    writeThumb(basics.id, 'unchanged', { dark: false });
+    await addTemplates(600);
+    expect(copy(welcome).items).toEqual(old.items.slice(0, -2));
+    expect(readThumb(welcome.id, true)).toBeNull();
+    expect(readThumb(welcome.id, false)).toBeNull();
+    expect(readThumb(basics.id, false)).toBe('unchanged');
+    const board = new Board();
+    try {
+      board.replaceAll(old.items, old.links, old.title);
+      const saved = board.getDataVersion();
+      board.setPresentation(starterView(new Set(board.items.keys()), language));
+      expect(board.list()).toHaveLength(36);
+      expect(board.get(portrait)).toBeUndefined();
+      expect(board.get(caption)).toBeUndefined();
+      expect(board.itemsForSync()).toHaveLength(38);
+      expect(board.getDataVersion()).toBe(saved);
+      board.update(caption, { text: 'My note' });
+      board.update(portrait, { x: 125 });
+      expect(board.get(caption)?.text).toBe('My note');
+      expect(board.get(portrait)?.x).toBe(125);
+    } finally { board.doc.destroy(); }
+  });
+
   it('moves an untouched legacy home link without moving a customized caption or editing the document', () => {
     installStarters(500);
     const t = copy(readShelf()![0]);
@@ -259,12 +316,13 @@ describe('bundled web boards', () => {
     expect(copy(first[2]).items.find(i => i.id === 'objects47')).toMatchObject({
       text: lang === 'ru' ? 'Объекты и задачи' : 'Objects and tasks', to: 0.95,
     });
-    expect(first.map(b => b.items)).toEqual([38, 36, 48, 104, 36, 20, 44, 40, 65, 99]);
+    expect(first.map(b => b.items)).toEqual([36, 36, 48, 104, 36, 20, 44, 40, 65, 99]);
     expect(copy(first[3]).items.find(i => i.id === 'panels28')).toMatchObject({ emoji: 'emoji-0', x: 447, y: 820 });
     expect(new Set(first.map(b => b.id)).size).toBe(names[lang].length);
     expect(first[0].opened).toBeGreaterThan(first[1].opened);
     const folders = readFolders();
     expect(folders.map(f => f.title)).toEqual(['О приложении', 'Шаблоны', 'Проекты', 'Временное']);
+    expect(folders.map(f => f.color)).toEqual(['#3985E4', '#6E788E', '#EEAD30', '#E95581']);
     expect(folders.map(f => first.filter(b => b.folder === f.id).length)).toEqual([5, 4, 0, 1]);
     expect(first[2].folder).toBe(folders[0].id);
     expect(first[0].folder).toBe(folders[3].id);
@@ -414,7 +472,7 @@ describe('bundled web boards', () => {
     }
     storage.set('planx-templates', '10-' + language);
     await addTemplates(600);
-    expect(storage.get('planx-templates')).toBe('12-' + language);
+    expect(storage.get('planx-templates')).toBe('13-' + language);
     expect(readShelf()).toEqual(entries);
     expect(entries.map(copy)).toEqual(originals);
     checkWelcome(entries);
@@ -680,7 +738,7 @@ describe('bundled web boards', () => {
     storage.delete(key(entries[0]));
     storage.set('planx-templates', '8-ru');
     await addTemplates();
-    expect(storage.get('planx-templates')).toBe('12-ru');
+    expect(storage.get('planx-templates')).toBe('13-ru');
     expect(storage.has(key(entries[0]))).toBe(false);
     expect(readShelf()).toEqual(entries);
     const updated = copy(entries[2]).items;
@@ -771,7 +829,7 @@ describe('bundled web boards', () => {
     expect(entries.filter(b => !b.trashedAt).map(b => b.title)).toEqual(names.ru);
     expect(entries.filter(b => b.trashedAt).map(b => b.trashedAt)).toEqual([100, 100, 100, 60]);
     expect(readFolders().map(f => f.id)).toEqual(['pink', 'yellow', 'blue', 'green']);
-    expect(readFolders().map(f => f.color)).toEqual(['#3985E4', '#EEAD30', '#6E788E', '#4AAE83']);
+    expect(readFolders().map(f => f.color)).toEqual(['#3985E4', '#6E788E', '#EEAD30', '#E95581']);
   });
 
   it('does not reinstall on existing shelves and restores an independent set only on request', async () => {

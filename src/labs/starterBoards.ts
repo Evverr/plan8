@@ -13,6 +13,7 @@ import originals from '../shelf/starter/boards.json';
 import translations from '../shelf/starter/en.json';
 import previousEnglish from '../shelf/starter/previous-en.json';
 import previousRussian from '../shelf/starter/previous-ru.json';
+import previousWelcomeLogo from '../shelf/starter/previous-welcome-logo.json';
 
 type Language = ReturnType<typeof currentLocale>;
 type Source = Template & { key: string; folder: string | null; color: string };
@@ -26,9 +27,9 @@ const previousRu: Record<string, string[]> = previousRussian;
 const translate = (s: string) => english[s] ?? s;
 const folders = [
   { title: 'О приложении', color: FOLDER_PALETTE.blue.color },
-  { title: 'Шаблоны', color: FOLDER_PALETTE.yellow.color },
-  { title: 'Проекты', color: FOLDER_PALETTE.gray.color },
-  { title: 'Временное', color: FOLDER_PALETTE.green.color },
+  { title: 'Шаблоны', color: FOLDER_PALETTE.gray.color },
+  { title: 'Проекты', color: FOLDER_PALETTE.yellow.color },
+  { title: 'Временное', color: FOLDER_PALETTE.pink.color },
 ];
 const copyKey = (id: string) => 'planx-copy:' + id;
 
@@ -198,6 +199,14 @@ function oldWelcomeFooter(it: Item) {
   return it.id === 'welcome35' && ((it.y === 694 && it.x === 728) || (it.y === 660 && it.x === 495));
 }
 
+// Old shared copies retain their data. Omit only the original artwork and caption.
+function retiredWelcomeItem(it: Item) {
+  if (it.id === 'p1lyc088677l') return it.type === 'image' && it.doodle === 'p-03-red-hair' &&
+    it.x === 848 && it.y === 614 && it.w === 108 && it.h === 108;
+  return it.id === 'quovw8v99n0g' && it.type === 'text' && it.x === 871 && it.y === 725 &&
+    (it.text === 'Поехали!' || it.text === 'Let’s go!');
+}
+
 /** IDs in samples are stable across installations. Ordinary boards, even
  * namesakes, have random item IDs and never get a presentation. */
 export function starterView(ids: Set<string>, language: Language) {
@@ -213,10 +222,13 @@ export function starterView(ids: Set<string>, language: Language) {
   return {
     key: source.key,
     language,
+    omit: source.key === 'welcome' ? retiredWelcomeItem : undefined,
     title: (text: string) => starterTitle(source, text, language),
     item(it: Item) {
       const original = index.get(it.id);
       if (!original || original.type !== it.type) return;
+      // Match the original bitmap exactly. Keep any replacements and the user's layout.
+      if (it.id === 'welcome3' && it.src === previousWelcomeLogo.src) it.src = original.src;
       const translated = translatedItem(original);
       restoreAuthorText(it, original);
       samplePunctuation(it, original, translated);
@@ -337,14 +349,16 @@ export function installStarters(now: number, mode: 'initial' | 'upgrade' | 'add'
  * of the original document, so a language switch never replaces its content. */
 export function localizeStarters(language = currentLocale(), refreshRussian = false) {
   const boards = readShelf() ?? [];
+  const refreshWelcome = !readText('planx-templates')?.startsWith(STARTER_VERSION);
   let changed = false, complete = true;
   for (const board of boards) {
     const pending = readJSON<Ready>(copyKey(board.id));
     const meta = pending?.starter ?? board.starter;
     if (!meta) continue;
+    if (refreshWelcome && meta.key === 'welcome') writeThumb(board.id, null);
     // Only unopened stock copies still have a pending payload. Never rewrite a live board.
     const outdated = pending?.starter && !board.trashedAt && (
-      (meta.key === 'welcome' && pending.items.some(it => it.id === 'welcome8' || oldWelcomeFooter(it))) ||
+      (meta.key === 'welcome' && pending.items.some(it => it.id === 'welcome8' || oldWelcomeFooter(it) || retiredWelcomeItem(it))) ||
       pending.items.some(it => it.type === 'sticky' && it.va === 'top') ||
       (meta.key === 'basics' && !pending.items.some(it => it.id === 'basics3' && it.type === 'frame' && it.h === 1096)) ||
       (meta.key === 'panels' && !pending.items.some(it => it.id === 'panels-menu-ring'))

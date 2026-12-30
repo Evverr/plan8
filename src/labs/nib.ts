@@ -4,7 +4,8 @@ import type { Editor } from '../editor/editor';
 import { flattenPath, samePoint, type PathNode, type Point } from '../canvas/geometry';
 import { lockLineAngle, snapLineEnd } from '../canvas/guides';
 import { drawNodes } from './paths';
-import { fillArrow, taperedArrow } from './taperedArrow';
+import { labOn } from './labs';
+import { feedbackSpan, fillArrow, taperedArrow } from './taperedArrow';
 
 /**
  * "Перо" (src/labs): a figure drawn corner by corner. A click puts a sharp corner; pressed and dragged,
@@ -124,7 +125,9 @@ export function drawNib(ctx: CanvasRenderingContext2D, ed: Editor): void {
   const style = ed.penStyle('pen');
   if (ed.lineFromShapes === 'arrow' && s.length === 2) {
     ctx.globalAlpha = style.op ?? 1;
-    fillArrow(ctx, taperedArrow(s[0], s[1]), ed.previewInkColor(style.color));
+    const unit = ed.feedbackArrow && labOn('fixedFeedback') ? 1 : ed.cam.z;
+    const span = ed.feedbackArrow ? feedbackSpan(s[0], s[1], unit) : undefined;
+    fillArrow(ctx, taperedArrow(span?.tail ?? s[0], s[1], span?.scale), ed.previewInkColor(style.color), { unit });
     ctx.restore();
     drawNodes(ctx, ed, nodes);
     return;

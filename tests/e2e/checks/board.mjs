@@ -1663,10 +1663,10 @@ export const checks = {
     expect(orders[2], 'custom position kept').toBe(orders[3]);
   },
 
-  async 'shapes start with a star and keep the last choice after reload'(p) {
+  async 'shapes start with a rectangle and keep the last choice after reload'(p) {
     const shapes = '.tools [data-key="oval"] button';
     await p.click(await p.at(shapes));
-    expect(await p.ev('planx.editor.getUI().tool'), 'first use').toBe('star');
+    expect(await p.ev('planx.editor.getUI().tool'), 'first use').toBe('rect');
     await p.click(await p.at('.shape-panel button[aria-label="Шестиугольник"]'));
     await p.reload();
     await p.click(await p.at(shapes));

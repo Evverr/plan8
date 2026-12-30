@@ -131,7 +131,7 @@ it('protects existing objects, rejects foreign refs, bogus nesting and late fail
   expect(b.get('old')!.text).toBe('Changed');
 });
 
-it.each(['bar','pie','radar','line'])('keeps linked %s charts on the slide, and supports independent charts',chart=>{
+it.each(['bar','pie','radar','line','funnel'])('keeps linked %s charts on the slide, and supports independent charts',chart=>{
   const b=new Board(),block={kind:'chart',chart,title:'Напитки',rows};
   prepare(b,[],[{op:'add_slides',slides:[{title:'Продажи',blocks:[{...block,showTable:true}]},{blocks:[block]}]}]).commit();
   const tables=b.list().filter(i=>i.type==='table'),charts=b.list().filter(i=>i.chart);

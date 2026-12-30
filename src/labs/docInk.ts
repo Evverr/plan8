@@ -1,5 +1,6 @@
 import { hitItem, nearInk, pointInRect, rectsIntersect, type Point } from '../canvas/geometry';
 import type { Editor } from '../editor/editor';
+import { offlineApp } from '../offline';
 import type { Item } from '../model/types';
 import { isLocked, labOn } from './labs';
 import { documentMarks } from './docMarks';
@@ -42,7 +43,11 @@ export function appendDocInk(ed: Editor, stroke: Item): boolean {
   const margin = stroke.x + stroke.w <= left || stroke.x >= left + area.w ||
     stroke.y + stroke.h <= top || stroke.y >= top + area.h;
   const inDrawing = inside && stroke.y >= inside.y && stroke.y + stroke.h <= inside.y + inside.h;
-  if (stroke.hl ? !inDrawing : !inside && margin) {
+  // A pen stroke crossing a vertical page margin doesn't fit a paragraph. Anchor it
+  // to the sheet instead of translating or shrinking the current drawing on release.
+  const crossesMargin = offlineApp && !stroke.hl && hit?.type === 'page' &&
+    (stroke.y < top + OBJ_GAP || stroke.y + stroke.h > top + area.h - OBJ_GAP);
+  if (stroke.hl ? !inDrawing : crossesMargin || (!inside && margin)) {
     const tables = stroke.hl ? shown.filter(it => it.inDoc === doc.id && it.type === 'table' &&
       !isLocked(it) && rectsIntersect(stroke, it)) : [];
     const parts = documentMarks(doc, tables, stroke);

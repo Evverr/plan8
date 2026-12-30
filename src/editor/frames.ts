@@ -88,6 +88,22 @@ export function membersOf(board: Board, f: Item, items: Item[]): string[] {
  * frame put round things or things put into it never covers them.
  */
 export function stacked(board: Board, items: Item[]): Item[] {
+  const ordered = stackContents(board, items);
+  // Annotations stay above all piles and layers. Keep the normal order within
+  // each band, with all the tails tucked below the cards.
+  if (!ordered.some(it => it.feedbackCard)) return ordered;
+  const cards = new Set(ordered.flatMap(it => it.feedbackCard ? [it.feedbackCard] : []));
+  const base: Item[] = [], lines: Item[] = [], notes: Item[] = [];
+  for (const it of ordered) {
+    if (it.type === 'emoji' && it.host && cards.has(it.host)) continue;
+    if (it.feedbackCard) lines.push(it);
+    else if (cards.has(it.host ?? it.id)) notes.push(it);
+    else base.push(it);
+  }
+  return base.concat(lines, notes);
+}
+
+function stackContents(board: Board, items: Item[]): Item[] {
   if (labOn('piles')) return pileOrder(board, items);
   const frames = items.filter((i) => i.type === 'frame');
   if (!frames.length) return items;

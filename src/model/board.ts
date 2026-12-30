@@ -62,7 +62,7 @@ export class Board {
   private listeners = new Set<() => void>();
   private version = 0;
   private dataVersion = 0;
-  private presentation?: { item: (it: Item) => void; title: (text: string) => string };
+  private presentation?: { item: (it: Item) => void; title: (text: string) => string; omit?: (it: Item) => boolean };
 
   /** A local view of the snapshot. Changing it must not write into the shared document. */
   setPresentation(view: Board['presentation']): void {
@@ -182,6 +182,12 @@ export class Board {
           view?.item(projected);
           this.itemIndex.set(item.id, projected);
           return projected;
+        });
+        const omit = view?.omit;
+        if (omit) this.itemCache = this.itemCache.filter(item => {
+          if (!omit(item)) return true;
+          this.itemIndex.delete(item.id);
+          return false;
         });
       }
     }
