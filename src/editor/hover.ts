@@ -238,7 +238,7 @@ export function offComponent(ed: Editor, w: Point, hit: Item | null): boolean {
   if (pointInRect(w, instanceBounds(c, ed.board.list())) || (hit && ed.carried([c]).has(hit.id))) return false;
   const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
   return !tickAt(ed, w) && frameButtonUnder(ed, w)?.id !== c.id
-    && !(picked && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w)));
+    && !(ed.hasSelectionHandles(picked) && (onHandle(ed, picked, w) || onTopRight(ed, picked, w) || onTopLeft(ed, picked, w) || onBottomLeft(ed, picked, w) || !!dotAt(ed, picked, w) || onRotate(ed, picked, w) || !!sideAt(ed, picked, w)));
 }
 
 /** The folded mind map node whose count is under the point, picked or not, and the way it's on. */
@@ -356,7 +356,7 @@ export function pickedUnder(ed: Editor, w: Point): Item | null {
   if (ed.tool !== 'select' || ed.editingId) return null;
   const picked = ed.selectedItems().filter((it) => it.type !== 'frame' && !isLocked(it));
   for (let i = picked.length - 1; i >= 0; i--) {
-    const it = picked[i];
+    const it = ed.viewItem(picked[i].id) ?? picked[i];
     if (isStraightShapeLine(it)) {
       // Match the unselected stroke or filled silhouette, including the screen-space tolerance.
       if (!hitItem([it], w, ed.cam.z)) continue;
@@ -368,7 +368,12 @@ export function pickedUnder(ed: Editor, w: Point): Item | null {
     }
     // (Not from under something solid over it there, a task or a sticker say: that's what's seen, and taken.)
     const top = hitItem(ed.shown(), w, ed.cam.z);
-    return top && top.id !== it.id && top.z > it.z && solid(top) ? null : it;
+    if (top && top.id !== it.id) {
+      const layer = ed.feedbackView().anchors;
+      if (layer.has(top.host ?? top.id)) return top;
+      if (!layer.has(it.host ?? it.id) && top.z > it.z && solid(top)) return null;
+    }
+    return it;
   }
   return null;
 }
@@ -433,6 +438,10 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   // A link in a text under the pointer: its hint, what it leads to («Ссылка на объект», src/labs).
   // (Over its line of text, however big it is: at the pointer across, at the line's top.)
   const tipHit = !ed.gesture ? hitItem(ed.shown(), w, ed.cam.z) : null;
+  if (ed.feedbackArrow && !ed.gesture && !ed.spaceDown) {
+    const card = tipHit && ed.feedbackView().cards.has(tipHit.host ?? tipHit.id);
+    ed.setCursor(card ? 'default' : tipHit?.feedbackCard && !ed.hotFeedback && !isLocked(tipHit) ? 'move' : '', true);
+  }
   const targetLink = ed.tool === 'select' && !alt ? componentLinkAt(ed, tipHit, w) : null;
   const source = targetLink?.source ?? tipHit;
   const tipUrl = targetLink?.url ?? (source && ed.editingId !== source.id ? linkPartAt(source, w) : null);
@@ -453,10 +462,10 @@ export function updateCursor(ed: Editor, w: Point, alt: boolean): void {
   if (!ed.canvas || ed.gesture || ed.tool !== 'select') return;
   if (labOn('linkTool') && dotsOn()) relatedHover(ed, w);
   else if (ed.related) { ed.related = null; ed.requestRender(); }
-  const picked = ed.selection.size === 1 ? ed.board.get([...ed.selection][0]) : undefined;
+  const picked = ed.selection.size === 1 ? ed.viewItem([...ed.selection][0]) : undefined;
   // A locked item has no handles to take.
   // (Nor a table only its lines are moved on, see Editor.linesOnly: none of its controls.)
-  const single = isLocked(picked) || ed.linesOnly(picked) ? undefined : picked;
+  const single = ed.hasSelectionHandles(picked) && !ed.linesOnly(picked) ? picked : undefined;
   // («Полукруги на рамке», src/labs: its half circles, before anything else there but its resize handle:
   // on that, they keep still.)
   const balls = tabsFor(single, ed.editingId, ed.cam.z) && !ed.scalesTimeline(single) && !ed.linesOnly(single) && !onHandle(ed, single, w);

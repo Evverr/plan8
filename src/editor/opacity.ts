@@ -1,4 +1,5 @@
 import { mindStrokeOpacityPatch } from '../model/mind';
+import { standaloneArrow } from '../labs/taperedArrow';
 import type { Item } from '../model/types';
 import { fillable, HAS_FONT, strokable } from '../model/types';
 
@@ -23,7 +24,9 @@ export function opacityPatch(it: Item, target: Exclude<Paint, 'down'> | 'mark' |
   if (target === 'text' && text) return { to: v };
   if (target === 'mark' && text) return { mo: alpha };
   if (target === 'icon' && ['icon', 'formula', 'ink', 'image', 'emoji'].includes(it.type)) return { fo: it.hl ? alpha : v };
-  if (target === 'fill' && fillable(it)) return { fo: it.type === 'mind' || it.type === 'frame' ? alpha : v };
+  if (target === 'fill' && (fillable(it) || standaloneArrow(it))) return { fo: it.type === 'mind' || it.type === 'frame' ? alpha : v };
+  if (target === 'stroke' && standaloneArrow(it))
+    return { so: alpha, ...(it.sc === 'none' && alpha > 0 && { sc: undefined }) };
   if (target === 'stroke' && it.type === 'mind' && get)
     return mindStrokeOpacityPatch(it, get, alpha);
   if (target === 'stroke' && it.type === 'frame' && strokable(it))

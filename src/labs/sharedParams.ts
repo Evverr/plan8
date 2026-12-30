@@ -2,6 +2,7 @@ import { cornerCount, fillable, HAS_FONT, isOrdinaryFrame, isShape, strokable, t
 import { mindRoot } from '../model/mind';
 import { labOn } from './labs';
 import { supportsShadow } from './shapeShadow';
+import { standaloneArrow } from './taperedArrow';
 import { geometryKey, type GeometryKey } from './shapeGeometry';
 
 export type Param = GeometryKey | 'fill' | 'iconFill' | 'stroke' | 'strokeWidth' | 'color' | 'ink' | 'opacity'
@@ -24,7 +25,7 @@ export function parameters(it: Item, get: (id: string) => Item | undefined, card
   const text = HAS_FONT.includes(it.type) && it.type !== 'table' && !!it.text?.trim();
   const color = it.type === 'icon' || it.type === 'formula' || it.type === 'ink';
   if (fill) keys.add(it.hd ? 'iconFill' : 'fill');
-  if (image || (strokable(it) && !it.hd)) keys.add('stroke');
+  if (image || standaloneArrow(it) || (strokable(it) && !it.hd)) keys.add('stroke');
   if (image || (shape && labOn('shapeStrokeWidth'))) keys.add('strokeWidth');
   if (color) keys.add('color');
   if (it.type === 'ink' && it.sharp) keys.add('ink');

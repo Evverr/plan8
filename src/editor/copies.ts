@@ -58,6 +58,7 @@ export function copiesOf(src: Item[], srcLinks: Link[], offset: number, maxZ: nu
     }
     // (A header tied to what's copied with it, tied to its copy; without it, its own.)
     if (it.tie) it.tie = map.get(it.tie);
+    if (it.feedbackCard) it.feedbackCard = map.get(it.feedbackCard);
     if (it.calendarOwner) it.calendarOwner = map.get(it.calendarOwner);
     if (it.chart?.source) {
       const source = map.get(it.chart.source);

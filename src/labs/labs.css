@@ -568,6 +568,8 @@ canvas.placing-comment { cursor: none !important; }
 /* «Документ» typed in as it looks (RichEditor.tsx): over the sheet's text, on its white, scrolling past a page. */
 .rich-edit { position: fixed; z-index: 4; box-sizing: border-box; margin: 0; padding: 0; border: 0; outline: none; overflow-y: auto; overflow-x: hidden;
   background: var(--surface); color: var(--ink); transform-origin: 0 0; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: none; }
+/* WebViews without scrollbar-width still need the extra page of scroll space for the caret. */
+.rich-edit::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .rich-edit > div { min-height: 1lh; }
 .rich-edit:focus, .rich-edit:focus-visible { outline: none; box-shadow: none; }
 /* A list's items: 28 in (LIST_IN in docPage.ts), the marker in that room; a numbered list counting on

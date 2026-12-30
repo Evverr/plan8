@@ -343,8 +343,8 @@ button.card-star { position: absolute; top: 9px; right: 9px; display: grid; plac
 
 /* Dialogs: over a dimmed page, in the middle. */
 .shelf-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: rgba(10, 14, 22, .35); }
-/* Keep the dimmer on its own layer while the colours underneath change. */
-.shelf-backdrop:has(> :is(.folder-dialog, .corner-dialog)) { will-change: opacity; }
+/* The fading tile menu still raises its whole shelf to 20 on the first frames. */
+.shelf-backdrop:has(> :is(.folder-dialog, .corner-dialog)) { z-index: 21; will-change: opacity; }
 @media (prefers-reduced-motion: no-preference) {
   .shelf-page:has(> .shelf-backdrop > .folder-dialog) :is(.fd-back, .fd-front),
   .shelf-page:has(> .shelf-backdrop > .corner-dialog) .page-corner {

@@ -7,7 +7,7 @@ import type { Item } from '../model/types';
 import { Modal } from '../ui/Dialogs';
 import { seriesColors, chartSize, chartWarning, drawTableChart } from './drawTableChart';
 import { isLocked } from './labs';
-import { chartColumns, chartKinds, chartSelection, HEADER_LABELS, initialColumns, makeChart, type ChartKind, type TableChart } from './tableChart';
+import { chartColumns, chartKinds, chartSelection, HEADER_LABELS, initialColumns, makeChart, singleSeries, type ChartKind, type TableChart } from './tableChart';
 import './tableChart.css';
 
 function Preview({ chart }: { chart: TableChart }) {
@@ -73,7 +73,7 @@ export function TableChartDialog({ editor, id, close }: { editor: Editor; id: st
   const measures = columns.filter(c => c.measure && c !== category);
   const chosen = measures.filter(c => selected.includes(c.index));
   const headers = category?.index === HEADER_LABELS;
-  const single = kind === 'pie' && !headers;
+  const single = singleSeries(kind) && !headers;
   const plotted = single ? chosen.slice(0, 1) : chosen;
   const chart = table && category ? makeChart(table, kind, category, plotted) : undefined;
   const blocked = previous && (isLocked(item) || isLocked(item?.host ? board.get(item.host) : undefined));

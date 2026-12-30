@@ -41,6 +41,8 @@ import { pickedGroup } from '../labs/groups';
 import { rememberSelectionPosition, usePanelNumber } from './panels/store';
 import { useGrip } from './panels/grip';
 import { customizeOn } from '../labs/customize';
+import { FEEDBACK_SWATCHES } from '../labs/feedbackArrow';
+import { arrowOpacity, arrowStroke, standaloneArrow } from '../labs/taperedArrow';
 import { panelDragIdentity, useTransientPanelDrag, type PanelDragSession } from './transientPanelDrag';
 import { taskColorSwatches } from '../model/task';
 
@@ -241,8 +243,23 @@ function OpacitySlider({ editor, value, onChange, targets }: { editor: Editor; v
   );
 }
 
+function InkSwatches({ editor, current, strong, onPick, outline = false }: {
+  editor: Editor; current: string | null; strong: Array<[string, string]>; onPick: (color: string) => void; outline?: boolean;
+}) {
+  const label = outline ? 'Цвет обводки' : 'Цвет рисунка';
+  return (
+    <div className="ink-palette-rows">
+      <div className="ink-palette-row"><Swatches editor={editor} swatches={[...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH, ...(outline ? [NONE_SWATCH] : [])]}
+        current={current} onPick={onPick} label={label} noneLabel="Без обводки" showCustom={false} /></div>
+      <div className="ink-palette-row"><Swatches editor={editor} swatches={strong} current={current}
+        onPick={onPick} label={label} noneLabel="" /></div>
+    </div>
+  );
+}
+
 function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[]; selection: Item[] }) {
-  const [paint, pick] = usePaint(items.every(i => i.smartShape) ? 'stroke' : 'fill');
+  const callout = selection.length === 1 ? editor.feedbackView().cards.get(selection[0].id) : undefined;
+  const [paint, pick] = usePaint(callout || items.every(i => i.smartShape) ? 'stroke' : 'fill');
   const slide = hasSlidePalette(editor, editor.selection);
   const darkInk = !slide && darkThemeOn();
   const colorable = items.filter(fillable), icons = items.filter((i) => i.type === 'icon' || i.type === 'formula');
@@ -276,7 +293,11 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
       return;
     }
     // Frames restore their paired outline when the fill is applied last.
-    if (targets.includes('stroke')) editor.setStroke(both && c !== 'none' && FILLS[c] ? FILLS[c] : c, c);
+    if (targets.includes('stroke')) {
+      const color = both && c !== 'none' && FILLS[c] ? FILLS[c] : c;
+      if (callout && color !== 'none') editor.setInkColor(color, [callout]);
+      else editor.setStroke(color, c);
+    }
     if (targets.includes('fill')) editor.setColor(c);
     // A text colour given turns the one by itself off; "by itself" back on.
     if (targets.includes('text')) editor.setTextStyle({ tc: c === 'ink' ? undefined : c });
@@ -286,7 +307,7 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
   const allowNone = colorable.every((i) => i.type !== 'sticky' && !i.hd);
   // Tasks use the light grey swatch instead of graphite.
   const lists = colorable.length > 0 && colorable.every(i => i.todo);
-  const openingPaint = lists ? 'stroke' : mind && canFill ? 'fill' : undefined;
+  const openingPaint = lists || callout ? 'stroke' : mind && canFill ? 'fill' : undefined;
   const cards = colorable.length > 0 && colorable.every(i => i.host && editor.cardParts(get(i.host))?.shape.id === i.id);
   const stickers = colorable.length > 0 && colorable.every((i) => i.type === 'sticky');
   const tasks = colorable.some((i) => i.type === 'task');
@@ -298,7 +319,29 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
       : (i.type === 'mind' ? displayedMindStroke(i, get) : i.sc) === 'none' ? 0 : i.so ?? 1))) ?? 1);
   const iconColor = same(icons.map((i) => strongKey(i.color ?? 'ink'))), inks = items.filter((i) => i.type === 'ink'), inkColor = same(inks.map((i) => resolveInk(i.color ?? 'ink', darkInk)));
   const lines = inks.filter(i => i.sharp);
+  const inkStrong = inks.every(i => i.feedbackCard) ? FEEDBACK_SWATCHES : INK_STRONG_SWATCHES;
   const inkOpacity = <OpacitySlider editor={editor} value={Number(same(inks.map((i) => String(i.fo ?? (i.hl ? MARKER_OPACITY : 1)))) ?? 1)} onChange={(v) => editor.setOpacity('icon', v)} />;
+  if (items.length && items.every(standaloneArrow)) {
+    const edge = same(items.map(arrowStroke));
+    const outline = !paint.includes('fill');
+    const change = (color: string) => editor.board.transact(() => {
+      if (paint.includes('fill')) editor.setInkColor(color);
+      if (paint.includes('stroke')) editor.setStroke(outline ? color : INK_COLORS[color] ?? color);
+    });
+    return (
+      <Palette label="Цвет" className="ink-palette-pop">
+        <PaintSwitch paint={paint} pick={pick} fill={inkColor && (INK_COLORS[inkColor] ?? inkColor)} stroke={edge}
+          fillLabel="Заливка" strokeLabel="Обводка" />
+        {slide ? <ColorSwatches editor={editor} slide label={outline ? 'Обводка' : 'Заливка'} none={outline}
+          colors={outline ? STROKE_COLORS : INK_COLORS} current={outline ? edge : inkColor} onColor={change} />
+        : outline ? <DoubleSwatches editor={editor} light={LIGHT_SWATCHES} strong={STRONG_SWATCHES}
+          target="stroke" current={edge} allowNone onPick={hex => change(paintValue(STRONG_SWATCHES, hex))} />
+        : <InkSwatches editor={editor} current={inkColor} strong={inkStrong} onPick={change} />}
+        <OpacitySlider editor={editor} targets={paint} value={Number(same(items.map(i => String(outline ? arrowOpacity(i) : i.fo ?? 1))) ?? 1)}
+          onChange={v => paint.forEach(t => { if (t === 'fill' || t === 'stroke') editor.setOpacity(t, v); })} />
+      </Palette>
+    );
+  }
   if (items.length && items.every(i => i.type === 'frame')) {
     const slides = items.every(it => it.slides?.length);
     const fills: Array<[string, string]> = slides ? [[SLIDE_WHITE, SLIDE_WHITE], ...LIGHT_SWATCHES.slice(1)] : LIGHT_SWATCHES;
@@ -342,11 +385,13 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
   }
   const seeThrough = (list: Item[]) => Number(same(list.map((i) => String(fillOpacity(i)))) ?? 1);
   return (
-    <Palette label="Цвет" onOpen={openingPaint ? () => pick(openingPaint, false) : undefined} className={slide || twoRows || inks.length > 0 ? 'ink-palette-pop' : ''}>
+    <Palette label="Цвет" onOpen={openingPaint ? () => pick(openingPaint, false) : undefined} className={slide || twoRows || inks.length > 0 || callout ? 'ink-palette-pop' : ''}>
       {colorable.length > 0 && <>
         {/* (Nothing but a fill to colour, a kanban's or a «Титул»'s icon: no switch, the colour picked shows it.) */}
-        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel="Обводка" text={texted ? text.color : undefined} />}
-        {slide ? <ColorSwatches editor={editor} slide colors={Object.fromEntries(swatches)} onColor={setColor}
+        {(strokable.length > 0 || texted) && <PaintSwitch paint={targets} pick={pick} fill={canFill ? fill : undefined} stroke={strokable.length ? stroke : undefined} fillLabel="Заливка" strokeLabel={callout ? 'Стрелка и обводка' : 'Обводка'} text={texted ? text.color : undefined} />}
+        {callout && target === 'stroke' ? <InkSwatches editor={editor} outline strong={FEEDBACK_SWATCHES} onPick={setColor}
+          current={stroke === 'none' ? 'none' : resolveInk(callout.color ?? 'ink', darkInk)} />
+        : slide ? <ColorSwatches editor={editor} slide colors={Object.fromEntries(swatches)} onColor={setColor}
           current={target === 'fill' ? fill : target === 'stroke' ? stroke : text.key}
           label={target === 'fill' ? 'Заливка' : target === 'stroke' ? 'Обводка' : 'Цвет текста'} />
         : twoRows
@@ -369,12 +414,7 @@ function ItemColors({ editor, items, selection }: { editor: Editor; items: Item[
       {(colorable.length > 0 || icons.length > 0) && inks.length > 0 && <div className="sep" />}
       {inks.length > 0 && <>
         {slide ? <ColorSwatches editor={editor} slide label="Цвет рисунка" colors={INK_COLORS} current={inkColor} onColor={c => editor.setInkColor(c)} />
-        : <div className="ink-palette-rows">
-          <div className="ink-palette-row"><Swatches editor={editor} swatches={[...INK_LIGHT_SWATCHES, INK_EXTRA_SWATCH]} current={inkColor}
-            onPick={(c) => editor.setInkColor(c)} label="Цвет рисунка" noneLabel="" showCustom={false} /></div>
-          <div className="ink-palette-row"><Swatches editor={editor} swatches={INK_STRONG_SWATCHES} current={inkColor}
-            onPick={(c) => editor.setInkColor(c)} label="Цвет рисунка" noneLabel="" /></div>
-        </div>}
+        : <InkSwatches editor={editor} current={inkColor} strong={inkStrong} onPick={c => editor.setInkColor(c)} />}
         {lines.length ? <>
           <div className="sep" />
           <div className="pen-controls">
@@ -549,7 +589,10 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
       const view = panelViewKey(editor, pick);
       // Changing the number of rays or corners fits a new box around the shape.
       if (view === placed.current && items.some(i => isShape(i) && editor.paramsPreview.has(i.id))) return;
-      const all = editor.board.list(), boxes = items.map((i) => (i.inst ? instanceBounds(i, all) : boxOf(i)));
+      const all = editor.shown(), boxes = items.map(item => {
+        const i = editor.viewItem(item.id) ?? item;
+        return i.inst ? instanceBounds(i, all) : boxOf(i);
+      });
       if (!boxes.length) return;
       const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
       // (A table's cells picked: by what the panels of its cells go by, see ui/cellAnchor.ts.)
@@ -640,7 +683,7 @@ export function SelectionPanel({ editor, items, cells, linkCount, docked, over, 
     const walk = (it: Item | undefined) => {
       if (!it || seen.has(it.id) || isLocked(it) || (it.host && isLocked(editor.board.get(it.host)))) return;
       seen.add(it.id);
-      if (swapKind(it)) found.push(it);
+      if (swapKind(it) && !editor.isFeedbackEmoji(it)) found.push(it);
       it.members?.forEach(id => walk(editor.board.get(id)));
       if (!it.inst) return;
       if (!children) {

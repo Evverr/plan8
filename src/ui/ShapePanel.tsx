@@ -35,14 +35,14 @@ export const shapeAvailable = ([tool]: typeof SHAPES[number]) =>
   (tool !== 'cylinder' || labOn('cylinder')) && (!extraTool(tool) || labOn('extraShapes'));
 
 // The line uses the pen, but is not a replacement shape in the swap picker.
-const tools: typeof SHAPES = [...SHAPES.filter(([t]) => !extraTool(t)), ['nib', 'shape-line', 'Линия']];
+const tools: typeof SHAPES = [...SHAPES.filter(([t]) => !extraTool(t)), ['nib', 'line-straight', 'Линия']];
 
 /** Figures next to the tool rail, opened by holding its shapes button; pick one, then drag out its box
  *  on the board, or drag it off the panel onto the board. Under them a gear: how they come out (see
  *  ShapeMenu). */
 export function ShapePanel({ editor, tool, zoom, onLine }: { editor: Editor; tool: Tool; zoom: number; onLine: (button: HTMLButtonElement) => void }) {
   const sort = useSortable('planx-order-shapes', tools.map(([t]) => t), 'y', {}, {
-    preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="shape-line" /></span> : <ToolPreview editor={editor} tool={key as Tool} zoom={zoom} />,
+    preview: (key) => key === 'nib' ? <span className="tp-icon"><PanelIcon name="line-straight" /></span> : <ToolPreview editor={editor} tool={key as Tool} zoom={zoom} />,
     drop: (key, at) => {
       if (key !== 'nib') { editor.dropItem(key as Tool, at); return; }
       editor.addLine([-1, 1].map(sign => {

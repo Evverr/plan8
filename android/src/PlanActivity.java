@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -14,6 +15,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -24,6 +26,7 @@ public final class PlanActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final int IMPORT = 1, EXPORT = 2, MIC = 3;
     private WebView web;
+    private PenOverlay penOverlay;
     private ValueCallback<Uri[]> picker;
     private PermissionRequest microphone;
     private PlanFiles files;
@@ -109,7 +112,12 @@ public final class PlanActivity extends Activity {
         super.onCreate(state);
         // Match the last Plan theme while WebView loads its saved settings.
         setStatusTheme(getPreferences(MODE_PRIVATE).getBoolean("dark", false));
-        web = new WebView(this);
+        web = new WebView(this) {
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (penOverlay != null) penOverlay.afterBoardDraw();
+            }
+        };
         WebSettings prefs = web.getSettings();
         prefs.setJavaScriptEnabled(true);
         prefs.setDomStorageEnabled(true);
@@ -171,7 +179,11 @@ public final class PlanActivity extends Activity {
                 if (request == microphone) microphone = null;
             }
         });
-        setContentView(web);
+        FrameLayout board = new FrameLayout(this);
+        board.addView(web);
+        penOverlay = new PenOverlay(web);
+        board.addView(penOverlay);
+        setContentView(board);
         web.loadUrl("https://" + HOST + "/");
     }
 

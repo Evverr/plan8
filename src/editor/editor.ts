@@ -1,7 +1,8 @@
 import { diagramShape } from '../labs/diagramShapes';
 import { contourFromSide } from '../labs/contourLinks';
 import { selectionPreview } from '../device';
-import { welcomeItems } from '../labs/actionDemo/welcome';
+import { releaseNativePen } from '../labs/nativePen';
+import { offlineApp } from '../offline';
 import { LOCAL, type Board } from '../model/board';
 import type { Item, ItemType, Link, LinkStyle, Side } from '../model/types';
 import { cardLayout } from '../model/card';
@@ -65,8 +66,10 @@ import { penSize } from '../labs/penScale';
 import { grouped, ungrouped, withGroups } from '../labs/groups';
 import { keepMyObject, myObjects } from '../labs/myObjects';
 import { cancelNib, finishNib, nibPoints } from '../labs/nib';
-import { addFeedbackArrow } from '../labs/feedbackArrow';
+import { addFeedbackArrow, FEEDBACK_RED, feedbackTipAt, feedbackView, fitFeedback, syncFeedbackStroke } from '../labs/feedbackArrow';
+import { standaloneArrow } from '../labs/taperedArrow';
 import { moveNode, nodeEditing, shapedBy } from '../labs/paths';
+import { moveLineCorner } from '../labs/lineCornerHandles';
 import { hiddenByLayers, layersVersion, newItemLayer } from '../labs/layers';
 import { clearDocLines, pagesTurned, setDocObjects } from '../labs/docPage';
 import { flipping } from '../labs/pageSwipe';
@@ -180,6 +183,8 @@ export class Editor {
   tool: Tool = 'select';
   lineFromShapes: boolean | 'arrow' = false;
   feedbackArrow = false;
+  private newFeedbackLine?: string;
+  hotFeedback?: string;
   hotShapeLine?: string;
   hotShapeGrip?: string;
   private beforeEraser: Tool = 'pen';
@@ -197,7 +202,7 @@ export class Editor {
   picking = false;
   /** A line being led out of something (see UIState.away). */
   linking = false;
-  /** What's picked moved by the arrow keys: no panel, its frame faint as dragged, till a press or another pick. */
+  /** After an arrow-key move or callout drag, keep the frame faint and the panel away until the next press. */
   nudged = false;
   pens: Pens = readPens();
   // The filled arrow has its own colours. Picking one must not recolour the pen or thin line.
@@ -345,7 +350,6 @@ export class Editor {
   get canvasTheme(): Theme { return this.theme ?? readTheme(); }
   // Local colour preview for this canvas only.
   previewScene: typeof drawScene | null = null;
-  welcomeOpacity = 1;
   private width = 0;
   private height = 0;
   private dpr = 1;
@@ -448,6 +452,8 @@ export class Editor {
   private raf = 0;
   private sceneDirty = false;
   private inkCtx: CanvasRenderingContext2D | null = null;
+  private inkProgress?: { pts: Point[]; count: number; x: number; y: number; z: number; d: number;
+    color: string; width: number; theme: Theme };
   private ui: UIState;
   private uiListeners = new Set<() => void>();
   private lastCursorSent = 0;
@@ -470,7 +476,7 @@ export class Editor {
   private plusTimer = 0;
   /** What's in sight, worked out once for each change of the board (it's asked for on every move
    *  of the pointer and every frame drawn). */
-  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; order: Map<string, number>; links: Link[] } | null = null;
+  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; feedback: Item[]; order: Map<string, number>; links: Link[] } | null = null;
   /** Steps undone along with the board's though they aren't on it (the panels put back as by
    *  default), each at the place in the board's history it was taken. */
   private outside: Array<{ undo: () => void; depth: number; along?: boolean }> = [];
@@ -536,7 +542,7 @@ export class Editor {
     this.emit();
   }
 
-  /** What's picked moved by the arrow keys, or no longer (see `nudged`). */
+  /** Keep a moved selection without its panel (see `nudged`). */
   setNudged(on: boolean): void {
     if (this.nudged === on) return;
     this.nudged = on;
@@ -682,7 +688,8 @@ export class Editor {
     on(canvas, 'pointerleave', (e) => {
       if (filterTouch(e)) return;
       this.pointerAt = null;
-      if (this.placementTool() || this.hotShapeLine || this.hotShapeGrip || this.tabAims) this.requestRender();
+      if (this.placementTool() || this.hotFeedback || this.hotShapeLine || this.hotShapeGrip || this.tabAims) this.requestRender();
+      this.hotFeedback = undefined;
       this.hotShapeLine = undefined;
       this.hotShapeGrip = undefined;
       this.tabAims = null;
@@ -738,6 +745,10 @@ export class Editor {
     const updateModifiers = (e: KeyboardEvent) => {
       this.setCmd(e.metaKey || e.ctrlKey);
       const g = this.gesture;
+      if (g?.type === 'lineCorner' && g.together !== this.cmdHeld) {
+        moveLineCorner(this, g, g.last ?? g.start, this.cmdHeld);
+        this.requestRender();
+      }
       if (g?.type === 'pathNode' && g.original?.shapeLine === 'arrow' && this.tool === 'select'
           && this.pointerAt && !e.repeat && ['Meta', 'Control', 'Shift'].includes(e.key)) {
         moveNode(this, g, this.toWorld(this.pointerAt.x, this.pointerAt.y), e);
@@ -840,7 +851,9 @@ export class Editor {
       offs.forEach((off) => off());
       cancelAnimationFrame(this.raf);
       this.raf = 0;
+      if (this.gesture?.type === 'draw' && this.gesture.native) releaseNativePen(this.gesture.native);
       this.inkCtx = null;
+      this.inkProgress = undefined;
       this.ctx = null;
       this.fullscreenAnchor = null;
       this.touch.cancelHold();
@@ -1295,8 +1308,14 @@ export class Editor {
 
   // One frame for both layers: a board change always wins over an ink-only update.
   // On pen-up the saved stroke appears in the same frame that removes the preview.
-  requestInkRender(): void {
+  requestInkRender(immediate = false): void {
     if (this.raf || !this.ctx) return;
+    // Paint the latest stylus samples in this input callback. A pending board
+    // redraw still owns both layers, especially when committing a stroke.
+    if (immediate && this.inkCtx && !this.sceneDirty) {
+      this.renderInkPreview();
+      return;
+    }
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       // A document highlight belongs below the letters even while the pen is down.
@@ -1312,21 +1331,40 @@ export class Editor {
     const ctx = this.inkCtx, g = this.gesture;
     if (!ctx || !this.canvas || !this.theme) return;
     const layer = ctx.canvas;
-    if (g?.type !== 'draw' || g.highlightDoc) {
-      if (layer.width && !layer.hidden) layer.hidden = true;
+    if (g?.type !== 'draw' || g.highlightDoc || g.native) {
+      this.inkProgress = undefined;
+      if (layer.width && !layer.hidden) {
+        if (offlineApp) {
+          ctx.resetTransform();
+          ctx.clearRect(0, 0, layer.width, layer.height);
+        }
+        layer.hidden = true;
+      }
       // Reuse the buffer between strokes, but release it when leaving the drawing tools.
       if (layer.width && this.tool !== 'pen' && this.tool !== 'marker' && this.tool !== 'smart') layer.width = 0;
       return;
     }
+    if (layer.width !== this.canvas.width || layer.height !== this.canvas.height) this.inkProgress = undefined;
     if (layer.width !== this.canvas.width) layer.width = this.canvas.width;
     if (layer.height !== this.canvas.height) layer.height = this.canvas.height;
     if (layer.hidden) layer.hidden = false;
-    ctx.resetTransform();
-    ctx.clearRect(0, 0, layer.width, layer.height);
     const { x, y, z } = this.cam, d = this.dpr;
+    const style = this.drawStyle(g.tool, g.smart);
+    const pts = g.line ?? g.pts, prev = this.inkProgress;
+    // An opaque raw pen only appends straight segments. Curves and translucent strokes
+    // must be repainted as one path to avoid seams or a darker overlap.
+    const append = offlineApp && style.rawInk && !style.hl && !g.line && (style.op ?? 1) === 1;
+    const resume = append && prev && prev.pts === pts && prev.count <= pts.length &&
+      prev.x === x && prev.y === y && prev.z === z && prev.d === d &&
+      prev.width === style.width && prev.color === style.color && prev.theme === this.theme;
+    if (resume && prev.count === pts.length) return;
+    if (!resume) {
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, layer.width, layer.height);
+    }
     ctx.setTransform(d * z, 0, 0, d * z, d * x, d * y);
-    // Repaint the active path as a unit so translucent marker segments never stack.
-    strokeInk(ctx, { pts: g.line ?? g.pts, ...this.drawStyle(g.tool, g.smart) }, this.theme);
+    strokeInk(ctx, { pts: resume ? pts.slice(prev.count - 1) : pts, ...style }, this.theme);
+    this.inkProgress = append ? { pts, count: pts.length, x, y, z, d, width: style.width, color: style.color, theme: this.theme } : undefined;
   }
 
   private render(): void {
@@ -1419,7 +1457,8 @@ export class Editor {
     const shown = this.tableDrafts.size ? this.shown().map(it => this.tablePreview(it.id) ?? it) : this.shown();
     const items = this.homed(this.withTyped(glide ? shown.map(glide) : shown, label));
     paint(this.ctx, {
-      items: welcomeItems(g?.type === 'inkSpace' ? inkSpaceItems(items, g) : items, this.welcomeOpacity),
+      feedback: this.feedbackView().anchors,
+      items: g?.type === 'inkSpace' ? inkSpaceItems(items, g) : items,
       // (Only once it's going: taken hold of, it stays as it is till then.)
       links: relinked && g?.type === 'relink' && g.going ? this.shownLinks().filter((l) => l.id !== relinked.id) : this.shownLinks(),
       hotLink: g ? null : this.hotLink,
@@ -1434,7 +1473,7 @@ export class Editor {
       linksAsThey: this.linksAsThey,
       get: (id) => {
         if (label?.id === id) return label;
-        const it = this.tablePreview(id) ?? this.board.get(id);
+        const it = this.tablePreview(id) ?? this.viewItem(id);
         return it && glide ? glide(it) : it;
       },
       cam: this.cam,
@@ -1455,7 +1494,7 @@ export class Editor {
       smartDrawing: this.tool === 'smart',
       hotSmartRotate: this.hotSmartRotate,
       smartTurnStart: g?.type === 'rotate' && g.smart ? g.rot0 : undefined,
-      showHandle: this.selection.size === 1 && !!this.board.get([...this.selection][0]) && !isLocked(this.board.get([...this.selection][0])),
+      showHandle: this.selection.size === 1 && this.hasSelectionHandles(this.board.get([...this.selection][0])),
       byFinger: this.byFinger,
       hotDot: this.hotDot,
       tabAims: this.byFinger ? aimsOut(this.touch.expanded) : this.tabAims,
@@ -1503,7 +1542,7 @@ export class Editor {
         ? [...g.orig.keys()].filter((id) => { const it = this.board.get(id); return !!it && snaps(it); }) : undefined,
       pickedCells: this.cellDrop ?? (this.cells.length && this.selection.size === 1 ? { id: [...this.selection][0], cells: this.cells } : null),
       pendingInk: this.pendingLine?.strokes,
-      stroke: g?.type === 'draw' && (!this.inkCtx || g.highlightDoc)
+      stroke: g?.type === 'draw' && !g.native && (!this.inkCtx || g.highlightDoc)
         ? { pts: g.line ?? g.pts, ...this.drawStyle(g.tool, g.smart), highlightDoc: g.highlightDoc } : null,
     });
     let again = false;
@@ -1665,6 +1704,7 @@ export class Editor {
     if (this.feedbackArrow && !feedback) this.stopEditing();
     if (nibPoints() && this.feedbackArrow !== feedback) cancelNib(this);
     else if ((tool !== 'nib' || shapeLine !== this.lineFromShapes) && nibPoints()) finishNib(this, false, false);
+    this.hotFeedback = undefined;
     this.feedbackArrow = feedback;
     this.lineFromShapes = shapeLine;
     // «Фрейм вокруг выделенного» (src/labs): the frame tool (its button, F) with something picked, a frame
@@ -1684,6 +1724,24 @@ export class Editor {
     this.emit();
   }
 
+  /** Escape and the next drawing start both finish the first edit before checking its text. */
+  escapeFeedback(): void {
+    const textId = this.editingId;
+    this.setTool('select');
+    this.setSelection([]);
+    this.discardEmptyFeedback(textId);
+  }
+
+  discardEmptyFeedback(textId: string | null): void {
+    const line = this.newFeedbackLine && this.board.get(this.newFeedbackLine);
+    this.newFeedbackLine = undefined;
+    if (!line || !line.feedbackCard || !textId) return;
+    const text = this.board.get(textId);
+    if (text?.host === line.feedbackCard && !text.text?.trim()) {
+      this.board.remove([line.id, line.feedbackCard]);
+    }
+  }
+
   /** "Перо" (src/labs): a figure through these nodes, a polygon of its own boxed around its outline. */
   addFigure(nodes: PathNode[]): void {
     this.addItem(this.newItem('polygon', 0, 0, { shape: undefined, ...shapedBy({ type: 'polygon', w: 1 }, nodes) }));
@@ -1698,6 +1756,7 @@ export class Editor {
       ...shapedBy({ type: 'ink', w: 1, iw: 1, sw: arrow ? 0 : style.size / this.cam.z, shapeLine }, nodes) });
     if (arrow && this.feedbackArrow && nodes.length === 2) {
       addFeedbackArrow(this, line, nodes[0].p, nodes[1].p);
+      this.newFeedbackLine = line.id;
       return;
     }
     this.addItem(line);
@@ -1728,7 +1787,9 @@ export class Editor {
     if (tool !== 'pen') return style;
     const size = penSize(style.size, labOn('penScale'));
     // A zero-width stroke follows the same preview and save rules as transparent ink.
-    return { ...style, size, color: penColor(style, set.active), op: size === 0 ? 0 : style.op };
+    const feedback = arrow && this.feedbackArrow;
+    const color = feedback ? FEEDBACK_RED : penColor(style, set.active);
+    return { ...style, size, color, op: size === 0 ? 0 : feedback ? .85 : style.op };
   }
 
   /** Picks a cell of the selected table (see tables.ts). */
@@ -2028,6 +2089,11 @@ export class Editor {
     this.setSelection([...this.selection].filter((id) => !ids.has(id)));
   }
 
+  /** Older callouts still contain the ordinary card's emoji in their saved layout. */
+  isFeedbackEmoji(item: Item): boolean {
+    return item.type === 'emoji' && !!item.host && this.feedbackView().cards.has(item.host);
+  }
+
   cardParts(item?: Item) {
     if (!item?.inst || !(item.objectLayout?.frame ?? this.board.get(item.inst))?.cardTemplate) return;
     const children = (item.members ?? []).map(id => this.board.get(id));
@@ -2124,6 +2190,7 @@ export class Editor {
       // Given a colour after none, it's fully there.
       for (const it of this.styleItems('shape')) {
         if (it.type === 'mind') this.updateAppearance(it, paintMindStroke(it, mindColor, id => this.board.get(id)));
+        else if (standaloneArrow(it)) this.updateAppearance(it, { sc: color });
         else if (strokable(it)) this.updateAppearance(it, {
           sc: color === 'gray' && it.type !== 'frame' && !it.smartShape ? undefined : color, ...(it.sc === 'none' && color !== 'none' && { so: undefined }),
         });
@@ -2164,7 +2231,7 @@ export class Editor {
         }
         const outline = it.smartShape || (strokable(it) && it.color === 'none' && it.sc !== 'none');
         const targets: (Paint | 'icon')[] = it.type === 'text' ? ['text']
-          : fillable(it) ? this.opacityTargets ?? [outline ? 'stroke' : 'fill']
+          : fillable(it) || standaloneArrow(it) ? this.opacityTargets ?? [outline ? 'stroke' : 'fill']
           : ['icon'];
         for (const target of targets) {
           if (target === 'down') continue;
@@ -2184,10 +2251,13 @@ export class Editor {
     });
   }
 
-  /** The colour of the selected drawings: one of the pens', or any ('#rrggbb'). */
-  setInkColor(color: string): void {
+  /** Colour selected drawings or the arrow addressed by its card's palette. */
+  setInkColor(color: string, items = this.selectedItems()): void {
     this.board.transact(() => {
-      for (const it of this.selectedItems()) if (it.type === 'ink') this.updateAppearance(it, { color });
+      for (const it of items) if (it.type === 'ink') {
+        this.updateAppearance(it, { color });
+        syncFeedbackStroke(this, it, color);
+      }
     });
   }
 
@@ -3056,6 +3126,7 @@ export class Editor {
     this.todoDraft = undefined;
     this.todoPart = todoPart;
     this.editCaret = caret;
+    this.newFeedbackLine = undefined;
     this.editingId = id;
     if (it.type === 'mind') {
       this.hotLink = null;
@@ -3091,7 +3162,7 @@ export class Editor {
   }
 
   /** What's typed so far in the item being typed in (see previewText). */
-  private typed: { id: string; text: string; stickyAuthor?: string; ranges?: Pick<Item, 'rs' | 'links'>; label?: { source: Item; item: Item } } | null = null;
+  private typed: { id: string; text: string; stickyAuthor?: string; ranges?: Pick<Item, 'rs' | 'links'>; label?: { source: Item; item: Item }; feedback?: Item } | null = null;
 
   /** Move ranges on every edit so two changes on opposite sides of a word preserve its style. */
   textRanges(it: Item, text: string): Partial<Item> {
@@ -3191,7 +3262,10 @@ export class Editor {
         }
       } else if (it.type === 'text' && !value.trim() && it.host) {
         // In an instance it stays, with nothing in it (its component would only make it again).
-        if (it.text) this.board.update(id, { text: '', ...labelChange });
+        this.board.transact(() => {
+          if (it.text) this.board.update(id, { text: '', ...labelChange });
+          fitFeedback(this, { ...it, text: '' });
+        });
       } else if (it.type === 'text' && !value.trim()) {
         this.board.remove([id]);
         this.selection.delete(id);
@@ -3226,6 +3300,7 @@ export class Editor {
         const moves = h ? pushedBelow(it, h - it.h, this.board.list()) : new Map<string, Point>();
         this.board.transact(() => {
           this.board.update(id, patch);
+          fitFeedback(this, styled);
           moves.forEach((pt, k) => this.board.update(k, pt));
         });
         // A mind map node that grew makes room among its neighbours, as while it was typed in (those
@@ -3235,6 +3310,8 @@ export class Editor {
           const moves = makeRoom(id, dw, dh, this.board.list());
           this.board.transact(() => moves.forEach((pt, k) => this.board.update(k, pt)));
         }
+      } else if (it.host && this.feedbackView().cards.has(it.host)) {
+        fitFeedback(this, it);
       } else if (it.ovr?.includes('h') && !it.ovr.includes('text')) {
         // A copy in an instance typed in and left as it was goes back to its component's height.
         this.board.update(id, { ovr: it.ovr.filter((k) => k !== 'h') });
@@ -3343,6 +3420,12 @@ export class Editor {
     const ranges = it?.type === 'text' && (it.rs || it.links || typedRuns) ? this.textRanges(it, text) : undefined;
     if (ranges && typedRuns) ranges.rs = typedRuns.length ? typedRuns : undefined;
     this.typed = { id, text, ranges };
+    // A new callout keeps its roomy input until the first commit. Reopened cards
+    // follow the draft locally without adding a board edit for each keystroke.
+    if (it?.type === 'text' && it.host && this.feedbackView().cards.has(it.host) && (it.text || this.board.get(it.host)?.grow)) {
+      this.typed.feedback = { ...it, ...ranges, text };
+      return this.requestRender();
+    }
     if (it && ranges) it = { ...it, ...ranges, text };
     // «Титул в объектах» (src/labs): as tall as what's typed takes, its description under its title.
     if (it?.hd) {
@@ -3440,7 +3523,7 @@ export class Editor {
         const parent = child.type === 'mind' && child.parent && visible.has(child.parent) ? get(child.parent) : undefined;
         return parent?.type === 'mind' && !edited.has(child.id) ? [mindLink(child, parent, get, edges.get(child.id))] : [];
       }) : [];
-      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, order: new Map(shown.map((it, i) => [it.id, i])), links: [...automatic, ...links] };
+      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, feedback: shown.filter(i => i.feedbackCard && visible.has(i.feedbackCard)), order: new Map(shown.map((it, i) => [it.id, i])), links: [...automatic, ...links] };
     }
     return this.sight;
   }
@@ -3475,14 +3558,31 @@ export class Editor {
   }
 
 
-  /** The items in sight: all but what folded frames hold and folded mind map nodes hide, and what can't be seen. */
-  shown(): Item[] { return this.inSight().shown; }
+  private projected?: ReturnType<typeof feedbackView>;
+  feedbackView() {
+    const { shown, feedback } = this.inSight();
+    const zoom = feedback.length && labOn('fixedFeedback') ? this.cam.z : 1;
+    const draft = this.typed?.id === this.editingId ? this.typed?.feedback : undefined;
+    if (this.projected?.items !== shown || this.projected.zoom !== zoom || this.projected.draft !== draft) {
+      this.projected = feedbackView(shown, feedback, zoom, draft);
+    }
+    return this.projected;
+  }
+
+  shown(): Item[] { return this.feedbackView().shown; }
+  viewItem(id: string) { return this.feedbackView().byId.get(id) ?? this.board.get(id); }
+
+  /** Callout cards fit their text. Their outline has no resize grip or connector tabs. */
+  hasSelectionHandles(it: Item | null | undefined): it is Item {
+    return !!it && !isLocked(it) && !(it.inst && this.feedbackView().cards.has(it.id));
+  }
 
   /** Shared: the links as they're seen, those into folded frames led to their bars. */
   shownLinks(): Link[] { return this.inSight().links; }
 
   /** An item below both ends doesn't intercept clicks on the visible connector. */
   linkAt(p: Point, under: Item | null): Link | null {
+    if (under && this.feedbackView().anchors.has(under.host ?? under.id)) return null;
     const { links, order } = this.inSight();
     const above = under && under.type !== 'frame' ? order.get(under.id) ?? Infinity : -1;
     if (above >= order.size - 1 && above >= 0) return null;
@@ -3512,6 +3612,16 @@ export class Editor {
       .filter((i): i is Item => !!i && !heldInPlace(i, items)).map((i) => [i.id, i]));
     // (And the tables put in the text of the documents carried, a frame's say, with them as they go: not
     // left behind till they're let go, «Таблица в документе».)
+    for (const [id, line] of this.feedbackView().cards) {
+      if (!sel.has(id) && !sel.has(line.id)) continue;
+      if (sel.size === 1 && sel.has(id)) continue;
+      const card = this.board.get(id);
+      if (!card || heldInPlace(card, items) || heldInPlace(line, items)) {
+        sel.delete(id); sel.delete(line.id);
+      } else {
+        sel.set(id, card); sel.set(line.id, line);
+      }
+    }
     const out = carried(this.board, [...sel.values()], items);
     for (const i of items) if (i.inDoc && out.has(i.inDoc) && !out.has(i.id)) out.set(i.id, { x: i.x, y: i.y });
     return out;
@@ -3621,9 +3731,18 @@ export class Editor {
     const sp = this.local(e);
     const w = this.toWorld(sp.x, sp.y);
     this.pointerAt = sp;
+    // During a captured pen stroke the board doesn't need hover, link or placement checks.
+    if (offlineApp && e.pointerType === 'pen' && this.gesture?.type === 'draw' && this.pointers.has(e.pointerId)) {
+      this.pointers.set(e.pointerId, sp);
+      moveGesture(this, this.gesture, e, sp, w);
+      return;
+    }
     // A drag that started on a rail carries its own preview, even over the canvas.
     this.draggingFromOutside = !!(e.buttons & 1) && !this.pointers.has(e.pointerId);
     this.sendCursor(w);
+    const tip = this.gesture?.type === 'feedback' && this.gesture.part === 'tip' ? this.gesture.line.id
+      : !this.gesture ? feedbackTipAt(this, w) : undefined;
+    if (tip !== this.hotFeedback) { this.hotFeedback = tip; this.requestRender(); }
     updateCursor(this, w, e.altKey);
     // ("Перо" draws on to the pointer, the eraser's circle follows it.)
     if (nibPoints() || this.tool === 'eraser' || this.placementTool()) this.requestRender();

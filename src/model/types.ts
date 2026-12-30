@@ -126,6 +126,8 @@ export interface Item extends DashPattern, LineCorners {
   shapeLine?: boolean | 'arrow';
   /** Size of a tapered arrow's head and shaft relative to its length. Defaults to 1. */
   arrowScale?: number;
+  /** Card at the tail of this callout arrow. Other arrows scale with their length. */
+  feedbackCard?: string;
   /** Automatic route between its endpoints. Omitted for a straight or manually bent line. */
   inkStyle?: 'curve' | 'arc' | 'elbow';
   /** Unsmoothed freehand samples. Unlike pen-tool vertices, these have no editing handles. */

@@ -497,7 +497,14 @@ export const checks = {
       await until(() => p.rect(more), 'tile visible');
       await p.click(await p.at(more));
       await until(() => p.rect('.tile-menu'), 'menu');
-      await p.ev(`[...document.querySelectorAll('.tile-menu button')].find(b => b.textContent.includes('${text}')).click()`);
+      const covered = await p.ev(`(async () => {
+        const tile = document.querySelector('[data-shelf-item="${kind}:sample"]');
+        [...document.querySelectorAll('.tile-menu button')].find(b => b.textContent.includes('${text}')).click();
+        await new Promise(requestAnimationFrame);
+        const { left, top } = tile.getBoundingClientRect();
+        return !!document.elementFromPoint(left + 24, top + 60)?.closest('.shelf-backdrop');
+      })()`);
+      if (text !== 'В корзину') expect(covered, 'colour dialog covers the tile from its first frame').toBe(true);
       await until(() => p.rect('.shelf-dialog'), 'dialog');
     };
     const color = selector => p.ev(`getComputedStyle(document.querySelector('${selector}')).backgroundColor`);
@@ -1016,7 +1023,8 @@ export const checks = {
           return {
             waiting: !document.querySelector('#root').childElementCount && !boot.getAnimations().length,
             logo: svg?.getBoundingClientRect().width === 144 && svg.getBBox().width > 0,
-            ink: svg && getComputedStyle(svg.querySelector('#plan-word path')).fill,
+            ink: svg && getComputedStyle(svg.querySelector('#plan-word-3 path')).fill,
+            accent: svg && getComputedStyle(svg.querySelector('#plan-mark-3 rect')).fill,
             slogan: lines.map(el => el.textContent).join(),
             opacity: lines[0] && getComputedStyle(lines[0]).opacity,
             progress: !!bar.offsetHeight && getComputedStyle(bar, '::after').animationName === 'boot',
@@ -1025,6 +1033,7 @@ export const checks = {
         expect(first.waiting, 'app still loading').toBe(true);
         expect(first.logo && first.progress, 'logo and progress together').toBe(true);
         expect(first.ink, 'wordmark for the saved theme').toBe(ink);
+        expect(first.accent, 'green accent in both themes').toBe('rgb(43, 239, 114)');
         expect(first.slogan, 'one slogan in the saved language').toBe(title);
         expect(first.opacity, 'no delayed reveal').toBe('0.3');
       } finally { await p.cdp('Fetch.disable'); }

@@ -22,7 +22,8 @@ export interface LineCornerDrag {
   corner: Corner;
   start: Point;
   together: boolean;
-  moved?: boolean;
+  last?: Point;
+  beforeTogether?: LineCorners;
 }
 
 const arcTravel = Math.SQRT2 - 1;
@@ -103,21 +104,28 @@ export function lineCornerAt(ed: Editor, start: Point, together = false): LineCo
   if (nearest) return { type: 'lineCorner', id: selected.id, ink: selected.ink, corner: nearest, start, together };
 }
 
-export function moveLineCorner(ed: Editor, drag: LineCornerDrag, p: Point) {
-  const { id, corner, start, ink, together } = drag;
+export function moveLineCorner(ed: Editor, drag: LineCornerDrag, p: Point, together = drag.together) {
+  const { id, corner, start, ink } = drag;
+  drag.together = together;
   const delta = (p.x - start.x) * corner.axis.x + (p.y - start.y) * corner.axis.y;
-  if (!drag.moved && Math.abs(delta) * ed.cam.z < 1.5) return;
+  if (!drag.last && Math.abs(delta) * ed.cam.z < 1.5) return;
   const line = ink ? ed.board.get(id) : ed.board.getLink(id);
   if (!line) return;
-  drag.moved = true;
+  drag.last = p;
   const max = together ? corner.commonLimit : corner.limit;
   const radius = Math.min(max, Math.max(0, Math.round((corner.radius + delta / corner.travel) * 10) / 10));
   const patch: LineCorners = {};
   if (together) {
+    drag.beforeTogether ??= { elbowRadius: line.elbowRadius, elbowCorners: line.elbowCorners };
     patch.elbowRadius = radius === max ? 'max' : radius;
     patch.elbowCorners = undefined;
   } else {
-    const local = [...(line.elbowCorners ?? [])];
+    // Releasing Command restores the other bends while this handle stays under the pointer.
+    const local = [...((drag.beforeTogether ?? line).elbowCorners ?? [])];
+    if (drag.beforeTogether) {
+      patch.elbowRadius = drag.beforeTogether.elbowRadius;
+      drag.beforeTogether = undefined;
+    }
     while (local.length <= corner.index) local.push(null);
     local[corner.index] = radius;
     patch.elbowCorners = local;

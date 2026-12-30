@@ -1,9 +1,10 @@
 import type { Rect } from '../canvas/geometry';
+import { traceRoundedPolygon } from '../canvas/roundedPolygon';
 import type { Theme } from '../canvas/renderer';
 import { fitTextEnd, font } from '../canvas/text';
 import { currentLocale, interfaceText as tr } from '../i18n/english';
 import { DEFAULTS, STRONG_SWATCHES, STRONG_COLORS as colors } from '../model/types';
-import { pieAllowed, radarWarning, type ChartKind, type TableChart } from './tableChart';
+import { funnelWarning, pieAllowed, radarWarning, singleSeries, type ChartKind, type TableChart } from './tableChart';
 
 export const chartColors = ['blue', 'purple', 'orange', 'teal', 'pink', 'green', 'yellow', 'red'].map(key => colors[key]);
 const radarColors = STRONG_SWATCHES.filter(([key]) => key !== 'graphite' && key !== 'gray').map(([, color]) => color).reverse();
@@ -28,8 +29,8 @@ export function chartWarning(chart: TableChart) {
   if (chart.unavailable || !chart.series.length) return tr('Проверьте выбранные столбцы таблицы.');
   if (chart.kind === 'pie' && !pieAllowed(chart.series[0].values))
     return tr('Для круговой диаграммы выберите столбец без отрицательных чисел и хотя бы с одним значением больше нуля.');
-  if (chart.kind === 'radar') {
-    const message = radarWarning(chart);
+  if (chart.kind === 'radar' || chart.kind === 'funnel') {
+    const message = chart.kind === 'radar' ? radarWarning(chart) : funnelWarning(chart);
     if (message) return tr(message);
   }
 }
@@ -152,10 +153,48 @@ export function drawTableChart(ctx: CanvasRenderingContext2D, box: Rect, chart: 
     drawRadar(ctx, w, h, chart, theme, text);
   } else {
     const { series, labels } = chart;
-    const one = chart.kind === 'pie' || series.length === 1;
+    const one = singleSeries(chart.kind) || series.length === 1;
     const locale = currentLocale();
     text((one ? series[0].name : chart.category.name) || tr('Значения'), pad, 32, w - pad * 2, 19, theme.ink, 'left', 600);
-    if (chart.kind === 'pie') {
+    if (chart.kind === 'funnel') {
+      const { values, unit } = series[0];
+      const max = values.reduce<number>((n, v) => Math.max(n, v ?? 0), 0);
+      const cx = w * 0.27, labelX = w * 0.54, right = w - pad;
+      const first = values[0], percentWidth = 64, valueX = right - percentWidth - 12;
+      const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
+      const step = (h - 64 - pad) / values.length, gap = Math.min(4, step * 0.15);
+      const stride = Math.max(1, Math.ceil(18 / step));
+      const number = new Intl.NumberFormat(locale, { maximumSignificantDigits: 6,
+        notation: max >= 1e9 || max < 0.001 ? 'scientific' : 'standard' });
+      // The top edge measures this stage. Taper towards the next one without reordering rows.
+      const halfWidth = (v: number) => (cx - pad * 1.25) * (v / max);
+      values.forEach((value, i) => {
+        if (value == null) return;
+        const top = 64 + i * step, bottom = top + step - gap;
+        const a = halfWidth(value), next = values[i + 1];
+        // Give the final stage a slight taper while keeping its top edge to scale.
+        const b = next == null ? a - Math.min(a * 0.3, (bottom - top) * 0.15) : halfWidth(next);
+        const color = chartColors[i % chartColors.length];
+        if (value > 0) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          const corners = [{ x: cx - a, y: top }, { x: cx + a, y: top }, { x: cx + b, y: bottom }];
+          if (b > 0) corners.push({ x: cx - b, y: bottom });
+          traceRoundedPolygon(ctx, corners, 4);
+          ctx.fill();
+        }
+        if (i % stride) return;
+        const y = (top + bottom) / 2;
+        const caption = number.format(value) + unit;
+        const share = first ? value / first : NaN;
+        ctx.font = font(14, 600);
+        const valueWidth = Math.min(104, Math.ceil(ctx.measureText(caption).width));
+        dot(labelX, y, color);
+        text(labels[i], labelX + 14, y, valueX - labelX - 26 - valueWidth, 14, theme.ink);
+        text(caption, valueX, y, valueWidth, 14, theme.ink, 'right', 600);
+        text(Number.isFinite(share) ? percent.format(share) : '—', right, y, percentWidth, 14, theme.muted, 'right');
+      });
+    } else if (chart.kind === 'pie') {
       const parts = pieParts(chart);
       const pct = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
       const cx = w * 0.27, cy = h / 2 + 16;

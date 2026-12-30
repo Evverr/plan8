@@ -8,7 +8,7 @@ import {DEFAULTS,FILLS,kanbanLane,uid,type Item} from '../model/types';
 import {tableLook} from '../model/table';
 import {currentLocale,interfaceText} from '../i18n/english';
 import {labOn} from '../labs/labs';
-import {chartColumns,chartKinds,initialColumns,makeChart,pieAllowed,radarWarning,type ChartKind} from '../labs/tableChart';
+import {chartColumns,chartKinds,funnelWarning,initialColumns,makeChart,pieAllowed,radarWarning,type ChartKind} from '../labs/tableChart';
 import {columns,kanbanLayout,kanbanSize,stageOrder,STAGE_COLORS} from '../labs/kanban';
 import {HEADER_W,headerHeight,tiedAt} from '../labs/header';
 import {DAY,TL_PAD,dayKey} from '../canvas/timeline';
@@ -114,8 +114,10 @@ export function tableGraph(table:Item,kind:unknown){
   valid(chart);
   if(kind==='pie') valid(chart.series.length===1&&pieAllowed(chart.series[0].values),
     english?'A pie chart needs one series of nonnegative numbers.':'Для круговой диаграммы нужен один ряд неотрицательных чисел.');
-  if(kind==='radar'){
-    const warning=radarWarning(chart);
+  if(kind==='funnel') valid(chart.series.length===1,
+    english?'A funnel needs a single series.':'Для воронки нужен один ряд данных.');
+  if(kind==='radar'||kind==='funnel'){
+    const warning=kind==='radar'?radarWarning(chart):funnelWarning(chart);
     if(warning) throw new Error(interfaceText(warning));
   }
   return chart;

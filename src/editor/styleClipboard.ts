@@ -1,5 +1,6 @@
 import { starRound } from '../canvas/geometry';
 import { isLocked, labOn } from '../labs/labs';
+import { syncFeedbackStroke } from '../labs/feedbackArrow';
 import { penWidth, restyleLine, withPenWidth } from '../labs/paths';
 import { frameStrokeKey, frameStrokeOpacity } from '../model/frame';
 import { retainedBranchInk, fillOpacity, displayedMindFill, paintMindFill, displayedMindStroke } from '../model/mind';
@@ -237,6 +238,7 @@ export function styleActions(editor: Editor) {
         else patch.sw = s.width * (i.iw || i.w || 1) / (i.w || 1);
       }
       editor.board.update(i.id, patch);
+      if (patch.color) syncFeedbackStroke(editor, i, patch.color);
     }
     if (paint) for (const l of links) {
       if (s.connector && l.style !== s.connector.style) editor.board.setLinkStyle(l.id, s.connector.style);

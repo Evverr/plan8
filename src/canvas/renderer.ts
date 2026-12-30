@@ -26,7 +26,7 @@ import { contrastInk, standaloneText, textContrastOn } from '../labs/textContras
 import { labOn } from '../labs/labs';
 import { clipGaps, insetLink, lineGaps, type LineGaps } from '../labs/lineGaps';
 import { barAngle, linkHeads, paintTip, tipPercent, type TipStyle } from '../labs/lineTips';
-import { fillArrow } from '../labs/taperedArrow';
+import { arrowOpacity, arrowStroke, fillArrow, standaloneArrow } from '../labs/taperedArrow';
 import { paintedBox, paintShadow } from '../labs/shapeShadow';
 import { mdCell } from '../labs/mdInline';
 import { aimsOut, drawTabs, ghostNow, tabsFor, towardOffset, type TabAims } from '../labs/sideTabs';
@@ -43,6 +43,7 @@ import { DOC_NAME_ICON, drawHeader, drawHeaderSkeleton, MORE_ICON } from '../lab
 import { drawPoll } from '../labs/poll';
 import { opinionCircles, opinionLayout } from '../labs/opinionLayout';
 import { drawWebObject } from '../labs/embed';
+import { traceRoundedPolygon } from './roundedPolygon';
 import { drawTableChart } from '../labs/drawTableChart';
 import { drawOpinion, type OpinionDrag } from '../labs/opinion';
 import { drawTodo, type TodoDrag } from '../labs/todo';
@@ -125,6 +126,8 @@ export interface Peer {
 }
 
 export interface Scene {
+  /** Annotation roots to paint above links, frames and their titles. */
+  feedback?: ReadonlyMap<string, Point>;
   pickingJoint?: boolean;
   /** Drawn on the screen (not the board) under the selection frames: see Editor.underlays. */
   underPicks?: (ctx: CanvasRenderingContext2D) => void;
@@ -399,7 +402,14 @@ function hiddenUnder(ctx: CanvasRenderingContext2D, it: Item, s: Scene, view: Re
 
 /** Local and remote selections share the visible bounds, including a task mid-animation. */
 const sceneBounds = (it: Item, s: Scene): Rect => s.componentBoxes?.get(it.id) ?? instanceBounds(it, s.items);
-const framedBox = (it: Item, s: Scene): Item => (hugsContents(it) ? { ...it, ...sceneBounds(it, s) } : taskShown(it));
+function framedBox(it: Item, s: Scene): Item {
+  if (it.inst && s.feedback?.has(it.id)) {
+    // Use the visible card face, including its projected radius at the current zoom.
+    const face = it.members?.map(id => s.get(id)).find(part => part?.type === 'rect');
+    if (face) return { ...it, x: face.x, y: face.y, w: face.w, h: face.h, rad: face.rad };
+  }
+  return hugsContents(it) ? { ...it, ...sceneBounds(it, s) } : taskShown(it);
+}
 
 /** However narrow a frame or an instance, this much room for its name over it (past its edge, then). */
 const TITLE_ROOM = 120;
@@ -1209,24 +1219,14 @@ function outlinePolygon(ctx: CanvasPath, it: Item) {
   if (it.shape === 'cylinder') { traceCylinder(ctx, it); return; }
   if (it.shape === 'star' && it.corners === undefined && it.rad === undefined && it.rayDepth == null) { traceStar(ctx, it); return; }
   if (it.vx && it.vh && !it.shape && it.rad) { outlineCurved(ctx, it, it.rad); return; }
-  const pts = polyPoints(it), n = pts.length, rad = it.rad ?? (it.shape === 'star' ? starRound(it) : 0);
+  const pts = polyPoints(it), rad = it.rad ?? (it.shape === 'star' ? starRound(it) : 0);
   if (!rad) {
     ctx.moveTo(pts[0].x, pts[0].y);
     for (const p of pts.slice(1)) ctx.lineTo(p.x, p.y);
     ctx.closePath();
     return;
   }
-  // Each corner rounded, its curve reaching no further than halfway along either side of it (how far it
-  // reaches for a radius depends on the corner's angle); from the middle of the last side.
-  const mid = { x: (pts[n - 1].x + pts[0].x) / 2, y: (pts[n - 1].y + pts[0].y) / 2 };
-  ctx.moveTo(mid.x, mid.y);
-  for (let i = 0; i < n; i++) {
-    const p = pts[i], a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
-    const la = Math.hypot(a.x - p.x, a.y - p.y), lb = Math.hypot(b.x - p.x, b.y - p.y);
-    const cos = ((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) / (la * lb), half = Math.acos(Math.max(-1, Math.min(1, cos))) / 2;
-    ctx.arcTo(p.x, p.y, b.x, b.y, Math.max(0, Math.min(rad, (Math.min(la, lb) / 2) * Math.tan(half))));
-  }
-  ctx.closePath();
+  traceRoundedPolygon(ctx, pts, rad);
 }
 
 /** A mind map node's buttons: "+" for a branch of its own and the others, chevrons to fold, the
@@ -1669,7 +1669,12 @@ export function strokeInk(ctx: CanvasRenderingContext2D, { pts, color, width, hl
   ctx.save();
   ctx.globalAlpha = op ?? (hl ? MARKER_OPACITY : 1);
   if (item?.shapeLine === 'arrow') {
-    fillArrow(ctx, pts, inkStrokeColor(color, theme));
+    // Fixed-size callouts are projected before drawing. Their original width stays in iw.
+    const unit = item.feedbackCard && item.iw ? item.w / item.iw : 1;
+    const edge = arrowStroke(item);
+    fillArrow(ctx, pts, inkStrokeColor(color, theme), standaloneArrow(item)
+      ? { stroke: edge === '#FFFFFF' ? edge : strokeOf(item, theme) ?? 'none', opacity: arrowOpacity(item) }
+      : { unit });
     ctx.restore();
     return;
   }
@@ -2184,6 +2189,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     if (heads.end && heads.endTip === 'bar') heads.endBarAngle = barAngle(s.get(l.to), shape.pts[shape.pts.length - 1], l.toSide);
     return linkStroke(visible, (l.lw ?? width) / lineZ, heads, lineZ, l.style === 'elbow' ? l : undefined);
   });
+  const feedback: Item[] = [];
   const gaps = lineGaps(s.items, s.get, drawnLinks, strokes, view, cam.z, linkWidth(cam.z), lifted);
   for (let i = 0; i <= s.items.length; i++) {
     for (const frame of titles?.get(i) ?? []) {
@@ -2212,6 +2218,10 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
         const p = fromLocal(it, m);
         return rectsIntersect({ x: p.x - m.r, y: p.y - m.r, w: 2 * m.r, h: 2 * m.r }, view);
       })))) {
+      if (s.feedback?.has(it.host ?? it.id)) {
+        feedback.push(it);
+        continue;
+      }
       // («Канбан»: a card gliding to its place in a column, drawn on its way there.)
       const glide = s.live ? glideOffset(it.id, now0) : null;
       const holes = gaps.get(it.id);
@@ -2272,6 +2282,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, s: Scene): void {
     }
   }
   if (drawnLinks.length && !s.slideLayer?.id) drawLinks(ctx, { ...s, links: drawnLinks }, sceneFor, view, strokes, mixed, gaps, titleMask);
+  // Paint only once, after the last connector, to preserve translucent fills.
+  for (const it of feedback) {
+    if (it.inst) drawItem(ctx, it, sceneFor(it.id));
+    else turned(ctx, it, () => drawItem(ctx, it, sceneFor(it.id)));
+  }
   // Every component's tick, right of it: an instance in its place, the component put away.
   for (const it of s.items) {
     // (Its title being typed in too: done with it there and then.)

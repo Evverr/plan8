@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { pressFeedback } from '../labs/feedbackArrow';
 import type { Editor } from '../editor/editor';
 import { alignOf, TEXT_COLORS, textInsets, type Item } from '../model/types';
 import { fittedSize, font, fontOf, FONTS, LINE_HEIGHT, textBlockHeight, withList } from '../canvas/text';
@@ -44,7 +45,11 @@ const fitFrameTitle = (el: HTMLTextAreaElement, maxWidth: number, pad: number): 
 export function TextEditor({ editor, item: source }: { editor: Editor; item: Item }) {
   const [draft, setDraft] = useState<string>();
   const freeLabel = freeInstanceText(source);
-  const item = freeLabel && draft !== undefined ? editor.instanceTextDraft(source, draft) : source;
+  const feedback = source.host && editor.feedbackView().cards.has(source.host);
+  const projected = feedback && editor.viewItem(source.id);
+  const zoom = feedback ? editor.feedbackView().zoom : 1;
+  const item = projected ? { ...source, w: projected.w * zoom, h: projected.h * zoom }
+    : freeLabel && draft !== undefined ? editor.instanceTextDraft(source, draft) : source;
   const ref = useRef<HTMLTextAreaElement>(null);
   const rich = useRef<HTMLDivElement>(null);
   const plainText = ordinaryText(editor, item);
@@ -132,7 +137,8 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     setStarted(true);
   }, [inline, runKey, dark, !!automatic]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const z = editor.cam.z;
+  const z = editor.cam.z / zoom;
+  const dragCard = feedback ? (e: React.PointerEvent) => pressFeedback(editor, e.nativeEvent, item.host) : undefined;
   const isFrame = item.type === 'frame';
   // A block of code ("Код", src/labs): typed in see-through over the code drawn coloured, no line broken.
   const code = !!item.code;
@@ -160,7 +166,7 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
     : titleBox ? titleBox.w : isFrame ? Math.max(160, item.w * 0.6) : item.w - pad - padR;
   const top = field ? field.y : folded ? item.y + (item.h - 26) / 2 : named ? named.y - 3 - 24 : titleBox ? titleBox.y : item.y + padY;
   const mind = item.type === 'mind';
-  const p = editor.toScreen(mind ? item : { x: field ? field.x : named ? named.x + 17 : titleBox ? titleBox.x : item.x + (folded ? FOLD_PAD : isFrame ? 0 : pad), y: top });
+  const p = editor.toScreen(projected || (mind ? item : { x: field ? field.x : named ? named.x + 17 : titleBox ? titleBox.x : item.x + (folded ? FOLD_PAD : isFrame ? 0 : pad), y: top }));
 
   /** A field as tall as what's typed in it takes (a task's title wrapping, «Заголовок задачи в три строки»:
    *  three lines at most). */
@@ -278,12 +284,12 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
   if (inline) {
     const c = editor.toScreen(center(item)), dx = c.x - p.x, dy = c.y - p.y;
     if (item.rot) style.transform = `translate(${dx}px, ${dy}px) rotate(${item.rot}deg) translate(${-dx}px, ${-dy}px) scale(${z})`;
-    return <div ref={rich} {...clipboard} className="text-edit text" role="textbox" aria-label="Текст" aria-multiline
+    return <div ref={rich} {...clipboard} onPointerDown={dragCard} className="text-edit text" role="textbox" aria-label="Текст" aria-multiline
       spellCheck={false} contentEditable="plaintext-only" style={style} onBlur={commit}
       onInput={e => {
         const text = e.currentTarget.textContent ?? '';
-        if (freeLabel) setDraft(text);
         editor.previewText(id, text, typedRuns(e.currentTarget));
+        if (freeLabel || feedback) setDraft(text);
       }}
       onKeyDown={e => {
         e.stopPropagation();
@@ -319,12 +325,12 @@ export function TextEditor({ editor, item: source }: { editor: Editor; item: Ite
         e.preventDefault();
         editor.stopEditing();
         editor.setSelection([id]);
-      } : undefined}
+      } : dragCard}
       onInput={(e) => {
         if (code) { setLiveCode(id, e.currentTarget.value); editor.previewText(id, e.currentTarget.value); editor.requestRender(); return; }
         if (plainFrame) { fitFrameTitle(e.currentTarget, frameTitleMaxWidth(item, z), titlePad); return; }
-        if (freeLabel) setDraft(e.currentTarget.value);
         if (item.type === 'sticky' || item.type === 'text' || item.type === 'task' || item.type === 'mind' || item.hd) editor.previewText(id, e.currentTarget.value);
+        if (freeLabel || feedback) setDraft(e.currentTarget.value);
         if (field) {
           if (!sub || !oneLineTitle(item)) e.currentTarget.style.height = `${fieldHeight(e.currentTarget.value)}px`;
         } else if (item.type !== 'text' && !isFrame) sizeBoxEditor(e.currentTarget);

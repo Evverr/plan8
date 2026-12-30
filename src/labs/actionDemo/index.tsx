@@ -21,7 +21,7 @@ function projectsFolder() {
   if (projects) return projects.id;
   // A shared welcome link can arrive before this browser has installed its starter folders.
   if (rootFolderCount(folders) >= MAX_ROOT_FOLDERS) return null;
-  return addFolder(newBoardId(), { title: 'Проекты', defaultTitle: 'Проекты', color: FOLDER_PALETTE.gray.color }).id;
+  return addFolder(newBoardId(), { title: 'Проекты', defaultTitle: 'Проекты', color: FOLDER_PALETTE.yellow.color }).id;
 }
 
 // Prefer the test board's actual folder, even if it has been moved since the demo was opened.
@@ -54,8 +54,8 @@ function prepareDemo(editor: Editor, id: string) {
   editor.fit();
 }
 
-export default function BoardAction({ editor, conn, zoom, at, openedAt, showPair }: {
-  editor: Editor; conn: Connection; zoom: number; at: 'demo' | Point; openedAt: number; showPair: boolean;
+export default function BoardAction({ editor, conn, zoom, at, openedAt }: {
+  editor: Editor; conn: Connection; zoom: number; at: 'demo' | Point; openedAt: number;
 }) {
   const demo = at === 'demo';
   const [ready, setReady] = useState(false);
@@ -65,25 +65,6 @@ export default function BoardAction({ editor, conn, zoom, at, openedAt, showPair
   const destination = useRef('');
   const host = useRef<HTMLDivElement>(null);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  useEffect(() => {
-    if (!showPair || !ready || (!revealed && !reduced)) return;
-    let frame = 0;
-    const timer = window.setTimeout(() => {
-      const start = performance.now();
-      const fade = () => {
-        const t = reduced ? 1 : Math.min(1, (performance.now() - start) / 800);
-        editor.welcomeOpacity = 1 - (1 - t) ** 3;
-        editor.requestRender();
-        if (t < 1) frame = requestAnimationFrame(fade);
-      };
-      fade();
-    }, 1000);
-    return () => {
-      clearTimeout(timer);
-      cancelAnimationFrame(frame);
-    };
-  }, [editor, showPair, ready, revealed, reduced]);
 
   useEffect(() => {
     if (ready && !reduced) preparePanelIcons();

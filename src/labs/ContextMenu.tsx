@@ -12,6 +12,7 @@ import { NumberField } from '../ui/NumberField';
 import { LineSpacing } from './LineSpacing';
 import { device } from '../device';
 import { parameters as itemParameters, sharedGroups, sharedValue, type ParamGroup } from './sharedParams';
+import { arrowOpacity, arrowStroke, standaloneArrow } from './taperedArrow';
 import { geometryControl } from './shapeGeometry';
 import { similarLinkIds, similarShapeIds } from './selectSimilar';
 import { penWidth, restyleLine, withLineStyle, withPenWidth } from '../labs/paths';
@@ -54,7 +55,7 @@ import { canConvertFlowchart, convertFlowchart } from './flowchart';
 import { isLocked, labOn } from './labs';
 import { chartsAsImages } from './presentation';
 import { hasSlidePalette } from './slidePalette';
-import { chartColumns, chartKinds, initialColumns } from './tableChart';
+import { chartColumns, chartKinds, initialColumns, singleSeries } from './tableChart';
 import { chartWarning } from './drawTableChart';
 import { TableChartDialog } from './TableChartDialog';
 import { shadowSettings, SHADOW_LIMIT } from './shapeShadow';
@@ -726,6 +727,7 @@ const NAMES: Partial<Record<Item['type'], string>> = {
 export function paramItems(editor: Editor): Item[] {
   const all = editor.board.list();
   return editor.selectedItems().flatMap((it) => (it.inst ? all.filter((c) => c.host === it.id) : [it])).filter(it => {
+    if (editor.isFeedbackEmoji(it)) return false;
     if (it.type === 'chart') return !!it.chart && labOn('tableChart');
     return (NAMES[it.type] && (it.type !== 'frame' || fillable(it))) || it.tl || !!it.calendar || (it.type === 'table' && labOn('tableSize'));
   });
@@ -1010,14 +1012,14 @@ function ChartParams({ editor, targets, apply }: { editor: Editor; targets: Item
   const blocked = targets.some(locked);
   return <div className="check-menu chart-kind" role="menu" aria-label={interfaceText('Тип графика')}>
     {chartKinds.map(([kind, , label]) => {
-      const warning = kind === 'pie' || kind === 'radar'
+      const warning = singleSeries(kind) || kind === 'radar'
         ? targets.map(it => it.chart && chartWarning({ ...it.chart, kind })).find(Boolean) : undefined;
       const checked = current === kind;
       return <div key={kind} className="menu-item" role="none">
         <button type="button" value={kind} className={`menu-row task-check${checked ? ' on' : ''}`} role="menuitemradio"
           aria-checked={checked} disabled={blocked || !!warning} title={warning} onClick={() => apply(it => {
             if (!it.chart || it.chart.kind === kind || locked(it)) return;
-            // Keep the other series so switching back from a pie restores all of them.
+            // Keep the other series so switching back from a single-series chart restores all of them.
             editor.board.update(it.id, { chart: { ...it.chart, kind } });
           })}>
           <span>{interfaceText(label)}</span>
@@ -1268,8 +1270,8 @@ function MindWays({ it, set }: { it: Item; set: (patch: Partial<Item>) => void }
  *  rounding. */
 const inkStart = (it: Item) => it.inkHeads === 'start' || it.inkHeads === 'both';
 const inkEnd = (it: Item) => !!it.smartArrow || it.inkHeads === 'end' || it.inkHeads === 'both';
-const strokeKey = (it: Item) => isOrdinaryFrame(it) ? frameStrokeKey(it) : it.sc ?? (it.type === 'image' ? 'none' : 'gray');
-const strokeOpacity = (it: Item) => strokeKey(it) === 'none' ? 0 : isOrdinaryFrame(it) ? frameStrokeOpacity(it) : it.so ?? 1;
+const strokeKey = (it: Item) => standaloneArrow(it) ? arrowStroke(it) : isOrdinaryFrame(it) ? frameStrokeKey(it) : it.sc ?? (it.type === 'image' ? 'none' : 'gray');
+const strokeOpacity = (it: Item) => standaloneArrow(it) ? arrowOpacity(it) : strokeKey(it) === 'none' ? 0 : isOrdinaryFrame(it) ? frameStrokeOpacity(it) : it.so ?? 1;
 const strokeWidth = (it: Item) => it.sw ?? 2;
 const radius = (it: Item) => it.rad ?? (isOrdinaryFrame(it) ? FRAME_RADIUS : it.type === 'rect' ? 8 : it.shape === 'star' ? starRound(it) : 0);
 
@@ -1376,23 +1378,24 @@ function ItemParams({ editor, targets, keys, set, text, apply }: ParamGroup & { 
           else editor.setItemFill(t, c);
         })}
         onOpacity={v => set(t => ({ fo: v ?? (t.type === 'mind' || t.type === 'frame' ? 1 : undefined) }))} />}
-      {keys.has('stroke') && <ColorRow editor={editor} slide={slide} label="Обводка" colors={todo ? Object.fromEntries(todoSwatches(STRONG_SWATCHES)) : STRONG_COLORS} none
-        current={stroke} opacity={strokeOpacity(it)} mixedOpacity={same(strokeOpacity) === undefined}
-        onColor={c => set(t => {
-          if (isOrdinaryFrame(t)) return frameStrokePatch(t, c);
-          if (t.type === 'image') return { sc: c, ...(t.so === 0 && c !== 'none' && { so: undefined }) };
-          return { sc: c === 'gray' && t.type !== 'mind' ? undefined : c, ...(t.sc === 'none' && c !== 'none' && { so: undefined }) };
-        })}
-        onOpacity={v => set(t => ({ so: isOrdinaryFrame(t) ? v ?? 1 : v, ...(strokeKey(t) === 'none' && v !== 0 &&
-          { sc: t.type === 'image' ? 'graphite' : isOrdinaryFrame(t) ? 'gray' : undefined }) }))}
-        penWidth={keys.has('strokeWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={strokeWidth(it)}
-          mixed={same(strokeWidth) === undefined}
-          change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: t.type === 'image' ? 'graphite' : undefined, so: undefined }) }))} />} />}
-      {own && <ColorRow editor={editor} slide={slide} label="Цвет" colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
+      {own && <ColorRow editor={editor} slide={slide} label={targets.every(standaloneArrow) ? 'Заливка' : 'Цвет'} colors={own} current={same(t => t.type !== 'ink' && (!t.color || t.color === 'ink') ? 'graphite' : t.color ?? 'ink')}
         opacity={it.fo ?? 1} mixedOpacity={same(t => t.fo ?? 1) === undefined} twoRows={own === INK_COLORS}
         penWidth={keys.has('ink') && <WidthSlider editor={editor} value={penWidth(it)} label="Толщина линии, px"
           change={width => set(t => withPenWidth(t, width))} />}
         onColor={c => set({ color: c })} onOpacity={fo => set({ fo })} />}
+      {keys.has('stroke') && <ColorRow editor={editor} slide={slide} label="Обводка" colors={todo ? Object.fromEntries(todoSwatches(STRONG_SWATCHES)) : STRONG_COLORS} none
+        current={stroke} opacity={strokeOpacity(it)} mixedOpacity={same(strokeOpacity) === undefined}
+        onColor={c => set(t => {
+          if (isOrdinaryFrame(t)) return frameStrokePatch(t, c);
+          if (standaloneArrow(t)) return { sc: c };
+          if (t.type === 'image') return { sc: c, ...(t.so === 0 && c !== 'none' && { so: undefined }) };
+          return { sc: c === 'gray' && t.type !== 'mind' ? undefined : c, ...(t.sc === 'none' && c !== 'none' && { so: undefined }) };
+        })}
+        onOpacity={v => set(t => ({ so: isOrdinaryFrame(t) || standaloneArrow(t) ? v ?? 1 : v, ...(strokeKey(t) === 'none' && v !== 0 &&
+          { sc: t.type === 'image' ? 'graphite' : isOrdinaryFrame(t) ? 'gray' : undefined }) }))}
+        penWidth={keys.has('strokeWidth') && <WidthSlider editor={editor} label="Толщина обводки, px" value={strokeWidth(it)}
+          mixed={same(strokeWidth) === undefined}
+          change={sw => set(t => ({ sw, ...(strokeKey(t) === 'none' && { sc: t.type === 'image' ? 'graphite' : undefined, so: undefined }) }))} />} />}
       {keys.has('ink') && targets.every(t => t.shapeLine) && (
         <LineStyleRow editor={editor} lines={targets.map(inkLineEnds)}
           style={it.inkStyle === 'curve' ? undefined : it.inkStyle ?? 'straight'}

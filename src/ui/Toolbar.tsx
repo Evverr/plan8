@@ -47,7 +47,7 @@ const SOLID: Partial<Record<PanelIconName, PanelIconName>> = {
 };
 
 /** Rail buttons that make something on the board when dragged off the rail, and their icons. */
-const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'star' };
+const ICONS: Partial<Record<string, PanelIconName>> = { draw: 'marker', image: 'image', audio: 'microphone', smile: 'smile', frames: 'frame', oval: 'landscape' };
 
 /** The "more" column at full size: its padding top and bottom, its buttons and the gap between them
  *  (scaled as the panels are, the way the styles round them). */
@@ -61,7 +61,7 @@ const SHAPE_KEY = 'planx-last-shape';
 function savedShape(): Tool {
   const t = readText(SHAPE_KEY) as Tool | null;
   if (t && SHAPE_TOOLS.includes(t)) return t;
-  return 'star';
+  return 'rect';
 }
 
 const DRAW_KEY = 'planx-last-draw';
@@ -83,8 +83,8 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const labs = useLabs();
   const lastDraw = useRef<DrawChoice>(savedDraw());
   if (lastDraw.current === 'formula' && !labs.formula) lastDraw.current = 'pen';
-  const shapeLine = editor.lineFromShapes && tool === 'nib';
-  const drawing = isDrawTool(tool) && !shapeLine;
+  const shapeLine = editor.lineFromShapes && tool === 'nib' && !editor.feedbackArrow;
+  const drawing = isDrawTool(tool) && !shapeLine && !editor.feedbackArrow;
   if (drawing && lastDraw.current !== tool) {
     lastDraw.current = tool;
     writeText(DRAW_KEY, tool);
@@ -97,8 +97,8 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     lastShape.current = tool;
     writeText(SHAPE_KEY, tool);
   }
-  if ((lastShape.current === 'cylinder' && !labs.cylinder) || (extraTool(lastShape.current) && !labs.extraShapes)) lastShape.current = 'star';
-  const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'star';
+  if ((lastShape.current === 'cylinder' && !labs.cylinder) || (extraTool(lastShape.current) && !labs.extraShapes)) lastShape.current = 'rect';
+  const shapeIcon = SHAPES.find(([t]) => t === lastShape.current)?.[1] ?? 'landscape';
   // "Объекты" (src/labs): its button opens the menu of them; dragged off the rail, it makes the one used last.
   const lastObject = useRef<Tool>('timeline');
   const objecting = OBJECTS.some(([t]) => t === tool);
@@ -107,10 +107,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const [variants, setVariants] = useState<string | null>(null);
   useEscape(!!variants || editor.feedbackArrow, () => {
     setVariants(null);
-    if (editor.feedbackArrow) {
-      editor.setTool('select');
-      editor.setSelection([]);
-    }
+    if (editor.feedbackArrow) editor.escapeFeedback();
   });
   useEffect(() => {
     if (editor.feedbackArrow && (!labs.taperedArrow || !labs.feedbackArrow)) {
@@ -121,7 +118,6 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   useEffect(() => {
     if (!variants) return;
     const off = editor.board.onLocalInsert(() => {
-      if (variants === 'oval' && editor.feedbackArrow) return;
       // A drawing in a document is still in progress after the first stroke.
       if (variants !== 'draw' || !editor.docDrawingId) setVariants(null);
     });
@@ -150,7 +146,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
   const toggleVariants = (key: string, next: Tool) => {
     const closing = variants === key;
     const target = closing ? 'select' : next;
-    if (tool !== target || shapeLine) editor.setTool(target);
+    if (tool !== target || shapeLine || editor.feedbackArrow) editor.setTool(target);
     setVariants(closing ? null : key);
   };
   // The emoji popup goes as another of the rail's buttons is pressed: what's open is the last pressed.
@@ -226,7 +222,7 @@ export function Toolbar({ editor, tool, pens, zoom, docked, iconsOpen, onToggleI
     if (key === 'sticky' && labs.stickyPad) return makeItem(key, tool === 'sticky' || tool === 'pad', tool === 'pad' ? 'Стопка стикеров' : 'Заметки (N)', tool === 'pad' ? 'collection' : 'sticker', () => toggleVariants(key, tool === 'pad' ? 'pad' : 'sticky'), false, variants === key);
     if (t) return makeItem(key, tool === t[0], t[2], t[1], () => editor.setTool(t[0]), key === 'page' && !labs.docPage);
     if (key === 'frames') return makeItem(key, tool === 'frame', 'Фрейм (F)', 'frame', () => { if (!editor.frameSelection()) editor.setTool('frame'); });
-    if (key === 'oval') return makeItem(key, shaping || shapeLine, 'Фигуры', shapeLine ? 'shape-line' : shapeIcon, () => toggleVariants(key, lastShape.current), false, variants === 'oval');
+    if (key === 'oval') return makeItem(key, shaping || shapeLine, 'Фигуры', shapeLine ? 'line-straight' : shapeIcon, () => toggleVariants(key, lastShape.current), false, variants === 'oval');
     if (key === 'draw') {
       const writing = editor.docDrawingId && (tool === 'pen' || tool === 'marker');
       return makeItem(key, drawing, writing ? 'Продолжить печатать под рисунком' : lastDraw.current === 'formula' ? 'Формулы' : 'Рисование (P)', drawIcon,

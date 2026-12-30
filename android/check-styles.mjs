@@ -7,6 +7,8 @@ const css = readdirSync(assets).filter(file => file.endsWith('.css'))
   .map(file => readFileSync(new URL(file, assets), 'utf8')).join('\n');
 assert(css.includes('--e22:'), 'Missing shared panel sizes');
 const errors = [];
+if (!/\.rich-edit::-webkit-scrollbar\s*\{[^}]*display:\s*none/.test(css))
+  errors.push('Document editor scrollbar visible in older WebViews');
 // Even a hidden shortcut element would activate the two-column menu layout in WebView.
 for (const file of readdirSync(assets).filter(file => file.endsWith('.js'))) {
   if (readFileSync(new URL(file, assets), 'utf8').includes('"menu-shortcut"')) {

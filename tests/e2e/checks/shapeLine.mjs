@@ -7,6 +7,15 @@ async function openShapes(p) {
   return p.at('.shape-panel button[aria-label="Линия"]');
 }
 
+async function chooseFeedback(p) {
+  await p.waitForPanels();
+  await p.ev('planx.editor.cam = {x:0,y:0,z:1}; planx.editor.camChanged()');
+  const tool = '.labs-rail button[aria-label="Выноска"]';
+  await p.click(await p.at(tool));
+  expect(await p.ev(`document.querySelector('${tool}').ariaPressed`), 'callout highlighted').toBe('true');
+  expect(await p.ev("!!document.querySelector('.draw-panel')"), 'independent of shape panel').toBe(false);
+}
+
 const selected = p => p.ev('planx.board.get([...planx.editor.selection][0])');
 async function points(p) {
   const it = await selected(p);
@@ -158,46 +167,464 @@ export const checks = {
     expect((await p.at(back))[1] <= lower[1], 'shift up when needed').toBe(true);
   },
 
-  async 'feedback arrow focuses each card at the tail and exits on Escape or tool change'(p) {
-    const choose = async () => {
-      await p.click(await openShapes(p));
-      const tool = '.draw-panel button[aria-label="Стрелка с отзывом"]';
-      await p.click(await p.at(tool));
-      expect(await p.ev(`document.querySelector('${tool}').ariaPressed`), 'feedback highlighted').toBe('true');
-    };
+  async 'callout drawing the next arrow discards the previous blank pair immediately'(p) {
+    await chooseFeedback(p);
+    const ids = () => p.ev("planx.board.list().map(i=>i.id).sort().join()");
+    await p.drag([610,200], [840,200]);
+    await p.cdp('Input.insertText', {text:'Сохранить'});
+    const first = await ids();
+    await p.drag([610,410], [840,410]);
+    expect(await p.ev('planx.editor.feedbackView().cards.size'), 'second card is open').toBe(2);
+    await p.mouse('mouseMoved',610,625);
+    await p.mouse('mousePressed',610,625);
+    await p.mouse('mouseMoved',710,625);
+    expect(await ids(), 'only the first pair remains while drawing the third').toBe(first);
+    await p.mouse('mouseReleased',710,625);
+    await until(() => p.ev("document.activeElement.matches('.text-edit')"), 'next card focused');
+    await p.cdp('Input.insertText', {text:'   '});
+    await p.click([960,400]);
+    expect(await ids(), 'a first click also discards a whitespace-only pair').toBe(first);
+    await p.click([1060,400]);
+    await until(() => p.ev("document.activeElement.matches('.text-edit')"), 'click-created card focused');
+    await p.cdp('Input.insertText', {text:'Новая'});
+    await p.escape();
+    expect(await p.ev("planx.board.list().filter(i=>i.type==='text').map(i=>i.text).sort().join()"), 'both filled cards survive').toBe('Новая,Сохранить');
+  },
+
+  async 'callout Escape discards only the new empty pair'(p) {
+    await chooseFeedback(p);
+    const solid = () => p.ev(`document.querySelector('.labs-rail button[aria-label="Выноска"]').classList.contains('solid-on')`);
+    expect(await solid(), 'solid active callout button').toBe(true);
+    const ids = () => p.ev("planx.board.list().map(i=>i.id).sort().join()");
+    const empty = await ids();
+    await p.drag([610,230], [830,230]);
+    expect(await p.ev("!!planx.editor.editingId"), 'new text field active').toBe(true);
+    await p.escape();
+    expect(await ids(), 'no arrow, card or child left behind').toBe(empty);
+    expect(await solid(), 'idle callout button').toBe(false);
+    expect(await p.ev("planx.editor.tool==='select' && !planx.editor.editingId && !planx.editor.selection.size"), 'tool and selection cleared').toBe(true);
+    await chooseFeedback(p);
+    await p.drag([610,230], [830,230]);
+    await p.cdp('Input.insertText', {text:'Оставить'});
+    const first = await ids();
+    await p.drag([610,530], [830,530]);
+    await p.cdp('Input.insertText', {text:'   '});
+    await p.escape();
+    expect(await ids(), 'only the last blank callout is cancelled').toBe(first);
+    expect(await p.ev("planx.board.list().some(i=>i.text==='Оставить')"), 'previous text kept').toBe(true);
+    await chooseFeedback(p);
+    for (let i=0; i<2; i++) {
+      await p.mouse('mousePressed',570,230);
+      await p.mouse('mouseReleased',570,230);
+    }
+    await until(() => p.ev("document.activeElement.matches('.text-edit')"), 'existing callout reopened');
+    await p.key('Backspace','Backspace',8);
+    await p.escape();
+    expect(await ids(), 'clearing an existing callout does not cancel it').toBe(first);
+  },
+
+  async 'callout focuses each card at the tail and exits on Escape or tool change'(p) {
     const draw = async (from, to, text) => {
       await p.drag(from, to);
       expect(await p.ev("!!planx.editor.editingId && document.activeElement.matches('.text-edit')"), 'typing immediately').toBe(true);
       await p.cdp('Input.insertText', {text});
     };
-    await choose();
+    await chooseFeedback(p);
+    expect(await p.ev("planx.editor.penStyle('pen').op"), 'callout preview opacity').toBe(.85);
     await draw([610,230], [830,230], 'Первый');
     await draw([530,510], [290,510], 'Второй');
     await p.escape();
     expect(await p.ev('planx.editor.tool'), 'Escape stops feedback').toBe('select');
     const cards = await p.ev(`planx.board.list().filter(i=>i.objectLayout?.frame.cardTemplate).map(card=>{
       const {text,shape,emoji}=planx.editor.cardParts(card);
-      return {text:text.text, x:shape.x, right:shape.x+shape.w, color:shape.color, opacity:shape.fo,
-        hidden:!!card.hideCardEmoji && !planx.editor.shown().some(i=>i.id===emoji?.id)};
+      return {text:text.text, x:shape.x, right:shape.x+shape.w, color:shape.color, opacity:shape.fo, height:shape.h, stroke:shape.sc, strokeOpacity:shape.so,
+        padding:[text.x-shape.x,shape.x+shape.w-text.x-text.w,text.y-shape.y].map(Math.round).join(),
+        above:card.z>planx.board.list().find(l=>l.feedbackCard===card.id)?.z,
+        noEmoji:!emoji && !card.objectLayout.parts.some(i=>i.type==='emoji')};
     })`);
     expect(cards.length, 'two cards').toBe(2);
-    expect(cards.find(c=>c.text==='Первый')?.right, 'left of first tail').toBeNear(604,1);
-    expect(cards.find(c=>c.text==='Второй')?.x, 'right of second tail').toBeNear(536,1);
+    expect(cards.find(c=>c.text==='Первый')?.right, 'first tail under card').toBeNear(622,1);
+    expect(cards.find(c=>c.text==='Второй')?.x, 'second tail under card').toBeNear(518,1);
     for (const card of cards) {
       expect(card.color, 'white').toBe('#FFFFFF');
       expect(card.opacity, 'fill only').toBe(.7);
-      expect(card.hidden, 'no icon').toBe(true);
+      expect(card.padding, 'compact left, right and top insets').toBe('16,16,13');
+      expect(card.height, 'fit on next review or Escape').toBeNear(51,1);
+      expect(card.stroke, 'red outline').toBe('#E9393F');
+      expect(card.strokeOpacity, 'outline opacity').toBe(.4);
+      expect(card.above, 'card above arrow').toBe(true);
+      expect(card.noEmoji, 'no icon or slot').toBe(true);
     }
-    expect(await p.ev("planx.board.list().filter(i=>i.shapeLine==='arrow' && i.fo===.9).length"), 'two tapered arrows').toBe(2);
-    await choose();
+    expect(await p.ev("planx.board.list().filter(i=>i.feedbackCard && i.fo===.85).length"), 'two callouts at 85%').toBe(2);
+    await chooseFeedback(p);
     await draw([620,360], [870,360], 'Ещё');
     await p.click(await p.at('.tools [data-key="sticky"] button'));
     expect(await p.ev("planx.editor.tool==='sticky' && !planx.editor.feedbackArrow && !planx.editor.editingId"), 'switch tools').toBe(true);
   },
 
+  async 'callout reopens on double click and fits the local draft at 200%'(p) {
+    await chooseFeedback(p);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('fixedFeedback', true))");
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Тут'});
+    await p.drag([640,530], [840,530]);
+    await p.cdp('Input.insertText', {text:'Другая'});
+    await p.ev("planx.editor.cam={x:-840,y:-320,z:2};planx.editor.camChanged()");
+    const state = () => p.ev(`(() => {
+      const e = planx.editor, lines = e.shown().filter(i => i.feedbackCard);
+      const line = lines.find(i => e.toScreen(i).y < 400);
+      const parts = e.cardParts(e.board.get(line.feedbackCard)), face = e.viewItem(parts.shape.id);
+      const input = document.querySelector('.text-edit')?.getBoundingClientRect();
+      return {count:lines.length, text:parts.text.text, active:e.editingId===parts.text.id,
+        right:e.toScreen(face).x+face.w*2, w:face.w*2, h:face.h*2, input:input?.width,
+        cursor:getComputedStyle(e.canvas).cursor, version:e.board.getVersion()};
+    })()`);
+    await p.mouse('mouseMoved',560,320);
+    expect((await state()).cursor, 'arrow cursor on card').toBe('default');
+    for (let i=0; i<2; i++) {
+      await p.mouse('mousePressed',560,320);
+      await p.mouse('mouseReleased',560,320);
+    }
+    await sleep(120);
+    const initial = await state();
+    expect(initial.active, 'first card reopened').toBe(true);
+    expect(initial.count, 'no new arrow').toBe(2);
+    await p.cdp('Input.insertText', {text:'Нужно увеличить отступ'});
+    await sleep(100);
+    const wider = await state();
+    expect(wider.w > initial.w+90, 'card grows horizontally').toBe(true);
+    expect(wider.input-initial.input, 'input grows with card').toBeNear(wider.w-initial.w,1);
+    expect(wider.right, 'right edge stays attached').toBeNear(initial.right,1);
+    await p.cdp('Input.insertText', {text:'\\nИ проверить вторую строку'});
+    await sleep(100);
+    const taller = await state();
+    expect(taller.h > wider.h+15, 'new line expands height').toBe(true);
+    expect(taller.version, 'no board changes while typing').toBe(initial.version);
+    await p.mouse('mouseMoved',850,135);
+    expect((await state()).cursor, 'drawing resumes outside').toBe('crosshair');
+    await p.drag([850,135], [1030,135]);
+    const saved = await state();
+    expect(saved.count, 'new arrow off the card').toBe(3);
+    expect(saved.text, 'saved text').toBe('Нужно увеличить отступ\\nИ проверить вторую строку');
+    expect(saved.h, 'height matches draft').toBeNear(taller.h,1);
+    expect(saved.w, 'width matches draft').toBeNear(taller.w,1);
+  },
+
+  async 'callout empty card edits text at small zoom even in the old emoji slot'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,320], [840,320]);
+    await p.drag([725,320], [765,350]);
+    await p.click(await p.at('.labs-rail button[aria-label="Выноска"]'));
+    const state = () => p.ev(`(() => {
+      const e = planx.editor, line = e.board.list().find(i=>i.feedbackCard);
+      const card = e.board.get(line.feedbackCard), {shape,text,emoji} = e.cardParts(card);
+      const target = emoji || shape;
+      return { ...e.toScreen({x:target.x+target.w/2,y:target.y+target.h/2}),w:shape.w,h:shape.h,
+        card:card.id, hasEmoji:!!emoji, editing:e.editingId===text.id, text:text.text,
+        visibleEmoji:e.shown().some(i=>i.host===card.id && i.type==='emoji') };
+    })()`);
+    await p.ev('planx.editor.cam={x:350,y:200,z:.35};planx.editor.camChanged()');
+    const empty = await state();
+    expect(empty.w < 80 && empty.h < 60, 'moved empty card stays compact').toBe(true);
+    const edit = async ({x,y}) => {
+      await p.mouse('mouseMoved', x, y);
+      for (let i=0; i<2; i++) {
+        await p.mouse('mousePressed', x, y);
+        await p.mouse('mouseReleased', x, y);
+      }
+      await sleep(200);
+      expect(await p.rect('.swap-pop'), 'no emoji picker').toBe(null);
+      expect((await state()).editing, 'text editing starts').toBe(true);
+    };
+    await edit(empty);
+    expect(empty.hasEmoji, 'new callout has no emoji child').toBe(false);
+    await p.escape();
+    // A saved callout from before the slot was removed.
+    await p.ev(`(async () => {
+      const e = planx.editor, card = e.board.get('${empty.card}');
+      const layout = structuredClone(card.objectLayout);
+      const {cardLayout} = await import('/src/model/card.ts');
+      const emoji = cardLayout().parts.find(i=>i.type==='emoji');
+      layout.parts.push({...emoji,x:346,y:30});
+      layout.frame.members.push(emoji.id);
+      e.board.update(card.id,{objectLayout:layout,hideCardEmoji:true});
+      e.syncNow();
+      e.setSelection([]);
+    })()`);
+    const old = await state();
+    expect(old.hasEmoji, 'legacy child retained in data').toBe(true);
+    await p.ev(`planx.board.update('${empty.card}',{hideCardEmoji:false})`);
+    expect((await state()).visibleEmoji, 'legacy emoji stays off the canvas').toBe(false);
+    await p.click([old.x,old.y]);
+    await until(() => p.rect('.bar.panel:not(.gone)'), 'legacy callout selected');
+    expect(await p.rect('.bar.panel button[aria-label="Заменить"]'), 'no emoji replacement button').toBe(null);
+    expect(await p.ev("import('/src/labs/ContextMenu.tsx').then(m=>m.paramItems(planx.editor).some(i=>i.type==='emoji'))"), 'no emoji settings').toBe(false);
+    await p.ev("planx.editor.setSelection([])");
+    await sleep(400);
+    await edit(old);
+    await p.cdp('Input.insertText',{text:'Правка'});
+    await p.escape();
+    expect((await state()).text, 'typed text saved').toBe('Правка');
+  },
+
+  async 'callout card selection has no active connector tabs or resize grips'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Выноска'});
+    await p.escape();
+    await p.click([570,320]);
+    const card = await selected(p);
+    const {x,y,w,h} = await p.ev(`planx.editor.cardParts(planx.board.get('${card.id}')).shape`);
+    for (const [cx,cy] of [[x+w/2,y-3], [x-3,y+h/2], [x+w/2,y+h+3], [x+w+3,y+h/2], [x+w+3,y+h+3]]) {
+      await p.mouse('mouseMoved', cx, cy);
+      expect(await p.ev(`(() => {
+        const e = planx.editor;
+        return !!(e.hotTab || e.hotDot || e.hotHandle || e.canvas.style.cursor.endsWith('resize'));
+      })()`), 'no hover control at ' + [cx,cy]).toBe(false);
+    }
+    for (const [cx,cy] of [[x+w/2,y-3], [x+w+3,y+h+3]]) {
+      await p.ev(`planx.editor.setSelection(['${card.id}'])`);
+      await p.mouse('mousePressed', cx, cy);
+      const gesture = await p.ev('planx.editor.gesture?.type');
+      await p.mouse('mouseReleased', cx, cy);
+      expect(['tab','link','resize'].includes(gesture), 'no action at ' + [cx,cy]).toBe(false);
+    }
+  },
+
+  async 'callout selection follows a click or drag to a neighbouring card'(p) {
+    for (const [y, text] of [[420, 'Нижняя'], [344, 'Верхняя']]) {
+      await chooseFeedback(p);
+      await p.drag([610,y], [840,y]);
+      await p.cdp('Input.insertText', {text});
+      await p.escape();
+    }
+    expect(await p.ev('planx.editor.feedbackView().cards.size'), 'two neighbours').toBe(2);
+    await p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('panelOver', true))`);
+    const panel = '.bar.panel:not(.gone)';
+    const position = () => p.ev(`(() => {
+      const e = planx.editor, c = e.cardParts(e.board.get([...e.selection][0]));
+      return c && {text:c.text.text, x:c.shape.x, y:c.shape.y};
+    })()`);
+    await p.click([570,420]);
+    await until(() => p.rect(panel), 'first card panel');
+    expect((await position())?.text, 'lower card selected').toBe('Нижняя');
+    expect((await p.rect(panel)).t > 650, 'panel at bottom').toBe(true);
+    await p.click([570,344]);
+    expect((await position())?.text, 'one click selects the upper card').toBe('Верхняя');
+    await p.click([570,420]);
+    expect((await position())?.text, 'one click returns to the lower card').toBe('Нижняя');
+    await p.mouse('mousePressed',570,344);
+    await p.mouse('mouseMoved',510,304);
+    await sleep(150);
+    expect((await position())?.text, 'upper card takes the drag').toBe('Верхняя');
+    expect(await p.rect(panel), 'no panel during drag').toBe(null);
+    await p.mouse('mouseReleased',510,304);
+    await sleep(450);
+    expect((await position())?.y, 'only the upper card moves').toBeNear(279,1);
+    expect((await position())?.text, 'upper card stays selected after drop').toBe('Верхняя');
+    expect(await p.ev('planx.editor.nudged'), 'full selection frame after switch').toBe(false);
+    await until(() => p.rect(panel), 'panel follows the selection after drop');
+    expect((await p.rect(panel)).t > 650, 'still below').toBe(true);
+    await sleep(400);
+    for (let i = 0; i < 2; i++) {
+      await p.mouse('mousePressed',510,304);
+      await p.mouse('mouseReleased',510,304);
+    }
+    await until(() => p.ev("document.activeElement.matches('.text-edit')"), 'double click edits the moved card', 2000);
+    await p.drag([570,420], [615,460]);
+    expect((await position())?.text, 'drag from another active editor').toBe('Нижняя');
+    expect(await p.rect(panel), 'editor closed without opening a panel').toBe(null);
+    await p.click([350,220]);
+    await p.drag([510,304], [540,315]);
+    await sleep(350);
+    expect(await p.rect(panel), 'drag without prior selection keeps panel closed').toBe(null);
+  },
+
+  async 'callout shaft drag keeps the panel closed until the next click'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Отзыв'});
+    await p.escape();
+    await p.ev(`import('/src/labs/labs.ts').then(m => m.setLab('panelOver', true))`);
+    const panel = '.bar.panel:not(.gone)';
+    for (const y of [320, 370]) {
+      await p.mouse('mousePressed', 720, y);
+      await p.mouse('mouseMoved', 720, y + 50);
+      await sleep(200);
+      expect(await p.rect(panel), 'no panel while moving the pair').toBe(null);
+      await p.mouse('mouseReleased', 720, y + 50);
+      await sleep(400);
+      expect(await p.rect(panel), 'no panel after moving the pair').toBe(null);
+      const arrow = await p.ev('planx.board.list().find(i => i.feedbackCard)');
+      expect((await selected(p))?.id, 'only a previously selected shaft stays selected').toBe(y === 320 ? undefined : arrow.id);
+      expect(arrow.y + arrow.pts[3] * arrow.w / arrow.iw, 'tip follows').toBeNear(y + 50, 1);
+      expect(await p.ev('planx.editor.cardParts(planx.board.get("' + arrow.feedbackCard + '")).shape.y'), 'card follows').toBeNear(y + 25, 1);
+      await p.click([720,y + 50]);
+      await until(() => p.rect(panel), 'click restores shaft panel');
+    }
+  },
+
+  async 'callout shaft drag commits the draft and moves the fitted card'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Здесь'});
+    await p.click([725,320]);
+    expect(await p.ev('!!planx.editor.editingId'), 'click without dragging keeps draft').toBe(true);
+    await p.drag([725,320], [765,350]);
+    const state = await p.ev(`(() => {
+      const e = planx.editor, line = e.board.list().find(i => i.feedbackCard);
+      const {shape, text} = e.cardParts(e.board.get(line.feedbackCard));
+      return {typing:!!e.editingId, text:text.text, right:shape.x+shape.w, cy:shape.y+shape.h/2,
+        w:shape.w, h:shape.h, tip:line.x+line.pts[2]*line.w/line.iw};
+    })()`);
+    expect(state.typing, 'shaft finishes editing').toBe(false);
+    expect(state.text, 'draft saved').toBe('Здесь');
+    expect(state.w < 150, 'fits width').toBe(true);
+    expect(state.h, 'fits height').toBeNear(51,1);
+    expect(state.tip, 'tip follows shaft').toBeNear(880);
+    expect(state.right, 'tail stays under right edge').toBeNear(662,1);
+    expect(state.cy, 'card follows vertically').toBeNear(350,1);
+  },
+
+  async 'callout card keeps editing but tip drag fits the text before moving'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,370], [840,280]);
+    await p.cdp('Input.insertText', {text:'Отзыв'});
+    const state = () => p.ev(`(() => {
+      const e = planx.editor, line = e.shown().find(i => i.feedbackCard);
+      const card = e.viewItem(line.feedbackCard), parts = e.cardParts(card), face = e.viewItem(parts.shape.id);
+      const tip = e.toScreen({x:line.x + line.pts[2]*line.w/line.iw, y:line.y + line.pts[3]*line.w/line.iw});
+      const tail = e.toScreen({x:line.x + line.pts[0]*line.w/line.iw, y:line.y + line.pts[1]*line.w/line.iw});
+      return {...e.toScreen(face), tip, tail, w:face.w*e.cam.z, h:face.h*e.cam.z, text:parts.text.text,
+        typing:document.activeElement.matches('.text-edit'), version:planx.board.getVersion()};
+    })()`);
+    const before = await state();
+    await p.drag([340,335], [400,370]);
+    const moved = await state();
+    expect(moved.x - before.x, 'drag by text').toBeNear(60);
+    expect(moved.y - before.y, 'drag by text').toBeNear(35);
+    expect(moved.typing, 'still editing').toBe(true);
+    expect(moved.tip.x, 'fixed x').toBeNear(840);
+    expect(moved.tip.y, 'fixed y').toBeNear(280);
+    await p.mouse('mouseMoved',840,280);
+    expect(await p.ev('!!planx.editor.hotFeedback'), 'tip handle on hover').toBe(true);
+    await p.drag([840,280], [495,160]);
+    const aimed = await state();
+    expect(aimed.typing, 'tip finishes editing').toBe(false);
+    expect(aimed.text, 'committed before Escape').toBe('Отзыв');
+    expect(aimed.w < 150, 'tip drag fits width').toBe(true);
+    expect(aimed.h, 'tip drag fits height').toBeNear(51,1);
+    expect(aimed.x + aimed.w, 'card keeps right edge').toBeNear(moved.x + moved.w);
+    expect(aimed.y + aimed.h/2, 'card stays centred on the original side port').toBeNear(moved.y + moved.h/2);
+    expect(aimed.tip.x, 'new x').toBeNear(495);
+    expect(aimed.tip.y, 'new y').toBeNear(160);
+    await p.escape();
+    const saved = await state();
+    expect(saved.text, 'kept draft').toBe('Отзыв');
+    expect(saved.h, 'one line without extra row').toBeNear(51,1);
+    await p.ev('planx.editor.cam={x:-495,y:-160,z:2};planx.editor.camChanged()');
+    expect((await state()).w, 'card scales with the canvas by default').toBeNear(saved.w * 2);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('fixedFeedback', true))");
+    for (const z of [.5,2]) {
+      await p.ev(`planx.editor.cam={x:495*(1-${z}),y:160*(1-${z}),z:${z}};planx.editor.camChanged()`);
+      const zoomed = await state();
+      expect(zoomed.x, 'constant distance from tip').toBeNear(saved.x);
+      expect(zoomed.y, 'constant distance from tip').toBeNear(saved.y);
+      expect(zoomed.w, 'constant width').toBeNear(saved.w);
+      expect(zoomed.version, 'no writes on zoom').toBe(saved.version);
+    }
+    expect(saved.w < 150, 'short callout shrinks to the text').toBe(true);
+    const cx = saved.x + saved.w/2, cy = saved.y + saved.h/2;
+    await p.drag([cx,cy], [cx+60,cy+40]);
+    const shifted = await state();
+    expect(shifted.x, 'drag at 200%').toBeNear(saved.x + 60);
+    expect(shifted.tip.x, 'tip still pinned').toBeNear(495);
+    await p.drag([495,160], [760,180]);
+    const redirected = await state();
+    expect(redirected.x, 'moving the tip at 200%').toBeNear(shifted.x);
+    expect(redirected.y, 'moving the tip at 200%').toBeNear(shifted.y);
+    expect(redirected.tip.x, 'new tip at 200%').toBeNear(760);
+    await p.click(await p.at('.labs-rail button[aria-label="Выноска"]'));
+    const mx = (redirected.tail.x + redirected.tip.x)/2, my = (redirected.tail.y + redirected.tip.y)/2;
+    await p.drag([mx,my], [mx+50,my+40]);
+    const pair = await state();
+    expect(pair.tip.x, 'shaft moves the tip at 200%').toBeNear(810);
+    expect(pair.x, 'shaft moves the card at 200%').toBeNear(redirected.x + 50);
+    expect(pair.y, 'shaft moves the card vertically').toBeNear(redirected.y + 40);
+    await p.escape();
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('fixedFeedback', false))");
+    expect((await state()).w, 'normal zoom when disabled').toBeNear(saved.w * 2);
+  },
+
+  async 'callout colour follows the palette and undoes with the card outline'(p) {
+    await chooseFeedback(p);
+    expect(await p.ev("planx.editor.penStyle('pen').color"), 'red preview').toBe('#E9393F');
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Отзыв'});
+    await p.escape();
+    const colours = () => p.ev(`(() => {
+      const line = planx.board.list().find(i => i.feedbackCard);
+      const {shape} = planx.editor.cardParts(planx.board.get(line.feedbackCard));
+      return [line.color, shape.sc, line.fo, shape.so, shape.color, shape.fo].join();
+    })()`);
+    const initial = '#E9393F,#E9393F,0.85,0.4,#FFFFFF,0.7';
+    expect(await colours(), 'new feedback').toBe(initial);
+    await p.click([720,320]);
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    const row = '.palette-pop .ink-palette-row:last-child';
+    expect(await p.ev(`document.querySelector('${row} .sw.on')?.ariaLabel`), 'selected red').toBe('Цвет рисунка #E9393F');
+    expect(await p.rect(row+' [aria-label="Цвет рисунка gray"]'), 'replaces grey').toBe(null);
+    await p.click(await p.at(row+' [aria-label="Цвет рисунка blue"]'));
+    expect(await colours(), 'blue on both').toBe('blue,#55ACFB,0.85,0.4,#FFFFFF,0.7');
+    await p.ev('planx.editor.undo()');
+    expect(await colours(), 'one undo').toBe(initial);
+    await p.ev("planx.editor.setInkColor('light-green')");
+    expect(await colours(), 'light swatch').toBe('light-green,#D6F5D7,0.85,0.4,#FFFFFF,0.7');
+    await p.ev("planx.editor.setInkColor('#123456')");
+    expect(await colours(), 'custom').toBe('#123456,#123456,0.85,0.4,#FFFFFF,0.7');
+    await p.click([570,320]);
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    const palette = '.palette-pop ';
+    expect(!!await p.rect(palette+'[aria-label="Стрелка и обводка"][aria-pressed="true"]'), 'card opens with linked stroke').toBe(true);
+    await p.click(await p.at(palette+'[aria-label="Цвет обводки light-green"]'));
+    expect(await colours(), 'light from card').toBe('light-green,#D6F5D7,0.85,0.4,#FFFFFF,0.7');
+    await p.click(await p.at(row+' [aria-label="Цвет обводки #E9393F"]'));
+    expect(await colours(), 'red from card').toBe(initial);
+    await p.ev('planx.editor.undo()');
+    expect(await colours(), 'card changes undo together').toBe('light-green,#D6F5D7,0.85,0.4,#FFFFFF,0.7');
+    await p.click(await p.at(palette+'[aria-label="Заливка"]'));
+    await p.click(await p.at(palette+'[aria-label="Без заливки"]'));
+    expect(await colours(), 'fill is independent').toBe('light-green,#D6F5D7,0.85,0.4,none,0.7');
+  },
+
+  async 'callout stays above newer content and can be picked through its selection'(p) {
+    await chooseFeedback(p);
+    await p.drag([610,320], [840,320]);
+    await p.cdp('Input.insertText', {text:'Отзыв к макету'});
+    await p.escape();
+    await p.ev(`(() => {
+      const e = planx.editor;
+      e.board.add(e.newItem('rect', 300, 200, {id:'cover', w:600, h:240, color:'blue', z:9999}));
+      e.setSelection(['cover']);
+    })()`);
+    await sleep(200);
+    const order = await p.ev(`(() => {
+      const a=planx.editor.shown(), line=a.find(i=>i.feedbackCard);
+      return a.findIndex(i=>i.id==='cover') < a.indexOf(line) &&
+        a.findIndex(i=>i.host===line.feedbackCard && i.type==='rect') > a.indexOf(line);
+    })()`);
+    expect(order, 'layout, arrow, card').toBe(true);
+    await p.drag([520,320], [480,340]);
+    expect(await p.ev("planx.board.get('cover').x"), 'underlying layout stays in place').toBe(300);
+    const card = await selected(p);
+    expect(!!card?.objectLayout?.frame.cardTemplate, 'picked annotation').toBe(true);
+    expect(await p.ev("planx.editor.cardParts(planx.board.get([...planx.editor.selection][0])).shape.y"), 'note moves').toBeNear(315,1);
+  },
+
   async 'tapered arrow uses two ends and scales with the distance between them'(p) {
     await p.click(await openShapes(p));
     const pen = await p.ev("JSON.stringify(planx.editor.penStyle('pen'))");
+    expect(await p.ev(`!!document.querySelector('.draw-panel [aria-label="Выноска"]')`), 'callout moved out of shapes').toBe(false);
     const arrow = '.draw-panel button[aria-label="Клиновидная стрелка"]';
     await p.click(await p.at(arrow));
     expect(await p.ev(`document.querySelector('${arrow}').ariaPressed`), 'arrow highlighted').toBe('true');
@@ -220,6 +647,61 @@ export const checks = {
     await p.click([970, 650]);
     await p.click([665, 455]);
     expect((await selected(p))?.shapeLine, 'select by the filled head').toBe('arrow');
+  },
+
+  async 'tapered arrow outline stays outside and shares settings with the palette'(p) {
+    const pixels = await p.ev(`import('/src/labs/taperedArrow.ts').then(({fillArrow}) => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.scale(2, 2);
+      ctx.globalAlpha = .5;
+      fillArrow(ctx, [{x:5,y:5},{x:40,y:5},{x:40,y:30},{x:5,y:30}], '#ff0000');
+      return [6,7,9,10,11,20].map(y => ctx.getImageData(30,y,1,1).data[3]);
+    })`);
+    expect(pixels[0], 'beyond 1.5px').toBe(0);
+    for (const alpha of pixels.slice(1,3)) expect(alpha, 'white edge').toBeNear(230,1);
+    for (const alpha of pixels.slice(3)) expect(alpha, 'fill unaffected').toBeNear(128,1);
+    await p.click(await openShapes(p));
+    await p.click(await p.at('.draw-panel button[aria-label="Клиновидная стрелка"]'));
+    await p.click([300,410]);
+    await p.click([600,410]);
+    for (const type of ['mousePressed','mouseReleased'])
+      await p.cdp('Input.dispatchMouseEvent',{type,x:510,y:410,button:'right',buttons:type==='mousePressed'?2:0,clickCount:1});
+    await sleep(220);
+    await p.click(await p.row('Параметры'));
+    const opacity = '.params-pop [aria-label="Обводка: непрозрачность, %"]';
+    await until(() => p.rect(opacity), 'arrow stroke');
+    expect(await p.ev(`document.querySelector('${opacity}').value`), 'default opacity').toBe('90');
+    await p.click(await p.at('.params-pop [aria-label="Обводка: blue"]'));
+    expect((await selected(p)).sc, 'blue outline').toBe('blue');
+    await p.escape();
+    await p.click(await p.at('.bar.panel [aria-label="Цвет"]'));
+    await p.click(await p.at('.palette-pop [aria-label="Обводка"]'));
+    expect(!!await p.rect('.palette-pop .sw.on[aria-label="Цвет обводки blue"]'), 'same blue in palette').toBe(true);
+    await p.click(await p.at('.palette-pop [aria-label="Без обводки"]'));
+    expect((await selected(p)).sc, 'outline off').toBe('none');
+    expect((await selected(p)).color, 'red fill unchanged').toBe('red');
+    await p.ev('planx.editor.undo()');
+    expect((await selected(p)).sc, 'undo restores outline').toBe('blue');
+  },
+
+  async 'tapered arrow freezes the current head when Command is pressed mid-drag'(p) {
+    await p.click(await openShapes(p));
+    await p.click(await p.at('.draw-panel button[aria-label="Клиновидная стрелка"]'));
+    await p.click([300, 400]);
+    await p.click([500, 400]);
+    const initial = await selected(p);
+    await p.mouse('mouseMoved', 500, 400);
+    await p.mouse('mousePressed', 500, 400);
+    await p.mouse('mouseMoved', 600, 400);
+    const resized = await selected(p);
+    expect(resized.h, 'ordinary scaling').toBeNear(initial.h * 1.5, .01);
+    await p.cdp('Input.dispatchKeyEvent', {type:'keyDown', key:'Meta', code:'MetaLeft', modifiers:4});
+    expect((await selected(p)).h, 'no jump at keydown').toBeNear(resized.h, .01);
+    await p.mouse('mouseMoved', 800, 400, 4);
+    await p.mouse('mouseReleased', 800, 400, 4);
+    await p.cdp('Input.dispatchKeyEvent', {type:'keyUp', key:'Meta', code:'MetaLeft', modifiers:0});
+    expect((await selected(p)).h, 'head retains its size at keydown').toBeNear(resized.h, .01);
+    expect(await points(p), 'shaft extended').toBe('300,400,800,400');
   },
 
   async 'tapered arrow grip preserves head with Command and locks direction with Shift'(p) {

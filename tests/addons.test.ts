@@ -75,7 +75,7 @@ it('accepts local icon paths and rejects foreign or unsafe markup', () => {
 it('uses the Plan favicon unless a platform supplies its own icon', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const icons = (text: string) => [...text.matchAll(/<link rel="icon" href="([^"]+)"/g)].map(m => m[1]);
-  const planIcon = '/favicon.png?v=2';
+  const planIcon = '/favicon-3.png';
   expect(icons(html)).toEqual([planIcon]);
   expect(icons(applyAddonHead(html, { profile: true }))).toEqual([planIcon]);
   const favicon = '/_gw/icon';

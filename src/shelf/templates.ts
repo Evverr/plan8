@@ -19,7 +19,7 @@ export interface Template { title: string; items: Item[]; links: Link[] }
 
 const DONE_KEY = 'planx-templates';
 export const OBJECTS_FOLDER_KEY = 'planx-objects-in-about-v1';
-export const STARTER_VERSION = '12-';
+export const STARTER_VERSION = '13-';
 const COPY_KEY = 'planx-copy:';
 export const TEMPLATES_FOLDER = 'Шаблоны';
 const TEMPLATE_TITLES = ['Канбан-доска', 'Ретроспектива', 'План проекта'];
@@ -251,7 +251,8 @@ export async function addTemplates(now = Date.now()): Promise<void> {
   }
   const moveSwot = version === '3-en' || version === '3-ru';
   const refreshStarters = /^(?:[3-9]|10|11)-(en|ru)$/.test(version ?? '');
-  if (!version?.startsWith(STARTER_VERSION) && !refreshStarters) addDefaultFolders(now);
+  const refreshWelcome = version?.startsWith('12-');
+  if (!version?.startsWith(STARTER_VERSION) && !refreshStarters && !refreshWelcome) addDefaultFolders(now);
   const folders = readFolders();
   const folder = folders.find((f) => f.title === TEMPLATES_FOLDER && placeOf(f.parent, folders) === null);
   const temporary = folders.find(f => f.defaultTitle === 'Временное' && !f.parent && !f.trashedAt);
@@ -273,9 +274,9 @@ export async function addTemplates(now = Date.now()): Promise<void> {
   if (version) {
     if (boards.some((b, i) => b !== saved[i])) writeShelf(boards);
     if (moveObjects) writeText(OBJECTS_FOLDER_KEY,'1');
-    if (refreshStarters) {
+    if (refreshStarters || refreshWelcome) {
       const { localizeStarters } = await import('../labs/starterBoards');
-      localizeStarters(version.endsWith('-en') ? 'en' : 'ru', true);
+      localizeStarters(version.endsWith('-en') ? 'en' : 'ru', refreshStarters);
     }
     return;
   }

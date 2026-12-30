@@ -23,7 +23,7 @@ export const DEFAULT_LEFT_RAIL = [
 ] as const;
 
 export const DEFAULT_RIGHT_RAIL = [
-  'search', 'layers', 'history', 'timer', 'discussion', 'call', 'links', 'codeBlock', 'follow', 'laser',
+  'search', 'layers', 'history', 'timer', 'discussion', 'call', 'links', 'codeBlock', 'feedbackArrow', 'follow', 'laser',
 ] as const;
 
 // Upgrade only untouched earlier layouts, including the one before calls moved.

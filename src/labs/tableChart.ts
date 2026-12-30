@@ -6,8 +6,10 @@ export const chartKinds = [
   ['line', 'Линейная', 'Линейный', 'trend-up'],
   ['pie', 'Круговая', 'Круговой', 'chart-pie'],
   ['radar', 'Лепестковая', 'Лепестковый', 'chart-radar'],
+  ['funnel', 'Воронка', 'Воронка', 'chart-funnel'],
 ] as const;
 export type ChartKind = typeof chartKinds[number][0];
+export const singleSeries = (kind: ChartKind) => kind === 'pie' || kind === 'funnel';
 export const HEADER_LABELS = -1;
 const SERIES_LIMIT = 8;
 interface ColumnRef { index: number; name: string }
@@ -123,6 +125,13 @@ export function makeChart(table: Item, kind: ChartKind, category: ChartColumn, s
 export const pieAllowed = (values: Series['values']) =>
   values.every(v => v === null || v >= 0) && values.some(v => v !== null && v > 0);
 
+export function funnelWarning({ series }: TableChart) {
+  const values = series[0].values;
+  if (values.some(v => v == null || v < 0))
+    return 'Для воронки укажите на каждом этапе число от нуля и выше.';
+  if (!values.some(v => v !== null && v > 0)) return 'Хотя бы одно значение должно быть больше нуля.';
+}
+
 /** Each axis needs a real value. Connecting across a blank would imply a measurement. */
 export function radarWarning({ labels, series }: TableChart) {
   if (labels.length < 3) return 'Для лепестковой диаграммы нужны хотя бы три параметра.';
@@ -156,13 +165,13 @@ export function resolveChart(table: Item, chart: TableChart): TableChart | undef
   // Older charts only recorded the original table width. Expand them only when
   // every original column is accounted for, so an explicit subset stays intact.
   const follow = chart.followColumns ?? chart.width === refs.length + (chart.headers ? 0 : 1);
-  if (follow && (chart.kind !== 'pie' || chart.headers)) {
+  if (follow && (!singleSeries(chart.kind) || chart.headers)) {
     const unit = series[0].measure!.unit;
     for (const c of columns) {
       if (!chart.headers && series.length >= SERIES_LIMIT) break;
       if (c === category || picked.has(c) || c.measure?.unit !== unit) continue;
       const { values } = c.measure;
-      if ((chart.kind === 'radar' || chart.kind === 'pie') && values.some(v => v !== null && v < 0)) continue;
+      if ((chart.kind === 'radar' || singleSeries(chart.kind)) && values.some(v => v !== null && v < 0)) continue;
       // Wait for a complete new polygon while the user fills the column cell by cell.
       if (chart.kind === 'radar' && !chart.headers && values.some((v, i) =>
         v == null ? category.labels[i] || series.some(s => s.measure!.values[i] != null)
@@ -174,6 +183,7 @@ export function resolveChart(table: Item, chart: TableChart): TableChart | undef
   const next = makeChart(table, chart.kind, category, series, follow);
   // Keep the last drawable snapshot during incomplete edits to the table.
   if (next?.kind === 'pie' && !pieAllowed(next.series[0].values)) return;
+  if (next?.kind === 'funnel' && funnelWarning(next)) return;
   if (next?.kind === 'radar' && radarWarning(next)) return;
   return next;
 }
