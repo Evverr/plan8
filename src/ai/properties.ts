@@ -1,6 +1,8 @@
 import {changeCornerCount,cornerCount,MAX_CORNERS} from '../canvas/geometry';
 import {geometryControl} from '../labs/shapeGeometry';
 import {isShape} from '../model/types';
+import {remapLinks} from '../model/textLinks';
+import {currentLocale} from '../i18n/english';
 import {FONTS} from '../canvas/text';
 import {SHADOW_LIMIT,supportsShadow} from '../labs/shapeShadow';
 import {POLYGONS,INK_COLORS,FILLS,STRONG_COLORS,STROKE_COLORS,TEXT_COLORS,MARK_COLORS,type Item,type Link} from '../model/types';
@@ -61,12 +63,12 @@ const tips={
   dashLength:(v:unknown)=>number(v,1,999),dashGap:(v:unknown)=>number(v,1,999),
 };
 const itemFields:Record<string,(v:unknown)=>unknown>={
-  x:coord,y:coord,z:coord,w:size,h:size,rot:coord,text:v=>string(v),desc:v=>string(v),
+  x:coord,y:coord,z:coord,w:size,h:size,rot:coord,text:v=>string(v,8000),desc:v=>string(v),
   color:v=>color(v,{...INK_COLORS,...FILLS}),sc:v=>color(v,{...STROKE_COLORS,none:''}),tc:v=>color(v,TEXT_COLORS),
   vc:v=>color(v,STROKE_COLORS),mk:v=>color(v,MARK_COLORS),fo:opacity,so:opacity,vo:opacity,to:opacity,mo:opacity,
   fs:font,dfs:font,fw:v=>{requireValue([400,500,700].includes(Number(v)));return Number(v);},
   ff:v=>{const key=string(v);requireValue(Object.hasOwn(FONTS,key));return key;},fi:bool,fu:bool,fx:bool,
-  ta:v=>one(v,'left center right'),va:v=>one(v,'top bottom'),ls:v=>one(v,'bullet number'),
+  ta:v=>one(v,'left center right'),va:v=>v==='middle'||v==='center'?undefined:one(v,'top bottom'),ls:v=>one(v,'bullet number'),
   sw:v=>number(v,0,200),rad:v=>number(v,0,200),sharp:bool,frameContrast:bool,
   corners:v=>number(v,3,MAX_CORNERS,true),
   shapeAngle:v=>number(v,-89,89),rayDepth:v=>number(v,1,95),waveHeight:v=>number(v,0,50),
@@ -119,9 +121,32 @@ export function editLink(b:Board,id:string,data:Data){
   if('style' in p && !('via' in p)) p.via=undefined;
   b.updateLink(id,p);
 }
+// Resolve a small edit against the current original, never against a clipped preview.
+export function editText(b:Board,id:string,action:Data,excerpt?:string){
+  const i=b.get(id)!, before=i.text??'', en=currentLocale()==='en';
+  requireValue(i.type==='page'||i.type==='text'||i.type==='sticky'||i.type==='task'||isShape(i));
+  const text=string(action.text,4000);
+  let after:string;
+  if(action.find!==undefined){
+    const find=string(action.find,8000),at=before.indexOf(find);
+    requireValue(find.length&&at>=0&&before.lastIndexOf(find)===at&&
+      (excerpt===undefined||excerpt.includes(find)),en?'Select a unique visible passage.':'Укажите уникальный фрагмент видимого текста.');
+    requireValue(action.at===undefined);
+    after=before.slice(0,at)+text+before.slice(at+find.length);
+  }else{
+    requireValue((action.at==='start'||action.at==='end')&&text.length);
+    after=action.at==='start'?text+before:before+text;
+  }
+  writeItem(b,id,{},after);
+}
+
 export function editItem(b:Board,id:string,data:Data){
+  writeItem(b,id,data);
+}
+function writeItem(b:Board,id:string,data:Data,editedText?:string){
   const i=b.get(id)!;
   const p=validated(data,itemFields,['x','y','z','w','h','type','emoji','icon','doodle','cols','rows','cells','kb','tl']) as Partial<Item>;
+  if(editedText!==undefined) p.text=editedText;
   for(const k of ['emoji','icon','doodle'] as const) if(k in p) requireValue(slot(i)===k,'Выбери заменяемый элемент нужного типа.');
   if('slidePlayback' in p||'slideEffect' in p||'slideSpeed' in p) requireValue(i.slides?.length);
   if('textPaddingX' in p||'textPaddingY' in p) requireValue(isShape(i)&&!i.pt);
@@ -146,7 +171,15 @@ export function editItem(b:Board,id:string,data:Data){
     requireValue((p.type??i.type)==='polygon'&&cornerCount(current)!==undefined);
     Object.assign(p,{...changeCornerCount(current,p.corners),...p});
   }
-  if('text' in p && p.text!==i.text){if(i.rs){requireValue(!i.rs.some(r=>r.o),'В документе есть вложенные объекты. Измени текст вручную.');p.rs=undefined;}if(i.links) p.links=undefined;}
+  if('text' in p && p.text!==i.text){
+    const before=i.text??'', after=p.text??'';
+    requireValue(editedText!==undefined||before.length<=8000,currentLocale()==='en'?'Edit this long text in parts.':'Измените длинный текст по частям.');
+    if(i.rs){
+      requireValue(!i.rs.some(r=>r.o),'В документе есть вложенные объекты. Измени текст вручную.');
+      p.rs=remapLinks(before,after,i.rs);
+    }
+    if(i.links) p.links=remapLinks(before,after,i.links);
+  }
   if('st' in p){requireValue(i.type==='task');p.done=undefined;}
   if('kb' in p) requireValue(i.kb && p.kb?.length===i.kb.length);
   if('tl' in p) requireValue(!!i.tl);

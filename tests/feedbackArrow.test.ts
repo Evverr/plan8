@@ -7,6 +7,7 @@ import { interfaceText, setLocale } from '../src/i18n/english';
 import { Board } from '../src/model/board';
 import { cardLayout } from '../src/model/card';
 import { feedbackPort, feedbackView } from '../src/labs/feedbackArrow';
+import { calloutPlacement } from '../src/labs/feedbackCamera';
 import { feedbackSpan, taperedArrow } from '../src/labs/taperedArrow';
 import type { Item } from '../src/model/types';
 
@@ -24,6 +25,38 @@ function calloutBoard() {
   editor.syncNow();
   return { board, editor, card, line };
 }
+
+describe('callout camera', () => {
+  const view = { left: 20, top: 10, width: 1000, height: 600 };
+  const card = { left: 100, top: 150, width: 364, height: 195 };
+  const rail = { left: 945, top: 130, width: 60, height: 330 };
+
+  it('leaves a clear card alone even beside a short panel', () => {
+    const min = vi.fn(() => .08);
+    expect(calloutPlacement({ ...card, left: 650, top: 12, height: 110 }, view, [rail], min)).toBeUndefined();
+    expect(min).not.toHaveBeenCalled();
+  });
+
+  it('clears the right and lower panels in the same move without zooming', () => {
+    const bottom = { left: 450, top: 540, width: 500, height: 56 };
+    expect(calloutPlacement({ ...card, left: 660, top: 398 }, view, [rail, bottom], () => .1))
+      .toMatchObject({ left: 569, top: 333, scale: 1 });
+  });
+
+  it('uses free space beside a floating toolbar instead of reserving the full row', () => {
+    const toolbar = { left: 100, top: 100, width: 350, height: 64 };
+    expect(calloutPlacement({ ...card, left: 440, top: 62 }, view, [toolbar], () => 1))
+      .toMatchObject({ left: 462, top: 62, scale: 1 });
+  });
+
+  it('fits a large card with the smallest zoom change and respects a locked scale', () => {
+    const large = { ...card, width: 1200, height: 600 };
+    const fit = calloutPlacement(large, view, [rail], () => .08)!;
+    expect(fit.width).toBeCloseTo(945 - 20 - 24, 0);
+    expect(fit.left + fit.width).toBeLessThanOrEqual(945 - 12);
+    expect(calloutPlacement(large, view, [rail], () => 1)).toMatchObject({left:20, scale:1});
+  });
+});
 
 describe('callouts', () => {
   it('outlines both arrows on the outside and keeps the callout edge fixed on zoom', () => {

@@ -3,6 +3,7 @@ import type {Board} from '../model/board';
 import {uid,type Item,type Link} from '../model/types';
 import {syncOps} from '../model/components';
 import {copiesOf} from '../editor/copies';
+import {editCallout} from './callouts';
 import {boundsOf} from '../canvas/geometry';
 import {family,lockedIds} from './family';
 import {assets,editItem,number,object,requireValue as check,slot} from './properties';
@@ -51,7 +52,7 @@ export function duplicate(b:Board,ids:string[],a:Data,limit:number){
   const box=boundsOf(src)??{x:0,y:0,w:0,h:0};
   const x=a.x===undefined?box.x+box.w+gap:number(a.x,-1e7,1e7);
   const y=a.y===undefined?box.y:number(a.y,-1e7,1e7);
-  const made:string[]=[],picked:string[]=[];
+  const made:string[]=[],picked:string[]=[],origins=new Map<string,string>();
   for(let k=0;k<n;k++){
     const dx=x-box.x+(k%columns)*(box.w+gap),dy=y-box.y+Math.floor(k/columns)*(box.h+gap);
     const copy=master&&!a.independent?instance(b,master,src,links,dx,dy):copiesOf(
@@ -59,7 +60,7 @@ export function duplicate(b:Board,ids:string[],a:Data,limit:number){
       links.map(l=>({...l,via:l.via?.map(p=>({x:p.x+dx,y:p.y+dy}))})),0,b.maxZ(),!!a.independent);
     for(const i of copy.items){
       if(i.comp){delete i.first;delete i.standsIn;delete i.stowed;delete i.lib;delete i.obj;}
-      if(a.independent && i.inst && !inside.has(i.inst)){delete i.inst;delete i.grow;delete i.stowed;}
+      if(a.independent && i.inst && !inside.has(i.inst)&&!copy.items.some(line=>line.feedbackCard===i.id)){delete i.inst;delete i.grow;delete i.stowed;}
       if(a.independent && i.host && !copy.items.find(c=>c.id===i.host)?.inst){
         delete i.host;delete i.from;delete i.ovr;delete i.localGeometry;
       }
@@ -67,7 +68,7 @@ export function duplicate(b:Board,ids:string[],a:Data,limit:number){
     }
     for(const id of ids){
       const mapped=copy.map.get(id);
-      if(mapped) picked.push(mapped);
+      if(mapped){picked.push(mapped);origins.set(mapped,id);}
     }
     for(const l of copy.links) b.addLink(l);
     for(const id of standalone){
@@ -85,12 +86,12 @@ export function duplicate(b:Board,ids:string[],a:Data,limit:number){
       const moved={...data};
       if('x' in data) moved.x=number(data.x,-1e7,1e7)+dx;
       if('y' in data) moved.y=number(data.y,-1e7,1e7)+dy;
-      editItem(b,id,moved);
+      if(!editCallout(b,b.get(id)!,moved,new Set(),1)) editItem(b,id,moved);
     };
     for(const [id,{key,values}] of choices) patch(id,{[key]:values[k]});
     for(const edit of edits){const {id,...data}=object(edit);patch(id,data);}
   }
-  return {made,picked,count:n};
+  return {made,picked,count:n,origins};
 }
 
 // Remove the same owned contents as the board. Preserve other instances when

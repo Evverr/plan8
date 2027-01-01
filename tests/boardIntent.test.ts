@@ -142,3 +142,12 @@ it('retires a named topic without losing instructions that point back to existin
     expect(ctx(prompt).archive.messages).toEqual(log.messages);
   }
 });
+
+it('uses full history for recall without reviving the retired subject on a follow-up',()=>{
+  const messages=Array.from({length:12},(_,i)=>({role:'user' as const,text:'Идея '+i}));
+  const run=(text:string)=>generalContext(text,{messages,summary:'Кофейня'},'board',undefined,false,[],true).archive;
+  expect(run('Вспомни первую идею').messages).toHaveLength(12);
+  expect(run('Сделай презентацию о погоде')).toEqual({messages:[],summary:''});
+  messages.push({role:'user',text:'Сделай презентацию о погоде'});
+  expect(run('Добавь прогноз')).toEqual({messages:messages.slice(-1),summary:''});
+});

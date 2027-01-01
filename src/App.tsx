@@ -887,7 +887,7 @@ function BoardView({ boardId, conn, board, editor }: { boardId: string; conn: Co
               e.stopPropagation();
               ai.markAllRead();
             }}
-            onClick={()=>{if(provider) openChat(personalApp()&&ai.star==='idle'?contextId(editor.selection):ai.resume,'star');}}>
+            onClick={()=>{if(provider) openChat(!labs.aiConversations&&personalApp()&&ai.star==='idle'?contextId(editor.selection):ai.resume,'star');}}>
             <PanelIcon name={ai.star==='ready'?'ai-two-stars-solid':'ai-two-stars'} />
             {backgroundCount>1 && <span className="ai-process-count">{backgroundCount}</span>}
           </button>,

@@ -4,7 +4,7 @@ import { itemTextHeight, textContentSize } from '../canvas/text';
 import { clampCardGrowth } from '../model/components';
 import { cardLayout } from '../model/card';
 import { INK_COLORS, INK_STRONG_SWATCHES, type Item } from '../model/types';
-import { fitNewItem } from './fitNewItem';
+import { revealFeedbackCard } from './feedbackCamera';
 import { heldInPlace, labOn } from './labs';
 import { cancelNib, nibPoints } from './nib';
 import { shapedBy } from './paths';
@@ -15,7 +15,7 @@ export const FEEDBACK_SWATCHES: Array<[string, string]> = INK_STRONG_SWATCHES.ma
   pair[0] === 'gray' ? [FEEDBACK_RED, FEEDBACK_RED] : pair);
 
 // Ink and shape outlines use different keys, especially for the light row.
-const feedbackStroke = (color: string) => INK_COLORS[color] ?? color;
+export const feedbackStroke = (color: string) => INK_COLORS[color] ?? color;
 
 export function syncFeedbackStroke(ed: Editor, line: Item, color: string) {
   if (!line.feedbackCard) return;
@@ -40,8 +40,8 @@ function arrowBox(tail: Point, tip: Point, arrowScale: number) {
     [tail, tip].map(p => ({ p, i: p, o: p }))) };
 }
 
-export function addFeedbackArrow(ed: Editor, line: Item, start: Point, tip: Point) {
-  const layout = cardLayout('', '#FFFFFF');
+export function feedbackLayout(label: string, color: string) {
+  const layout = cardLayout(label, '#FFFFFF');
   const shape = layout.parts.find(part => part.type === 'rect')!;
   const text = layout.parts.find(part => part.type === 'text')!;
   // Callouts keep 60% of the regular card's insets and use both sides for text.
@@ -56,9 +56,15 @@ export function addFeedbackArrow(ed: Editor, line: Item, start: Point, tip: Poin
   layout.parts = [shape, text];
   layout.frame.members = [shape.id, text.id];
   shape.fo = .7;
-  shape.sc = feedbackStroke(line.color ?? FEEDBACK_RED);
+  shape.sc = feedbackStroke(color);
   shape.so = .4;
   shape.sw = 2;
+  return layout;
+}
+
+export function addFeedbackArrow(ed: Editor, line: Item, start: Point, tip: Point) {
+  const layout = feedbackLayout('', line.color ?? FEEDBACK_RED);
+  const shape = layout.parts[0];
   const zoom = labOn('fixedFeedback') ? ed.cam.z : 1;
   const { tail, scale } = feedbackSpan(about(start, tip, zoom), tip);
   const port = feedbackPort({ x: tip.x - tail.x, y: tip.y - tail.y }, shape);
@@ -70,15 +76,10 @@ export function addFeedbackArrow(ed: Editor, line: Item, start: Point, tip: Poin
     ed.board.add(card);
     ed.settle([line.id, card.id]);
   });
-  if (!labOn('fixedFeedback')) fitNewItem(ed, card);
   ed.syncNow();
   const parts = ed.cardParts(ed.board.get(card.id));
   if (!parts) return;
-  // Reveal the card at the edge of the viewport without changing its port or zoom.
-  const a = ed.viewRect(), c = about(center(card), tip, 1 / zoom);
-  const dx = Math.max(0, (a.w - shape.w / zoom) / 2), dy = Math.max(0, (a.h - shape.h / zoom) / 2);
-  const v = center(a), x = Math.min(c.x + dx, Math.max(c.x - dx, v.x)), y = Math.min(c.y + dy, Math.max(c.y - dy, v.y));
-  if (x !== v.x || y !== v.y) ed.centerOn({ x, y });
+  revealFeedbackCard(ed, ed.viewItem(parts.shape.id) ?? parts.shape);
   ed.startEditing(parts.text.id, null, 'end');
 }
 
@@ -213,7 +214,7 @@ export function moveFeedback(ed: Editor, g: FeedbackDrag, w: Point) {
 }
 
 /** Move the tail to the nearest compass port, keeping the tip on the marked detail. */
-export function placeFeedback(ed: Editor, line: Item, card: Item, pos: Point, tip: Point, grow = card.grow) {
+export function placeFeedback(ed: Pick<Editor, 'board'>, line: Item, card: Item, pos: Point, tip: Point, grow = card.grow) {
   const face = card.objectLayout?.parts.find(p => p.type === 'rect');
   if (!face) return;
   const w = face.w + (grow?.w ?? 0), h = face.h + (grow?.h ?? 0);
@@ -226,16 +227,21 @@ export function placeFeedback(ed: Editor, line: Item, card: Item, pos: Point, ti
   });
 }
 
-// Keep the attachment stationary when the text box shrinks or grows. The card's
-// template already reserves its own padding above and below the editable area.
-function feedbackFit(card: Item, line: Item | undefined, text: Item) {
-  const parts = card.objectLayout?.parts;
-  const slot = parts?.find(p => p.type === 'text');
-  if (!line || !parts || !slot) return;
+export function feedbackGrowth(parts: Item[], text: Item) {
+  const slot = parts.find(p => p.type === 'text')!;
   const natural = textContentSize({ ...text, autoWidth: true });
   const width = Math.min(slot.w, Math.max(24, natural.w + 2));
   const grow = { w: width - slot.w, h: itemTextHeight(text, text.text, width) - slot.h };
   clampCardGrowth(grow, parts);
+  return grow;
+}
+
+// Keep the attachment stationary when the text box shrinks or grows. The card's
+// template already reserves its own padding above and below the editable area.
+export function feedbackFit(card: Item, line: Item | undefined, text: Item) {
+  const parts = card.objectLayout?.parts;
+  if (!line || !parts?.some(p => p.type === 'text')) return;
+  const grow = feedbackGrowth(parts, text);
   const dw = grow.w - (card.grow?.w ?? 0), dh = grow.h - (card.grow?.h ?? 0);
   if (!dw && !dh) return;
   const tail = inkNodes(line)[0].p, c = center(card);

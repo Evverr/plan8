@@ -31,7 +31,7 @@ export function nearbyRequest(prompt:string){
 // Keep the real keys on this client for this request only. A reference is not an
 // editable ID. In particular, never expose the children of an adjacent deck.
 export function nearbyObjects(board:Board,shown:Item[],roots:Item[],own:ReadonlySet<string>,start:Point,end:Point,
-  prompt:string,request:NonNullable<ReturnType<typeof nearbyRequest>>,refs?:Map<string,string>){
+  prompt:string,request:NonNullable<ReturnType<typeof nearbyRequest>>,refs?:Map<string,string>,hidden:ReadonlySet<string>=new Set(),reference?:string){
   const nested=new Set<string>();
   for(const i of shown) if(i.slides?.length&&!i.members?.some(id=>own.has(id)))
     for(const id of i.members??[]) nested.add(id);
@@ -42,14 +42,15 @@ export function nearbyObjects(board:Board,shown:Item[],roots:Item[],own:Readonly
   for(const i of shown) if(i.tie&&i.hd&&i.text&&!i.hid&&!i.stowed) titles.set(i.tie,i.text);
   const q=prompt.toLowerCase(),name=request.name;
   const candidates=shown.flatMap(i=>{
-    if(own.has(i.id)||nested.has(i.id)||i.hid||i.host||i.stowed||i.inDoc||i.tie) return [];
+    if(reference&&i.id!==reference) return [];
+    if(own.has(i.id)||(!reference&&nested.has(i.id))||i.members?.some(id=>hidden.has(id))||i.hid||i.host||i.stowed||i.inDoc||i.tie) return [];
     const onScreen=i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y;
-    if(!onScreen&&!name) return [];
+    if(!onScreen&&!name&&!reference) return [];
     const card=styleParts(board,i);
     const label=card?.label.text??titles.get(i.id)??i.text;
     const key=name&&label&&label.length<=320?titleKey(label):undefined;
     const match=key&&key===name?.full?2:key&&key===name?.key?1:0;
-    if(!match&&(!onScreen||name?.explicit)) return [];
+    if(!reference&&!match&&(!onScreen||name?.explicit)) return [];
     const dx=i.x+i.w/2-(bounds.x+bounds.right)/2,dy=i.y+i.h/2-(bounds.y+bounds.bottom)/2;
     const gx=Math.max(0,bounds.x-i.x-i.w,i.x-bounds.right);
     const gy=Math.max(0,bounds.y-i.y-i.h,i.y-bounds.bottom);

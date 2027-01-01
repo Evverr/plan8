@@ -111,6 +111,9 @@
 .plan-assistant :is(textarea, p, small, [data-modal-no-drag]) { cursor: text; user-select: text; -webkit-user-select: text; }
 
 .plan-assistant .ai-greeting { display: grid; }
+.plan-assistant .ai-selection-caption {
+  grid-area: 2 / 1; font: 400 12px/18px Inter,sans-serif; color: var(--ink); opacity: .6;
+}
 .ai-greeting > span { grid-area: 1 / 1; transition: opacity .22s ease .18s; }
 .ai-greeting > span { justify-self: center; }
 .ai-greeting > span[aria-hidden="true"] { pointer-events: none; opacity: 0; transition-delay: 0s; }
@@ -358,3 +361,32 @@ dialog.ai-confirm::backdrop { background: rgb(0 0 0 / 12%); }
 /* A floating assistant leaves the canvas available for choosing objects. */
 .modal-dim[data-floating]:has(> .plan-assistant) { pointer-events: none; }
 .modal-dim[data-floating] > .plan-assistant { pointer-events: auto; }
+
+.plan-assistant .ai-scope-picker { grid-area: 2 / 1; font-weight: 400; }
+.plan-assistant button.ai-selection-caption {
+  display: block; margin: auto; max-width: 100%; border: 0; padding: 0 8px;
+  cursor: pointer; background: transparent; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.plan-assistant button.ai-selection-caption::after {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 3px 7px;
+  border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+.plan-assistant button.ai-selection-caption:is(:hover,:focus-visible,[aria-expanded="true"]) { opacity: 1; }
+.plan-assistant .ai-thread-tools { flex-wrap: wrap; gap: 3px; }
+.plan-assistant .ai-thread-tools > :first-child { margin-right: auto; }
+.plan-assistant .ai-thread-tools .ib { width: 32px; padding: 6px; }
+.plan-assistant .ai-thread-tools .ib[aria-pressed="true"] { background: rgb(82 151 255 / 20%); }
+.plan-assistant .ai-thread-tools form { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; }
+.plan-assistant .ai-thread-tools form :is(input,span) { flex: 1; min-width: 0; }
+.plan-assistant .ai-thread-tools input {
+  font: inherit; color: inherit; background: var(--surface); border-radius: 8px; padding: 7px 9px;
+  border: 1px solid color-mix(in srgb,currentColor 20%,transparent);
+}
+.plan-assistant.with-history .ai-thread-tools button.ai-delete-thread { background: #d5353f; color: white; }
+.plan-assistant.with-history .ai-thread-tools button.ai-delete-thread:hover { background: #bd2530; }
+.plan-assistant .ai-reference span { overflow-wrap: anywhere; }
+.plan-assistant .ai-assistant .ai-show-result {
+  display: block; border: none; background: transparent; padding: 3px 0; margin-top: 4px;
+  color: var(--accent,#1680e7); font: 500 12px/18px Inter,sans-serif; cursor: pointer;
+}
+.plan-assistant .ai-assistant .ai-show-result:hover { text-decoration: underline; }

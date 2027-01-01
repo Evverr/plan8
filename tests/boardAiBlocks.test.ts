@@ -113,3 +113,23 @@ it('places a finished mind map exactly as the native auto-layout would',async()=
   expect(items).toHaveLength(29);
   expect(tidyBranches(root.id,items).size).toBe(0);
 });
+
+it('accepts flat row-major cells without a title, header or extra objects and rejects invalid shapes',()=>{
+  const b=new Board(),cells=['кот','пчела','рыба','собака','птица','белка'];
+  const table={type:'table',rows:2,cols:3,cells};
+  const run=(item:unknown)=>prepare(b,[],[{op:'add_items',items:[item]}]);
+  for(const invalid of [{rows:1},{cols:3.5},{rows:31},{cells:[{},...cells.slice(1)]},{header:1}])
+    expect(()=>run({...table,...invalid})).toThrow();
+  run(table).commit();
+  expect(b.list()).toHaveLength(1);
+  const t=b.list()[0];
+  expect(t.cells).toEqual(cells);
+  expect(t.cellFmt).toBeUndefined();
+  expect(t.cols).toHaveLength(3);
+  expect(t.rows).toHaveLength(2);
+  expect(t.w).toBe(t.cols!.reduce((a,n)=>a+n));
+  b.undo();
+  run({...table,header:true,cells:[0,...cells.slice(1)]}).commit();
+  expect(b.list()[0].cellFmt).toHaveLength(3);
+  expect(b.list()[0].cells?.[0]).toBe('0');
+});

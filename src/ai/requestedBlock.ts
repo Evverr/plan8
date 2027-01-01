@@ -41,6 +41,10 @@ export function slideRequest(prompt:unknown){
     .replace(/^(?:теперь|давай|пожалуйста|please|now),? /,'');
   if(/(?:^| )(?:отдельно|рядом|отдельн[а-я]*|separate|separately|alongside)(?: |$)/.test(q)||
     /(?:[.,;]| и | and )\s*(?:создай|добавь|сделай|нарисуй|create|make|add|draw) /.test(q)) return;
+  // Keep conjuncts that request another deliverable, even without a repeated verb.
+  // Conjunctions in a title or a topic ("coffee and tea") still describe one deck.
+  const outside=q.replace(/«[^»]*»|"[^"]*"|“[^”]*”/g,'');
+  if(/(?: и | а также | плюс | and | plus |[+,;]\s*)(?:(?:еще|одну?|один|несколько|новую|новый|также|a|an|another|some|\d+) ){0,3}(?:таблиц[уы]|документ[аы]?|стикер[а-я]*|заметк[уи]|карточк[уи]|(?:майнд[ -]?)?карт[уы]|график[аи]?|диаграмм[уы]|канбан|фрейм[ыа]?|выноск[уи]|список|таймлайн|tables?|documents?|stick(?:y|ies)|notes?|cards?|mind[ -]?maps?|charts?|diagrams?|frames?|callouts?|checklists?|timelines?)(?:$|[ .,!?:])/u.test(outside)) return;
   const prefix=create.exec(q)?.[0]??/^(?:вставь|дополни|добавить|append|insert) /.exec(q)?.[0];
   if(!prefix) return;
   const subject=q.slice(prefix.length).replace(modifiers,'');
@@ -84,17 +88,19 @@ function clarify(english:boolean):Reply{
 
 // A complete, unqualified request to copy a known style needs no generation.
 // Use the same validated commands and undo step as a provider reply.
-export function namedStyleRequest(prompt:string,english:boolean,items:Candidate[],nearby?:Neighbor[]):Reply|undefined{
+export function namedStyleRequest(prompt:string,english:boolean,items:Candidate[],nearby?:Neighbor[],explicit=false):Reply|undefined{
   const name=referenceName(prompt);
-  if(!name?.simple||!nearby) return;
+  const direct=explicit&&/^(?:(?:перенеси|скопируй|примени|возьми) (?:стиль|оформление)(?: (?:с|у|из) образца)?|(?:оформи|сделай) (?:по образцу|как (?:у )?образец)|(?:use|apply|copy|match) (?:the )?(?:reference )?style)[.!]?$/iu.test(prompt.trim());
+  if(!nearby||(!direct&&(explicit||!name?.simple))) return;
   const roots=items.filter(i=>i.selected);
   if(roots.length!==1) return;
   const target=roots[0],deck=target.kind==='presentation';
-  const sources=nearby.filter(i=>i.byName&&(!deck||i.kind==='presentation'));
+  const sources=nearby.filter(i=>(direct||i.byName)&&(!deck||i.kind==='presentation'));
   if(sources.length>1) return {actions:[],message:english?
     'Several objects have that name. Which one should I use as the reference?':
     'У нескольких объектов такое название. Какой взять за образец?'};
   if(!sources.length){
+    if(direct) return clarify(english);
     if(nearby.length) return;
     return {actions:[],message:english?'I couldn’t find that reference on this board. What is its exact name?':
       'На этой доске не нашёл образец с таким названием. Как он называется точно?'};

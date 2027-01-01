@@ -1,6 +1,7 @@
-import {boardScope,type Access} from './boardScope';
+import {visibleItem,sourceOf,viewPolicy,styleParts} from './sourceFacts';
+import {allOf,boardScope,type Access} from './boardScope';
 import {nearbyObjects,nearbyRequest} from './nearby';
-import {selectionBytes} from './limits';
+import {commandBudget,selectionBytes} from './limits';
 import {activeSlide} from '../labs/presentation';
 import {slideExamples} from './slideTemplates';
 import {columnOf} from '../labs/kanban';
@@ -8,7 +9,8 @@ import {dayKey,dayOf,tlStart,TL_PAD} from '../canvas/timeline';
 import {displayedMindFill,displayedMindStroke} from '../model/mind';
 import type {Editor} from '../editor/editor';
 import type {Item} from '../model/types';
-import {family,lockedIds} from './family';
+import {calloutCard,family,lockedIds} from './family';
+import {inkNodes,pointInRect} from '../canvas/geometry';
 import {slot,assets} from './properties';
 import {capabilities,itemKind} from './apply';
 import {DOODLES} from '../canvas/doodles';
@@ -99,9 +101,13 @@ const emojiNames:Record<string,string> = {
 };
 
 // Send editable data only. Never serialize embedded files, image bytes or audio.
-export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection,access?:Access,refs?:Map<string,string>){
+export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:number;y:number},prompt:string,selection=ed.selection,access?:Access,refs?:Map<string,string>,reference?:string){
   const selected=selection.size>0;
-  const shown=ed.shown();
+  // Inactive slides and folded branches may belong to a selected object.
+  // A hidden layer, however, must stay out of every path into the prompt.
+  const hidden=ed.hiddenLayerIds?.()??new Set<string>();
+  const shown=ed.shown().filter(i=>!hidden.has(i.id));
+  const sources=new Map<string,string>();
   const roots=shown.filter(i=>selected?selection.has(i.id):
     i.x+i.w>=start.x&&i.y+i.h>=start.y&&i.x<=end.x&&i.y<=end.y);
   // On crowded boards keep exact named targets ahead of unrelated visible items.
@@ -119,18 +125,40 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
     }
     roots.sort((a,b)=>Number(named.has(b.id))-Number(named.has(a.id)));
   }
-  const pickedLinks=ed.board.linkList().filter(l=>selection.has(l.id));
+  const pickedLinks=ed.board.linkList().filter(l=>selection.has(l.id)&&!hidden.has(l.from)&&!hidden.has(l.to));
   if(selection!==ed.selection && roots.length+pickedLinks.length!==selection.size)
     throw new Error('Выделение изменилось. Открой меню нужного объекта ещё раз.');
   if(selected&&!roots.length&&!pickedLinks.length)
     throw new Error('Выбери объекты на доске.');
-  const visible=selected?family(ed.board,roots.map(i=>i.id)):roots;
+  const annotations=new Map<string,Item>(),parts=new Map<string,Item>();
+  const byId=new Map(shown.map(i=>[i.id,i]));
+  const frames=selected&&/вынос[ок]|callouts?/iu.test(prompt)?roots.filter(i=>i.type==='frame'&&!i.inst):[];
+  const marks:Item[]=[];
+  for(const line of shown){
+    const card=calloutCard(ed.board,line);
+    if(!card||!byId.has(card.id)||!card.members!.every(id=>byId.has(id))) continue;
+    annotations.set(line.id,byId.get(card.id)!);
+    for(const id of [card.id,...card.members!]) parts.set(id,line);
+    if(frames.some(f=>pointInRect(inkNodes(line)[1].p,f))) marks.push(line);
+  }
+  const visible=selected?family(ed.board,[...roots,...marks].map(i=>i.id))
+    .filter(i=>!hidden.has(i.id)):roots;
   const locked=lockedIds(ed.board);
   // Only include relationships in the existing scope, never adjacent hidden content.
   const owners=new Map<string,Item>();
-  const neighbors=selected&&roots.length?nearbyRequest(prompt):undefined;
-  const expanded=access&&!neighbors?boardScope(shown,roots,visible,selected,prompt,access):undefined;
-  const included=expanded?.items??(selected?visible:visible.slice(0,40));
+  const neighbors=selected&&roots.length?(reference?
+    {sample:true,spatial:true,side:undefined,name:undefined}:nearbyRequest(prompt)):undefined;
+  const focusedMarks=selected&&roots.every(i=>annotations.has(i.id)||parts.has(i.id))&&
+    !/на (?:всей )?доске|whole board|on the board|вне выдел|outside the selection/i.test(prompt);
+  const expanded=access&&!neighbors&&!focusedMarks?boardScope(shown,roots,visible,selected,prompt,access):undefined;
+  // A callout has one editable identity, regardless of which part was selected.
+  const logical=new Map<string,Item>();
+  for(const i of expanded?.items??visible){
+    const line=parts.get(i.id)??i;
+    logical.set(line.id,line);
+  }
+  const viewportAll=!selected&&allOf.test(prompt.toLowerCase().replaceAll('ё','е'));
+  const included=[...logical.values()].slice(0,selected||expanded?undefined:viewportAll?320:40);
   for(const owner of included){
     if(owner.kb||owner.tl||owner.slides?.length) for(const id of owner.members??[]) owners.set(id,owner);
   }
@@ -148,14 +176,42 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
   const features=access&&{...access.features,cardBoards:cardBoards.length?cardBoards:undefined};
   // Keep selected IDs even for large tables. Reserve request space for history,
   // palette, asset names and the prompt. Leave the automatic viewport sample small.
-  let remaining=selected||expanded?Math.min(selectionBytes-40000,Math.max(24000,included.length*650)):24000;
+  let remaining=selected||expanded||viewportAll?Math.min(selectionBytes-40000,Math.max(24000,included.length*650)):24000;
   const encoder=new TextEncoder();
   const bytes=(value:unknown)=>encoder.encode(JSON.stringify(value)).length;
   const detailed=selected&&roots.length<=4&&/оглавлен|допиш|раздел|документ|перепиш|абзац|дополни|редактир|исправ|главу|главы|contents|document|append|section|paragraph|содерж|перескаж|сократ|резюм|вывод|итог|переве|текст|прочти|прочита|выдели|собери|анализ|сравн|разбер|преврат|составь|по этому|из этого|из них|analy[sz]|summari|extract|translate|read|rewrite|turn .* into|compare/i.test(prompt);
   const inScope=new Map(included.map(i=>[i.id,i]));
-  const items=included.map((i,index)=>{
+  const items=included.map((raw,index)=>{
+    const concealed=raw.members?.some(id=>hidden.has(id));
+    const i=!concealed&&styleParts(ed.board,raw)?visibleItem(ed.board,raw):raw;
     const budget=Math.max(0,remaining-340*(included.length-index-1));
     const item=describe(i,locked.has(i.id),selection.has(i.id),owners.get(i.id),selected?undefined:40);
+    if(hidden.size){
+      if(item.members) item.members=item.members.filter(id=>!hidden.has(id));
+      for(const key of ['host','parent','tie','container','inst'] as const){
+        const id=item[key];
+        if(id&&hidden.has(id)) item[key]=undefined;
+      }
+    }
+    const relation=sourceOf(ed.board,raw,byId);
+    if(relation&&(item.selected||inScope.has(relation.source.id)||annotations.has(i.id)&&selected)&&!relation.source.members?.some(id=>hidden.has(id))){
+      const source=visibleItem(ed.board,relation.source);
+      const reference={relation:relation.relation,kind:itemKind(source),color:source.color,
+        id:inScope.has(source.id)?source.id:undefined,st:source.st,done:source.done,due:source.due};
+      if(bytes(reference)+bytes(item)+20<=budget){
+        Object.assign(item,{source:reference});
+        if(relation.relation==='pointsTo') sources.set(i.id,source.id);
+      }
+    }
+    const card=annotations.get(i.id);
+    if(card){
+      const label=card.members!.map(id=>byId.get(id)!).find(p=>p.type==='text');
+      const tip=inkNodes(i)[1].p;
+      item.selected||=[card.id,...card.members!].some(id=>selection.has(id));
+      item.text=label?.text?.slice(0,500);
+      item.truncated=(label?.text?.length??0)>500;
+      Object.assign(item,{tip:[tip.x,tip.y],cardAt:[card.x,card.y],cardSize:[card.w,card.h]});
+    }
     if(i.slides?.length){
       item.activeSlide=i.slides.indexOf(activeSlide(ed.board,i))+1;
       const examples=slideExamples(i,inScope);
@@ -164,6 +220,16 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
     if(i.type==='mind'){
       item.color=displayedMindFill(i,id=>ed.board.get(id));
       item.sc=displayedMindStroke(i,id=>ed.board.get(id));
+    }
+    if(i.chart){
+      const {labels,series,unavailable}=i.chart;
+      // Only the data rendered by this chart, with no source IDs or unrelated columns.
+      if(!unavailable){
+        const data={labels:labels.slice(0,60),series:series.map(s=>({name:s.name,unit:s.unit,values:s.values.slice(0,60)}))};
+        if(bytes(item)+bytes(data)+20<=budget) Object.assign(item,{chartData:data});
+        else item.truncated=true;
+        if(labels.length>60) item.truncated=true;
+      }else Object.assign(item,{chartUnavailable:true});
     }
     if(access&&selection.has(i.id)&&i.type==='task'&&i.subs?.length){
       const full={...item,subs:i.subs.map(({t,done})=>({t,done})),truncated:(i.text?.length??0)>500||(i.desc?.length??0)>250};
@@ -206,11 +272,17 @@ export function selectionSnapshot(ed:Editor,start:{x:number;y:number},end:{x:num
     n+([i.id,i.ru,i.en].join(' ').toLowerCase().includes(w.slice(0,5))?1:0),0)}))
     .sort((a,b)=>b.score-a.score).slice(0,32).map(i=>[i.id,i.name]):undefined;
   // Nearby material is opt-in and read-only. Never include its IDs in the edit scope.
-  const nearby=neighbors?nearbyObjects(ed.board,shown,roots,new Set(inScope.keys()),start,end,prompt,neighbors,refs):undefined;
-  return {selected,capabilities,nearby,scope:expanded?.scope??(selected?'selection':'viewport'),
+  const nearby=neighbors?nearbyObjects(ed.board,shown,roots,new Set(inScope.keys()),start,end,prompt,neighbors,refs,hidden,reference):undefined;
+  if(reference&&(!nearby?.length||family(ed.board,[reference]).some(i=>hidden.has(i.id)||inScope.has(i.id))))
+    throw new Error('Образец недоступен или входит в выделение. Выберите другой образец.');
+  const result={selected,capabilities,nearby,
+    coverage:{included:items.length,selected:items.filter(i=>i.selected).length,maxCallouts:commandBudget},
+    scope:expanded?.scope??(selected?'selection':'viewport'),
     expanded:expanded?true:undefined,features,createdIds:expanded?.createdIds,missingCreated:expanded?.missingCreated,
-    partial:(expanded?.partial??(visible.length>items.length))||pickedLinks.length+relevant.length>links.length,items,links,
+    partial:(expanded?.partial??(logical.size>items.length))||pickedLinks.length+relevant.length>links.length,items,links,
     choices:{emoji:wantsEmoji?assets.emoji.map(id=>[id,emojiNames[id]??id]):undefined,icon:icons,doodle:wantsDoodles?DOODLES.map(i=>[i.id,i.name]):undefined}};
+  viewPolicy.set(result,{hidden,sources});
+  return result;
 }
 
 function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit?:number){
@@ -230,13 +302,14 @@ function describe(i:Item,locked:boolean,selected:boolean,owner?:Item,memberLimit
     chart:i.chart?.kind,textPaddingX:i.textPaddingX,textPaddingY:i.textPaddingY,
     shapeAngle:i.shapeAngle,rayDepth:i.rayDepth,waveHeight:i.waveHeight,
     rowCount:i.rows?.length,latex:i.formula?.latex,
+    richText:i.rs?.length||i.links?.length?true:undefined,embedded:i.rs?.some(r=>r.o)||undefined,
     editable:!locked,locked,host,inst,comp,group:gp,replace:slot(i),emoji,icon,doodle,
     code,dfs:i.dfs,stagesWithColors:kb?.slice(0,8),columnWidths:cols?.slice(0,30),rowHeights:i.rows?.slice(0,30),
     ntag:i.ntag,nck:i.nck,tsb:i.tsb,tpp:i.tpp,tdu:i.tdu,tbtn:i.tbtn,nd:i.nd,hideMindColors:i.hideMindColors,
     members:i.members?.slice(0,memberLimit),corners:i.corners,shadow:i.shadow,shadowColor:i.shadowColor,shadowOpacity:i.shadowOpacity,
     shadowX:i.shadowX,shadowY:i.shadowY,shadowBlur:i.shadowBlur,sc,tc,fs,shape,fo,so,sw,rot,rad,fw,fi,fu,fx,ta,va,ff,mk,to,mo,inkDash,dashLength,dashGap,inkHeads,frameContrast,
-    truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12,
+    truncated:(text?.length??0)>500||(desc?.length??0)>250||(cells?.length??0)>60||cells?.slice(0,60).some(c=>c.length>100)||(subs?.length??0)>12||subs?.some(s=>s.t.length>100)===true,
     x,y,w,h,z,text:text?.slice(0,500),desc:desc?.slice(0,250),due,subs:subs?.slice(0,12).map(s=>({t:s.t.slice(0,100),done:s.done})),
-    color:type==='mind'?fc??color:color,parent,st,tie,stages:kb?.map(s=>s.n),start:tl,columns:cols?.length,
+    color:type==='mind'?fc??color:color,parent,st:st??(type==='task'&&i.done?'done':undefined),tie,stages:kb?.map(s=>s.n),start:tl,columns:cols?.length,
     cells:cells?.slice(0,60).map(c=>c.slice(0,100))};
 }

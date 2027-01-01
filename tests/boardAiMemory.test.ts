@@ -86,3 +86,22 @@ it('never puts local turn identifiers in a model prompt or an exported chat',()=
   const bytes=encodeBoardFile(board.doc,undefined,chat);
   expect(new TextDecoder().decode(bytes)).not.toContain('private-id');
 });
+
+it('shares presentation history across slides without merging unrelated selections',()=>{
+  const b=new Board(),box={x:0,y:0,w:200,h:120,z:1};
+  b.add({...box,type:'frame',id:'deck',slides:['one','two'],members:['a','b']});
+  for(const [id,slideId] of [['a','one'],['b','two'],['outside','one']]) b.add({...box,type:'text',id,slideId});
+  expect(memoryIds(b,['a'])).toEqual(['deck']);
+  expect(memoryIds(b,['b','a'])).toEqual(['deck']);
+  expect(memoryIds(b,['a'],false)).toEqual(['a']);
+  expect(memoryIds(b,['a','outside'])).toEqual(['a','outside']);
+  expect(memoryIds(b,['outside'])).toEqual(['outside']);
+});
+it('never sends local result navigation handles in history or in portable chats',()=>{
+  const messages=turn('покажи','готово');
+  messages[1].result={ids:['local-id']};
+  const data={messages,summary:''};
+  expect(JSON.stringify(withHistory({prompt:'ещё'},data,true))).not.toContain('local-id');
+  const file=encodeBoardFile(new Board().doc,'Test',{...data,ids:['a'],provider:'test'});
+  expect(JSON.stringify(decodeBoardFile(file))).not.toContain('local-id');
+});

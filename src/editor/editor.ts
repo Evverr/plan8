@@ -476,7 +476,7 @@ export class Editor {
   private plusTimer = 0;
   /** What's in sight, worked out once for each change of the board (it's asked for on every move
    *  of the pointer and every frame drawn). */
-  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; feedback: Item[]; order: Map<string, number>; links: Link[] } | null = null;
+  private sight: { version: number; lv: number; pt: number; hidden: Set<string>; layered: Set<string>; folded: Map<string, Map<Way, number>>; foldSources: Map<string, string>; shown: Item[]; feedback: Item[]; order: Map<string, number>; links: Link[] } | null = null;
   /** Steps undone along with the board's though they aren't on it (the panels put back as by
    *  default), each at the place in the board's history it was taken. */
   private outside: Array<{ undo: () => void; depth: number; along?: boolean }> = [];
@@ -3523,12 +3523,13 @@ export class Editor {
         const parent = child.type === 'mind' && child.parent && visible.has(child.parent) ? get(child.parent) : undefined;
         return parent?.type === 'mind' && !edited.has(child.id) ? [mindLink(child, parent, get, edges.get(child.id))] : [];
       }) : [];
-      this.sight = { version, lv, pt, hidden, folded, foldSources, shown, feedback: shown.filter(i => i.feedbackCard && visible.has(i.feedbackCard)), order: new Map(shown.map((it, i) => [it.id, i])), links: [...automatic, ...links] };
+      this.sight = { version, lv, pt, hidden, layered, folded, foldSources, shown, feedback: shown.filter(i => i.feedbackCard && visible.has(i.feedbackCard)), order: new Map(shown.map((it, i) => [it.id, i])), links: [...automatic, ...links] };
     }
     return this.sight;
   }
 
   /** Shared: everything folded frames hold and folded mind map nodes hide, out of sight. */
+  hiddenLayerIds(): ReadonlySet<string> { return this.inSight().layered; }
   hidden(): Set<string> { return this.inSight().hidden; }
 
   /** Shared: how many nodes each folded mind map node hides, each way. */

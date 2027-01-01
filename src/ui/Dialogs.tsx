@@ -419,7 +419,7 @@ export function SettingsDialog({ onClose, dark, onDark, page, onAddStarters }: {
       </div>
       <Heading className="settings-title">Совместная работа</Heading>
       <div className="settings-list labs-list">
-        {rows('cursors', 'laser', 'follow')}{!offlineApp && rows('objectMemory')}
+        {rows('cursors', 'laser', 'follow')}{!offlineApp && rows('aiConversations', 'objectMemory')}
         {desktopTool && <button className="settings-row" role="menuitemcheckbox" data-setting="desktopTools"
           aria-checked={labs.desktopTools} onClick={()=>setLab('desktopTools',!labs.desktopTools)}>
           <span><b>{desktopTool.label}</b><i>{desktopTool.hint}</i></span>

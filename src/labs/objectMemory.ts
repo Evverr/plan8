@@ -1,11 +1,21 @@
 import {selectionBytes} from '../ai/limits';
 import type {Board} from '../model/board';
+import {slideGroups} from './presentation';
 import {mindRoot} from '../model/mind';
 import type {Message} from '../ai/session';
 import type {Archive} from './chatArchive';
 
 // Only history follows the root. The editor and action validator retain the exact selection.
-export function memoryIds(board:Board,ids:string[]){
+// The slide frame owns the conversation, even when its current page changes.
+// Membership is explicit, never inferred from an overlap on the canvas.
+export function memoryIds(board:Board,ids:string[],presentations=true){
+  if(presentations&&ids.length){
+    for(const deck of board.list()){
+      if(!deck.slides?.length) continue;
+      const groups=slideGroups(board,deck);
+      if(ids.every(id=>id===deck.id||[...groups.values()].some(group=>group.has(id)))) return [deck.id];
+    }
+  }
   const roots=new Set<string>();
   for(const id of ids){
     const item=board.get(id);
