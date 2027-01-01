@@ -16,6 +16,26 @@ async function chooseFeedback(p) {
   expect(await p.ev("!!document.querySelector('.draw-panel')"), 'independent of shape panel').toBe(false);
 }
 
+async function calloutOnScreen(p) {
+  const state = await p.ev(`(() => {
+    const e = planx.editor, host = e.board.get(e.editingId)?.host;
+    const shape = e.viewItem(e.cardParts(e.board.get(host)).shape.id);
+    const {x,y} = e.toScreen(shape), z = e.cam.z, right = x + shape.w*z, bottom = y + shape.h*z;
+    const panels = [...document.querySelectorAll('.tools, .bar:not(.panel), .peers, .labs-pill')];
+    const blocked = panels.filter(el => {
+      const b = el.getBoundingClientRect();
+      return !el.classList.contains('gone') && b.width && b.height &&
+        x < b.right && right > b.left && y < b.bottom && bottom > b.top;
+    }).map(el => el.className);
+    return {blocked, z, x, y, width:shape.w*z, edge:Math.min(x,y,innerWidth-right,innerHeight-bottom),
+      focused:document.activeElement.matches('.text-edit')};
+  })()`);
+  expect(state.focused, 'typing stays active').toBe(true);
+  expect(state.blocked.join(), 'card clears the panels').toBe('');
+  expect(state.edge >= 11, 'whole card inside the window').toBe(true);
+  return state;
+}
+
 const selected = p => p.ev('planx.board.get([...planx.editor.selection][0])');
 async function points(p) {
   const it = await selected(p);
@@ -24,6 +44,54 @@ async function points(p) {
 }
 
 export const checks = {
+  async 'callout viewport clears the left rail even when the card fits the window'(p) {
+    await chooseFeedback(p);
+    await p.drag([370,380],[610,380]);
+    const card = await calloutOnScreen(p);
+    expect(card.z, 'keep zoom').toBe(1);
+    expect(card.x, 'move only past the rail').toBeNear((await p.rect('.tools:not(.labs-rail)')).r+12,1);
+    expect(card.y, 'keep vertical position').toBeNear(380-195/2,1);
+    await p.cdp('Input.insertText', {text:'На полях'});
+    await p.escape();
+    expect(await p.ev("planx.board.list().some(i=>i.text==='На полях')"), 'saved text').toBe(true);
+  },
+
+  async 'callout viewport clears the top bar and window in fixed-size mode'(p) {
+    await chooseFeedback(p);
+    await p.ev("import('/src/labs/labs.ts').then(m => m.setLab('fixedFeedback', true))");
+    await p.ev('planx.editor.cam={x:-100,y:-80,z:2};planx.editor.camChanged()');
+    await p.drag([150,150],[150,390]);
+    const card = await calloutOnScreen(p);
+    expect(card.width, 'constant screen width').toBeNear(364,1);
+    expect(card.z, 'keep zoom').toBe(2);
+  },
+
+  async 'callout viewport zooms out only for an oversized card'(p) {
+    await chooseFeedback(p);
+    await p.ev('planx.editor.cam={x:100,y:20,z:4};planx.editor.camChanged()');
+    await p.drag([690,380],[1010,380]);
+    await sleep(100);
+    const card = await calloutOnScreen(p);
+    expect(card.z < 4 && card.z > 2, 'fit without resetting zoom').toBe(true);
+  },
+
+  async 'callout viewport avoids the right rail and bottom controls with zoom locked'(p) {
+    await chooseFeedback(p);
+    await p.ev('planx.editor.setZoomLocked(true)');
+    await p.drag([1010,665],[810,460]);
+    const card = await calloutOnScreen(p);
+    expect(card.z, 'keep locked zoom').toBe(1);
+    expect(card.width, 'pan without scaling').toBe(364);
+  },
+
+  async 'callout viewport stays put when the card is clear'(p) {
+    await chooseFeedback(p);
+    await p.drag([600,360],[900,360]);
+    await calloutOnScreen(p);
+    expect(await p.ev('JSON.stringify(planx.editor.cam)'), 'unchanged view')
+      .toBe(JSON.stringify({x:0,y:0,z:1}));
+  },
+
   async 'extra shapes dim only the previous shape background while open'(p) {
     await openShapes(p);
     const triangle = '.shape-choices [data-key="triangle"]';

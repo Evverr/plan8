@@ -38,8 +38,8 @@ function nearest(intervals:number[][]){
   return hi<=-lo?hi:lo;
 }
 
-export function clearSpace(b:Board,ids:string[]){
-  const own=new Set(ids);
+export function clearSpace(b:Board,ids:string[],attached:string[]=[]){
+  const own=new Set([...ids,...attached]);
   const items=ids.flatMap(id=>b.get(id)??[]);
   const box=boundsOf(items);
   if(!box) return;

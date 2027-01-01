@@ -21,10 +21,10 @@ function fixture(){
   b.add({...rect,id:'private-top',y:40,text:'Лето'});
   b.add({...rect,id:'private-bottom',y:300,text:'Зима'});
   const ed={board:b,selection:new Set(['target']),shown:()=>b.list()} as Editor;
-  const snapshot=(prompt:string,personal=false)=>{
+  const snapshot=(prompt:string,personal=false,reference?:string)=>{
     const refs=new Map<string,string>();
     const snap=selectionSnapshot(ed,{x:0,y:0},{x:950,y:500},prompt,personal?new Set(ed.selection):ed.selection,
-      personal?boardAccess(b,'test',prompt):undefined,refs);
+      personal?boardAccess(b,'test',prompt):undefined,refs,reference);
     return {...snap,refs};
   };
   return {b,snapshot};
@@ -153,4 +153,21 @@ it('uses the visible face and text of a built-in card, keeping its content and e
   expect(b.get('a~text')).toMatchObject({text:'Сегодня',ff:'onest',fs:20});
   expect(b.get('a~emoji')).toEqual(emoji);
   expect(b.get('b~shape')).toEqual(before);
+});
+
+it('uses only the explicit reference, never a lookalike or an extra editable target',async()=>{
+  const {b,snapshot}=fixture();
+  const prompt='Перенеси стиль';
+  b.update('outside',{color:'yellow'});
+  const s=snapshot(prompt,true,'outside');
+  expect(s.items.map(i=>i.id)).toEqual(['target']);
+  expect([...s.refs.values()]).toEqual(['outside']);
+  expect(s.nearby).toMatchObject([{color:'yellow',ref:'near:1'}]);
+  const direct=namedStyleRequest(prompt,false,s.items,s.nearby,true)!;
+  expect(direct.actions).toEqual([{...style,ids:['target']}]);
+  prepare(b,['target'],direct.actions,undefined,undefined,undefined,undefined,undefined,undefined,s.refs).commit();
+  expect(b.get('target')?.color).toBe('yellow');
+  expect((await systemPrompt({prompt,board:{reference:'near:1',nearby:s.nearby}}))).toContain('явно выбрал');
+  expect(namedStyleRequest('Перенеси стиль, но оставь шрифт',false,s.items,s.nearby,true)).toBeUndefined();
+  for(const ref of ['target','unknown','invisible']) expect(()=>snapshot(prompt,true,ref)).toThrow(/Образец/);
 });

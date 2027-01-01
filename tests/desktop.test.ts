@@ -152,3 +152,37 @@ it('binds read tools to one trusted request and ignores options in board data',a
   expect(JSON.stringify(failure)).not.toContain('private');
   expect(readerFactory.getStore()).toBeUndefined();
 });
+
+it('uses the same board instructions on desktop and web, with request-local readers',async()=>{
+  const local=await import('../server/ai/local');
+  const {systemPrompt}=await import('../server/ai/protocol');
+  const {requestReaders}=await import('../server/ai/reader');
+  const dir=mkdtempSync(join(tmpdir(),'plan-guide-'));
+  const token='e'.repeat(64),use=vi.fn(),observe=vi.fn();
+  writeFileSync(join(dir,'session'),token);
+  writeFileSync(join(dir,'5188.json'),'{}');
+  const sample={prompt:'Покажи выносками все стикеры и подпиши их цвет'};
+  const browser=await systemPrompt(sample);
+  const handler=vi.spyOn(local,'assistantHandler').mockReturnValue(async(_req,res)=>{
+    const readers=await requestReaders(sample);
+    res.end(JSON.stringify({instructions:await systemPrompt(sample),private:readers?.instructions}));
+  });
+  try{
+    const plugin=desktopAssistant(dir,()=>({observe,event:vi.fn(),readers:()=>({search:false,instructions:'desktop-only',tools:[]})}));
+    if(typeof plugin.configureServer!=='function') throw Error('missing middleware');
+    plugin.configureServer({middlewares:{use}} as never);
+    const req={url:'/ask',method:'POST',headers:{host:'localhost:5188','sec-fetch-site':'same-origin',
+      'x-plan-desktop':token,'x-plan-turn':'sample'},socket:{localPort:5188,remoteAddress:'::1'}};
+    const res={setHeader:vi.fn(),end:vi.fn(),statusCode:200};
+    await use.mock.calls[0][1](req,res);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.end.mock.calls[0][0])).toEqual({instructions:browser,private:'desktop-only'});
+    expect(browser).toContain('label_callouts');
+    expect(observe.mock.calls[0][2]).toContain('callouts');
+    expect(await requestReaders(sample)).toMatchObject({instructions:undefined,specs:[],search:'disabled'});
+    expect(browser).not.toContain('desktop-only');
+  }finally{
+    handler.mockRestore();
+    rmSync(dir,{recursive:true,force:true});
+  }
+});

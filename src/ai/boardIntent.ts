@@ -54,7 +54,7 @@ export function literalRequest(prompt:string,previous?:string):Reply|undefined {
 const reset=/^(?:новая тема|другая тема|новая задача|новый запрос|другое дело|с чистого листа|давай с чистого листа|начнем заново|забудь предыдущий запрос|new topic|start over)(?:$|[ .,!?—:])/u;
 const recall=/(?:^| )(?:помнишь|предыдущ[а-я]*|вернись|вернемся|обсуждали|напомни|вспомни|раньше|прошл[а-я]*|earlier|previous|remember)(?:$|[ .,!?—:])/u;
 const reference=/(?:^| )(?:эти[хм]?|это[тм]?|этой|эту|этого|этим|этот|теми|тем же|то же|тоже|отсюда|оставш[а-я]*|аналогичн[а-я]*|таким же|такой же|их|его|ее|них|ним|него|нее|ими|еще|сюда|туда|опять|снова|так же|добавь к|выделенн[а-я]*|предыдущ[а-я]*|таких|же|последн[а-я]*|как раньше|с доски|на основе|по материалам|по образцу|из списка|по списку|по таблице|по тексту|из текста|из заметок|вместо|it|those|their|these|them|same|more|again)(?:$|[ .,!?—:])/u;
-const topic=/^(?:(?:пожалуйста|теперь)[:,]? )?(?:сделай|создай|накидай|собери|составь|придумай|подготовь|нарисуй|напиши|построй|нужен|нужна|нужно|нужны|хочу|create|make|draft) .+ (?:про|для|на тему|по теме|about|for) .+/u;
+const topic=/^(?:(?:пожалуйста|теперь)[:,]? )?(?:сделай|создай|накидай|собери|составь|придумай|подготовь|нарисуй|напиши|построй|нужен|нужна|нужно|нужны|хочу|create|make|draft) .+ (?:про|о|об|для|на тему|по теме|about|for) .+/u;
 // "Для руководителя" often specifies an audience for the current material.
 // "Для открытия магазина" or "план ремонта кухни" supplies a new subject.
 const audience=/(?:для|for) (?:директор|началь|руковод|презентац|показ|выступлен|отчет|встреч|печати|меня|нас|клиент|коллег|них|шеф|собран|заказчик|менеджер|моей команд|команд|my boss|the team|me)/u;
@@ -64,9 +64,10 @@ const refers=/(?:^| )(?:их|ими|это|эти|этого|них|ним|ни�
 // Separate a self-contained request from earlier topics in the general chat.
 // Keep the actual log, current selection and pinned conversations intact.
 export function generalContext(prompt:string,log:Archive,key:string,last:LastResult|undefined,
-  selected:boolean,visible:string[]){
+  selected:boolean,visible:string[],memory=false){
   const clean=simple(prompt);
-  const recent=log.messages.filter(m=>!m.failed).slice(-8);
+  const valid=log.messages.filter(m=>!m.failed);
+  const recent=memory?valid:valid.slice(-8);
   const previous=recent.at(-1)?.text;
   const literal=literalRequest(prompt,previous);
   const newTopic=(s:string)=>{
@@ -93,5 +94,5 @@ export function generalContext(prompt:string,log:Archive,key:string,last:LastRes
   const ids=last?.key===key?last.ids:undefined;
   const lastResultIds=!fresh&&!selected&&!recall.test(clean)&&refers.test(clean)&&ids?.length&&ids.every(id=>visible.includes(id))?ids:undefined;
   const messages=fresh?[]:recent.slice(start);
-  return {fresh,literal,lastResultIds,archive:{messages,summary:''}};
+  return {fresh,literal,lastResultIds,archive:{messages,summary:memory&&!fresh&&!start?log.summary:''}};
 }

@@ -29,6 +29,43 @@ it('does not borrow the original command from another conversation',()=>{
   const ask=resolveTurn(editor(['a']),'k',original,pinned);
   expect(resolveTurn(editor(['c']),'else','да',undefined,ask.pending).prompt).toBe('да');
 });
+it('confirms the original targets when a general chat retries after selection changed',()=>{
+ const ids=['a','b'],ed=editor(['a','b','c']);
+ const retry=recoverTurn('k',original,'Failed to fetch',false,ids);
+ ids.splice(0);
+ const choice=resolveTurn(ed,'k','да',undefined,retry.pending);
+ expect(choice.question).toContain('прежнего');
+ expect(choice.target).toBeUndefined();
+ for(const reply of ['да','прежние','original selection']){
+   expect(resolveTurn(ed,'k',reply,undefined,choice.pending)).toEqual({prompt:original,target:pinned});
+ }
+ for(const reply of ['текущие','текущее выделение','current']){
+   const result=resolveTurn(ed,'k',reply,undefined,choice.pending);
+   expect(result.prompt).toBe(original);
+   expect(result.target??ed.selection).toEqual(new Set(['c']));
+ }
+ expect(resolveTurn(ed,'k','нет',undefined,choice.pending).pending).toBeUndefined();
+ expect(resolveTurn(ed,'k','Покажи план',undefined,choice.pending).prompt).toBe('Покажи план');
+ expect(resolveTurn(ed,'other','да',undefined,retry.pending).prompt).toBe('да');
+});
+it('retries directly on reordered selections, and never substitutes new objects for missing ones',()=>{
+ const retry=recoverTurn('k',original,'Failed to fetch',false,['a','b']);
+ expect(resolveTurn(editor(['a','b'],['b','a']),'k','да',undefined,retry.pending)).toEqual({prompt:original,target:pinned});
+ const ed=editor(['a','c']);
+ const changed=resolveTurn(ed,'k','yes',undefined,retry.pending,true);
+ expect(changed.question).toContain('selection changed');
+ const subset=resolveTurn(ed,'k','yes',undefined,changed.pending,true);
+ expect(subset.question).toContain('1 of 2');
+ expect(resolveTurn(ed,'k','yes',undefined,subset.pending,true).target).toEqual(new Set(['a']));
+ expect(resolveTurn(editor(['c']),'k','да',undefined,changed.pending).question).toContain('готово');
+});
+it('asks before retrying an unselected request with a new selection',()=>{
+ const retry=recoverTurn('k',original,'Failed to fetch',true,[]);
+ const changed=resolveTurn(editor(['c']),'k','yes',undefined,retry.pending,true);
+ expect(changed.question).toContain('no selection');
+ expect(resolveTurn(editor(['c']),'k','yes',undefined,changed.pending,true).question).toBeTruthy();
+ expect(resolveTurn(editor(['c'],[]),'k','yes',undefined,changed.pending,true).prompt).toBe(original);
+});
 it('never falls back to the viewport when the whole selection disappeared',()=>{
   const ed=editor([],[]);
   const first=resolveTurn(ed,'k',original,pinned);

@@ -1,9 +1,11 @@
 import {desktopEvent,useDesktopTool,useDesktopActions} from '../labs/desktopTools';
-import {compactContexts,selectionName,threadName} from './boardThreads';
+import {compactContexts,selectionCaption,selectionName,threadName} from './boardThreads';
 import {useEscape} from '../ui/useEscape';
-import {boardAccess,rememberCreated,type Access} from './boardScope';
+import {viewPolicy} from './sourceFacts';
+import {boardResult,useConversationScope,visibleResult,ThreadTools} from '../labs/aiConversations';
+import {asksForBoard,boardAccess,lastResult,rememberCreated,rememberResult,type Access} from './boardScope';
 import {recoverTurn,resolveTurn,type Pending} from './chatRecovery';
-import {catalogueRequest,generalContext,type LastResult} from './boardIntent';
+import {catalogueRequest,generalContext} from './boardIntent';
 import {renderDiagrams} from './diagrams';
 import {showSlide} from '../labs/presentation';
 import {namedStyleRequest,referenceAnswer,scopeCreation} from './requestedBlock';
@@ -29,7 +31,7 @@ import { prepare } from './actions';
 import { renderFormulas } from './math';
 import {useId} from 'react';
 import {contextId,type Status} from './conversations';
-import { ask, assistantTitle, Requests, type ProviderInfo } from './session';
+import { ask, assistantTitle, Requests, type ProviderInfo, type BoardResult } from './session';
 import './assistant.css';
 
 // Use the running version's own labels and hints. Send only matches for this request.
@@ -45,9 +47,10 @@ function toolHints(prompt:string) {
     .map(({label,hint,enabled})=>({label:interfaceText(label),hint:interfaceText(hint),enabled}));
 }
 
-function context(ed:Editor,prompt:string,target?:Set<string>,access?:Access,refs?:Map<string,string>) {
+function context(ed:Editor,prompt:string,target?:Set<string>,access?:Access,refs?:Map<string,string>,reference?:string) {
   const start=ed.toWorld(0,0), end=ed.toWorld(innerWidth,innerHeight);
-  return {today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end},...selectionSnapshot(ed,start,end,prompt,target,access,refs)};
+  const snapshot=selectionSnapshot(ed,start,end,prompt,target,access,refs,reference);
+  return Object.assign(snapshot,{today:dayKey(new Date()),palette:{fill:FILLS,stickyDefault:STICKY_DEFAULT,sticky:Object.fromEntries(STICKY_SWATCHES),stroke:STROKE_COLORS,text:TEXT_COLORS},viewport:{start,end}});
 }
 
 function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement,pins:string[]=[],slide?:{id:string;key:string}){
@@ -56,6 +59,10 @@ function focusContext(editor:Editor,ids:Set<string>|undefined,dialog:HTMLElement
   const canvas=editor.canvas;
   if(!ids||!canvas) return;
   const members=new Set(ids);
+  for(const id of ids){
+    const card=editor.board.get(id)?.feedbackCard;
+    if(card) members.add(card);
+  }
   for(const link of editor.selectedLinks()){
     members.add(link.from);
     members.add(link.to);
@@ -118,7 +125,7 @@ function removalDetails(editor:Editor, pending:ReturnType<typeof prepare>) {
   return details.join(', ')+(pending.removed>details.length?'…':'');
 }
 
-function ContextPicker({label,choices,busy,onPick}:{label:string;choices:ReturnType<typeof compactContexts>;
+function ContextPicker({label,choices,busy,onPick,scope=false}:{label:string;scope?:boolean;choices:ReturnType<typeof compactContexts>;
   busy:boolean;onPick:(choice:ReturnType<typeof compactContexts>[number])=>void}){
   const [open,setOpen]=useState(false);
   const root=useRef<HTMLDivElement>(null);
@@ -145,12 +152,12 @@ function ContextPicker({label,choices,busy,onPick}:{label:string;choices:ReturnT
       document.removeEventListener('focusin',outside,true);
     };
   },[open]);
-  return <div className="ai-context-picker" ref={root} data-modal-no-drag>
-    <button type="button" ref={trigger} className="ai-context-label" aria-haspopup="menu" aria-expanded={open}
+  return <div className={'ai-context-picker'+(scope?' ai-scope-picker':'')} ref={root} data-modal-no-drag>
+    <button type="button" ref={trigger} className={scope?'ai-selection-caption':'ai-context-label'} aria-haspopup="menu" aria-expanded={open}
       onClick={()=>setOpen(!open)} onKeyDown={e=>{
         if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setOpen(true);}
       }}>{label}</button>
-    {open&&<div className="tf-menu ai-context-menu" role="menu" aria-label={interfaceText('Контекст AI')} ref={list}
+    {open&&<div className="tf-menu ai-context-menu" role="menu" aria-label={scope?label:interfaceText('Контекст AI')} ref={list}
       onKeyDown={e=>{
         if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
         e.preventDefault();e.stopPropagation();
@@ -158,7 +165,7 @@ function ContextPicker({label,choices,busy,onPick}:{label:string;choices:ReturnT
         const i=rows.indexOf(document.activeElement as HTMLButtonElement);
         rows[e.key==='Home'?0:e.key==='End'?rows.length-1:(i+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length]?.focus();
       }}>
-      {choices.map(c=><button type="button" key={c.thread??c.id} role="menuitemradio" aria-checked={c.selected}
+      {choices.map(c=><button type="button" key={c.thread??c.id} role={scope?'menuitem':'menuitemradio'} aria-checked={scope?undefined:c.selected}
         tabIndex={-1} className={'tf-item'+(c.selected?' on':'')} disabled={busy&&c.thread!==undefined&&!c.selected}
         onClick={()=>{close();if(!c.selected) onPick(c);}}><span>{c.label}</span></button>)}
     </div>}
@@ -174,10 +181,12 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   editor:Editor; boardId:string; profile:string; onClose:()=>void;
 }) {
   const local=personalApp(),en=currentLocale()==='en';
-  const archive=useArchive(editor.board,boardId,profile,provider.id,pinned,local);
+  const labs=useLabs(),enhanced=labs.aiConversations;
+  const archive=useArchive(editor.board,boardId,profile,provider.id,pinned,local||enhanced,enhanced);
+  const scope=useConversationScope(editor.board,archive.key,enhanced);
   const {threads}=archive;
   const [dismissed,dismiss]=useState('');
-  const selectionId=local&&!minimized?contextId(editor.selection):'';
+  const selectionId=(local||enhanced)&&!minimized?contextId(editor.selection):'';
   const automatic=useRef('');
   useLayoutEffect(()=>{
     dismiss(automatic.current===selectionId?selectionId:'');
@@ -187,19 +196,31 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
   const labels=useMemo(()=>threads?.ids.map(id=>({id,title:threadName(archive.base,id,en)})),
     [threads,archive.base,en,messages]);
   const revisedTarget=useRef<{key:string;ids:Set<string>}|undefined>(undefined);
-  const activeTarget=revisedTarget.current?.key===archive.key?revisedTarget.current.ids:pinned;
+  const activeTarget=revisedTarget.current?.key===archive.key?revisedTarget.current.ids:scope.fixed??pinned;
+  const lastSelection=useRef<{key:string;ids:Set<string>}|undefined>(undefined);
+  const [previousSelection,setPreviousSelection]=useState<Set<string>>();
+  useLayoutEffect(()=>{
+    if(!enhanced||minimized||activeTarget||!editor.selection.size){
+      lastSelection.current=undefined;
+      setPreviousSelection(undefined);
+      return;
+    }
+    const last=lastSelection.current;
+    setPreviousSelection(last?.key===archive.key?last.ids:undefined);
+    lastSelection.current={key:archive.key,ids:new Set(editor.selection)};
+  },[archive.key,selectionId,activeTarget,enhanced,minimized]);
   const clarification=useRef<Pending|undefined>(undefined);
   const referenceQuestion=useRef<{key:string;prompt:string;question:string}|undefined>(undefined);
-  const sessionKey=JSON.stringify([profile,boardId,provider.id]);
-  const lastResult=useRef<LastResult|undefined>(undefined);
-  const remember=!!pinned && labOn('objectMemory');
+  const remember=(!!pinned||enhanced)&&labs.objectMemory;
   const archiveTools=personalApp() && !!pinned && messages.length>0;
+  const [searchOpen,setSearchOpen]=useState(false);
+  const searchable=archiveTools||enhanced&&!pinned&&searchOpen;
   const [search,setSearch]=useState('');
   const [limit,setLimit]=useState(60);
-  const matches=useMemo(()=>archiveTools ? searchMessages(messages,search) : messages,[archiveTools,messages,search]);
+  const matches=useMemo(()=>searchable ? searchMessages(messages,search) : messages,[searchable,messages,search]);
   const offset=Math.max(0,matches.length-limit);
   const tool=useDesktopTool();
-  const extension=useLabs().desktopTools?tool:null;
+  const extension=labs.desktopTools?tool:null;
   const gradient='ai-gradient-'+useId().replace(/:/g,'');
   const [draft,setDraft]=useState('');
   const [showHistory,setShowHistory]=useState(false);
@@ -272,9 +293,11 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       backgroundResult.current=null;
     }
   },[minimized,status]);
+  // Switching board threads loads a different archive in the same open window.
+  const openingObject=!!pinned&&archive.loading;
   useLayoutEffect(()=>{
     hidden.current=minimized;
-    if(minimized || archive.loading) return;
+    if(minimized || openingObject) return;
     const box=workspace.current?.closest<HTMLElement>('.plan-assistant');
     const expand=unreadAnswer.current || (!!pinned && messages.length>0);
     unreadAnswer.current=false;
@@ -291,11 +314,11 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const frame=requestAnimationFrame(()=>focusContext(editor,ids,box,result.pins,result.slide));
       return ()=>cancelAnimationFrame(frame);
     }
-    if(entry==='switch'&&box){
+    if(entry==='switch'&&box&&(pinned||!enhanced)){
       const frame=requestAnimationFrame(()=>focusContext(editor,pinned,box));
       return ()=>cancelAnimationFrame(frame);
     }
-  },[minimized,entry,archive.loading]);
+  },[minimized,entry,openingObject]);
   // Read the current view after the reply arrives: it may have changed during the request.
   useLayoutEffect(()=>{
     if(minimized || !unreadAnswer.current) return;
@@ -344,6 +367,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     // Reparenting a branch into another tree must not mix an in-flight reply into its new chat.
     if(busy) stop();
     setSearch('');
+    setSearchOpen(false);
     setLimit(60);
     setHistoryCleared(false);
   },[archive.key]);
@@ -362,11 +386,11 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     stop();
     setNotice('');
     if(await archive.clear()){
-      lastResult.current=undefined;
       clarification.current=undefined;
       referenceQuestion.current=undefined;
       revisedTarget.current=undefined;
-      rememberCreated(editor.board,sessionKey,[]);
+      scope.update();
+      rememberCreated(editor.board,archive.key,[]);
       setHistoryCleared(true);
       setSearch('');
       setLimit(60);
@@ -381,8 +405,34 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     setNotice('');setSearch('');setLimit(60);setHistoryCleared(false);
     clarification.current=undefined;
     referenceQuestion.current=undefined;
-    lastResult.current=undefined;
     input.current?.focus();
+  }
+  async function removeThread(){
+    if(busy||!threads) return;
+    const next=await archive.remove();
+    if(next===undefined) return;
+    drafts.current.delete(threads.active);
+    rememberCreated(editor.board,archive.key,[]);
+    scope.update();
+    setDraft(drafts.current.get(next)??'');
+    setSearchOpen(false);
+    setSearch('');
+    setNotice('');
+    setLimit(60);
+    clarification.current=undefined;
+    referenceQuestion.current=undefined;
+    revisedTarget.current=undefined;
+  }
+  function showResult(result:BoardResult){
+    const box=workspace.current?.closest<HTMLElement>('.plan-assistant');
+    if(!box||busy) return;
+    const {slide}=result;
+    if(slide&&!editor.hiddenLayerIds().has(slide.id)&&result.ids.some(id=>editor.board.get(id)||editor.board.getLink(id)))
+      showSlide(editor,slide.id,slide.key);
+    const ids=visibleResult(editor,result.ids);
+    if(ids.size) focusContext(editor,ids,box);
+    setNotice(!ids.size?(en?'The result is no longer available.':'Результат больше недоступен.'):
+      ids.size!==result.ids.length?(en?'Showing the remaining objects.':'Показаны оставшиеся объекты.'):'');
   }
   function exportChat(){
     if(!archiveTools) return;
@@ -411,7 +461,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     onStatus('busy');
     setNotice('');
     const turn=extension?crypto.randomUUID():undefined;
-    let turnSelection=turn?[...activeTarget??editor.selection]:undefined;
+    let turnSelection=personal||turn?[...activeTarget??editor.selection]:undefined;
     let committed=false;
     let outcome='blocked',response:Awaited<ReturnType<typeof ask>>|undefined,result:unknown,error:string|undefined;
     function followUp(plan:ReturnType<typeof recoverTurn>){
@@ -428,12 +478,16 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         outcome='answered';
         return;
       }
-      if(pinned&&plan?.target&&plan.target!==activeTarget) revisedTarget.current={key:archive.key,ids:plan.target};
+      if(plan?.target&&plan.target!==activeTarget){
+        if(pinned) revisedTarget.current={key:archive.key,ids:plan.target};
+        else if(scope.fixed) scope.update({fixed:plan.target,reference:scope.reference});
+      }
+      if(plan?.target) turnSelection=[...plan.target];
       prompt=plan?.prompt??text;
       clarification.current=undefined;
       const last=messages.at(-1);
-      const target=plan?plan.target:pinned;
-      const referenceKey=JSON.stringify([archive.key,contextId(target??editor.selection)]);
+      const target=plan?plan.target:activeTarget;
+      const referenceKey=JSON.stringify([archive.key,contextId(target??editor.selection),scope.reference]);
       const pendingReference=referenceQuestion.current;
       referenceQuestion.current=undefined;
       if(pendingReference?.key===referenceKey&&last?.role==='assistant'&&last.text===pendingReference.question&&prompt===text)
@@ -441,32 +495,36 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const continuation=last?.role==='assistant'&&last.text.trim().endsWith('?')&&prompt.length<100&&
         !/^(новая тема|начн[её]м заново|new topic)/i.test(prompt);
       const previous=continuation&&prompt===text?messages.at(-2)?.text:'';
-      const access=personal?boardAccess(board,sessionKey,prompt,previous):undefined;
+      const access=personal?boardAccess(board,archive.key,prompt,previous):undefined;
       const samples=new Map<string,string>();
-      const snapshot=context(editor,prompt,target,access,samples);
-      if(turn&&plan?.target) turnSelection=[...plan.target];
+      const snapshot=context(editor,prompt,target,access,samples,scope.reference);
+      const coverage=enhanced&&(snapshot.scope==='board'||asksForBoard(prompt,snapshot.selected))?
+        snapshot.scope!=='board'?(snapshot.selected?(en?'Only the selection was included.':'Учтено только выделение.'):
+          (en?'Only the current view was included.':'Учтена только видимая область.')):
+        snapshot.partial?(en?'Only part of the board was included.':'Учтена только часть доски.'):
+        (en?'All visible layers were included.':'Учтены все видимые слои.') : '';
       // Compare the actual targets, including nested contents and incident links.
       // Prepare against the latest board so unrelated edits survive the request.
       const ids=[...snapshot.items,...snapshot.links].map(i=>i.id);
       const fingerprint=()=>{
         const parents=snapshot.features?.cardBoards?.map(f=>f.id)??[];
-        const items=family(board,[...ids,...parents,...samples.values()]);
+        const items=family(board,[...ids,...parents,...samples.values(),...viewPolicy.get(snapshot)!.sources.values()]);
         const scope=new Set([...ids,...items.map(i=>i.id)]);
         return JSON.stringify([items,board.linkList().filter(l=>scope.has(l.id)||scope.has(l.from)||scope.has(l.to))]);
       };
       const original=fingerprint();
       unchanged=()=>original===fingerprint();
       const origin=editor.toWorld(innerWidth/2,innerHeight/2);
-      const intent=!pinned&&personal?generalContext(prompt,archive.data,archive.key,lastResult.current,snapshot.selected,ids):undefined;
-      const literal=namedStyleRequest(prompt,english,snapshot.items,snapshot.nearby)??
-        intent?.literal??(personal&&pinned?catalogueRequest(prompt,last?.text):undefined);
-      const payload=literal?undefined:withHistory({lang:currentLocale(),board:{...snapshot,conversation:pinned?'object':'board',
+      const intent=!pinned&&(personal||enhanced)?generalContext(prompt,archive.data,archive.key,lastResult(board,archive.key),snapshot.selected,ids,remember):undefined;
+      const literal=namedStyleRequest(prompt,english,snapshot.items,snapshot.nearby,!!scope.reference)??
+        (personal?intent?.literal:undefined)??(personal&&pinned?catalogueRequest(prompt,last?.text):undefined);
+      const payload=literal?undefined:withHistory({lang:currentLocale(),board:{...snapshot,reference:scope.reference?'near:1':undefined,conversation:pinned?'object':'board',
         freshTopic:intent?.fresh||undefined,lastResultIds:intent?.lastResultIds},interfaceHints:toolHints(prompt),prompt},intent?.archive??archive.data,remember);
       outcome='failed';
       const reply=literal??scopeCreation(prompt,await ask(payload,signal,provider.id,boardId,turn),english,snapshot.items,snapshot.nearby);
       response=reply;
       // Independent creation and text-only replies cannot overwrite edited objects.
-      if(reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
+      if(!scope.reference&&reply.actions.every(a=>['add_items','add_blocks','add_doodles'].includes((a as {op?:string})?.op??''))) unchanged=()=>true;
       current();
       const formulas=await renderFormulas(reply.actions,signal);
       current();
@@ -474,11 +532,12 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       current();
       const adding=reply.actions.some(raw=>{
         const a=raw as {op:string;id?:unknown};
-        return ['add_items','add_blocks','add_doodles'].includes(a?.op)||(a?.op==='add_slides'&&a.id===undefined);
+        return ['add_items','add_blocks','add_doodles','add_callout'].includes(a?.op)||(a?.op==='add_slides'&&a.id===undefined);
       });
       const layer=adding ? newItemLayer(board,false) : undefined;
       const prepareReply=()=>prepare(board,ids,reply.actions,layer,origin,
-        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas,snapshot.features,web,samples);
+        [...snapshot.items,...snapshot.links].filter(i=>i.selected).map(i=>i.id),formulas,snapshot.features,web,samples,
+        labOn('fixedFeedback')?editor.cam.z:1,snapshot);
       let pending=prepareReply();
       if(pending.removed){
         const previous=confirmationTail;
@@ -501,17 +560,18 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       const created=personal?pending.selection.filter(id=>!board.get(id)&&!board.getLink(id)):[];
       pending.commit(pending.removed>0);
       committed=true;
-      if(created.length) rememberCreated(board,sessionKey,created);
+      const saved=enhanced?boardResult(board,pending.selection,pending.affected,pending.slideView):undefined;
+      if(created.length) rememberCreated(board,archive.key,created);
       if(intent && (pending.changed||pending.selection.length||intent.fresh)){
         const targets=pending.selection.length?pending.selection:pending.affected.filter(id=>ids.includes(id));
-        lastResult.current=targets.length&&!pending.removed?{key:archive.key,ids:[...targets]}:undefined;
+        rememberResult(board,archive.key,pending.removed?[]:targets);
       }
       outcome=pending.changed?'applied':pending.selection.length?'selected':reply.actions.length?'unchanged':'answered';
       if(turn) result={changed:pending.changed,selection:pending.selection,removed:pending.removed,affected:pending.affected};
       // Removing a branch closes that editor, but the surviving tree still owns the turn.
       if(pinned && [...pinned].some(id=>!board.get(id)&&!board.getLink(id))){
         if(archive.ids.every(id=>board.get(id)||board.getLink(id)))
-          archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn);
+          archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn,saved);
         if(!hidden.current&&pending.selection.length) editor.setSelection(pending.selection,false);
         return;
       }
@@ -530,13 +590,13 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       unreadAnswer.current=reply.actions.length===0 && !!reply.message.trim();
       if(!reply.actions.length&&snapshot.nearby&&reply.message.includes('?')&&/образец|образц|шаблон|како|which|template|reference/i.test(reply.message))
         referenceQuestion.current={key:referenceKey,prompt,question:reply.message};
-      archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn);
+      archive.record(text,reply.message,false,payload?.memory?reply.summary:undefined,turn,saved);
       setDraft('');
-      setNotice('');
+      setNotice(coverage);
     } catch(e) {
       if(!signal.aborted) {
         error=e instanceof Error ? e.message : 'Не удалось выполнить запрос.';
-        if(personal&&!committed) followUp(recoverTurn(archive.key,prompt,error,english));
+        if(personal&&!committed&&!error.startsWith('Образец недоступен')) followUp(recoverTurn(archive.key,prompt,error,english,turnSelection));
         else archive.record(text,error,true,undefined,turn);
       }
     } finally {
@@ -550,13 +610,47 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }
     }
   }
-  const scopeId=local?contextId(activeTarget??[]):'';
-  const offer=local&&!busy&&!minimized&&selectionId!==scopeId&&selectionId!==dismissed&&!clarification.current;
-  const contextLabel=local&&activeTarget&&activeTarget.size>1?selectionName(activeTarget.size,en):
+  const scopeId=contextId(activeTarget??[]);
+  const selected=editor.selection;
+  const selectedId=selected.size===1?[...selected][0]:undefined;
+  const canUseSample=!!selectedId&&!!editor.board.get(selectedId)&&!activeTarget?.has(selectedId)&&
+    !!activeTarget&&[...activeTarget].some(id=>editor.board.get(id));
+  const title=labels?.find(t=>t.id===threads?.active)?.title??(en?'Board chat':'Чат доски');
+  const actual=activeTarget??selected;
+  const targetLabel=selectionCaption(editor.board,actual,en,!!activeTarget)||(en?'Current view':'Видимая область');
+  const scopeActions=[];
+  if(!pinned&&actual.size){
+    scopeActions.push({id:'pin',selected:false,label:scope.fixed?(en?'Unpin':'Снять закрепление'):
+      (en?'Pin selection':'Закрепить выделение')});
+    scopeActions.push({id:'chat',selected:false,label:en?'Separate chat':'Отдельный чат'});
+  }
+  if(!activeTarget&&selectedId&&editor.board.get(selectedId)&&previousSelection&&!previousSelection.has(selectedId)&&
+    [...previousSelection].every(id=>editor.board.get(id)))
+    scopeActions.push({id:'sample',selected:false,label:en?'Use as reference for previous selection':'Взять за образец для прошлого выделения'});
+  if(scope.reference) scopeActions.push({id:'remove',selected:false,label:en?'Remove reference':'Убрать образец'});
+  function resetChoice(){
+    revisedTarget.current=undefined;
+    clarification.current=undefined;
+    referenceQuestion.current=undefined;
+    dismiss(selectionId);
+    setNotice('');
+  }
+  function pickScope(id:string){
+    if(id==='chat') return onSwitch(contextId(actual),'menu');
+    resetChoice();
+    if(id==='sample') scope.update({fixed:previousSelection,reference:selectedId});
+    if(id==='remove') scope.update({fixed:scope.fixed});
+    if(id==='pin') scope.update(scope.fixed?{}:{fixed:new Set(selected)});
+  }
+  const offer=(enhanced?!!activeTarget&&!!selected.size&&(!selectedId||scope.reference!==selectedId):local)&&
+    !busy&&!minimized&&selectionId!==scopeId&&selectionId!==dismissed&&!clarification.current;
+  const caption=!enhanced&&!pinned&&!busy&&!minimized?selectionCaption(editor.board,editor.selection,en):'';
+  const contextLabel=(enhanced||local)&&activeTarget&&activeTarget.size>1?selectionName(activeTarget.size,en):
     local&&activeTarget&&activeTarget!==pinned?editor.board.get([...activeTarget][0])?.text||selectionName(activeTarget.size,en):
     options.find(c=>c.id===contextId(pinned??[]))?.label;
-  const compact=local&&!showHistory&&!minimized?compactContexts(options,contextId(pinned??[]),labels,threads?.active,en):null;
-  return <><Modal nonModal={local} title={assistantTitle(provider)} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
+  const compact=(enhanced||local&&!showHistory)&&!minimized?
+    compactContexts(options,contextId(pinned??[]),labels,threads?.active,en,enhanced):null;
+  return <><Modal nonModal={local||enhanced} title={assistantTitle(provider)} className={showHistory ? "plan-assistant with-history" : "plan-assistant"} movable
     positionKey={pinned ? undefined : 'planx-ai-position:'+JSON.stringify([profile,boardId])}
     minimized={minimized} onMinimize={onMinimize} onClose={close}>
     <svg key={animationRun+":"+repeat} style={animationRun ? {animationDelay:'0s'} : undefined} className="ai-opening-stroke" aria-hidden="true" width="100%" height="100%">
@@ -578,7 +672,7 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
     </svg>
     <div className="ai-greeting" role="status">
       {compact?<ContextPicker busy={busy} choices={compact}
-        label={pinned?contextLabel||selectionName(pinned.size,en):selectionName(0,en)+(labels&&labels.length>1?' · '+compact.find(c=>c.selected)?.label:'')}
+        label={pinned?contextLabel||selectionName(pinned.size,en):enhanced?title:selectionName(0,en)+(labels&&labels.length>1?' · '+compact.find(c=>c.selected)?.label:'')}
         onPick={c=>c.thread!==undefined?switchThread(c.thread):onSwitch(c.id)}/>:
       showHistory ? <div className="ai-context-label" data-modal-no-drag>
         {contextLabel}
@@ -590,8 +684,15 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         </select>}
       </div> : <span data-modal-no-drag aria-hidden={busy}>С чего начнем?</span>}
       <span data-modal-no-drag className="ai-thinking" aria-hidden={!busy}>Обдумываю<span className="ai-dots"><span>.</span><span>.</span><span>.</span></span></span>
+      {enhanced?!busy&&!minimized&&(scopeActions.length?
+        <ContextPicker scope key={archive.key+selectionId} label={targetLabel} busy={busy} choices={scopeActions} onPick={c=>pickScope(c.id)}/>:
+        <div className="ai-selection-caption">{targetLabel}</div>):
+        caption&&<div className="ai-selection-caption">{caption}</div>}
     </div>
-    {showHistory&&threads&&labels&&<div className="ai-threads" data-modal-no-drag>
+    {enhanced&&showHistory&&threads&&<ThreadTools key={archive.key} en={en} title={title} busy={busy||archive.loading}
+      create={()=>switchThread(crypto.randomUUID())} rename={archive.rename} remove={removeThread}
+      searching={searchOpen} search={()=>{setSearchOpen(!searchOpen);setSearch('');setLimit(60);}}/>}
+    {!enhanced&&showHistory&&threads&&labels&&<div className="ai-threads" data-modal-no-drag>
       <select aria-label={en?'Board conversations':'Диалоги доски'} value={threads.active}
         onChange={e=>switchThread(e.target.value)} disabled={busy}>
         {labels.map(({id,title},i)=><option key={id} value={id}>{i+1} · {title}</option>)}
@@ -600,17 +701,36 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
         <span aria-hidden="true">＋</span>{en?'New conversation':'Новый диалог'}
       </button>
     </div>}
-    {offer&&<div className="ai-selection-offer" data-modal-no-drag role="status">
-      <span>{en?'Selection changed':'Выделение изменилось'} · {selectionName(editor.selection.size,en)}</span>
+    {scope.reference&&<div className="ai-selection-offer ai-reference" data-modal-no-drag>
+      <span>{en?'Read-only reference':'Образец только для чтения'} · <b translate="no">{editor.board.get(scope.reference)?.text?.trim().slice(0,50)||
+        (en?'Object':'Объект')}</b></span>
+      <button type="button" disabled={busy} onClick={()=>pickScope('remove')}>{en?'Remove reference':'Убрать образец'}</button>
+    </div>}
+    {offer&&enhanced&&<div className="ai-selection-offer" data-modal-no-drag role="status">
+      <span>{selectionCaption(editor.board,selected,en)}</span>
+      {canUseSample&&<button type="button" onClick={()=>{
+        scope.update({fixed:scope.fixed,reference:selectedId});
+        dismiss(selectionId);
+        input.current?.focus();
+      }}>{en?'Use as reference':'Взять за образец'}</button>}
+      <button type="button" onClick={()=>{
+        resetChoice();
+        if(pinned) onSwitch(selectionId,'menu');
+        else scope.update({fixed:new Set(selected)});
+      }}>{en?'Work with selection':'Работать с выделенным'}</button>
+      <button type="button" onClick={()=>dismiss(selectionId)}>{en?'Stay':'Остаться'}</button>
+    </div>}
+    {offer&&!enhanced&&<div className="ai-selection-offer" data-modal-no-drag role="status">
+      <span>{en?'Selection changed':'Выделение изменилось'}{!caption&&' · '+selectionName(editor.selection.size,en)}</span>
       <button type="button" onClick={()=>onSwitch(selectionId,'menu')}>{en?'Switch':'Перейти'}</button>
       <button type="button" onClick={()=>dismiss(selectionId)}>{en?'Stay':'Остаться'}</button>
     </div>}
     <div ref={workspace} className="ai-workspace">
-    {showHistory && archiveTools && <div className="ai-archive" data-modal-no-drag>
-      <input type="search" autoComplete="off" aria-label="Поиск по переписке" placeholder="Поиск по переписке"
+    {showHistory && searchable && <div className="ai-archive" data-modal-no-drag>
+      <input type="search" autoFocus={!archiveTools} autoComplete="off" aria-label="Поиск по переписке" placeholder="Поиск по переписке"
         value={search} onChange={e=>{setSearch(e.target.value);setLimit(60);}} onKeyDown={e=>e.stopPropagation()}/>
-      <button className="ib" type="button" title="Сохранить доску с этим чатом" aria-label="Сохранить доску с этим чатом"
-        onClick={exportChat} disabled={busy}><PanelIcon name="download"/></button>
+      {archiveTools&&<button className="ib" type="button" title="Сохранить доску с этим чатом" aria-label="Сохранить доску с этим чатом"
+        onClick={exportChat} disabled={busy}><PanelIcon name="download"/></button>}
     </div>}
     {showHistory && <div ref={log} className="ai-log" role="log" aria-label={pinned?'Диалог по объекту':'Диалог по доске'}>
       {!messages.length && (historyCleared
@@ -623,7 +743,10 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
           onClick={()=>{if(busy) return; setDraft(m.text);setNotice('');input.current?.focus();}}>
           <strong>Вы</strong><span translate="no">{m.text}</span>
         </button> :
-        <p key={i+offset} className="ai-assistant"><strong>Plan AI</strong>{m.failed ? <span className="ai-error">{m.text}</span> : <span translate="no">{m.text}</span>}{controls(m.localTurn)}</p>)}
+        <p key={i+offset} className="ai-assistant"><strong>Plan AI</strong>{m.failed ? <span className="ai-error">{m.text}</span> : <span translate="no">{m.text}</span>}
+          {enhanced&&m.result&&<button className="ai-show-result" type="button" disabled={busy} data-modal-no-drag
+            onClick={()=>showResult(m.result!)}>{en?'Show on board':'Показать на доске'}</button>}
+          {controls(m.localTurn)}</p>)}
 
     </div>}
     {showHistory && <button type="button" className="ai-field-grip" aria-label="Изменить высоту поля запроса"
@@ -652,8 +775,8 @@ export default function Assistant({editor,boardId,profile,onClose,provider,targe
       }}/>
     </div>
     <div className="ai-info">{!showHistory && (currentLocale() === 'en' ? <small>
-      {interfaceText(provider.label)} receives your request, recent messages{remember?', a summary and relevant excerpts from this chat':''} and data from {(pinned ?? editor.selection).size ? 'the selected objects and their contents' : 'the visible board (up to 40 objects)'}{personalApp() ? ', plus relevant objects elsewhere on this board when requested' : (pinned ?? editor.selection).size ? ', plus details of the requested reference by name or up to 8 visible neighbors' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
-    </small> : <small>В {provider.label} уйдут запрос, последние сообщения{remember?', сводка и подходящие фрагменты этого чата':''} и данные {(pinned??editor.selection).size?'выделенных объектов и их содержимого':'видимой части доски (до 40 объектов)'}{personalApp()?', по запросу — другие объекты этой доски':(pinned??editor.selection).size?', по запросу — сведения об образце по названию или о видимых соседях (до 8 на экране)':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
+      {interfaceText(provider.label)} receives your request, recent messages{remember?', a summary and relevant excerpts from this chat':''} and data from {actual.size ? 'the selected objects and their contents' : 'the visible board (up to 40 objects)'}{personalApp() ? ', plus relevant objects elsewhere on this board when requested' : actual.size ? ', plus details of the requested reference by name or up to 8 visible neighbors' : ''}, along with the palette and relevant tools. Your provider may charge for usage. Chat history is stored in this browser.
+    </small> : <small>В {provider.label} уйдут запрос, последние сообщения{remember?', сводка и подходящие фрагменты этого чата':''} и данные {actual.size?'выделенных объектов и их содержимого':'видимой части доски (до 40 объектов)'}{personalApp()?', по запросу — другие объекты этой доски':actual.size?', по запросу — сведения об образце по названию или о видимых соседях (до 8 на экране)':''}, палитра и сведения о подходящих инструментах. Возможна плата по тарифу сервиса. История хранится в этом браузере.</small>)}
       {!showHistory && !busy && !notice && messages.at(-1)?.failed &&
         <div role="alert" className="ai-notice ai-error" data-modal-no-drag>{messages.at(-1)?.text}</div>}
       {archive.error && <div role="alert" className="ai-notice ai-error">Не удалось сохранить или загрузить историю на этом устройстве.</div>}

@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import type {Board} from '../model/board';
 import {objectKey,purgeArchive} from '../labs/chatArchive';
+import {labOn} from '../labs/labs';
 import {historyKey} from './session';
 
 export type Status='idle'|'busy'|'ready';
@@ -36,16 +37,42 @@ export function useConversations(board:Board,boardId:string){
   const [chats,setChats]=useState<Chat[]>([]);
   const [active,setActive]=useState(general);
   useEffect(()=>{
+    // Undo/redo restores the same IDs, but cannot restore an erased local archive.
+    // Close the affected windows now and defer forgetting until undo is gone.
+    const absent=new Set<string>();
     const removed=(event:{changes:{keys:ReadonlyMap<string,{action:string}>}})=>{
       const deleted=new Set<string>();
-      event.changes.keys.forEach((change,id)=>{if(change.action==='delete') deleted.add(id);});
+      event.changes.keys.forEach((change,id)=>{
+        if(change.action==='delete'){
+          deleted.add(id);
+          absent.add(id);
+        }else absent.delete(id);
+      });
       if(!deleted.size) return;
-      forgetDeleted(boardId,deleted);
+      setActive(id=>id!==general&&(JSON.parse(id) as string[]).some(i=>deleted.has(i))?general:id);
       setChats(list=>list.filter(c=>!c.target||![...deleted].some(id=>c.target!.has(id))));
     };
+    const flush=()=>{
+      if(!absent.size) return;
+      const deleted=new Set([...absent].filter(id=>!board.items.has(id)&&!board.links.has(id)));
+      absent.clear();
+      if(deleted.size) forgetDeleted(boardId,deleted);
+    };
+    const cleared=({undoStackCleared,redoStackCleared}:{undoStackCleared:boolean;redoStackCleared:boolean})=>{
+      if(undoStackCleared&&redoStackCleared) flush();
+    };
+    const leave=(event:PageTransitionEvent)=>{if(!event.persisted) flush();};
     board.items.observe(removed);
     board.links.observe(removed);
-    return ()=>{board.items.unobserve(removed);board.links.unobserve(removed);};
+    board.undoManager.on('stack-cleared',cleared);
+    window.addEventListener('pagehide',leave);
+    return ()=>{
+      board.items.unobserve(removed);
+      board.links.unobserve(removed);
+      board.undoManager.off('stack-cleared',cleared);
+      window.removeEventListener('pagehide',leave);
+      flush();
+    };
   },[board,boardId]);
 
   function open(id:string){
@@ -66,7 +93,7 @@ export function useConversations(board:Board,boardId:string){
   const options=[chats.find(c=>c.id===general)??{id:general,status:'idle' as const},
     ...chats.filter(c=>c.id!==general)].map(c=>({id:c.id,label:label(board,c),status:c.status}));
   return {chats,active,open,status,options,star:busy?.status??ready?.status??'idle',
-    resume:ready?.id??busy?.id??general,
+    resume:ready?.id??busy?.id??(labOn("aiConversations")?active:general),
     markAllRead:()=>setChats(list=>markRead(list)),
     close:(id:string)=>setChats(list=>list.filter(c=>c.id!==id))};
 }

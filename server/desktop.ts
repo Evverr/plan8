@@ -1,5 +1,4 @@
 import {readerFactory,type ReaderFactory} from './ai/reader';
-import {skillDirectory} from './ai/guide';
 import { timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -82,14 +81,13 @@ export function desktopAssistant(directory=join(homedir(),'.planx','desktop'),lo
         const dispatch=()=>handle!(req,res,req.url??'');
         if(req.url!=='/ask') return await dispatch();
         const id=req.headers['x-plan-turn'];
-        const localSkill=join(process.cwd(),'macos','skills','planx-board');
         try {extension??=load(directory);} catch { /* AI still works without the extension. */ }
         const run=()=>typeof id==='string'&&extension
           ?promptObserver.run((...args)=>extension!.observe(id,...args),dispatch)
           :dispatch();
         // Access is tied to this signed request, independently of the optional review log.
-        const invoke=()=>extension?.readers?readerFactory.run(extension.readers,run):run();
-        return await (existsSync(join(localSkill,'SKILL.md'))?skillDirectory.run(localSkill,invoke):invoke());
+        // Keep the shared board protocol current. Personal tools stay request-local.
+        return await (extension?.readers?readerFactory.run(extension.readers,run):run());
       } catch {
         res.statusCode=503;
         res.end('{}');

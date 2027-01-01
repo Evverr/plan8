@@ -8,7 +8,7 @@ type Input={
   board?:{freshTopic?:boolean;selected?:boolean;items?:{kind?:string;selected?:boolean;column?:number}[];links?:{selected?:boolean}[]};
 };
 const words=(s:unknown)=>typeof s==='string'?s.toLowerCase().replaceAll('ё','е').match(/[а-яa-z0-9]+/g)??[]:[];
-const follow=/^(да( |$)|давай$|ок( |$)|теперь |дальше|еще |продолж|так же|а |туда|добавь еще|это|эти|именно|как выше|второй вариант|первый вариант|yes\b|ok(ay)?\b|go ahead|do it|continue|same |now |another |more |two more|that one|the (first|second))/;
+const follow=/^(да( |$)|давай$|(?:ага|го|делай|поехали|согласен|согласна|угу|sure|yep|go|proceed)$|ок( |$)|теперь |дальше|еще |продолж|так же|а |туда|добавь еще|это|эти|именно|как выше|второй вариант|первый вариант|yes\b|ok(ay)?\b|go ahead|do it|continue|same |now |another |more |two more|that one|the (first|second))/;
 
 // Small spelling slips should find a guide, never trigger an operation.
 function similar(word:string,term:string){
@@ -64,7 +64,7 @@ export function topics(index:string,input:unknown){
     /^(на |в |из |да |нет |перв|втор|трет|англ|русск|испан|немец|франц|кита|япон|по |into |in |the |english|spanish|russian)/.test(current.join(' '));
   const quantity=last?.role==='assistant'&&typeof last.text==='string'&&last.text.trim().endsWith('?')&&
     /^(?:\d+|пять|шесть|семь|восемь|девять|десять|five|six|seven|eight|nine|ten)$/.test(current.join(' '));
-  const continuation=follow.test(current.join(' '))||answer||quantity;
+  const continuation=!b?.freshTopic&&(follow.test(current.join(' '))||answer||quantity);
   const history=continuation&&Array.isArray(q.history)?q.history.slice(-6):[];
   const previous=history.filter(m=>m?.role==='user').slice(-2).flatMap(m=>topicWords(m.text));
   const proposal=topicWords(history.at(-1)?.role==='assistant'?history.at(-1)?.text:'');
@@ -88,11 +88,16 @@ export function topics(index:string,input:unknown){
     // A card can be selected without its kanban. Keep the stage commands
     // ahead of generic examples and old topics within the reference budget.
     if(name==='presentations'&&(direct||selected||score&&continuation)) score+=25;
+    if(name==='callouts'&&(direct||selected||score&&continuation)) score+=25;
     if(name==='structures'&&items.some(i=>i?.kind==='task'&&i.column!=null)) score+=22;
+    if(name==='structures'&&direct&&current.some(w=>/^(переподчин|перевес|перевеш|reparent)/.test(w))) score+=20;
     if(name==='editing'&&relevant) score+=4;
     if(name==='copies'&&relevant&&continuation&&/разн|вариант|different|more/.test(current.join(' '))) score+=7;
     if(score) ranked.set(name,Math.max(score,ranked.get(name)??0));
   }
+  // A self-contained swatch change already has the palette and the edit protocol.
+  if(current.length<=4&&ranked.has('colors')&&ranked.get('editing')===4&&!continuation)
+    ranked.delete('editing');
   if(!ranked.size&&current.length>2) ranked.set('scenarios',1);
   return [...ranked].sort((a,b)=>b[1]-a[1]).map(([name])=>name);
 }
@@ -104,15 +109,21 @@ const read=(file:string)=>readFile(join(skillDirectory.getStore()??join(process.
 export async function guide(input:unknown,included?:string[]){
   const [main,index]=await Promise.all([read('SKILL'),read('topics')]);
   const core=main.split('<!-- references -->')[0].replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'').trim();
-  const files=topics(index,input).slice(0,6);
+  const ranked=topics(index,input);
+  // A long example for one operation must not displace the other requested operations.
+  const files=ranked.filter((name,i)=>i<6||['structures','reasoning','callouts','charts','presentations','examples'].includes(name));
   const notes=await Promise.all(files.map(name=>read('references/'+name)));
-  let remaining=12000;
+  const essentials=notes.map(note=>note.includes('<!-- details -->')?note.split('<!-- details -->')[0].trim():'');
+  let remaining=12000-essentials.reduce((n,s)=>n+s.length,0);
   const parts=[core];
   for(const [i,note] of notes.entries()){
-    if(note.length>remaining&&parts.length>1) continue;
+    const extra=note.length-essentials[i].length;
+    if(i<6&&extra<=remaining){
+      parts.push(note.replace('<!-- details -->','').trim());
+      remaining-=extra;
+    }else if(essentials[i]) parts.push(essentials[i]);
+    else continue;
     included?.push(files[i]);
-    parts.push(note.trim());
-    remaining-=note.length;
   }
   return parts.join('\n\n');
 }

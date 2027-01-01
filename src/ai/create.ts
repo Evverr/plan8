@@ -3,6 +3,7 @@ import type {Formula} from '../labs/formula/model';
 import type {Board} from '../model/board';
 import {syncOps} from '../model/components';
 import {DEFAULTS,uid,type Item} from '../model/types';
+import {newTable,tableLook} from '../model/table';
 import {cardLayout} from '../model/card';
 import {doodleSize} from '../canvas/doodles';
 import {PAD_IN,PAD_TOP} from '../labs/stickyPad';
@@ -49,6 +50,23 @@ export function creator(formulas:ReadonlyMap<string,Formula>=new Map()){
         if(kind==='doodle')return {...box,type:'image',doodle:id};
         if(kind==='emoji')return {...box,type:kind,emoji:id};
         return {...box,type:kind,icon:id,color:text(p.color??'ink')};
+      }
+      case 'table':{
+        // A standalone table has no extra title or implicit header row.
+        keys('cols rows cells header');
+        const cols=number(p.cols,1,12,true),rows=number(p.rows,1,30,true);
+        check(p.header===undefined||typeof p.header==='boolean');
+        const data=newTable(cols,rows);
+        if(p.cells!==undefined){
+          check(Array.isArray(p.cells)&&p.cells.length===cols*rows);
+          data.cells=p.cells.map(value=>{
+            check((typeof value==='string'||Number.isFinite(value))&&String(value).length<=500);
+            return String(value);
+          });
+        }
+        const look=tableLook(cols);
+        if(!p.header) delete look.cellFmt;
+        return {...DEFAULTS.table,...base,type:'table',...data,...look};
       }
       case 'card':{
         keys('text color emoji');
@@ -116,6 +134,8 @@ export function placeBatch(draft:Board,batch:{p:Data,item:Item}[],center:{x:numb
   // Keep the layout local. The complete composition moves together afterwards.
   const occupied:Item[]=[];
   const gap=24,cols=Math.min(5,Math.ceil(Math.sqrt(batch.length)));
+  // A positioned composition can have intentionally narrow gaps. Only resolve real overlaps.
+  const clearance=batch.every(({p})=>p.x!=null&&p.y!=null)?0:gap;
   let top=center.y;
   for(let n=0;n<batch.length;n+=cols) top-=(Math.max(...batch.slice(n,n+cols).map(b=>b.item.h))+(n?gap:0))/2;
   for(let n=0;n<batch.length;n+=cols){
@@ -126,7 +146,7 @@ export function placeBatch(draft:Board,batch:{p:Data,item:Item}[],center:{x:numb
       let x=number(p.x??Math.round(left),-1e7,1e7),y=number(p.y??Math.round(top),-1e7,1e7);
       // Frames intentionally contain other objects.
       while(item.type!=='frame'){
-        const hit=occupied.find(i=>i.type!=='frame'&&x<i.x+i.w+gap&&x+w+gap>i.x&&y<i.y+i.h+gap&&y+h+gap>i.y);
+        const hit=occupied.find(i=>i.type!=='frame'&&x<i.x+i.w+clearance&&x+w+clearance>i.x&&y<i.y+i.h+clearance&&y+h+clearance>i.y);
         if(!hit) break;
         if(p.y===undefined||p.x!==undefined)y=number(hit.y+hit.h+gap,-1e7,1e7);
         else x=number(hit.x+hit.w+gap,-1e7,1e7);

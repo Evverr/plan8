@@ -67,6 +67,103 @@ async function stubAssistant(p){
 }
 
 export const checks={
+  async 'shows the current selection below the board conversation and keeps its history'(p){
+    const send=await stubAssistant(p);
+    const caption=()=>p.ev("document.querySelector('.plan-assistant .ai-selection-caption')?.textContent||''");
+    expect(await caption()).toBe('Видимая область');
+    const items=Array.from({length:30},(_,i)=>({type:'sticky',text:String(i+1)}));
+    await send('Создай 30 стикеров',[{op:'add_items',items}]);
+    expect(await caption()).toBe('Выделено 30 стикеров');
+    await p.click(await p.at('.plan-assistant .ai-history'));
+    await until(()=>p.ev("!!document.querySelector('.plan-assistant.with-history .ai-context-label')"),'expanded chat');
+    const heading=()=>p.ev("document.querySelector('.plan-assistant .ai-context-label').textContent.trim()");
+    expect(await heading()).toBe('Создай 30 стикеров');
+    expect(await caption()).toBe('Выделено 30 стикеров');
+    await p.ev('planx.editor.setSelection([...planx.editor.selection].slice(0,2))');
+    await until(async()=>await caption()==='Выделено 2 стикера','new selection');
+    await p.ev('planx.editor.setSelection([])');
+    await until(async()=>await caption()==='Видимая область','cleared selection');
+    expect(await heading()).toBe('Создай 30 стикеров');
+    expect(await p.ev("document.querySelector('.ai-log').textContent.includes('Создай 30 стикеров')")).toBe(true);
+  },
+  async 'reopens the last chat, finds a result, and keeps only its surviving objects selected'(p){
+    const send=await stubAssistant(p);
+    const click=async selector=>p.click(await p.at(selector));
+    const heading=()=>p.ev("document.querySelector('.plan-assistant button.ai-context-label')?.textContent");
+    await send('Три сорта кофе',[{op:'add_items',items:['А','Б','В'].map(text=>({type:'sticky',text}))}]);
+    await click('.ai-history');
+    await sleep(450);
+    await click('.ai-threads [aria-label="Переименовать диалог"]');
+    await p.cdp('Input.insertText',{text:'Открытие кофейни'});
+    await click('.ai-threads [type=submit]');
+    await until(async()=>await heading()==='Открытие кофейни','manual title');
+    await click('.ai-threads > button:first-child');
+    await until(async()=>await heading()==='Новый диалог','fresh conversation');
+    await send('Список дел',[]);
+    expect(await p.ev('request.history.length')).toBe(0);
+    await click('.ai-threads [aria-label="Удалить диалог"]');
+    await click('.ai-threads .ai-delete-thread');
+    await until(async()=>await heading()==='Открытие кофейни','return to first chat');
+    await click('.plan-assistant [aria-label="Закрыть"]');
+    await sleep(650);
+    await p.ev(`(()=>{
+      const e=planx.editor;
+      e.board.remove([[...e.selection][0]]);
+      e.setSelection([]);
+      e.cam={x:20000,y:0,z:1};e.camChanged();
+    })()`);
+    await click('.topbar [aria-label=AI]');
+    await sleep(550);
+    expect(await heading()).toBe('Открытие кофейни');
+    await click('.ai-history');
+    await sleep(450);
+    await click('.ai-threads [aria-label="Поиск по переписке"]');
+    await p.cdp('Input.insertText',{text:'СОРТА'});
+    expect(await p.ev("document.querySelectorAll('.ai-show-result').length")).toBe(1);
+    await click('.ai-show-result');
+    await until(()=>p.ev('planx.editor.selection.size===2&&planx.editor.cam.x<10000'),'two surviving objects');
+    await click('.ai-selection-caption');
+    await click('.ai-scope-picker .tf-item:last-child');
+    await until(()=>p.ev("!!Array.from(document.querySelectorAll('.plan-assistant')).find(el=>el.getClientRects().length&&!el.querySelector('.ai-thread-tools'))"),'separate object chat');
+    await sleep(500);
+    const active=()=>p.ev("Array.from(document.querySelectorAll('.ai-context-label')).find(el=>el.getClientRects().length)?.textContent");
+    expect(await active()).toBe('2 объекта');
+    await p.ev("Array.from(document.querySelectorAll('.plan-assistant .modal-close')).find(el=>el.getClientRects().length).click()");
+    await sleep(680);
+    await p.ev('planx.editor.setSelection([])');
+    await click('.topbar [aria-label=AI]');
+    await until(async()=>await active()==='2 объекта','star returns to object chat independently of selection');
+  },
+  async 'pins the target before using another presentation as a read-only reference'(p){
+    await p.waitForPanels();
+    await p.ev(`(()=>{
+      const e=planx.editor,b=e.board;
+      for(const [name,x,tc] of [['target',300,'#222222'],['example',2800,'#447788']]){
+        const id='title-'+name;
+        b.add({id:name,type:'frame',x,y:200,w:340,h:200,z:1,text:name,slides:[name+'-slide'],members:[id]});
+        b.add({id,type:'text',slideId:name+'-slide',x:x+20,y:240,w:290,h:70,z:2,text:name,tc,fs:26});
+      }
+      e.setSelection(['target']);
+    })()`);
+    const send=await stubAssistant(p);
+    const click=async selector=>p.click(await p.at(selector));
+    await click('.ai-selection-caption');
+    await click('.ai-scope-picker .tf-item:first-child');
+    await p.ev("planx.editor.setSelection(['example'])");
+    await until(()=>p.ev("!!document.querySelector('.ai-selection-offer')"),'choose a role');
+    await click('.ai-selection-offer button:first-of-type');
+    await until(()=>p.ev("!!document.querySelector('.ai-reference')"),'explicit sample');
+    await send('Сравни оформление',[]);
+    expect(await p.ev("request.board.reference==='near:1'&&request.board.nearby[0].text==='example'&&!request.board.items.some(i=>i.id.includes('example'))")).toBe(true);
+    await sleep(400);
+    await click('.plan-assistant textarea');
+    await p.cdp('Input.insertText',{text:'Перенеси стиль'});
+    await click('.ai-buttons .btn-ai');
+    await until(()=>p.ev("planx.board.get('title-target').tc==='#447788'"),'pinned presentation updated');
+    expect(await p.ev("planx.board.get('title-target').text")).toBe('target');
+    expect(await p.ev("planx.board.get('title-example').text")).toBe('example');
+    expect(await p.ev("request.prompt")).toBe('Сравни оформление');
+  },
   async 'uses a named presentation offscreen without a second selection or a model request'(p){
     await p.waitForPanels();
     await p.ev(`(()=>{
@@ -147,12 +244,13 @@ export const checks={
     await click(star);
     await sleep(450);
     const visible=selector=>"Array.from(document.querySelectorAll('"+selector+"')).find(el=>el.getClientRects().length)";
-    expect(await p.ev(visible('.ai-history')+".getAttribute('aria-pressed')")).toBe('false');
-    await click('.ai-history');
     const answer=()=>p.ev(visible('.ai-log')+'?.innerText');
+    await until(async()=> (await answer())?.includes('Ответ 1'),'most recent object chat reopened');
+    await click('button.ai-context-label');
+    await click('.ai-context-menu .tf-item:not(.on)');
+    await sleep(450);
+    await click('.ai-history');
     await until(async()=> (await answer())?.includes('Ответ 0'),'general history preserved');
-    await p.ev("(()=>{const s="+visible('.ai-conversation')+";s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))})()");
-    await until(async()=> (await answer())?.includes('Ответ 1'),'object history preserved');
   },
   async 'background AI deletion waits for its own confirmation without reopening the assistant'(p){
  const click=await twoBackgroundChats(p);

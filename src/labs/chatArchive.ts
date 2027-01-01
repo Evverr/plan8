@@ -63,12 +63,22 @@ function transact(mode:IDBTransactionMode,run:(store:IDBObjectStore)=>void){
 // if two tabs or two branches of the same map finish a request at the same time.
 const range=(key:string)=>IDBKeyRange.bound([key],[key,[]]);
 type Chunk=Archive & {sources?:string[]};
-export async function readArchive(key:string,legacy:string[]=[]):Promise<Archive>{
+// Move an existing per-slide archive once, atomically with the destination read.
+// Never merge conversations from a different board, profile or provider.
+export async function readArchive(key:string,legacy:string[]=[],previous?:string):Promise<Archive>{
   const result:Archive={messages:[],summary:''};
-  await transact(legacy.length?'readwrite':'readonly',store=>{
+  await transact(legacy.length||previous?'readwrite':'readonly',store=>{
+    const prior=previous&&previous!==key?store.getAll(range(previous)):undefined;
     const request=store.getAll(range(key));
     request.onsuccess=()=>{
       const chunks=request.result as Chunk[];
+      if(prior?.result.length&&previous){
+        for(const chunk of prior.result as Chunk[]){
+          store.add(chunk,[key,chunks.length]);
+          chunks.push(chunk);
+        }
+        store.delete(range(previous));
+      }
       const imported=new Set(chunks.flatMap(chunk=>chunk.sources??[]));
       const sources=legacy.filter(k=>!imported.has(k));
       const old=legacyMessages(sources);
@@ -121,13 +131,39 @@ export async function clearArchive(key:string){
   notify(key);
 }
 
+// Board keys start with [profile, board], followed by optional provider, thread
+// and metadata suffixes. Never match a board ID by substring.
+const boardPrefix='planx-ai:';
+function boardChat(key:string,board:string){
+  if(!key.startsWith(boardPrefix+'[')) return false;
+  try{
+    const pair=JSON.parse(key.slice(boardPrefix.length,key.lastIndexOf(']')+1));
+    return Array.isArray(pair)&&pair.length===2&&pair[1]===board;
+  }catch{return false;}
+}
+
 export async function purgeArchive(board:string,deleted?:Set<string>){
   const matches=(ids:string[])=>!deleted || ids.some(id=>deleted.has(id));
   for(const k of legacyKeys(board,matches)) writeText(k,null);
+  if(!deleted){
+    try{
+      for(const k of Object.keys(localStorage)) if(boardChat(k,board)) writeText(k,null);
+    }catch{ /* Storage can be unavailable in an embedded view. */ }
+  }
   const clearing=desktopEvent({type:'clear',board,deleted:deleted?[...deleted]:undefined});
   if(typeof indexedDB==='undefined') return;
   const prefix=objectPrefix+'['+JSON.stringify(board)+',';
   await transact('readwrite',store=>{
+    if(!deleted){
+      const chats=store.openKeyCursor(IDBKeyRange.bound([boardPrefix],[boardPrefix+'\uffff']));
+      chats.onsuccess=()=>{
+        const cursor=chats.result;
+        if(!cursor) return;
+        const [key]=cursor.key as [string,number];
+        if(boardChat(key,board)) store.delete(range(key));
+        cursor.continue([key,[]]);
+      };
+    }
     const scan=store.openKeyCursor(IDBKeyRange.bound([prefix],[prefix+'\uffff']));
     scan.onsuccess=()=>{
       const cursor=scan.result;

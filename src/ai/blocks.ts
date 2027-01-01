@@ -112,6 +112,16 @@ export function tableGraph(table:Item,kind:unknown){
   valid(choice,english?'A chart needs labels and numeric values.':'Для графика нужны подписи и числовые значения.');
   const chart=makeChart(table,kind as ChartKind,choice.category,choice.series);
   valid(chart);
+  return checkedChart(chart);
+}
+
+export function changeChart(b:Board,item:Item,kind:unknown){
+  valid(item.type==='chart'&&item.chart&&!item.chart.unavailable&&labOn('tableChart')&&chartKinds.some(([k])=>k===kind));
+  b.update(item.id,{chart:checkedChart({...item.chart,kind:kind as ChartKind})});
+}
+
+function checkedChart(chart:NonNullable<Item['chart']>){
+  const {kind}=chart,english=currentLocale()==='en';
   if(kind==='pie') valid(chart.series.length===1&&pieAllowed(chart.series[0].values),
     english?'A pie chart needs one series of nonnegative numbers.':'Для круговой диаграммы нужен один ряд неотрицательных чисел.');
   if(kind==='funnel') valid(chart.series.length===1,

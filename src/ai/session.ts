@@ -3,7 +3,8 @@ import { personalApp } from '../labs/desktop';
 const aiPath = () => personalApp() ? '/__plan_desktop_ai/' : '/__plan_ai/';
 
 export const historyKey=(profile:string,board:string)=>'planx-ai:'+JSON.stringify([profile,board]);
-export type Message={role:'user'|'assistant';text:string;failed?:boolean;at?:number;localTurn?:string};
+export type BoardResult={ids:string[];slide?:{id:string;key:string}};
+export type Message={result?:BoardResult;role:'user'|'assistant';text:string;failed?:boolean;at?:number;localTurn?:string};
 
 export class Requests {
   private active?:AbortController;

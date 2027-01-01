@@ -1,31 +1,39 @@
 import type {Board} from '../model/board';
+import {styleParts,visibleItem} from './sourceFacts';
+import {matchesColor} from './calloutLabels';
 import {referenceStyle} from '../editor/styleClipboard';
 import {isOrdinaryFrame,type Item} from '../model/types';
 import {frameMemberIds} from '../canvas/geometry';
 import {pickedGroup,ungrouped} from '../labs/groups';
-import {family} from './family';
+import {calloutCard,family} from './family';
+import {editCallout} from './callouts';
+import {changeChart} from './blocks';
 import {tableAppearance} from './slideTemplates';
 import {editableFields,editItem,editLink,object,requireValue as check} from './properties';
 
 type Data=Record<string,unknown>;
 type Targets={
   b:Board; ids:string[]; implicit:Set<string>; source:(ref:unknown)=>string;
-  wrappers:Set<string>; locked:Set<string>; samples?:ReadonlyMap<string,string>;
+  wrappers:Set<string>; locked:Set<string>; samples?:ReadonlyMap<string,string>; feedbackZoom?:number;
 };
 type Command={help:string; args:string[]; run:(ctx:Targets,a:Data)=>string[]};
 const styleFields=new Set('color tc sc vc fo to so vo sw fs ff fw fi fu fx ta va mk mo rad textPaddingX textPaddingY shadow shadowBlur shadowColor shadowOpacity shadowX shadowY'.split(' '));
 const textFields=new Set('tc to fs ff fw fi fu fx ta va mk mo'.split(' '));
 
-// A built-in card is a wrapper. Its visible fill and label belong to two
-// separate children. Never read an unrelated ID from an imported member list.
-export function styleParts(b:Board,i:Item){
-  if(!i.inst||!(i.objectLayout?.frame??b.get(i.inst))?.cardTemplate) return;
-  const parts=(i.members??[]).map(id=>b.get(id)).filter(p=>p?.host===i.id&&!p.hid&&!p.stowed);
-  const face=parts.find(p=>p?.type==='rect'),label=parts.find(p=>p?.type==='text');
-  if(face&&label) return {face,label};
-}
+export {styleParts} from './sourceFacts';
 
-function styleItem(b:Board,source:Item,target:Item,fields?:string[]){
+function styleItem(b:Board,source:Item,target:Item,implicit:Set<string>,fields?:string[]){
+  if(calloutCard(b,target)){
+    const values:Data={};
+    for(const k of fields??['color','fo','sc','so']){
+      check(['color','fo','sc','so'].includes(k));
+      const value=read(b,source.id,k);
+      if(value!==undefined) values[k]=value;
+    }
+    check(Object.keys(values).length);
+    editCallout(b,target,values,implicit,1);
+    return;
+  }
   const from=styleParts(b,source),to=styleParts(b,target);
   const changes=[];
   for(const part of to?[to.face,to.label]:[target]){
@@ -46,6 +54,7 @@ function styleItem(b:Board,source:Item,target:Item,fields?:string[]){
 }
 
 export function itemKind(i:Item){
+  if(i.feedbackCard&&i.shapeLine==='arrow') return 'callout';
   if(i.slides?.length) return 'presentation';
   if(i.webObject) return i.webObject.kind;
   if(i.shapeLine) return i.shapeLine==='arrow'?'arrow':'line';
@@ -56,13 +65,37 @@ export function itemKind(i:Item){
 function read(b:Board,id:string,key:string){
   const i=b.get(id);
   if(key==='kind') return i?itemKind(i):'link';
+  if(key==='text'&&i?.feedbackCard){
+    const card=calloutCard(b,i);
+    return card&&styleParts(b,card)?.label.text;
+  }
+  if(key==='chart'&&i) return i.chart?.kind;
   check((i?editableFields.items:editableFields.links).includes(key));
   const data=(i??b.getLink(id)) as unknown as Data;
   return data[key];
 }
 
-export function editTarget(b:Board,id:string,data:Data,implicit:Set<string>){
+export function editTarget(b:Board,id:string,data:Data,implicit:Set<string>,feedbackZoom=1){
   if(b.getLink(id)) return editLink(b,id,data);
+  const item=b.get(id)!;
+  if(item.feedbackCard&&editCallout(b,item,data,implicit,feedbackZoom)) return;
+  const parts=styleParts(b,item);
+  if(parts&&('text' in data||'color' in data)){
+    data={...data};
+    for(const key of ['text','color'] as const) if(key in data){
+      const part=key==='text'?parts.label:parts.face;
+      implicit.add(part.id);
+      editItem(b,part.id,{[key]:data[key]});
+      delete data[key];
+    }
+    if(!Object.keys(data).length) return;
+  }
+  if('chart' in data){
+    changeChart(b,item,data.chart);
+    data={...data};
+    delete data.chart;
+    if(!Object.keys(data).length) return;
+  }
   if('x' in data||'y' in data) for(const child of family(b,[id])) implicit.add(child.id);
   editItem(b,id,data);
 }
@@ -72,7 +105,7 @@ function patch(ctx:Targets,compute:(id:string)=>Data){
   const changes=ctx.ids.map(id=>({id,data:compute(id)}));
   for(const {id,data} of changes){
     check(Object.keys(data).length>0);
-    editTarget(ctx.b,id,data,ctx.implicit);
+    editTarget(ctx.b,id,data,ctx.implicit,ctx.feedbackZoom);
   }
   return ctx.ids;
 }
@@ -155,7 +188,7 @@ const commands:Record<string,Command>={
       const target=ctx.b.get(id);
       check(target);
       if(source.type==='table'&&target.type==='table') ctx.b.update(id,tableAppearance(target,source));
-      else styleItem(ctx.b,source,target);
+      else styleItem(ctx.b,source,target,ctx.implicit);
     }
     return ids;
   }},
@@ -169,7 +202,7 @@ const commands:Record<string,Command>={
       for(const id of ctx.ids){
         const target=ctx.b.get(id);
         check(target);
-        styleItem(ctx.b,ref,target,a.fields);
+        styleItem(ctx.b,ref,target,ctx.implicit,a.fields);
       }
       return ctx.ids;
     }
@@ -184,15 +217,28 @@ const commands:Record<string,Command>={
   unpack:{help:'разгруппировать, отвязать экземпляр или снять обычный фрейм на месте, возвращает части',args:[],run:unpack},
 };
 
-export const capabilities={...editableFields,actions:Object.fromEntries(Object.entries(commands).map(([key,c])=>[key,c.args.length?c.help+' ('+c.args.join(', ')+')':c.help]))};
+export const capabilities={...editableFields,callout:['text','color','tip','cardAt','side','x','y','fo','sc','so'],
+  chart:['bar','line','pie','radar','funnel'],actions:Object.fromEntries(Object.entries(commands).map(([key,c])=>[key,c.args.length?c.help+' ('+c.args.join(', ')+')':c.help]))};
+
+export function matches(b:Board,id:string,filter:Data){
+  if('kind' in filter&&read(b,id,'kind')!==filter.kind) return false;
+  const item=b.get(id);
+  return Object.entries(filter).every(([key,value])=>{
+    if(item?.type==='task'&&key==='st') return (item.st??(item.done?'done':'todo'))===value;
+    if(item&&key==='color') return matchesColor(visibleItem(b,item),value);
+    if(item&&key==='text'&&!item.feedbackCard) return visibleItem(b,item).text===value;
+    return read(b,id,key)===value;
+  });
+}
 
 export function apply(ctx:Targets,a:Data){
   check(typeof a.action==='string'&&Object.hasOwn(commands,a.action));
   const command=commands[a.action];
   const keys=['op','action','ids','where','inside',...command.args];
   check(Object.keys(a).every(k=>keys.includes(k))&&command.args.every(k=>Object.hasOwn(a,k)));
-  const filter=a.where===undefined?[]:Object.entries(object(a.where));
-  const ids=ctx.ids.filter(id=>filter.every(([key,value])=>read(ctx.b,id,key)===value));
+  const filter=a.where===undefined?{}:object(a.where);
+  const ids=ctx.ids.filter(id=>matches(ctx.b,id,filter));
   check(ids.length,'Нет подходящих объектов в выделении.');
+  for(const id of ids) ctx.source(id);
   return command.run({...ctx,ids},a);
 }
